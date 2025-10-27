@@ -1,0 +1,126 @@
+import Foundation
+import SwiftData
+
+@Model
+final class CDLCaseLog: Identifiable {
+    @Attribute(.unique) var id: UUID
+    var date: Date
+    var direction: String
+    var status: String
+    var provider: String
+    var patientId: String
+    var caseType: String
+    var priority: String
+    var sentToCdlAt: Date?
+    var receivedFromCdlAt: Date?
+    var completedAt: Date?
+    var notes: String?
+    var caseKey: String
+    var label: String?
+    var digitalCase: Bool?
+    var deliveryMode: String?
+    var docCaseId: String?
+    var product: String?
+    var tooth: String?
+    var shade: String?
+    var shipDate: Date?
+    var estimatedArrivalAtCdl: Date?
+    var requestedReturnDate: Date?
+    var nextWalkoverDate: Date?
+    var rxInstructionsRaw: String?
+    var chartingNotesRaw: String?
+    var needsReview: Bool
+    var attachments: [String]?
+    var createdAt: Date
+    var updatedAt: Date
+
+    init(id: UUID = UUID(),
+         date: Date = .now,
+         direction: String,
+         status: String,
+         provider: String,
+         patientId: String,
+         caseType: String,
+         priority: String = "routine",
+         sentToCdlAt: Date? = nil,
+         receivedFromCdlAt: Date? = nil,
+         completedAt: Date? = nil,
+         notes: String? = nil,
+         label: String? = nil,
+         digitalCase: Bool? = nil,
+         deliveryMode: String? = nil,
+         docCaseId: String? = nil,
+         product: String? = nil,
+         tooth: String? = nil,
+         shade: String? = nil,
+         shipDate: Date? = nil,
+         estimatedArrivalAtCdl: Date? = nil,
+         requestedReturnDate: Date? = nil,
+         nextWalkoverDate: Date? = nil,
+         rxInstructionsRaw: String? = nil,
+         chartingNotesRaw: String? = nil,
+         needsReview: Bool = false,
+         attachments: [String]? = nil,
+         createdAt: Date = .now,
+         updatedAt: Date = .now) {
+
+        self.id = id
+        self.date = date
+        self.direction = direction
+        self.status = status
+        self.provider = provider
+        self.patientId = patientId
+        self.caseType = caseType
+        self.priority = priority
+        self.sentToCdlAt = sentToCdlAt
+        self.receivedFromCdlAt = receivedFromCdlAt
+        self.completedAt = completedAt
+        self.notes = notes
+        self.label = label
+        self.digitalCase = digitalCase
+        self.deliveryMode = deliveryMode
+        self.docCaseId = docCaseId
+        self.product = product
+        self.tooth = tooth
+        self.shade = shade
+        self.shipDate = shipDate
+        self.estimatedArrivalAtCdl = estimatedArrivalAtCdl
+        self.requestedReturnDate = requestedReturnDate
+        self.nextWalkoverDate = nextWalkoverDate
+        self.rxInstructionsRaw = rxInstructionsRaw
+        self.chartingNotesRaw = chartingNotesRaw
+        self.needsReview = needsReview
+        self.attachments = attachments
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+
+        let ymd = CDLCaseLog.isoDayFormatter.string(from: date)
+        self.caseKey = "\(ymd) | \(patientId) | \(provider) | \(caseType)".lowercased()
+    }
+
+    static let isoDayFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
+    var turnaroundDays: Double? {
+        if let r = receivedFromCdlAt, let s = sentToCdlAt { return r.timeIntervalSince(s) / 86400.0 }
+        if let c = completedAt, let s = sentToCdlAt { return c.timeIntervalSince(s) / 86400.0 }
+        return nil
+    }
+
+    var isOverdueAtCDL: Bool {
+        guard status.lowercased() == "at-cdl", let sent = sentToCdlAt else { return false }
+        let days = Date().timeIntervalSince(sent) / 86400.0
+        return days > 7 && receivedFromCdlAt == nil
+    }
+}
+
+enum LabelBuilder {
+    static func panLabel(lastName: String, firstName: String, last4: String) -> String {
+        let initial = firstName.first.map { String($0).uppercased() } ?? ""
+        return "\(lastName.uppercased()) \(initial) \(last4)"
+    }
+}

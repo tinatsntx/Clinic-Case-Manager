@@ -6,6 +6,7 @@ A small, self-contained iPhone app that demonstrates a **Clinic Case Manager Age
 - Tasks with due dates and status
 - Notes and simple appointments
 - A lightweight, on-device **Agent** that can convert natural instructions into tasks/notes via simple rules
+- Optional photo-based **DoD ID last4** extraction from a scanned ticket (on-device OCR)
 - Sample data seeding for instant exploration
 - Optional biometric **App Lock**
 - Basic file protection configuration applied to app's Documents directory
@@ -19,8 +20,10 @@ A small, self-contained iPhone app that demonstrates a **Clinic Case Manager Age
 
 ## Quick start
 
+This repo doesn't include an `.xcodeproj`. Create one and add the source files:
+
 1. Open Xcode and create a new iOS **App** project named `ClinicCaseManagerAgent` using **SwiftUI** lifecycle. Minimum iOS 17.
-2. In the created project, add the files from `Sources/` into your Xcode target:
+2. In the created project, add these files from `Sources/` into your Xcode target:
    - `ClinicCaseManagerAgentApp.swift`
    - `RootView.swift`
    - `Models.swift`
@@ -32,14 +35,19 @@ A small, self-contained iPhone app that demonstrates a **Clinic Case Manager Age
    - `AgentView.swift`
    - `AgentService.swift`
    - `RuleBasedAgentService.swift`
+   - `DodIdParser.swift`
+   - `OcrParser.swift`
    - `AppLock.swift`
    - `FileProtection.swift`
 3. Build & run on an iPhone simulator or device. The app seeds sample data on first launch.
-4. Visit the **Agent** tab and try messages like:
-   - `follow up with DOE J 1234 in 3 days about lab results`
-   - `create task call DOE J 1234 tomorrow`
-   - `add note for DOE J 1234: discussed benefits application`
-   - `schedule appointment for DOE J 1234 on 2025-11-05 14:00 at Clinic A`
+
+---
+
+## Using the DoD scan
+
+- Go to **Patients** → **+** (New Patient).
+- Under **Work ticket scan**, select a ticket photo, then tap **Extract DoD ID last4**.
+- The app does not store the ticket image or OCR text—only the last4 you save.
 
 ---
 
@@ -50,7 +58,13 @@ A small, self-contained iPhone app that demonstrates a **Clinic Case Manager Age
 - `add note [for <patient label>]: <free text>`
 - `schedule appointment [for <patient label>] on YYYY-MM-DD [HH:MM] [at <location>]`
 
-If a patient name is omitted, the agent logs a general task/note without patient linkage.
+Try:
+- `follow up with DOE J 1234 in 3 days about lab results`
+- `create task call DOE J 1234 tomorrow`
+- `add note for DOE J 1234: discussed benefits application`
+- `schedule appointment for DOE J 1234 on 2025-11-05 14:00 at Clinic A`
+
+If a patient label is omitted, the agent logs a general task/note without patient linkage.
 
 ---
 
@@ -58,5 +72,5 @@ If a patient name is omitted, the agent logs a general task/note without patient
 
 - Replace `RuleBasedAgentService` with a server-backed LLM agent; keep the same `AgentService` protocol.
 - Add authentication, encrypted at-rest storage, and secure sync if you need multi-device access.
-- Expand the data model (insurance, eligibility, referrals, documents). Consider FHIR resources for interoperability.
 - Add audit logs and role-based access control.
+

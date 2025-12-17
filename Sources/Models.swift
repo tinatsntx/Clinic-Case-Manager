@@ -25,6 +25,7 @@ final class Patient: Identifiable {
     @Attribute(.unique) var id: UUID
     var firstName: String
     var lastName: String
+    var last4: String = ""
     var dateOfBirth: Date
     var phone: String?
     var email: String?
@@ -36,7 +37,8 @@ final class Patient: Identifiable {
     init(id: UUID = UUID(),
          firstName: String,
          lastName: String,
-         dateOfBirth: Date,
+         last4: String = "",
+         dateOfBirth: Date = Date(timeIntervalSince1970: 0),
          phone: String? = nil,
          email: String? = nil,
          insurance: String? = nil,
@@ -46,6 +48,7 @@ final class Patient: Identifiable {
         self.id = id
         self.firstName = firstName
         self.lastName = lastName
+        self.last4 = last4
         self.dateOfBirth = dateOfBirth
         self.phone = phone
         self.email = email
@@ -60,7 +63,14 @@ final class Patient: Identifiable {
         set { risk = newValue.rawValue }
     }
 
-    var fullName: String { "\(firstName) \(lastName)" }
+    var displayLabel: String {
+        let last = lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let initial = firstName.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? ""
+        let suffix = last4.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [last, initial, suffix].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    var fullName: String { displayLabel }
 }
 
 @Model

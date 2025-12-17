@@ -1,40 +1,42 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
+import UIKit
 
 struct PatientsView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: [SortDescriptor(\.lastName), SortDescriptor(\.firstName)]) private var patients: [Patient]
+    @Query(sort: [SortDescriptor(\.lastName), SortDescriptor(\.firstName), SortDescriptor(\.last4)]) private var patients: [Patient]
     @State private var search: String = ""
     @State private var showAdd: Bool = false
 
     private var filtered: [Patient] {
         guard !search.isEmpty else { return patients }
-        return patients.filter {
-            $0.fullName.localizedCaseInsensitiveContains(search)
-                || ($0.phone ?? "").localizedCaseInsensitiveContains(search)
-                || ($0.email ?? "").localizedCaseInsensitiveContains(search)
+        return patients.filter { patient in
+            patient.displayLabel.localizedCaseInsensitiveContains(search)
+                || patient.lastName.localizedCaseInsensitiveContains(search)
+                || patient.last4.localizedCaseInsensitiveContains(search)
         }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(filtered) { p in
+                ForEach(filtered) { patient in
                     NavigationLink {
-                        PatientDetailView(patient: p)
+                        PatientDetailView(patient: patient)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text(p.fullName).bold()
+                                Text(patient.displayLabel).bold()
                                 Spacer()
-                                Text(p.riskLevel.rawValue.capitalized)
+                                Text(patient.riskLevel.rawValue.capitalized)
                                     .font(.caption2).padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(riskColor(p.riskLevel).opacity(0.15))
+                                    .background(riskColor(patient.riskLevel).opacity(0.15))
                                     .clipShape(Capsule())
                             }
-                            Text("DOB: \(p.dateOfBirth.formatted(date: .abbreviated, time: .omitted))  •  Age \(p.age)")
-                                .font(.caption).foregroundStyle(.secondary)
-                            if let phone = p.phone { Text(phone).font(.caption2).foregroundStyle(.secondary) }
+                            Text("DoD last4: \(patient.last4)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -76,26 +78,66 @@ struct AddPatientSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
-    @State private var firstName: String = ""
     @State private var lastName: String = ""
-    @State private var dob: Date = Calendar.current.date(byAdding: .year, value: -30, to: .now)!
-    @State private var phone: String = ""
-    @State private var email: String = ""
-    @State private var insurance: String = ""
+    @State private var firstInitial: String = ""
+    @State private var last4: String = ""
     @State private var risk: RiskLevel = .low
+
+    @State private var ticketPhotoItem: PhotosPickerItem?
+    @State private var ticketImage: UIImage?
+    @State private var extracting: Bool = false
+    @State private var extractError: String?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Identity") {
-                    TextField("First name", text: $firstName)
-                    TextField("Last name", text: $lastName)
-                    DatePicker("Date of birth", selection: $dob, displayedComponents: .date)
+                Section("Work ticket scan") {
+                    PhotosPicker(selection: $ticketPhotoItem, matching: .images) {
+                        Label("Select ticket photo", systemImage: "doc.text.viewfinder")
+                    }
+
+                    if let img = ticketImage {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 160)
+                    }
+
+                    if extracting {
+                        ProgressView("Extracting DoD ID last4…")
+                    } else {
+                        Button("Extract DoD ID last4") {
+                            Task { await extractDodLast4() }
+                        }
+                        .disabled(ticketImage == nil)
+                    }
+
+                    if let err = extractError {
+                        Text(err).font(.footnote).foregroundStyle(.orange)
+                    } else {
+                        Text("Ticket image/text is not stored—only the last4 you save.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                Section("Contact") {
-                    TextField("Phone", text: $phone)
-                    TextField("Email", text: $email)
-                    TextField("Insurance", text: $insurance)
+
+                Section("Identity") {
+                    TextField("Last name", text: $lastName)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                    TextField("First initial", text: $firstInitial)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .onChange(of: firstInitial) { _, newValue in
+                            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                            firstInitial = trimmed.first.map { String($0).uppercased() } ?? ""
+                        }
+                    TextField("DoD ID last4", text: $last4)
+                        .keyboardType(.numberPad)
+                        .onChange(of: last4) { _, newValue in
+                            let digitsOnly = newValue.filter(\.isNumber)
+                            last4 = String(digitsOnly.prefix(4))
+                        }
                 }
                 Section("Risk") {
                     Picker("Risk level", selection: $risk) {
@@ -110,19 +152,47 @@ struct AddPatientSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let p = Patient(firstName: firstName,
-                                        lastName: lastName,
-                                        dateOfBirth: dob,
-                                        phone: phone.isEmpty ? nil : phone,
-                                        email: email.isEmpty ? nil : email,
-                                        insurance: insurance.isEmpty ? nil : insurance,
-                                        risk: risk)
-                        modelContext.insert(p)
+                        let patient = Patient(firstName: firstInitial,
+                                              lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                                              last4: last4,
+                                              risk: risk)
+                        modelContext.insert(patient)
                         try? modelContext.save()
                         dismiss()
-                    }.disabled(firstName.isEmpty || lastName.isEmpty)
+                    }
+                    .disabled(firstInitial.isEmpty || lastName.isEmpty || last4.count != 4)
                 }
             }
+            .onChange(of: ticketPhotoItem) { _, _ in
+                Task { await loadTicketImage() }
+            }
+        }
+    }
+
+    private func loadTicketImage() async {
+        guard let ticketPhotoItem else { return }
+        extractError = nil
+        if let data = try? await ticketPhotoItem.loadTransferable(type: Data.self),
+           let img = UIImage(data: data) {
+            ticketImage = img
+        }
+    }
+
+    private func extractDodLast4() async {
+        guard let img = ticketImage else { return }
+        extracting = true
+        defer { extracting = false }
+
+        do {
+            let text = try await OcrParser.recognizeText(in: img)
+            if let found = DodIdParser.extractLast4(from: text) {
+                last4 = found
+                extractError = nil
+            } else {
+                extractError = "Couldn't find a DoD ID number in the scan. You can type the last 4 manually."
+            }
+        } catch {
+            extractError = "OCR failed: \(error.localizedDescription)"
         }
     }
 }

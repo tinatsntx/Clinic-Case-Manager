@@ -1,8 +1,8 @@
-# Clinic Case Manager Agent (iOS · SwiftUI · SwiftData)
+# Clinic Case Manager Agent (iOS • SwiftUI • SwiftData)
 
 A small, self-contained iPhone app that demonstrates a **Clinic Case Manager Agent**. It includes:
 
-- Patient registry (list, search, add, edit minimal fields)
+- Patient registry (de-identified label: `LASTNAME FIRST_INITIAL LAST4`, where `LAST4` is the last 4 digits of the DoD ID from the work ticket)
 - Tasks with due dates and status
 - Notes and simple appointments
 - A lightweight, on-device **Agent** that can convert natural instructions into tasks/notes via simple rules
@@ -36,19 +36,19 @@ A small, self-contained iPhone app that demonstrates a **Clinic Case Manager Age
    - `FileProtection.swift`
 3. Build & run on an iPhone simulator or device. The app seeds sample data on first launch.
 4. Visit the **Agent** tab and try messages like:
-   - `follow up with John Doe in 3 days about lab results`
-   - `create task call Maria Gonzales tomorrow`
-   - `add note for John Doe: discussed benefits application`
-   - `schedule appointment for Maria Gonzales on 2025-11-05 14:00 at Clinic A`
+   - `follow up with DOE J 1234 in 3 days about lab results`
+   - `create task call DOE J 1234 tomorrow`
+   - `add note for DOE J 1234: discussed benefits application`
+   - `schedule appointment for DOE J 1234 on 2025-11-05 14:00 at Clinic A`
 
 ---
 
 ## What the Agent understands (rule-based demo)
 
-- `follow up with <name> in <N> days`
-- `create task <title> [for <name>] [tomorrow|in <N> days|on YYYY-MM-DD [HH:MM]]`
-- `add note [for <name>]: <free text>`
-- `schedule appointment [for <name>] on YYYY-MM-DD [HH:MM] [at <location>]`
+- `follow up with <patient label> in <N> days`
+- `create task <title> [for <patient label>] [tomorrow|in <N> days|on YYYY-MM-DD [HH:MM]]`
+- `add note [for <patient label>]: <free text>`
+- `schedule appointment [for <patient label>] on YYYY-MM-DD [HH:MM] [at <location>]`
 
 If a patient name is omitted, the agent logs a general task/note without patient linkage.
 

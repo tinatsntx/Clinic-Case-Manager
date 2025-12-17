@@ -5,19 +5,26 @@ struct PatientDetailView: View {
     @Environment(\.modelContext) private var modelContext
     let patient: Patient
 
-    // Use queries filtered by patient.id
     @Query private var allTasks: [TaskItem]
     @Query private var allNotes: [CaseNote]
     @Query private var allAppts: [Appointment]
 
     private var tasks: [TaskItem] {
-        allTasks.filter { $0.patientID == patient.id }.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
+        allTasks
+            .filter { $0.patientID == patient.id }
+            .sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
     }
+
     private var notes: [CaseNote] {
-        allNotes.filter { $0.patientID == patient.id }.sorted { $0.createdAt > $1.createdAt }
+        allNotes
+            .filter { $0.patientID == patient.id }
+            .sorted { $0.createdAt > $1.createdAt }
     }
+
     private var appts: [Appointment] {
-        allAppts.filter { $0.patientID == patient.id }.sorted { $0.startsAt < $1.startsAt }
+        allAppts
+            .filter { $0.patientID == patient.id }
+            .sorted { $0.startsAt < $1.startsAt }
     }
 
     @State private var newNote: String = ""
@@ -48,10 +55,13 @@ struct PatientDetailView: View {
                         TextField("New task title", text: $newTaskTitle)
                         DatePicker("Due", selection: $newTaskDate, displayedComponents: [.date, .hourAndMinute])
                         Button {
-                            let t = TaskItem(patientID: patient.id, title: newTaskTitle, dueDate: newTaskDate)
-                            modelContext.insert(t); try? modelContext.save()
+                            let task = TaskItem(patientID: patient.id, title: newTaskTitle, dueDate: newTaskDate)
+                            modelContext.insert(task)
+                            try? modelContext.save()
                             newTaskTitle = ""
-                        } label: { Label("Add Task", systemImage: "plus.circle.fill") }
+                        } label: {
+                            Label("Add Task", systemImage: "plus.circle.fill")
+                        }
                         .disabled(newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
@@ -60,17 +70,20 @@ struct PatientDetailView: View {
                     ForEach(notes) { note in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(note.text)
-                            Text(note.createdAt, style: .date).font(.caption2).foregroundStyle(.secondary)
+                            Text(note.createdAt, style: .date)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
                         Divider()
                     }
                     VStack {
-                        TextField("Add a note…", text: $newNote, axis: .vertical)
+                        TextField("Add a note", text: $newNote, axis: .vertical)
                         HStack {
                             Spacer()
                             Button("Save Note") {
-                                let n = CaseNote(patientID: patient.id, text: newNote)
-                                modelContext.insert(n); try? modelContext.save()
+                                let note = CaseNote(patientID: patient.id, text: newNote)
+                                modelContext.insert(note)
+                                try? modelContext.save()
                                 newNote = ""
                             }
                             .disabled(newNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -84,14 +97,22 @@ struct PatientDetailView: View {
                         Divider()
                     }
                     Button {
-                        let a = Appointment(patientID: patient.id, startsAt: Calendar.current.date(byAdding: .day, value: 7, to: .now)!, location: "Clinic", purpose: "Follow-up")
-                        modelContext.insert(a); try? modelContext.save()
-                    } label: { Label("Add appointment next week", systemImage: "calendar.badge.plus") }
+                        let appt = Appointment(
+                            patientID: patient.id,
+                            startsAt: Calendar.current.date(byAdding: .day, value: 7, to: .now)!,
+                            location: "Clinic",
+                            purpose: "Follow-up"
+                        )
+                        modelContext.insert(appt)
+                        try? modelContext.save()
+                    } label: {
+                        Label("Add appointment next week", systemImage: "calendar.badge.plus")
+                    }
                 }
             }
             .padding()
         }
-        .navigationTitle(patient.fullName)
+        .navigationTitle(patient.displayLabel)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink("Edit") {
@@ -104,17 +125,19 @@ struct PatientDetailView: View {
     var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                VStack(alignment: .leading) {
-                    Text(patient.fullName).font(.title).bold()
-                    Text("DOB: \(patient.dateOfBirth.formatted(date: .abbreviated, time: .omitted)) • Age \(patient.age)")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    if let phone = patient.phone { Text(phone).font(.subheadline) }
-                    if let email = patient.email { Text(email).font(.subheadline) }
-                    if let ins = patient.insurance { Text("Insurance: \(ins)").font(.subheadline) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(patient.displayLabel)
+                        .font(.title)
+                        .bold()
+                    Text("DoD last4: \(patient.last4)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text(patient.riskLevel.rawValue.capitalized)
-                    .font(.caption).padding(.horizontal, 8).padding(.vertical, 4)
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
                     .background(Color.orange.opacity(0.15))
                     .clipShape(Capsule())
             }
@@ -151,19 +174,26 @@ struct EditPatientView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Bindable var patient: Patient
-    @State private var risk: RiskLevel = .low
 
     var body: some View {
         Form {
             Section("Identity") {
-                TextField("First name", text: $patient.firstName)
                 TextField("Last name", text: $patient.lastName)
-                DatePicker("Date of birth", selection: $patient.dateOfBirth, displayedComponents: .date)
-            }
-            Section("Contact") {
-                TextField("Phone", text: Binding($patient.phone, replacingNilWith: ""))
-                TextField("Email", text: Binding($patient.email, replacingNilWith: ""))
-                TextField("Insurance", text: Binding($patient.insurance, replacingNilWith: ""))
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                TextField("First initial", text: $patient.firstName)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .onChange(of: patient.firstName) { _, newValue in
+                        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                        patient.firstName = trimmed.first.map { String($0).uppercased() } ?? ""
+                    }
+                TextField("DoD ID last4", text: $patient.last4)
+                    .keyboardType(.numberPad)
+                    .onChange(of: patient.last4) { _, newValue in
+                        let digitsOnly = newValue.filter(\.isNumber)
+                        patient.last4 = String(digitsOnly.prefix(4))
+                    }
             }
             Section("Risk") {
                 Picker("Risk level", selection: Binding(
@@ -180,17 +210,28 @@ struct EditPatientView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { try? modelContext.save(); dismiss() }
+                Button("Save") {
+                    sanitize(patient: patient)
+                    try? modelContext.save()
+                    dismiss()
+                }
+                .disabled(patient.firstName.isEmpty || patient.lastName.isEmpty || patient.last4.count != 4)
             }
         }
+        .onAppear {
+            sanitize(patient: patient)
+        }
     }
-}
 
-extension Binding where Value == String? {
-    init(_ base: Binding<String?>, replacingNilWith defaultValue: String) {
-        self.init(
-            get: { base.wrappedValue ?? defaultValue },
-            set: { base.wrappedValue = $0.isEmpty ? nil : $0 }
-        )
+    private func sanitize(patient: Patient) {
+        patient.lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let trimmedInitial = patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        patient.firstName = trimmedInitial.first.map { String($0).uppercased() } ?? ""
+        patient.last4 = String(patient.last4.filter(\.isNumber).prefix(4))
+
+        patient.phone = nil
+        patient.email = nil
+        patient.insurance = nil
+        patient.dateOfBirth = Date(timeIntervalSince1970: 0)
     }
 }

@@ -26,6 +26,7 @@ struct RootView: View {
         }
         .onAppear {
             Seed.ensureSampleDataIfNeeded(in: modelContext)
+            Seed.scrubPatientsIfNeeded(in: modelContext)
             FileProtection.apply()
         }
         .overlay(alignment: .top) {

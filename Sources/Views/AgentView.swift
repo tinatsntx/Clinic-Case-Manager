@@ -5,7 +5,7 @@ struct AgentView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var input: String = ""
     @State private var messages: [ChatMessage] = [
-        .assistant("Hi! I'm your Clinic Case Manager Agent. Try: 'follow up with John Doe in 3 days about lab results'")
+        .assistant("Hi! I'm your Clinic Case Manager Agent. Try: 'follow up with DOE J 1234 in 3 days about lab results'")
     ]
 
     @ObservedObject var agent: RuleBasedAgentService
@@ -31,7 +31,7 @@ struct AgentView: View {
                 Divider()
 
                 HStack(alignment: .bottom) {
-                    TextField("Type an instruction…", text: $input, axis: .vertical)
+                    TextField("Type an instruction", text: $input, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(1...5)
                     Button {
@@ -82,3 +82,4 @@ struct ChatMessage: Identifiable, Hashable {
     static func user(_ t: String) -> ChatMessage { .init(role: .user, text: t) }
     static func assistant(_ t: String) -> ChatMessage { .init(role: .assistant, text: t) }
 }
+

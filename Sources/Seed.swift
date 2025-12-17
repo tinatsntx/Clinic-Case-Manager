@@ -17,9 +17,9 @@ enum Seed {
             if !existing.isEmpty { return }
 
             // Patients
-            let p1 = Patient(firstName: "John", lastName: "Doe", dateOfBirth: Calendar.current.date(byAdding: .year, value: -44, to: .now)!, phone: "555-1200", email: "john.doe@example.com", insurance: "Acme Health", risk: .medium)
-            let p2 = Patient(firstName: "Maria", lastName: "Gonzales", dateOfBirth: Calendar.current.date(byAdding: .year, value: -37, to: .now)!, phone: "555-2200", email: "maria.g@example.com", insurance: "Allied Care", risk: .high)
-            let p3 = Patient(firstName: "Wei", lastName: "Zhang", dateOfBirth: Calendar.current.date(byAdding: .year, value: -29, to: .now)!, phone: "555-3300", email: "wei.zhang@example.com", insurance: "Sunrise Health", risk: .low)
+            let p1 = Patient(firstName: "J", lastName: "Doe", last4: "1234", risk: .medium)
+            let p2 = Patient(firstName: "M", lastName: "Gonzales", last4: "5678", risk: .high)
+            let p3 = Patient(firstName: "W", lastName: "Zhang", last4: "9012", risk: .low)
 
             context.insert(p1); context.insert(p2); context.insert(p3)
 
@@ -46,6 +46,30 @@ enum Seed {
             try context.save()
         } catch {
             print("Seeding failed: \(error)")
+        }
+    }
+
+    static func scrubPatientsIfNeeded(in context: ModelContext) {
+        let key = "Seed.didScrubPatientsPII.v1"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        do {
+            let patients = try context.fetch(FetchDescriptor<Patient>())
+            for patient in patients {
+                patient.lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let initial = patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? ""
+                patient.firstName = initial
+                patient.last4 = String(patient.last4.filter(\.isNumber).prefix(4))
+
+                patient.phone = nil
+                patient.email = nil
+                patient.insurance = nil
+                patient.dateOfBirth = Date(timeIntervalSince1970: 0)
+                patient.updatedAt = .now
+            }
+            try context.save()
+            UserDefaults.standard.set(true, forKey: key)
+        } catch {
+            print("Patient scrub failed: \(error)")
         }
     }
 }

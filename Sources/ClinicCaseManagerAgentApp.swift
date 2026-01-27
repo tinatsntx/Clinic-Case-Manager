@@ -10,7 +10,8 @@ struct ClinicCaseManagerAgentApp: App {
                                       CaseRecord.self,
                                       TaskItem.self,
                                       CaseNote.self,
-                                      Appointment.self)
+                                      Appointment.self,
+                                      CDLCaseLog.self)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }

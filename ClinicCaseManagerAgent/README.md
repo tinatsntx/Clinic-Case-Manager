@@ -10,6 +10,7 @@ A small, self-contained iPhone app that demonstrates a **Clinic Case Manager Age
 - Sample data seeding for instant exploration
 - Optional biometric **App Lock**
 - Basic file protection configuration applied to app's Documents directory
+- Optional **CDL case tracking**, including OCR import and Google Sheets posting
 
 > **Platform:** iOS 17+ (SwiftUI, SwiftData).  
 > **Xcode:** 15+ recommended.
@@ -28,12 +29,19 @@ This repo doesn't include an `.xcodeproj`. Create one and add the source files:
    - `RootView.swift`
    - `Models.swift`
    - `Seed.swift`
+   - `Models_CDL.swift`
    - `DashboardView.swift`
+   - `CDLCasesView.swift`
+   - `CDLCaseDetailView.swift`
+   - `DailySummaryView.swift`
    - `PatientsView.swift`
    - `PatientDetailView.swift`
+   - `SettingsView.swift`
    - `TasksView.swift`
    - `AgentView.swift`
    - `AgentService.swift`
+   - `CDLParsers.swift`
+   - `SheetsService.swift`
    - `RuleBasedAgentService.swift`
    - `DodIdParser.swift`
    - `OcrParser.swift`
@@ -48,6 +56,20 @@ This repo doesn't include an `.xcodeproj`. Create one and add the source files:
 - Go to **Patients** → **+** (New Patient).
 - Under **Work ticket scan**, select a ticket photo, then tap **Extract DoD ID last4**.
 - The app does not store the ticket image or OCR text—only the last4 you save.
+
+---
+
+## CDL cases & daily summary
+
+The app includes a lightweight CDL case tracker that supports:
+
+- Logging incoming/outgoing CDL cases (direction, status, provider, patient label)
+- Capturing product, tooth/arch, return date, and notes
+- Flagging cases that are **at‑CDL** longer than 7 days
+- Importing paperwork via photo/OCR (optional)
+
+Open the **CDL** tab to add and review cases. Use **Settings → Google Sheets Webhook**
+to configure an Apps Script endpoint for posting a case summary when a record is saved.
 
 ---
 
@@ -73,4 +95,3 @@ If a patient label is omitted, the agent logs a general task/note without patien
 - Replace `RuleBasedAgentService` with a server-backed LLM agent; keep the same `AgentService` protocol.
 - Add authentication, encrypted at-rest storage, and secure sync if you need multi-device access.
 - Add audit logs and role-based access control.
-

@@ -73,6 +73,13 @@ struct CDLCasesView: View {
             }
             .navigationTitle("CDL Cases")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    NavigationLink {
+                        DailySummaryView()
+                    } label: {
+                        Image(systemName: "calendar")
+                    }
+                }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
                     Button { showAddSheet = true } label: { Image(systemName: "plus") }

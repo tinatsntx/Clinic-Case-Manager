@@ -69,17 +69,38 @@ struct DailySummaryView: View {
         }
     }
 
+    private var productionByDoctor: [(String, Int)] {
+        let grouped = Dictionary(grouping: dayRows, by: { $0.provider })
+        return grouped.map { ($0.key, $0.value.count) }
+            .sorted { $0.1 > $1.1 }
+    }
+
+    private var remakePercentage: String {
+        guard !dayRows.isEmpty else { return "0.0%" }
+        let pct = Double(newReworks) / Double(dayRows.count) * 100.0
+        return String(format: "%.1f%%", pct)
+    }
+
     private func providerEmail() -> String {
         let d = CDLCaseLog.isoDayFormatter.string(from: selectedDay)
         let speed = avgTurnaroundByCaseType.map { "\($0.0): " + String(format: "%.1f d", $0.1) }.joined(separator: ", ")
+        let docProd = productionByDoctor.map { "\($0.0): \($0.1)" }.joined(separator: ", ")
+        
         return """
-Subject: CDL Case Summary — \(d)
+Subject: Lab Report — \(d)
 
-Volume: \(incoming) incoming, \(outgoing) outgoing, \(completed) completed.
-Speed: Avg turnaround (by case type) — \(speed.isEmpty ? "—" : speed).
-Watch‑outs: \(overdueCount) at‑CDL >7 days; \(newReworks) new reworks (will update ETAs tomorrow).
+**KPIs**
+• Volume: \(incoming) In / \(outgoing) Out / \(completed) Done
+• Remake Rate: \(remakePercentage) (\(newReworks) cases)
 
-Reply if you need any case prioritized for clinic flow.
+**Doctor Production**
+\(docProd.isEmpty ? "No activity" : docProd)
+
+**Turnaround**
+\(speed.isEmpty ? "—" : speed)
+
+**Alerts**
+• \(overdueCount) overdue (>7d)
 """
     }
 }

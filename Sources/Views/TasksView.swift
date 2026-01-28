@@ -3,7 +3,7 @@ import SwiftData
 
 struct TasksView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: [SortDescriptor(\.createdAt, order: .reverse)]) private var tasks: [TaskItem]
+    @Query(sort: [SortDescriptor(\TaskItem.createdAt, order: .reverse)]) private var tasks: [TaskItem]
     @State private var showOnlyOpen: Bool = true
     @State private var search: String = ""
 

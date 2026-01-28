@@ -52,7 +52,7 @@ struct CDLCaseDetailView: View {
     }
 }
 
-extension Binding where Value == String? {
+extension Binding where Value == String {
     init(_ base: Binding<String?>, default def: String) {
         self.init(get: { base.wrappedValue ?? def },
                   set: { base.wrappedValue = $0.isEmpty ? nil : $0 })

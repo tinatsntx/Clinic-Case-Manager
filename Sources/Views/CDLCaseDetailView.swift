@@ -30,10 +30,10 @@ struct CDLCaseDetailView: View {
                 TextField("Status", text: $row.status)
             }
             Section("Dates") {
-                DatePicker("Sent to CDL", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
-                DatePicker("Received from CDL", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
-                DatePicker("Completed at", selection: Binding($row.completedAt, default: Date()), displayedComponents: .date)
-                DatePicker("Requested return", selection: Binding($row.requestedReturnDate, default: Date()), displayedComponents: .date)
+                DatePicker("Sent to CDL", selection: Binding(get: { row.sentToCdlAt ?? Date() }, set: { row.sentToCdlAt = $0 }), displayedComponents: .date)
+                DatePicker("Received from CDL", selection: Binding(get: { row.receivedFromCdlAt ?? Date() }, set: { row.receivedFromCdlAt = $0 }), displayedComponents: .date)
+                DatePicker("Completed at", selection: Binding(get: { row.completedAt ?? Date() }, set: { row.completedAt = $0 }), displayedComponents: .date)
+                DatePicker("Requested return", selection: Binding(get: { row.requestedReturnDate ?? Date() }, set: { row.requestedReturnDate = $0 }), displayedComponents: .date)
                 if let t = row.turnaroundDays {
                     Text(String(format: "Turnaround: %.1f d", t)).font(.caption).foregroundStyle(.secondary)
                 }
@@ -87,14 +87,14 @@ struct CDLCaseDetailView: View {
     }
 }
 
-extension Binding where Value == String? {
+extension Binding where Value == String {
     init(_ base: Binding<String?>, default def: String) {
         self.init(get: { base.wrappedValue ?? def },
                   set: { base.wrappedValue = $0.isEmpty ? nil : $0 })
     }
 }
 
-extension Binding where Value == Date? {
+extension Binding where Value == Date {
     init(_ base: Binding<Date?>, default def: Date) {
         self.init(get: { base.wrappedValue ?? def },
                   set: { base.wrappedValue = $0 })

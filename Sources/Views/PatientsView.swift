@@ -5,7 +5,7 @@ import UIKit
 
 struct PatientsView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: [SortDescriptor(\.lastName), SortDescriptor(\.firstName), SortDescriptor(\.last4)]) private var patients: [Patient]
+    @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @State private var search: String = ""
     @State private var showAdd: Bool = false
 

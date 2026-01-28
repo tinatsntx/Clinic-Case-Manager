@@ -51,6 +51,53 @@ This repo doesn't include an `.xcodeproj`. Create one and add the source files:
 
 ---
 
+## CDL workflow (cases + daily summary)
+
+### Access CDL cases
+- Open the **CDL** tab in the tab bar to view **CDL Cases**.
+- Use **Open only** and **at‑CDL older than 7 days** to filter, and use **Search cases…** to find by patient, provider, case type, product, notes, or doc case ID.
+- Tap **＋** to add a case manually, or the **doc.text.viewfinder** button to import paperwork (OCR) and save as “Received from CDL.”
+
+### Access Daily Summary
+- Open the **Summary** tab to view the **Daily Summary** dashboard.
+- Pick a date to see totals, turnaround averages, watch‑outs (overdue at‑CDL, reworks), and a pre‑filled provider email draft you can copy.
+
+### CDL case data captured
+CDL cases store the core fields below (plus timestamps and optional metadata). At minimum you’ll see:
+- **Status** (ex: `at‑CDL`, `Received from CDL`, `completed`)
+- **Provider** (doctor)
+- **Patient label / ID** (pan label format)
+- **Case type** (e.g., C/C)
+- **Product** (optional)
+- **Priority** (routine/rush)
+- **Direction** (incoming/outgoing)
+- **Requested return date**
+- **Sent to CDL** date (and optional **received from CDL** / **completed** dates)
+- Optional details: delivery mode, digital case flag, doc case ID, tooth, shade, notes, attachments, and review flag
+
+---
+
+## Sheets webhook (SettingsView)
+
+To enable Google Sheets posting:
+1. Open the **Settings** tab.
+2. Under **Google Sheets Webhook**, paste your **Apps Script Web App URL**.
+3. Toggle **Auto‑post to Sheets on save** if you want automatic posting.
+4. Tap **Save** to persist the webhook URL and toggle.
+
+### Payload posted to Sheets
+When auto‑post is enabled, every saved CDL case posts JSON with:
+- `direction` (incoming/outgoing)
+- `doctor` (provider)
+- `case_type`
+- `priority`
+- `due_date` (requested return date, ISO `yyyy-MM-dd`)
+- `delivery_mode` (explicit delivery mode or inferred digital/walk‑over)
+- `notes`
+- `attachments` (array)
+
+---
+
 ## What the Agent understands (rule-based demo)
 
 - `follow up with <patient label> in <N> days`
@@ -73,4 +120,3 @@ If a patient label is omitted, the agent logs a general task/note without patien
 - Replace `RuleBasedAgentService` with a server-backed LLM agent; keep the same `AgentService` protocol.
 - Add authentication, encrypted at-rest storage, and secure sync if you need multi-device access.
 - Add audit logs and role-based access control.
-

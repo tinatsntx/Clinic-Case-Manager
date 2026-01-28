@@ -21,8 +21,17 @@ struct RootView: View {
             TasksView()
                 .tabItem { Label("Tasks", systemImage: "checklist") }
 
+            CDLCasesView()
+                .tabItem { Label("CDL Cases", systemImage: "briefcase") }
+
+            DailySummaryView()
+                .tabItem { Label("Summary", systemImage: "calendar") }
+
             AgentView(agent: agent)
                 .tabItem { Label("Agent", systemImage: "sparkles") }
+
+            SettingsView()
+                .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .onAppear {
             Seed.ensureSampleDataIfNeeded(in: modelContext)

@@ -40,6 +40,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/Payload
           cp -R build/ClinicCaseManagerAgent.xcarchive/Products/Applications/ClinicCaseManagerAgent.app build/Payload/
+          # Fix permissions (crucial for some signing services)
+          chmod -R 755 build/Payload
+          # Zip it up
           (cd build && zip -r ClinicCaseManagerAgent-unsigned.ipa Payload)
 
       - name: Upload artifact

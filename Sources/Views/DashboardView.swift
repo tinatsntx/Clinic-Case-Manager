@@ -3,7 +3,7 @@ import SwiftData
 
 struct DashboardView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: [SortDescriptor(\.createdAt, order: .reverse)]) private var patients: [Patient]
+    @Query(sort: [SortDescriptor(\Patient.createdAt, order: .reverse)]) private var patients: [Patient]
     @Query private var tasksAll: [TaskItem]
     @Query private var apptsAll: [Appointment]
 

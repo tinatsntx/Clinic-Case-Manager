@@ -5,7 +5,7 @@ import UIKit
 
 struct CDLCasesView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: [SortDescriptor(\.date, order: .reverse)]) private var rows: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
 
     @State private var search: String = ""
     @State private var showOnlyOpen: Bool = false

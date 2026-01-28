@@ -3,7 +3,7 @@ import SwiftData
 import UniformTypeIdentifiers
 
 struct DailySummaryView: View {
-    @Query(sort: [SortDescriptor(\.date)]) private var rows: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
 
     private var day: Date {
@@ -72,7 +72,8 @@ struct DailySummaryView: View {
     private func providerEmail() -> String {
         let d = CDLCaseLog.isoDayFormatter.string(from: selectedDay)
         let speed = avgTurnaroundByCaseType.map { "\($0.0): " + String(format: "%.1f d", $0.1) }.joined(separator: ", ")
-        return """Subject: CDL Case Summary — \(d)
+        return """
+Subject: CDL Case Summary — \(d)
 
 Volume: \(incoming) incoming, \(outgoing) outgoing, \(completed) completed.
 Speed: Avg turnaround (by case type) — \(speed.isEmpty ? "—" : speed).

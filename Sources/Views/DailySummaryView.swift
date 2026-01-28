@@ -3,7 +3,7 @@ import SwiftData
 import UniformTypeIdentifiers
 
 struct DailySummaryView: View {
-    @Query(sort: [SortDescriptor(\.date)]) private var rows: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
 
     private var day: Date {

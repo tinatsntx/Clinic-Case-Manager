@@ -23,7 +23,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
 
-      - name: Build archive (no signing)
+      - name: Build archive (Ad-Hoc signed)
         run: |
           set -euo pipefail
           xcodebuild \
@@ -32,17 +32,21 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/ClinicCaseManagerAgent.xcarchive \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=YES \
             archive
 
-      - name: Package unsigned IPA
+      - name: Package IPA
         run: |
           set -euo pipefail
           mkdir -p build/Payload
           cp -R build/ClinicCaseManagerAgent.xcarchive/Products/Applications/ClinicCaseManagerAgent.app build/Payload/
-          # Fix permissions (crucial for some signing services)
-          chmod -R 755 build/Payload
-          # Zip it up
+          
+          # Force Ad-Hoc sign everything (deep) to ensure valid structure for re-signing
+          codesign -s - --force --deep --preserve-metadata=identifier,entitlements build/Payload/ClinicCaseManagerAgent.app
+          
+          # Zip
           (cd build && zip -r ClinicCaseManagerAgent-unsigned.ipa Payload)
 
       - name: Upload artifact

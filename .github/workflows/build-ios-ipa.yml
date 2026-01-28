@@ -21,7 +21,26 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "project.yml" ]]; then
+            ruby -ryaml -e '
+              spec = YAML.load_file("project.yml") || {}
+              targets = spec["targets"] || {}
+              app_targets = targets.select { |_, cfg| cfg.is_a?(Hash) && cfg["type"] == "application" }
+              chosen = app_targets.empty? ? targets : app_targets
+              schemes = {}
+              chosen.keys.each do |name|
+                schemes[name] = { "build" => { "targets" => { name => "all" } } }
+              end
+              wrapper = { "include" => ["project.yml"], "schemes" => schemes }
+              File.write("ci-project.yml", wrapper.to_yaml)
+            '
+            xcodegen generate --spec ci-project.yml
+          else
+            xcodegen generate
+          fi
 
       - name: Build unsigned archive
         shell: bash
@@ -70,24 +89,25 @@ jobs:
           SCHEME="${IOS_SCHEME:-}"
           if [[ -z "$SCHEME" ]]; then
             if [[ -n "$WORKSPACE" ]]; then
-              SCHEMES=$(xcodebuild -list -workspace "$WORKSPACE" | awk '
-                /^Schemes:/ {flag=1; next}
-                flag && NF==0 {flag=0}
-                flag {print}
-              ' | sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//")
+              xcodebuild -list -json -workspace "$WORKSPACE" > /tmp/xcodebuild_list.json
             else
-              SCHEMES=$(xcodebuild -list -project "$PROJECT" | awk '
-                /^Schemes:/ {flag=1; next}
-                flag && NF==0 {flag=0}
-                flag {print}
-              ' | sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//")
+              xcodebuild -list -json -project "$PROJECT" > /tmp/xcodebuild_list.json
             fi
-            while IFS= read -r line; do
-              if [[ -n "$line" && ! "$line" =~ (Tests|UITests)$ ]]; then
-                SCHEME="$line"
-                break
-              fi
-            done <<< "$SCHEMES"
+            SCHEME=$(python3 - <<'PY'
+import json, re
+with open("/tmp/xcodebuild_list.json", "r", encoding="utf-8") as f:
+    data = json.load(f)
+schemes = []
+if "workspace" in data and isinstance(data["workspace"], dict):
+    schemes = data["workspace"].get("schemes", []) or schemes
+if "project" in data and isinstance(data["project"], dict):
+    schemes = data["project"].get("schemes", []) or schemes
+for s in schemes:
+    if not re.search(r"(Tests|UITests)$", s):
+        print(s)
+        break
+PY
+            )
           fi
 
           if [[ -z "$SCHEME" ]]; then

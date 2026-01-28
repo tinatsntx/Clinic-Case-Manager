@@ -145,23 +145,32 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
 
-          APP_PATH=$(ls -1 build/unsigned.xcarchive/Products/Applications/*.app | head -n 1 || true)
+          echo "Archive Applications contents:"
+          ls -la build/unsigned.xcarchive/Products/Applications || true
+
+          APP_PATH=$(find build/unsigned.xcarchive/Products/Applications -maxdepth 1 -type d -name "*.app" -print -quit || true)
+          if [[ -z "$APP_PATH" ]]; then
+            APP_PATH=$(find build/unsigned.xcarchive/Products/Applications -maxdepth 1 -type d ! -path build/unsigned.xcarchive/Products/Applications -print -quit || true)
+          fi
           if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
             echo "ERROR: No .app found in build/unsigned.xcarchive/Products/Applications"
             exit 1
           fi
 
-          echo "Packaged app path: $APP_PATH"
+          echo "Packaged app source path: $APP_PATH"
 
           rm -rf build/Payload
           mkdir -p build/Payload
-          cp -R "$APP_PATH" build/Payload/
+          APP_BUNDLE_NAME=$(basename "$APP_PATH")
+          if [[ "$APP_BUNDLE_NAME" != *.app ]]; then
+            APP_BUNDLE_NAME="${APP_BUNDLE_NAME}.app"
+          fi
+          cp -R "$APP_PATH" "build/Payload/$APP_BUNDLE_NAME"
 
           # Defensive cleanup to keep IPA unsigned
           find build/Payload -name "_CodeSignature" -type d -prune -exec rm -rf {} + || true
           find build/Payload -name "embedded.mobileprovision" -type f -delete || true
 
-          APP_BUNDLE_NAME=$(basename "$APP_PATH")
           APP_BUNDLE_PATH="build/Payload/$APP_BUNDLE_NAME"
           EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_BUNDLE_PATH/Info.plist" 2>/dev/null || true)
           if [[ -n "$EXECUTABLE" && -f "$APP_BUNDLE_PATH/$EXECUTABLE" ]]; then

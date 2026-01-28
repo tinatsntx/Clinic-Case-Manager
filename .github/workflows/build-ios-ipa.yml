@@ -93,21 +93,7 @@ jobs:
             else
               xcodebuild -list -json -project "$PROJECT" > /tmp/xcodebuild_list.json
             fi
-            SCHEME=$(python3 - <<'PY'
-import json, re
-with open("/tmp/xcodebuild_list.json", "r", encoding="utf-8") as f:
-    data = json.load(f)
-schemes = []
-if "workspace" in data and isinstance(data["workspace"], dict):
-    schemes = data["workspace"].get("schemes", []) or schemes
-if "project" in data and isinstance(data["project"], dict):
-    schemes = data["project"].get("schemes", []) or schemes
-for s in schemes:
-    if not re.search(r"(Tests|UITests)$", s):
-        print(s)
-        break
-PY
-            )
+            SCHEME=$(python3 -c 'import json,re; data=json.load(open("/tmp/xcodebuild_list.json")); schemes=[]; ws=data.get("workspace"); pr=data.get("project"); schemes=(ws.get("schemes") if isinstance(ws, dict) else schemes) or schemes; schemes=(pr.get("schemes") if isinstance(pr, dict) else schemes) or schemes; print(next((s for s in schemes if not re.search(r"(Tests|UITests)$", s)), ""))')
           fi
 
           if [[ -z "$SCHEME" ]]; then

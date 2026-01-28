@@ -1,10 +1,13 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
 
 struct CDLCaseDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Bindable var row: CDLCaseLog
-
+    
+    @State private var selectedItem: PhotosPickerItem?
+    
     var body: some View {
         Form {
             Section("Identity") {
@@ -35,6 +38,24 @@ struct CDLCaseDetailView: View {
                     Text(String(format: "Turnaround: %.1f d", t)).font(.caption).foregroundStyle(.secondary)
                 }
             }
+            Section("Photos") {
+                if let attachments = row.attachments, !attachments.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 80))]) {
+                        ForEach(attachments, id: \.self) { filename in
+                            if let img = ImageStorageService.shared.load(filename: filename) {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 80, height: 80)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                    }
+                }
+                PhotosPicker(selection: $selectedItem, matching: .images) {
+                    Label("Take/Select Photo", systemImage: "camera")
+                }
+            }
             Section("Notes") {
                 TextEditor(text: Binding($row.notes, default: ""))
                     .frame(minHeight: 120)
@@ -47,6 +68,20 @@ struct CDLCaseDetailView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { try? modelContext.save(); SheetsService.shared.autoPostIfEnabled(row: row) }
+            }
+        }
+        .onChange(of: selectedItem) { newItem in
+            Task {
+                if let data = try? await newItem?.loadTransferable(type: Data.self),
+                   let image = UIImage(data: data) {
+                    if let filename = ImageStorageService.shared.save(image: image, for: row.id) {
+                        if row.attachments == nil {
+                            row.attachments = []
+                        }
+                        row.attachments?.append(filename)
+                        try? modelContext.save()
+                    }
+                }
             }
         }
     }

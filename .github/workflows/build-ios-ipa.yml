@@ -290,7 +290,7 @@ jobs:
             echo
 
             echo "=== Detect app bundles under Payload/ ==="
-            APP_BUNDLES_LIST="$(zip_list | awk -F/ '/^Payload\/[^/]+\.app\// {print $2}' | sort -u)"
+            APP_BUNDLES_LIST="$(zip_list | grep -E '^Payload/[^/]+\.app/' | cut -d/ -f2 | sort -u)"
             APP_COUNT="$(echo "$APP_BUNDLES_LIST" | awk 'NF{c++} END{print c+0}')"
             if [[ "$APP_COUNT" -eq 0 ]]; then
               echo "Found 0 app bundle(s): <none>"

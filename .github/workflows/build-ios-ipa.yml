@@ -176,42 +176,7 @@ jobs:
               xcodebuild -list -json -project "$PROJECT" > "$LIST_JSON"
             fi
 
-            SCHEME="$(python3 - "$LIST_JSON" <<'PY'
-import json, os, re, sys
-
-path = sys.argv[1]
-preferred = os.environ.get("CI_SCHEME", "") or ""
-
-with open(path, "r", encoding="utf-8") as f:
-    data = json.load(f)
-
-schemes = []
-for key in ("workspace", "project"):
-    obj = data.get(key)
-    if isinstance(obj, dict) and obj.get("schemes"):
-        schemes = obj.get("schemes") or schemes
-
-def ok(name: str) -> bool:
-    # Skip test schemes
-    if re.search(r"(Tests|UITests)$", name):
-        return False
-    # Skip CocoaPods-generated schemes
-    if name.startswith("Pods-"):
-        return False
-    return True
-
-if preferred and preferred in schemes and ok(preferred):
-    print(preferred)
-    raise SystemExit(0)
-
-for s in schemes:
-    if ok(s):
-        print(s)
-        raise SystemExit(0)
-
-print("")
-PY
-)"
+            SCHEME="$(python3 -c 'import json,os,re,sys,functools; path=sys.argv[1]; preferred=os.environ.get("CI_SCHEME","") or ""; data=json.load(open(path)); objs=[data.get("workspace"), data.get("project")]; schemes=functools.reduce(lambda acc,obj: (obj.get("schemes") or acc) if isinstance(obj, dict) and obj.get("schemes") else acc, objs, []); ok=lambda n: (not re.search(r"(Tests|UITests)$", n)) and (not n.startswith("Pods-")); print(preferred if (preferred and preferred in schemes and ok(preferred)) else next((s for s in schemes if ok(s)), ""))' "$LIST_JSON")"
           fi
 
           if [[ -z "$SCHEME" ]]; then

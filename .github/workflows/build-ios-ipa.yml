@@ -13,52 +13,110 @@ on:
 jobs:
   build:
     runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
-        shell: bash
         run: |
           set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          echo "XcodeGen version:"
+          xcodegen --version
+
+      - name: Generate Xcode project + CI scheme
+        id: xcodegen
+        run: |
+          set -euo pipefail
+
           if [[ ! -f "project.yml" ]]; then
-            echo "ERROR: project.yml not found; XcodeGen requires project.yml"
+            echo "ERROR: project.yml not found at repo root"
             exit 1
           fi
 
-          # Generate a CI-specific spec that defines a shared scheme
-          ruby -ryaml -e '
+          # A deterministic scheme name we generate for CI
+          CI_SCHEME_NAME="CI-Unsigned"
+
+          # Create ci-project.yml that includes project.yml and defines a shared scheme
+          # for the first iOS application target we can find.
+          APP_TARGET="$(CI_SCHEME_NAME="$CI_SCHEME_NAME" ruby -ryaml -e '
             spec = YAML.load_file("project.yml") || {}
             targets = spec["targets"] || {}
-            chosen_name = nil
-            targets.each do |name, cfg|
-              next unless cfg.is_a?(Hash)
-              next unless cfg["type"] == "application"
-              next unless cfg["platform"].to_s.downcase == "ios"
-              chosen_name = name
-              break
-            end
-            chosen_name ||= targets.keys.first
-            if chosen_name.nil?
-              raise "No targets found in project.yml"
-            end
-            schemes = {
-              chosen_name => {
-                "build" => { "targets" => { chosen_name => "all" } }
+            raise "No targets found in project.yml" if targets.nil? || targets.empty?
+
+            ios_app = targets.find { |name, cfg|
+              cfg.is_a?(Hash) &&
+                cfg["type"].to_s == "application" &&
+                (cfg["platform"].nil? || cfg["platform"].to_s.downcase == "ios")
+            }
+            any_app = targets.find { |name, cfg|
+              cfg.is_a?(Hash) && cfg["type"].to_s == "application"
+            }
+
+            chosen = (ios_app || any_app || targets.first)
+            app_target = chosen[0]
+            ci_scheme = ENV.fetch("CI_SCHEME_NAME", "CI-Unsigned")
+
+            wrapper = {
+              "include" => ["project.yml"],
+              "schemes" => {
+                ci_scheme => {
+                  "shared" => true,
+                  "build" => { "targets" => { app_target => "all" } },
+                  "archive" => { "config" => "Release" }
+                }
               }
             }
-            wrapper = { "include" => ["project.yml"], "schemes" => schemes }
+
             File.write("ci-project.yml", wrapper.to_yaml)
-            puts "CI scheme generated for target: #{chosen_name}"
-          '
+            STDERR.puts "Wrote ci-project.yml with scheme #{ci_scheme} for target #{app_target}"
+            puts app_target
+          ')"
+
+          echo "CI scheme name: ${CI_SCHEME_NAME}"
+          echo "Chosen iOS app target: ${APP_TARGET}"
 
           xcodegen generate --spec ci-project.yml
 
-      - name: Build unsigned archive
-        shell: bash
+          echo "ci_scheme=${CI_SCHEME_NAME}" >> "$GITHUB_OUTPUT"
+          echo "ci_app_target=${APP_TARGET}" >> "$GITHUB_OUTPUT"
+
+      - name: CocoaPods install (if needed)
+        run: |
+          set -euo pipefail
+
+          POD_DIR=""
+          if [[ -f "ios/Podfile" ]]; then
+            POD_DIR="ios"
+          elif [[ -f "Podfile" ]]; then
+            POD_DIR="."
+          fi
+
+          if [[ -z "$POD_DIR" ]]; then
+            echo "No Podfile found; skipping pod install"
+            exit 0
+          fi
+
+          if ! command -v pod >/dev/null 2>&1; then
+            echo "CocoaPods not found; installing via RubyGems"
+            sudo gem install cocoapods
+          fi
+
+          echo "CocoaPods version:"
+          pod --version
+
+          echo "Running pod install in: $POD_DIR"
+          (cd "$POD_DIR" && pod install)
+
+      - name: Build unsigned .xcarchive (device, no signing)
+        env:
+          CI_SCHEME: ${{ steps.xcodegen.outputs.ci_scheme }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -66,57 +124,40 @@ jobs:
           echo "Xcode version:"
           xcodebuild -version
 
-          # CocoaPods if needed
-          if [[ -f "ios/Podfile" ]]; then
-            echo "Podfile found at ios/Podfile; running pod install in ios/"
-            (cd ios && pod install)
-          elif [[ -f "Podfile" ]]; then
-            echo "Podfile found at Podfile; running pod install in repo root"
-            pod install
-          else
-            echo "No Podfile found; skipping pod install"
-          fi
+          rm -rf build
+          mkdir -p build
 
           # Prefer workspace; fall back to project (root or ios/)
           WORKSPACE=""
           PROJECT=""
-          for candidate in *.xcworkspace ios/*.xcworkspace; do
-            if [[ -e "$candidate" ]]; then
-              WORKSPACE="$candidate"
-              break
-            fi
+
+          for candidate in *.xcworkspace; do
+            if [[ -e "$candidate" ]]; then WORKSPACE="$candidate"; break; fi
           done
           if [[ -z "$WORKSPACE" ]]; then
-            for candidate in *.xcodeproj ios/*.xcodeproj; do
-              if [[ -e "$candidate" ]]; then
-                PROJECT="$candidate"
-                break
-              fi
+            for candidate in ios/*.xcworkspace; do
+              if [[ -e "$candidate" ]]; then WORKSPACE="$candidate"; break; fi
             done
+          fi
+
+          if [[ -z "$WORKSPACE" ]]; then
+            for candidate in *.xcodeproj; do
+              if [[ -e "$candidate" ]]; then PROJECT="$candidate"; break; fi
+            done
+            if [[ -z "$PROJECT" ]]; then
+              for candidate in ios/*.xcodeproj; do
+                if [[ -e "$candidate" ]]; then PROJECT="$candidate"; break; fi
+              done
+            fi
           fi
 
           if [[ -z "$WORKSPACE" && -z "$PROJECT" ]]; then
             echo "ERROR: No .xcworkspace or .xcodeproj found in root or ios/"
+            ls -la
+            ls -la ios || true
             exit 1
           fi
 
-          # Choose scheme if not provided via IOS_SCHEME
-          SCHEME="${IOS_SCHEME:-}"
-          if [[ -z "$SCHEME" ]]; then
-            if [[ -n "$WORKSPACE" ]]; then
-              xcodebuild -list -json -workspace "$WORKSPACE" > /tmp/xcodebuild_list.json
-            else
-              xcodebuild -list -json -project "$PROJECT" > /tmp/xcodebuild_list.json
-            fi
-            SCHEME=$(python3 -c 'import json,re; data=json.load(open("/tmp/xcodebuild_list.json")); schemes=[]; ws=data.get("workspace"); pr=data.get("project"); schemes=(ws.get("schemes") if isinstance(ws, dict) else schemes) or schemes; schemes=(pr.get("schemes") if isinstance(pr, dict) else schemes) or schemes; print(next((s for s in schemes if not re.search(r"(Tests|UITests)$", s)), ""))')
-          fi
-
-          if [[ -z "$SCHEME" ]]; then
-            echo "ERROR: Unable to determine scheme. Set IOS_SCHEME in workflow/env."
-            exit 1
-          fi
-
-          echo "Using scheme: $SCHEME"
           if [[ -n "$WORKSPACE" ]]; then
             echo "Using workspace: $WORKSPACE"
             BUILD_TARGET=(-workspace "$WORKSPACE")
@@ -125,12 +166,74 @@ jobs:
             BUILD_TARGET=(-project "$PROJECT")
           fi
 
+          # Auto-detect scheme unless IOS_SCHEME is set (prefer CI scheme we generated)
+          SCHEME="${IOS_SCHEME:-}"
+          if [[ -z "$SCHEME" ]]; then
+            LIST_JSON="build/xcodebuild_list.json"
+            if [[ -n "$WORKSPACE" ]]; then
+              xcodebuild -list -json -workspace "$WORKSPACE" > "$LIST_JSON"
+            else
+              xcodebuild -list -json -project "$PROJECT" > "$LIST_JSON"
+            fi
+
+            SCHEME="$(python3 - "$LIST_JSON" <<'PY'
+import json, os, re, sys
+
+path = sys.argv[1]
+preferred = os.environ.get("CI_SCHEME", "") or ""
+
+with open(path, "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+schemes = []
+for key in ("workspace", "project"):
+    obj = data.get(key)
+    if isinstance(obj, dict) and obj.get("schemes"):
+        schemes = obj.get("schemes") or schemes
+
+def ok(name: str) -> bool:
+    # Skip test schemes
+    if re.search(r"(Tests|UITests)$", name):
+        return False
+    # Skip CocoaPods-generated schemes
+    if name.startswith("Pods-"):
+        return False
+    return True
+
+if preferred and preferred in schemes and ok(preferred):
+    print(preferred)
+    raise SystemExit(0)
+
+for s in schemes:
+    if ok(s):
+        print(s)
+        raise SystemExit(0)
+
+print("")
+PY
+)"
+          fi
+
+          if [[ -z "$SCHEME" ]]; then
+            echo "ERROR: Unable to determine scheme. Set IOS_SCHEME in workflow/env."
+            echo "Available schemes:"
+            if [[ -n "$WORKSPACE" ]]; then
+              xcodebuild -list -workspace "$WORKSPACE"
+            else
+              xcodebuild -list -project "$PROJECT"
+            fi
+            exit 1
+          fi
+
+          echo "Using scheme: $SCHEME"
+
           xcodebuild \
             "${BUILD_TARGET[@]}" \
             -scheme "$SCHEME" \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
             -archivePath build/unsigned.xcarchive \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
@@ -139,52 +242,52 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="" \
             archive
 
-      - name: Package unsigned IPA
-        shell: bash
+      - name: Package unsigned IPA (Payload method)
         run: |
           set -euo pipefail
           shopt -s nullglob
 
-          echo "Archive Applications contents:"
-          ls -la build/unsigned.xcarchive/Products/Applications || true
+          APP_DIR="build/unsigned.xcarchive/Products/Applications"
+          echo "Archive Applications directory:"
+          ls -la "$APP_DIR" || true
 
-          APP_PATH=$(find build/unsigned.xcarchive/Products/Applications -maxdepth 1 -type d -name "*.app" -print -quit || true)
+          APP_PATH="$(find "$APP_DIR" -maxdepth 1 -type d -name "*.app" -print -quit || true)"
           if [[ -z "$APP_PATH" ]]; then
-            APP_PATH=$(find build/unsigned.xcarchive/Products/Applications -maxdepth 1 -type d ! -path build/unsigned.xcarchive/Products/Applications -print -quit || true)
-          fi
-          if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
-            echo "ERROR: No .app found in build/unsigned.xcarchive/Products/Applications"
+            echo "ERROR: No .app found in $APP_DIR"
+            echo "Top-level .app directories in archive (debug):"
+            find build/unsigned.xcarchive -maxdepth 5 -type d -name "*.app" -print || true
             exit 1
           fi
 
-          echo "Packaged app source path: $APP_PATH"
+          echo "Packaged .app path: $APP_PATH"
 
           rm -rf build/Payload
           mkdir -p build/Payload
-          APP_BUNDLE_NAME=$(basename "$APP_PATH")
-          if [[ "$APP_BUNDLE_NAME" != *.app ]]; then
-            APP_BUNDLE_NAME="${APP_BUNDLE_NAME}.app"
-          fi
-          cp -R "$APP_PATH" "build/Payload/$APP_BUNDLE_NAME"
+
+          APP_BASENAME="$(basename "$APP_PATH")"
+          ditto "$APP_PATH" "build/Payload/$APP_BASENAME"
 
           # Defensive cleanup to keep IPA unsigned
           find build/Payload -name "_CodeSignature" -type d -prune -exec rm -rf {} + || true
           find build/Payload -name "embedded.mobileprovision" -type f -delete || true
 
-          APP_BUNDLE_PATH="build/Payload/$APP_BUNDLE_NAME"
+          # Mach-O info for main executable (device vs simulator check)
+          APP_BUNDLE_PATH="build/Payload/$APP_BASENAME"
           EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_BUNDLE_PATH/Info.plist" 2>/dev/null || true)
           if [[ -n "$EXECUTABLE" && -f "$APP_BUNDLE_PATH/$EXECUTABLE" ]]; then
-            echo "Mach-O info for app binary:"
+            echo "Mach-O info for app binary ($EXECUTABLE):"
             file "$APP_BUNDLE_PATH/$EXECUTABLE"
           else
-            echo "WARNING: Could not locate CFBundleExecutable; listing Mach-O candidates"
+            echo "WARNING: Could not locate CFBundleExecutable; showing executable candidates"
             find "$APP_BUNDLE_PATH" -maxdepth 1 -type f -perm -111 -print -exec file {} \;
           fi
 
+          # Create build/unsigned.ipa with Payload/ at IPA root
           (cd build && ditto -c -k --sequesterRsrc --keepParent Payload unsigned.ipa)
 
+          echo "Created IPA: build/unsigned.ipa"
+
       - name: IPA diagnostics
-        shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -192,91 +295,127 @@ jobs:
           DIAG="build/ipa_diagnostics.txt"
           : > "$DIAG"
 
-          echo "IPA diagnostics for build/unsigned.ipa" | tee -a "$DIAG"
-          echo "NOTE: GitHub Actions artifacts download as a ZIP. Extract it before uploading unsigned.ipa to Signulous." | tee -a "$DIAG"
-          echo "" | tee -a "$DIAG"
+          loud_note='IMPORTANT: GitHub Actions artifacts download as a ZIP. Extract the artifact ZIP first, then upload the extracted build/unsigned.ipa to Signulous (do NOT upload the artifact ZIP).'
 
-          echo "unzip -l (first 200 lines):" | tee -a "$DIAG"
-          unzip -l build/unsigned.ipa | sed -n '1,200p' | tee -a "$DIAG"
-          echo "" | tee -a "$DIAG"
+          # Helper: list zip entries one-per-line
+          zip_list() {
+            if unzip -Z -1 build/unsigned.ipa >/dev/null 2>&1; then
+              unzip -Z -1 build/unsigned.ipa
+            else
+              zipinfo -1 build/unsigned.ipa
+            fi
+          }
 
-          unzip -l build/unsigned.ipa | awk '{print $4}' | grep -q '^Payload/' \
-            && echo "IPA root contains Payload/" | tee -a "$DIAG" \
-            || { echo "ERROR: Payload/ missing from IPA root" | tee -a "$DIAG"; exit 1; }
+          {
+            echo "IPA diagnostics for build/unsigned.ipa"
+            echo "$loud_note"
+            echo
 
-          APP_COUNT=$(unzip -l build/unsigned.ipa | awk '{print $4}' | grep -E '^Payload/[^/]+\\.app/$' | wc -l | tr -d ' ')
-          echo "Payload app count: $APP_COUNT" | tee -a "$DIAG"
-          if [[ "$APP_COUNT" != "1" ]]; then
-            echo "ERROR: Expected exactly one Payload/*.app" | tee -a "$DIAG"
-            exit 1
-          fi
+            echo "=== unzip -l build/unsigned.ipa (first 200 lines) ==="
+            unzip -l build/unsigned.ipa | sed -n '1,200p'
+            echo
 
-          APP_NAME=$(unzip -l build/unsigned.ipa | awk '{print $4}' | grep -E '^Payload/[^/]+\\.app/$' | head -n 1 | sed 's#^Payload/##;s#/$##')
-          echo "Detected app bundle: $APP_NAME" | tee -a "$DIAG"
+            echo "=== Verify IPA root contains Payload/ ==="
+            if zip_list | grep -q '^Payload/'; then
+              echo "OK: Payload/ exists at IPA root"
+            else
+              echo "ERROR: Payload/ missing from IPA root"
+              exit 1
+            fi
+            echo
 
-          rm -rf build/diag_extract
-          mkdir -p build/diag_extract
-          unzip -q build/unsigned.ipa "Payload/$APP_NAME/Info.plist" -d build/diag_extract
-          INFO_PLIST="build/diag_extract/Payload/$APP_NAME/Info.plist"
+            echo "=== Detect app bundles under Payload/ ==="
+            APP_BUNDLES_LIST="$(zip_list | awk -F/ '/^Payload\/[^/]+\.app\// {print $2}' | sort -u)"
+            APP_COUNT="$(echo "$APP_BUNDLES_LIST" | awk 'NF{c++} END{print c+0}')"
+            if [[ "$APP_COUNT" -eq 0 ]]; then
+              echo "Found 0 app bundle(s): <none>"
+            else
+              echo "Found $APP_COUNT app bundle(s):"
+              echo "$APP_BUNDLES_LIST"
+            fi
+            if [[ "$APP_COUNT" -ne 1 ]]; then
+              echo "ERROR: Expected exactly one Payload/*.app"
+              exit 1
+            fi
+            APP_NAME="$(echo "$APP_BUNDLES_LIST" | head -n 1)"
+            echo "Using app bundle: $APP_NAME"
+            echo
 
-          echo "App Info.plist:" | tee -a "$DIAG"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$INFO_PLIST" | xargs echo "  CFBundleIdentifier:" | tee -a "$DIAG"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$INFO_PLIST" | xargs echo "  CFBundleShortVersionString:" | tee -a "$DIAG"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$INFO_PLIST" | xargs echo "  CFBundleVersion:" | tee -a "$DIAG"
-          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$INFO_PLIST" | xargs echo "  MinimumOSVersion:" | tee -a "$DIAG"
+            echo "=== App Info.plist (from IPA) ==="
+            rm -rf build/diag_extract
+            mkdir -p build/diag_extract
+            unzip -q build/unsigned.ipa "Payload/$APP_NAME/Info.plist" -d build/diag_extract
+            INFO_PLIST="build/diag_extract/Payload/$APP_NAME/Info.plist"
 
-          echo "" | tee -a "$DIAG"
-          echo "Extensions (PlugIns):" | tee -a "$DIAG"
-          unzip -q build/unsigned.ipa "Payload/$APP_NAME/PlugIns/*" -d build/diag_extract || true
-          if compgen -G "build/diag_extract/Payload/$APP_NAME/PlugIns/*.appex/Info.plist" > /dev/null; then
-            for plist in build/diag_extract/Payload/$APP_NAME/PlugIns/*.appex/Info.plist; do
-              ext_bundle=$(basename "$(dirname "$plist")")
-              ext_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$plist" 2>/dev/null || true)
-              echo "  $ext_bundle: $ext_id" | tee -a "$DIAG"
+            for key in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do
+              val=$(/usr/libexec/PlistBuddy -c "Print :$key" "$INFO_PLIST" 2>/dev/null || true)
+              echo "  $key: ${val:-<missing>}"
             done
-          else
-            echo "  (none)" | tee -a "$DIAG"
-          fi
+            echo
 
-          rm -rf build/diag_app
-          mkdir -p build/diag_app
-          unzip -q build/unsigned.ipa "Payload/$APP_NAME/*" -d build/diag_app
-          APP_DIR="build/diag_app/Payload/$APP_NAME"
+            echo "=== Extensions (PlugIns/*.appex) ==="
+            APP_DIR="build/Payload/$APP_NAME"
+            if [[ -d "$APP_DIR/PlugIns" ]] && compgen -G "$APP_DIR/PlugIns/*.appex" > /dev/null; then
+              for appex in "$APP_DIR"/PlugIns/*.appex; do
+                ext_plist="$appex/Info.plist"
+                ext_name="$(basename "$appex")"
+                ext_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$ext_plist" 2>/dev/null || true)
+                echo "  $ext_name: ${ext_id:-<missing CFBundleIdentifier>}"
+              done
+            else
+              echo "  (none)"
+            fi
+            echo
 
-          EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_DIR/Info.plist" 2>/dev/null || true)
-          if [[ -n "$EXECUTABLE" && -f "$APP_DIR/$EXECUTABLE" ]]; then
-            echo "" | tee -a "$DIAG"
-            echo "Mach-O for main executable:" | tee -a "$DIAG"
-            file "$APP_DIR/$EXECUTABLE" | tee -a "$DIAG"
-          fi
+            echo "=== Mach-O architecture (main executable) ==="
+            EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_DIR/Info.plist" 2>/dev/null || true)
+            if [[ -n "$EXECUTABLE" && -f "$APP_DIR/$EXECUTABLE" ]]; then
+              file "$APP_DIR/$EXECUTABLE"
+              lipo -info "$APP_DIR/$EXECUTABLE" || true
+            else
+              echo "WARNING: Could not find main executable to inspect"
+            fi
+            echo
 
-          echo "" | tee -a "$DIAG"
-          echo "Scan for x86_64 binaries (simulator contamination):" | tee -a "$DIAG"
-          find "$APP_DIR" -type f -perm -111 -print0 | xargs -0 file | grep -i "x86_64" | tee -a "$DIAG" || true
+            echo "=== Scan for x86_64 binaries inside app (simulator contamination) ==="
+            find "$APP_DIR" -type f -print0 | xargs -0 file 2>/dev/null | grep -i "x86_64" || true
+            echo
 
-          echo "" | tee -a "$DIAG"
-          echo "Signing residue check:" | tee -a "$DIAG"
-          if find "$APP_DIR" -name "_CodeSignature" -type d | grep -q .; then
-            echo "ERROR: _CodeSignature found in app bundle" | tee -a "$DIAG"
-            exit 1
-          else
-            echo "No _CodeSignature found" | tee -a "$DIAG"
-          fi
-          if find "$APP_DIR" -name "embedded.mobileprovision" -type f | grep -q .; then
-            echo "ERROR: embedded.mobileprovision found in app bundle" | tee -a "$DIAG"
-            exit 1
-          else
-            echo "No embedded.mobileprovision found" | tee -a "$DIAG"
-          fi
+            echo "=== Signing residue check ==="
+            sig_hits="$(zip_list | grep -E 'Payload/.*(_CodeSignature/|embedded\.mobileprovision$)' || true)"
+            if [[ -n "$sig_hits" ]]; then
+              echo "ERROR: Found signing residue in IPA:"
+              echo "$sig_hits"
+              exit 1
+            else
+              echo "OK: No _CodeSignature/ or embedded.mobileprovision in IPA"
+            fi
 
-      - name: Upload artifact
+            if find "$APP_DIR" -name "_CodeSignature" -type d | grep -q .; then
+              echo "ERROR: _CodeSignature directory exists in extracted app bundle"
+              find "$APP_DIR" -name "_CodeSignature" -type d -print
+              exit 1
+            fi
+            if find "$APP_DIR" -name "embedded.mobileprovision" -type f | grep -q .; then
+              echo "ERROR: embedded.mobileprovision exists in extracted app bundle"
+              find "$APP_DIR" -name "embedded.mobileprovision" -type f -print
+              exit 1
+            fi
+            echo "OK: No signing residue in extracted app bundle"
+            echo
+
+            echo "=== Reminder ==="
+            echo "$loud_note"
+          } | tee -a "$DIAG"
+
+      - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-ipa
           path: build/unsigned.ipa
           if-no-files-found: error
 
-      - name: Upload diagnostics
+      - name: Upload IPA diagnostics
         uses: actions/upload-artifact@v4
         with:
           name: ipa-diagnostics

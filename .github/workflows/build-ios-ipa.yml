@@ -40,11 +40,11 @@ jobs:
             exit 1
           fi
 
-          # A deterministic scheme name we generate for CI
+          # Deterministic scheme name for CI
           CI_SCHEME_NAME="CI-Unsigned"
 
           # Create ci-project.yml that includes project.yml and defines a shared scheme
-          # for the first iOS application target we can find.
+          # for the first iOS application target found.
           APP_TARGET="$(CI_SCHEME_NAME="$CI_SCHEME_NAME" ruby -ryaml -e '
             spec = YAML.load_file("project.yml") || {}
             targets = spec["targets"] || {}
@@ -166,7 +166,7 @@ jobs:
             BUILD_TARGET=(-project "$PROJECT")
           fi
 
-          # Auto-detect scheme unless IOS_SCHEME is set (prefer CI scheme we generated)
+          # Choose scheme if not provided via IOS_SCHEME
           SCHEME="${IOS_SCHEME:-}"
           if [[ -z "$SCHEME" ]]; then
             LIST_JSON="build/xcodebuild_list.json"
@@ -176,6 +176,7 @@ jobs:
               xcodebuild -list -json -project "$PROJECT" > "$LIST_JSON"
             fi
 
+            # NOTE: This is the no-heredoc YAML-safe version (Codex replacement)
             SCHEME="$(python3 -c 'import json,os,re,sys,functools; path=sys.argv[1]; preferred=os.environ.get("CI_SCHEME","") or ""; data=json.load(open(path)); objs=[data.get("workspace"), data.get("project")]; schemes=functools.reduce(lambda acc,obj: (obj.get("schemes") or acc) if isinstance(obj, dict) and obj.get("schemes") else acc, objs, []); ok=lambda n: (not re.search(r"(Tests|UITests)$", n)) and (not n.startswith("Pods-")); print(preferred if (preferred and preferred in schemes and ok(preferred)) else next((s for s in schemes if ok(s)), ""))' "$LIST_JSON")"
           fi
 
@@ -290,7 +291,9 @@ jobs:
             echo
 
             echo "=== Detect app bundles under Payload/ ==="
+            # NOTE: This is the BSD-safe grep/cut version (Codex replacement)
             APP_BUNDLES_LIST="$(zip_list | grep -E '^Payload/[^/]+\.app/' | cut -d/ -f2 | sort -u)"
+
             APP_COUNT="$(echo "$APP_BUNDLES_LIST" | awk 'NF{c++} END{print c+0}')"
             if [[ "$APP_COUNT" -eq 0 ]]; then
               echo "Found 0 app bundle(s): <none>"
@@ -302,6 +305,7 @@ jobs:
               echo "ERROR: Expected exactly one Payload/*.app"
               exit 1
             fi
+
             APP_NAME="$(echo "$APP_BUNDLES_LIST" | head -n 1)"
             echo "Using app bundle: $APP_NAME"
             echo
@@ -374,6 +378,7 @@ jobs:
           } | tee -a "$DIAG"
 
       - name: Upload unsigned IPA
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-ipa
@@ -381,6 +386,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload IPA diagnostics
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ipa-diagnostics

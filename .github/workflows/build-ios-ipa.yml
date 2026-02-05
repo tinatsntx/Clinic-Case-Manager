@@ -336,18 +336,70 @@ jobs:
             fi
             echo
 
-            echo "=== Mach-O architecture (main executable) ==="
-            EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_DIR/Info.plist" 2>/dev/null || true)
-            if [[ -n "$EXECUTABLE" && -f "$APP_DIR/$EXECUTABLE" ]]; then
-              file "$APP_DIR/$EXECUTABLE"
-              lipo -info "$APP_DIR/$EXECUTABLE" || true
-            else
-              echo "WARNING: Could not find main executable to inspect"
-            fi
             echo
+            echo "=== Mach-O architecture + platform (main executable) ===" | tee -a "$DIAG"
 
+            rm -rf build/diag_app
+            mkdir -p build/diag_app
+            unzip -q build/unsigned.ipa "Payload/$APP_NAME/*" -d build/diag_app
+
+            APP_DIR="build/diag_app/Payload/$APP_NAME"
+            INFO_PLIST="$APP_DIR/Info.plist"
+
+            EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$INFO_PLIST" 2>/dev/null || true)
+            echo "  CFBundleExecutable (raw): ${EXECUTABLE:-<missing>}" | tee -a "$DIAG"
+
+            # If CFBundleExecutable is missing or unresolved, fall back to app name without .app.
+            if [[ -z "$EXECUTABLE" ]] || echo "$EXECUTABLE" | grep -q '\$[({]'; then
+              EXECUTABLE="${APP_NAME%.app}"
+              echo "  CFBundleExecutable looked unresolved; using fallback: $EXECUTABLE" | tee -a "$DIAG"
+            fi
+
+            BIN="$APP_DIR/$EXECUTABLE"
+            if [[ ! -f "$BIN" ]]; then
+              echo "  WARNING: $BIN not found; trying to locate a Mach-O at app root..." | tee -a "$DIAG"
+              BIN=""
+              for f in "$APP_DIR"/*; do
+                if [[ -f "$f" ]] && file "$f" | grep -q "Mach-O"; then
+                  BIN="$f"
+                  break
+                fi
+              done
+            fi
+
+            if [[ -z "$BIN" || ! -f "$BIN" ]]; then
+              echo "ERROR: Could not locate main Mach-O binary to inspect" | tee -a "$DIAG"
+              ls -la "$APP_DIR" | tee -a "$DIAG" || true
+              exit 1
+            fi
+
+            echo "  Main binary: $BIN" | tee -a "$DIAG"
+            file "$BIN" | tee -a "$DIAG"
+            lipo -info "$BIN" 2>/dev/null | tee -a "$DIAG" || true
+
+            # Best signal for device vs simulator is build platform metadata.
+            xcrun vtool -show-build "$BIN" 2>/dev/null | tee -a "$DIAG" || true
+
+            echo
             echo "=== Scan for x86_64 binaries inside app (simulator contamination) ==="
             find "$APP_DIR" -type f -print0 | xargs -0 file 2>/dev/null | grep -i "x86_64" || true
+            echo
+
+            echo "=== Scan Mach-O files for iOS Simulator platform ===" | tee -a "$DIAG"
+
+            SIM_HITS=0
+            while IFS= read -r path; do
+              out="$(xcrun vtool -show-build "$path" 2>/dev/null || true)"
+              if echo "$out" | grep -qi "SIMULATOR"; then
+                SIM_HITS=1
+                echo "SIMULATOR Mach-O: $path" | tee -a "$DIAG"
+                echo "$out" | sed -n '1,120p' | tee -a "$DIAG"
+              fi
+            done < <(find "$APP_DIR" -type f -print0 | xargs -0 file 2>/dev/null | grep "Mach-O" | cut -d: -f1 || true)
+
+            if [[ "$SIM_HITS" -eq 0 ]]; then
+              echo "OK: No iOS Simulator platform Mach-O files detected" | tee -a "$DIAG"
+            fi
             echo
 
             echo "=== Signing residue check ==="

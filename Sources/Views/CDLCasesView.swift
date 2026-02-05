@@ -204,11 +204,18 @@ struct ImportPaperworkSheet: View {
     @State private var parseResult: CDLParseResult?
     @State private var ocrText: String = ""
     @State private var recordDirection: String = "Outgoing"
+    @State private var showCamera: Bool = false
+    @State private var cameraAlertMessage: String?
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Photo") {
+                    Button {
+                        presentCamera()
+                    } label: {
+                        Label("Take photo", systemImage: "camera")
+                    }
                     PhotosPicker(selection: $picked, matching: .images) {
                         Label("Choose photo", systemImage: "photo.on.rectangle")
                     }
@@ -266,7 +273,35 @@ struct ImportPaperworkSheet: View {
             .onChange(of: picked) { _ in
                 Task { await loadImage() }
             }
+            .sheet(isPresented: $showCamera) {
+                CameraImagePicker { image in
+                    showCamera = false
+                    uiImage = image
+                    parseResult = nil
+                    ocrText = ""
+                    Task { await parse() }
+                } onCancel: {
+                    showCamera = false
+                }
+                .ignoresSafeArea()
+            }
+            .alert("Camera unavailable", isPresented: Binding(
+                get: { cameraAlertMessage != nil },
+                set: { if !$0 { cameraAlertMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(cameraAlertMessage ?? "")
+            }
         }
+    }
+
+    private func presentCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            cameraAlertMessage = "This device does not have an available camera."
+            return
+        }
+        showCamera = true
     }
 
     private func saveParsedCase(result: CDLParseResult) {
@@ -337,6 +372,48 @@ struct ImportPaperworkSheet: View {
             parseResult = CDLFreeTextParser.parse(text: text)
         } catch {
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")
+        }
+    }
+}
+
+struct CameraImagePicker: UIViewControllerRepresentable {
+    var onImagePicked: (UIImage) -> Void
+    var onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onImagePicked: onImagePicked, onCancel: onCancel)
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraCaptureMode = .photo
+        picker.delegate = context.coordinator
+        picker.allowsEditing = false
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        private let onImagePicked: (UIImage) -> Void
+        private let onCancel: () -> Void
+
+        init(onImagePicked: @escaping (UIImage) -> Void, onCancel: @escaping () -> Void) {
+            self.onImagePicked = onImagePicked
+            self.onCancel = onCancel
+        }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage {
+                onImagePicked(image)
+            } else {
+                onCancel()
+            }
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onCancel()
         }
     }
 }

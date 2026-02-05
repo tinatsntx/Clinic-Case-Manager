@@ -23,7 +23,7 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: Supporting/Info.plist
-        PRODUCT_BUNDLE_IDENTIFIER: com.tinatsntx.ClinicCaseManagerAgent
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinatsntx.cliniccasemanageragent
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO

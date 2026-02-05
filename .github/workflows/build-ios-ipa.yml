@@ -320,6 +320,17 @@ jobs:
               val=$(/usr/libexec/PlistBuddy -c "Print :$key" "$INFO_PLIST" 2>/dev/null || true)
               echo "  $key: ${val:-<missing>}"
             done
+            BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$INFO_PLIST" 2>/dev/null || true)
+            if [[ -n "$BUNDLE_ID" ]]; then
+              LOWER_BUNDLE_ID=$(echo "$BUNDLE_ID" | tr '[:upper:]' '[:lower:]')
+              if [[ "$BUNDLE_ID" != "$LOWER_BUNDLE_ID" ]]; then
+                echo "  WARNING: Bundle ID contains uppercase characters" | tee -a "$DIAG"
+                echo "  Original: $BUNDLE_ID" | tee -a "$DIAG"
+                echo "  Lowercase: $LOWER_BUNDLE_ID" | tee -a "$DIAG"
+              else
+                echo "  Bundle ID is lowercase-normalized" | tee -a "$DIAG"
+              fi
+            fi
             echo
 
             echo "=== Extensions (PlugIns/*.appex) ==="
@@ -400,6 +411,34 @@ jobs:
             if [[ "$SIM_HITS" -eq 0 ]]; then
               echo "OK: No iOS Simulator platform Mach-O files detected" | tee -a "$DIAG"
             fi
+            echo
+
+            echo "=== Entitlements and capabilities evidence ===" | tee -a "$DIAG"
+
+            echo "Repo entitlements files (*.entitlements):" | tee -a "$DIAG"
+            find . -type f -name "*.entitlements" -not -path "./.git/*" -print | tee -a "$DIAG" || true
+
+            if find build/unsigned.xcarchive -type f -name "*.xcent" | grep -q .; then
+              echo "Archive entitlements payloads (*.xcent):" | tee -a "$DIAG"
+              find build/unsigned.xcarchive -type f -name "*.xcent" -print | tee -a "$DIAG"
+            else
+              echo "No .xcent files found in archive" | tee -a "$DIAG"
+            fi
+
+            echo "codesign entitlements dump (if present on main binary):" | tee -a "$DIAG"
+            codesign -d --entitlements :- "$BIN" 2>&1 | tee -a "$DIAG" || true
+
+            echo "Likely restricted entitlement keys (if any):" | tee -a "$DIAG"
+            {
+              while IFS= read -r ent_file; do
+                echo "FILE:$ent_file"
+                /usr/libexec/PlistBuddy -c "Print" "$ent_file" 2>/dev/null | grep -E "com.apple.developer|aps-environment|associated-domains|icloud|in-app-payments|game-center|networking.vpn|hotspot|healthkit|homekit|carplay|sign-in-with-apple|nfc|push|ubiquity|application-groups" || true
+              done < <(find . -type f -name "*.entitlements" -not -path "./.git/*" 2>/dev/null)
+              while IFS= read -r xcent_file; do
+                echo "FILE:$xcent_file"
+                /usr/libexec/PlistBuddy -c "Print" "$xcent_file" 2>/dev/null | grep -E "com.apple.developer|aps-environment|associated-domains|icloud|in-app-payments|game-center|networking.vpn|hotspot|healthkit|homekit|carplay|sign-in-with-apple|nfc|push|ubiquity|application-groups" || true
+              done < <(find build/unsigned.xcarchive -type f -name "*.xcent" 2>/dev/null)
+            } | tee -a "$DIAG"
             echo
 
             echo "=== Signing residue check ==="

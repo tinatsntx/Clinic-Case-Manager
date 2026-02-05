@@ -1,6 +1,6 @@
-import SwiftUI
-import SwiftData
 import PhotosUI
+import SwiftData
+import SwiftUI
 import UIKit
 
 struct CDLCasesView: View {
@@ -17,8 +17,16 @@ struct CDLCasesView: View {
         rows.filter { row in
             let textOk: Bool = {
                 guard !search.isEmpty else { return true }
-                let hay = [row.patientId, row.label ?? "", row.provider, row.caseType, row.product ?? "", row.notes ?? "", row.docCaseId ?? ""].joined(separator: " ").lowercased()
-                return hay.contains(search.lowercased())
+                let haystack = [
+                    row.patientId,
+                    row.label ?? "",
+                    row.provider,
+                    row.caseType,
+                    row.product ?? "",
+                    row.notes ?? "",
+                    row.docCaseId ?? ""
+                ].joined(separator: " ").lowercased()
+                return haystack.contains(search.lowercased())
             }()
             let openOk = showOnlyOpen ? (row.status.lowercased() != "completed") : true
             let overdueOk = filterOverdue ? row.isOverdueAtCDL : true
@@ -31,39 +39,44 @@ struct CDLCasesView: View {
             List {
                 Section {
                     Toggle("Open only", isOn: $showOnlyOpen)
-                    Toggle("at‑CDL older than 7 days", isOn: $filterOverdue)
-                    TextField("Search cases…", text: $search)
+                    Toggle("at-CDL older than 7 days", isOn: $filterOverdue)
+                    TextField("Search cases...", text: $search)
                 }
 
-                ForEach(filtered) { r in
+                ForEach(filtered) { row in
                     NavigationLink {
-                        CDLCaseDetailView(row: r)
+                        CDLCaseDetailView(row: row)
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text(r.label ?? r.patientId).bold()
-                                if r.needsReview {
-                                    Text("Needs review").font(.caption2)
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(Color.orange.opacity(0.2)).clipShape(Capsule())
+                                Text(row.label ?? row.patientId).bold()
+                                if row.needsReview {
+                                    Text("Needs review")
+                                        .font(.caption2)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.orange.opacity(0.2))
+                                        .clipShape(Capsule())
                                 }
                                 Spacer()
-                                Text(r.status).font(.caption).foregroundStyle(.secondary)
+                                Text(row.status).font(.caption).foregroundStyle(.secondary)
                             }
+
                             HStack(spacing: 12) {
-                                if let prod = r.product, !prod.isEmpty {
-                                    Text(prod).font(.caption)
+                                if let product = row.product, !product.isEmpty {
+                                    Text(product).font(.caption)
                                 } else {
-                                    Text(r.caseType).font(.caption)
+                                    Text(row.caseType).font(.caption)
                                 }
-                                if let tooth = r.tooth, !tooth.isEmpty {
+                                if let tooth = row.tooth, !tooth.isEmpty {
                                     Text("Tooth: \(tooth)").font(.caption).foregroundStyle(.secondary)
                                 }
-                                if let due = r.requestedReturnDate {
+                                if let due = row.requestedReturnDate {
                                     Text("Return: \(due, style: .date)").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
-                            if r.isOverdueAtCDL {
+
+                            if row.isOverdueAtCDL {
                                 Text("Overdue at CDL").font(.caption2).foregroundStyle(.red)
                             }
                         }
@@ -88,12 +101,13 @@ struct CDLCasesView: View {
     }
 
     private func delete(at offsets: IndexSet) {
-        for i in offsets { modelContext.delete(filtered[i]) }
+        for index in offsets {
+            modelContext.delete(filtered[index])
+        }
         try? modelContext.save()
     }
 }
 
-// Add sheet
 struct AddCDLCaseSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -128,15 +142,17 @@ struct AddCDLCaseSheet: View {
                     HStack {
                         TextField("Last name", text: $lastName).textInputAutocapitalization(.words)
                         TextField("First name", text: $firstName).textInputAutocapitalization(.words)
-                        TextField("DoD last‑4", text: $last4).keyboardType(.numberPad)
+                        TextField("DoD last-4", text: $last4).keyboardType(.numberPad)
                     }
                     Text("Pan label: \(label)").font(.caption).foregroundStyle(.secondary)
                 }
+
                 Section("Case") {
                     TextField("Case type", text: $caseType)
                     TextField("Product (optional)", text: $product)
                     Picker("Priority", selection: $priority) {
-                        Text("routine").tag("routine"); Text("rush").tag("rush")
+                        Text("routine").tag("routine")
+                        Text("rush").tag("rush")
                     }
                     Toggle("Digital case", isOn: $digital)
                     TextField("Delivery mode", text: $deliveryMode)
@@ -146,41 +162,48 @@ struct AddCDLCaseSheet: View {
             }
             .navigationTitle("New CDL Case")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let row = CDLCaseLog(direction: direction,
-                                             status: status,
-                                             provider: provider,
-                                             patientId: patientId,
-                                             caseType: caseType,
-                                             priority: priority,
-                                             sentToCdlAt: sentToCDL,
-                                             notes: nil,
-                                             label: label,
-                                             digitalCase: digital,
-                                             deliveryMode: deliveryMode,
-                                             product: product.isEmpty ? nil : product,
-                                             requestedReturnDate: requestedReturn)
+                        let row = CDLCaseLog(
+                            direction: direction,
+                            status: status,
+                            provider: provider,
+                            patientId: patientId,
+                            caseType: caseType,
+                            priority: priority,
+                            sentToCdlAt: sentToCDL,
+                            notes: nil,
+                            label: label,
+                            digitalCase: digital,
+                            deliveryMode: deliveryMode,
+                            product: product.isEmpty ? nil : product,
+                            requestedReturnDate: requestedReturn
+                        )
                         modelContext.insert(row)
                         try? modelContext.save()
                         SheetsService.shared.autoPostIfEnabled(row: row)
                         dismiss()
-                    }.disabled(lastName.isEmpty || firstName.isEmpty || last4.count != 4)
+                    }
+                    .disabled(lastName.isEmpty || firstName.isEmpty || last4.count != 4)
                 }
             }
         }
     }
 }
 
-// Import & OCR
 struct ImportPaperworkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+
     @State private var picked: PhotosPickerItem?
     @State private var uiImage: UIImage?
     @State private var parsing: Bool = false
     @State private var parseResult: CDLParseResult?
+    @State private var ocrText: String = ""
+    @State private var recordDirection: String = "Outgoing"
 
     var body: some View {
         NavigationStack {
@@ -190,69 +213,127 @@ struct ImportPaperworkSheet: View {
                         Label("Choose photo", systemImage: "photo.on.rectangle")
                     }
                     if let img = uiImage {
-                        Image(uiImage: img).resizable().scaledToFit().frame(maxHeight: 180)
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 220)
                     }
                 }
+
                 if let res = parseResult {
                     Section("Parsed") {
-                        Text("Label: \(res.label ?? "—")")
-                        Text("Doctor: \(res.doctor ?? "—")")
-                        Text("Product: \(res.product ?? "—")")
-                        Text("Tooth: \(res.tooth?.joined(separator: ", ") ?? "—")")
-                        Text("Return: \(res.requestedReturnDate?.formatted(date: .abbreviated, time: .omitted) ?? "—")")
+                        Text("Label: \(res.label ?? "-")")
+                        Text("Patient ID: \(res.patientId ?? "-")")
+                        Text("Doctor: \(res.doctor ?? "-")")
+                        Text("Product: \(res.product ?? "-")")
+                        Text("Case type: \(res.caseType ?? "-")")
+                        Text("Tooth: \(res.tooth?.joined(separator: ", ") ?? "-")")
+                        Text("Shade: \(res.shade ?? "-")")
+                        Text("Return: \(res.requestedReturnDate?.formatted(date: .abbreviated, time: .omitted) ?? "-")")
                         Toggle("Digital", isOn: .constant(res.digitalCase ?? false)).disabled(true)
-                        if let warn = res.warning { Text(warn).foregroundStyle(.orange).font(.caption) }
+                        Picker("Record as", selection: $recordDirection) {
+                            Text("Outgoing (sent to CDL)").tag("Outgoing")
+                            Text("Incoming (received from CDL)").tag("Incoming")
+                        }
+                        if let warning = res.warning {
+                            Text(warning).foregroundStyle(.orange).font(.caption)
+                        }
                     }
-                    Button("Save as 'Received from CDL'") {
-                        let row = CDLCaseLog(direction: "Incoming",
-                                             status: "Received from CDL",
-                                             provider: res.doctor ?? "Dr",
-                                             patientId: res.patientId ?? (res.label ?? "UNKNOWN"),
-                                             caseType: res.caseType ?? "Case",
-                                             priority: "routine",
-                                             receivedFromCdlAt: .now,
-                                             notes: res.rxInstructionsRaw,
-                                             label: res.label,
-                                             digitalCase: res.digitalCase,
-                                             docCaseId: res.docCaseId,
-                                             product: res.product,
-                                             tooth: res.tooth?.joined(separator: ","),
-                                             shade: res.shade,
-                                             requestedReturnDate: res.requestedReturnDate,
-                                             needsReview: res.needsReview ?? false)
-                        modelContext.insert(row)
-                        try? modelContext.save()
-                        SheetsService.shared.autoPostIfEnabled(row: row)
-                        dismiss()
-                    }.disabled(parseResult == nil)
+
+                    Section("OCR text preview") {
+                        TextEditor(text: .constant(ocrText.isEmpty ? (res.ocrTextRaw ?? "") : ocrText))
+                            .font(.caption.monospaced())
+                            .frame(minHeight: 140)
+                    }
+
+                    Button("Save case") {
+                        saveParsedCase(result: res)
+                    }
                 }
             }
             .navigationTitle("Import Paperwork")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Parse") {
+                    Button(parsing ? "Parsing..." : "Parse") {
                         Task { await parse() }
-                    }.disabled(uiImage == nil || parsing)
+                    }
+                    .disabled(uiImage == nil || parsing)
                 }
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
             }
-            .onChange(of: picked) { _ in Task { await loadImage() } }
+            .onChange(of: picked) { _ in
+                Task { await loadImage() }
+            }
         }
+    }
+
+    private func saveParsedCase(result: CDLParseResult) {
+        let isOutgoing = recordDirection == "Outgoing"
+        let rawText = ocrText.isEmpty ? (result.ocrTextRaw ?? "") : ocrText
+
+        var noteChunks: [String] = []
+        func appendNote(_ value: String?) {
+            let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            if !noteChunks.contains(trimmed) { noteChunks.append(trimmed) }
+        }
+
+        appendNote(result.rxInstructionsRaw)
+        appendNote(result.chartingNotesRaw)
+        appendNote(rawText)
+
+        let row = CDLCaseLog(
+            direction: isOutgoing ? "Outgoing" : "Incoming",
+            status: isOutgoing ? "at-CDL" : "Received from CDL",
+            provider: result.doctor ?? "Dr",
+            patientId: result.patientId ?? (result.label ?? "UNKNOWN"),
+            caseType: result.caseType ?? "Case",
+            priority: "routine",
+            sentToCdlAt: isOutgoing ? .now : nil,
+            receivedFromCdlAt: isOutgoing ? nil : .now,
+            notes: noteChunks.isEmpty ? nil : noteChunks.joined(separator: "\n\n"),
+            label: result.label,
+            digitalCase: result.digitalCase,
+            docCaseId: result.docCaseId,
+            product: result.product,
+            tooth: result.tooth?.joined(separator: ","),
+            shade: result.shade,
+            requestedReturnDate: result.requestedReturnDate,
+            rxInstructionsRaw: result.rxInstructionsRaw ?? (rawText.isEmpty ? nil : rawText),
+            chartingNotesRaw: result.chartingNotesRaw,
+            needsReview: result.needsReview ?? false
+        )
+
+        if let img = uiImage, let filename = ImageStorageService.shared.save(image: img, for: row.id) {
+            row.attachments = [filename]
+        }
+
+        modelContext.insert(row)
+        try? modelContext.save()
+        SheetsService.shared.autoPostIfEnabled(row: row)
+        dismiss()
     }
 
     private func loadImage() async {
         guard let picked else { return }
-        if let data = try? await picked.loadTransferable(type: Data.self), let img = UIImage(data: data) {
-            uiImage = img
+        if let data = try? await picked.loadTransferable(type: Data.self),
+           let image = UIImage(data: data) {
+            uiImage = image
+            parseResult = nil
+            ocrText = ""
+            await parse()
         }
     }
 
     private func parse() async {
-        guard let img = uiImage else { return }
+        guard let image = uiImage else { return }
         parsing = true
         defer { parsing = false }
         do {
-            let text = try await OcrParser.recognizeText(in: img)
+            let text = try await OcrParser.recognizeText(in: image)
+            ocrText = text
             parseResult = CDLFreeTextParser.parse(text: text)
         } catch {
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")

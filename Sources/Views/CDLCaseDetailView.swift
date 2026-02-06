@@ -3,10 +3,12 @@ import SwiftData
 import PhotosUI
 
 struct CDLCaseDetailView: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Bindable var row: CDLCaseLog
     
     @State private var selectedItem: PhotosPickerItem?
+    @State private var showDeleteConfirm: Bool = false
     
     var body: some View {
         Form {
@@ -66,6 +68,13 @@ struct CDLCaseDetailView: View {
         }
         .navigationTitle(row.label ?? row.patientId)
         .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button(role: .destructive) {
+                    showDeleteConfirm = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
@@ -73,6 +82,14 @@ struct CDLCaseDetailView: View {
                     SheetsService.shared.autoPostIfEnabled(row: row)
                 }
             }
+        }
+        .confirmationDialog("Delete this CDL case?", isPresented: $showDeleteConfirm) {
+            Button("Delete Case", role: .destructive) {
+                modelContext.delete(row)
+                try? modelContext.save()
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
         }
         .onChange(of: selectedItem) { newItem in
             Task {

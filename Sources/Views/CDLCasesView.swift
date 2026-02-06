@@ -82,16 +82,29 @@ struct CDLCasesView: View {
                             }
                         }
                     }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            delete(row)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
                 }
                 .onDelete(perform: delete)
             }
             .navigationTitle("CDL Cases")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    EditButton()
+                }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
                     Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
                     Button { showAddSheet = true } label: { Image(systemName: "plus") }
                 }
+            }
+            .onAppear {
+                _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
             }
             .sheet(isPresented: $showAddSheet) {
                 AddCDLCaseSheet().presentationDetents([.medium, .large])
@@ -109,6 +122,11 @@ struct CDLCasesView: View {
         for index in offsets {
             modelContext.delete(filtered[index])
         }
+        try? modelContext.save()
+    }
+
+    private func delete(_ row: CDLCaseLog) {
+        modelContext.delete(row)
         try? modelContext.save()
     }
 }

@@ -3,39 +3,58 @@ import SwiftData
 import LocalAuthentication
 import UIKit
 
+enum RootTab: Hashable {
+    case home
+    case patients
+    case tasks
+    case cdlCases
+    case summary
+    case agent
+    case settings
+}
+
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @AppStorage("appLockEnabled") private var appLockEnabled: Bool = false
     @State private var isUnlocked: Bool = true
     @State private var showSeedBanner: Bool = true
     @StateObject private var agent = RuleBasedAgentService()
+    @State private var selectedTab: RootTab = .home
 
     var body: some View {
-        TabView {
-            DashboardView()
+        TabView(selection: $selectedTab) {
+            DashboardView(selectedTab: $selectedTab)
                 .tabItem { Label("Home", systemImage: "rectangle.3.group") }
+                .tag(RootTab.home)
 
             PatientsView()
                 .tabItem { Label("Patients", systemImage: "person.3") }
+                .tag(RootTab.patients)
 
             TasksView()
                 .tabItem { Label("Tasks", systemImage: "checklist") }
+                .tag(RootTab.tasks)
 
             CDLCasesView()
                 .tabItem { Label("CDL Cases", systemImage: "briefcase") }
+                .tag(RootTab.cdlCases)
 
             DailySummaryView()
                 .tabItem { Label("Summary", systemImage: "calendar") }
+                .tag(RootTab.summary)
 
             AgentView(agent: agent)
                 .tabItem { Label("Agent", systemImage: "sparkles") }
+                .tag(RootTab.agent)
 
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag(RootTab.settings)
         }
         .onAppear {
             Seed.ensureSampleDataIfNeeded(in: modelContext)
             Seed.scrubPatientsIfNeeded(in: modelContext)
+            _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
             FileProtection.apply()
         }
         .overlay(alignment: .top) {

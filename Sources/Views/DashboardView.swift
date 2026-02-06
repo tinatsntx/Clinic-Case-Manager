@@ -3,6 +3,7 @@ import SwiftData
 
 struct DashboardView: View {
     @Environment(\.modelContext) private var modelContext
+    @Binding var selectedTab: RootTab
     @Query(sort: [SortDescriptor(\Patient.createdAt, order: .reverse)]) private var patients: [Patient]
     @Query private var tasksAll: [TaskItem]
     @Query private var apptsAll: [Appointment]
@@ -28,11 +29,35 @@ struct DashboardView: View {
             List {
                 Section("At a glance") {
                     HStack {
-                        StatTile(title: "Patients", value: patients.count)
-                        StatTile(title: "Tasks", value: tasksAll.filter{ $0.taskStatus != .completed }.count)
-                        StatTile(title: "Overdue/Today", value: overdueOrTodayTasks.count)
+                        Button {
+                            selectedTab = .patients
+                        } label: {
+                            StatTile(title: "Patients", value: patients.count)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            selectedTab = .tasks
+                        } label: {
+                            StatTile(title: "Tasks", value: tasksAll.filter { $0.taskStatus != .completed }.count)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            selectedTab = .tasks
+                        } label: {
+                            StatTile(title: "Overdue/Today", value: overdueOrTodayTasks.count)
+                        }
+                        .buttonStyle(.plain)
                     }
                     .listRowInsets(EdgeInsets())
+                }
+
+                Section("Quick actions") {
+                    Button("Open Patients") { selectedTab = .patients }
+                    Button("Open CDL Cases") { selectedTab = .cdlCases }
+                    Button("Open Tasks") { selectedTab = .tasks }
+                    Button("Open Summary") { selectedTab = .summary }
                 }
 
                 if !overdueOrTodayTasks.isEmpty {

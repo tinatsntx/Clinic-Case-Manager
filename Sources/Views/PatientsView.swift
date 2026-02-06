@@ -47,12 +47,22 @@ struct PatientsView: View {
                             }
                         }
                     }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            delete(patient)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
                 }
                 .onDelete(perform: delete)
             }
             .searchable(text: $search, prompt: "Search patients")
             .navigationTitle("Patients")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    EditButton()
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: { showAdd = true }) {
                         Image(systemName: "plus")
@@ -63,6 +73,9 @@ struct PatientsView: View {
                 AddPatientSheet()
                     .presentationDetents([.medium, .large])
             }
+            .onAppear {
+                _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
+            }
         }
     }
 
@@ -70,6 +83,11 @@ struct PatientsView: View {
         for index in offsets {
             modelContext.delete(filtered[index])
         }
+        try? modelContext.save()
+    }
+
+    private func delete(_ patient: Patient) {
+        modelContext.delete(patient)
         try? modelContext.save()
     }
 
@@ -116,7 +134,7 @@ struct AddPatientSheet: View {
                     }
 
                     if extracting {
-                        ProgressView("Extracting DoD ID last4…")
+                        ProgressView("Extracting DoD ID last4...")
                     } else {
                         Button("Extract DoD ID last4") {
                             Task { await extractDodLast4() }
@@ -127,7 +145,7 @@ struct AddPatientSheet: View {
                     if let err = extractError {
                         Text(err).font(.footnote).foregroundStyle(.orange)
                     } else {
-                        Text("Ticket image/text is not stored—only the last4 you save.")
+                        Text("Ticket image/text is not stored-only the last4 you save.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

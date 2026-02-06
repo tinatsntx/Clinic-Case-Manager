@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 
 struct PatientDetailView: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     let patient: Patient
 
@@ -37,6 +38,7 @@ struct PatientDetailView: View {
     @State private var newNote: String = ""
     @State private var newTaskTitle: String = ""
     @State private var newTaskDate: Date = .now
+    @State private var showDeleteConfirm: Bool = false
 
     var body: some View {
         ScrollView {
@@ -150,6 +152,19 @@ struct PatientDetailView: View {
                     EditPatientView(patient: patient)
                 }
             }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button(role: .destructive) {
+                    showDeleteConfirm = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+            }
+        }
+        .confirmationDialog("Delete this patient?", isPresented: $showDeleteConfirm) {
+            Button("Delete Patient", role: .destructive) {
+                deletePatient()
+            }
+            Button("Cancel", role: .cancel) {}
         }
     }
 
@@ -173,6 +188,21 @@ struct PatientDetailView: View {
                     .clipShape(Capsule())
             }
         }
+    }
+
+    private func deletePatient() {
+        for task in allTasks where task.patientID == patient.id {
+            modelContext.delete(task)
+        }
+        for note in allNotes where note.patientID == patient.id {
+            modelContext.delete(note)
+        }
+        for appt in allAppts where appt.patientID == patient.id {
+            modelContext.delete(appt)
+        }
+        modelContext.delete(patient)
+        try? modelContext.save()
+        dismiss()
     }
 }
 

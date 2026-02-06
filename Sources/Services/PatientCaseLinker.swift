@@ -9,6 +9,9 @@ enum PatientCaseLinker {
     }
 
     static func components(from row: CDLCaseLog) -> Components? {
+        if let fromText = components(fromCaseText: row) {
+            return fromText
+        }
         if let fromLabel = components(fromLabel: row.label) {
             return fromLabel
         }
@@ -27,6 +30,21 @@ enum PatientCaseLinker {
     }
 
     @discardableResult
+    static func backfillPatientsFromCases(in context: ModelContext) -> Int {
+        let rows = (try? context.fetch(FetchDescriptor<CDLCaseLog>())) ?? []
+        var touched = 0
+        for row in rows {
+            if ensurePatientExists(for: row, in: context) != nil {
+                touched += 1
+            }
+        }
+        if touched > 0 {
+            try? context.save()
+        }
+        return touched
+    }
+
+    @discardableResult
     static func ensurePatientExists(for row: CDLCaseLog, in context: ModelContext) -> Patient? {
         guard let c = components(from: row) else { return nil }
         let patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
@@ -37,10 +55,11 @@ enum PatientCaseLinker {
         }) {
             let initial = c.firstInitial.prefix(1).uppercased()
             let existingInitial = String(existing.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
-            if existingInitial != initial { existing.firstName = initial }
-            if existing.lastName != c.lastName { existing.lastName = c.lastName }
-            if existing.last4 != c.last4 { existing.last4 = c.last4 }
-            existing.updatedAt = .now
+            var changed = false
+            if existingInitial != initial { existing.firstName = initial; changed = true }
+            if existing.lastName != c.lastName { existing.lastName = c.lastName; changed = true }
+            if existing.last4 != c.last4 { existing.last4 = c.last4; changed = true }
+            if changed { existing.updatedAt = .now }
             return existing
         }
 
@@ -58,8 +77,10 @@ enum PatientCaseLinker {
         guard let label, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let pattern = #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])\s+(\d{4})\s*$"#
         guard let m = capture(label, pattern: pattern), m.count >= 3 else { return nil }
+        let lastName = m[0].uppercased()
+        guard isMeaningfulLastName(lastName) else { return nil }
         return Components(
-            lastName: m[0].uppercased(),
+            lastName: lastName,
             firstInitial: m[1].uppercased(),
             last4: normalizedDigits(m[2])
         )
@@ -70,8 +91,10 @@ enum PatientCaseLinker {
 
         let patternPrimary = #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#
         if let m = capture(patientID, pattern: patternPrimary), m.count >= 3 {
+            let lastName = m[0].uppercased()
+            guard isMeaningfulLastName(lastName) else { return nil }
             return Components(
-                lastName: m[0].uppercased(),
+                lastName: lastName,
                 firstInitial: m[1].uppercased(),
                 last4: normalizedDigits(m[2])
             )
@@ -79,11 +102,55 @@ enum PatientCaseLinker {
 
         let patternFallback = #"(?i)\b([A-Z][A-Z'\-]{1,})\b.*?\b([0-9]{4})\b"#
         if let m = capture(patientID, pattern: patternFallback), m.count >= 2 {
+            let lastName = m[0].uppercased()
+            guard isMeaningfulLastName(lastName) else { return nil }
             return Components(
-                lastName: m[0].uppercased(),
+                lastName: lastName,
                 firstInitial: "X",
                 last4: normalizedDigits(m[1])
             )
+        }
+        return nil
+    }
+
+    private static func components(fromCaseText row: CDLCaseLog) -> Components? {
+        let text = [row.rxInstructionsRaw, row.chartingNotesRaw, row.notes]
+            .compactMap { $0 }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+
+        let last4 = extractLast4(from: text)
+
+        let namePattern = #"(?i)Patient'?s?\s+Name[^\n\r]*\(\s*Last\s*,\s*([A-Za-z'\-]{2,})\s*,\s*([A-Za-z'\-]{1,})"#
+        if let m = capture(text, pattern: namePattern), m.count >= 2 {
+            let lastName = m[0].uppercased()
+            let firstInitial = String(m[1].prefix(1)).uppercased()
+            if isMeaningfulLastName(lastName), let last4 {
+                return Components(lastName: lastName, firstInitial: firstInitial, last4: last4)
+            }
+        }
+
+        let lastOnlyPattern = #"(?i)\(\s*Last\s*,\s*([A-Za-z'\-]{2,})"#
+        if let m = capture(text, pattern: lastOnlyPattern), m.count >= 1 {
+            let lastName = m[0].uppercased()
+            if isMeaningfulLastName(lastName), let last4 {
+                return Components(lastName: lastName, firstInitial: "X", last4: last4)
+            }
+        }
+
+        return nil
+    }
+
+    private static func extractLast4(from text: String) -> String? {
+        let maskedPattern = #"\*{2,}\s*([0-9]{4})\b"#
+        if let m = capture(text, pattern: maskedPattern), m.count >= 1 {
+            return normalizedDigits(m[0])
+        }
+
+        let idPattern = #"(?i)\b(?:DOD|ID)\D*([0-9]{4})\b"#
+        if let m = capture(text, pattern: idPattern), m.count >= 1 {
+            return normalizedDigits(m[0])
         }
         return nil
     }
@@ -108,5 +175,12 @@ enum PatientCaseLinker {
             if r.location != NSNotFound { groups.append(ns.substring(with: r)) }
         }
         return groups
+    }
+
+    private static func isMeaningfulLastName(_ value: String) -> Bool {
+        let cleaned = normalized(value)
+        if cleaned.count < 2 { return false }
+        let blocked = ["LAST", "FIRST", "PATIENT", "UNKNOWN", "NAME"]
+        return !blocked.contains(cleaned)
     }
 }

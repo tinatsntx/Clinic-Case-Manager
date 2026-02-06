@@ -138,6 +138,19 @@ enum CDLFreeTextParser {
     }
 
     private static func extractPatientName(from text: String, lines: [String]) -> (last: String, first: String)? {
+        // Explicit OCR form example:
+        // "Patient's Name (Last, Olivas, Sergio 4926 First)"
+        if let m = capture(
+            text,
+            pattern: #"(?is)Patient'?s?\s+Name\s*\(\s*Last\s*,\s*([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{1,})(?:\s+\d{2,})?\s*First"#
+        ), m.count >= 2 {
+            let last = m[0]
+            let first = m[1]
+            if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                return (last, first)
+            }
+        }
+
         // Prefer explicit patient-name fields to avoid address fallback like "Dallas, TX".
         let patterns = [
             #"(?im)Patient'?s?\s+Name(?:\s*\(.*?\))?\s*[:\-]?\s*(?:Last,?\s*)?([A-Za-z][A-Za-z'\-]{1,})\s*,\s*(?:First,?\s*)?([A-Za-z][A-Za-z'\-]{1,})"#,
@@ -146,14 +159,22 @@ enum CDLFreeTextParser {
 
         for pattern in patterns {
             if let m = capture(text, pattern: pattern), m.count >= 2 {
-                return (m[0], m[1])
+                let last = m[0]
+                let first = m[1]
+                if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                    return (last, first)
+                }
             }
         }
 
         for line in lines {
             if line.lowercased().contains("patient") && line.contains(",") {
                 if let m = capture(line, pattern: #"(?i)([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{1,})"#), m.count >= 2 {
-                    return (m[0], m[1])
+                    let last = m[0]
+                    let first = m[1]
+                    if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                        return (last, first)
+                    }
                 }
             }
         }
@@ -162,16 +183,19 @@ enum CDLFreeTextParser {
 
     private static func extractDoctor(from text: String, lines: [String]) -> String? {
         if let m = capture(text, pattern: #"(?im)^\s*(?:Doctor|Provider)\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\s*$"#) {
-            return m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let candidate = m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            if isLikelyDoctorName(candidate) { return candidate }
         }
         if let m = capture(text, pattern: #"(?im)^\s*From\s+([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\s*$"#) {
-            return m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let candidate = m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            if isLikelyDoctorName(candidate) { return candidate }
         }
-        if let doctor = valueAfterLabel(in: lines, labels: ["doctor", "provider"]) {
+        if let doctor = valueAfterLabel(in: lines, labels: ["doctor", "provider"]), isLikelyDoctorName(doctor) {
             return doctor
         }
         if let m = capture(text, pattern: #"(?i)\bDr\.?\s+([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){0,2})"#) {
-            return "Dr. \(m[0].trimmingCharacters(in: .whitespacesAndNewlines))"
+            let candidate = m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            if isLikelyDoctorName(candidate) { return "Dr. \(candidate)" }
         }
         return nil
     }
@@ -222,6 +246,29 @@ enum CDLFreeTextParser {
             .replacingOccurrences(of: "\t", with: " ")
     }
 
+    private static func isLikelyNamePart(_ token: String) -> Bool {
+        capture(token, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]{1,}$"#) != nil
+    }
+
+    private static func isNameLabelToken(_ token: String) -> Bool {
+        let t = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return t == "last" || t == "first" || t == "name"
+    }
+
+    private static func isLikelyDoctorName(_ candidate: String) -> Bool {
+        let c = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard capture(c, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3}$"#) != nil else {
+            return false
+        }
+        let lowered = c.lowercased()
+        let banned = [
+            "patient", "ship", "date", "estimated", "arrive",
+            "return", "requested", "laboratory", "central", "dental",
+            "va", "case", "notes", "first", "last"
+        ]
+        return !banned.contains { lowered.contains($0) }
+    }
+
     private static func nonEmptyLines(from text: String) -> [String] {
         text
             .components(separatedBy: .newlines)
@@ -246,7 +293,7 @@ enum CDLFreeTextParser {
                         if lower == "patient" || lower.contains("ship date") || lower.contains("estimated") {
                             continue
                         }
-                        if capture(candidate, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3}$"#) != nil {
+                        if isLikelyDoctorName(candidate) {
                             return candidate
                         }
                     }

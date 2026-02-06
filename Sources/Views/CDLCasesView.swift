@@ -10,6 +10,7 @@ struct CDLCasesView: View {
     @State private var search: String = ""
     @State private var showOnlyOpen: Bool = false
     @State private var filterOverdue: Bool = false
+    @State private var showNeedsReviewOnly: Bool = false
     @State private var showAddSheet: Bool = false
     @State private var showImportSheet: Bool = false
     @State private var showReceiveSheet: Bool = false
@@ -31,8 +32,14 @@ struct CDLCasesView: View {
             }()
             let openOk = showOnlyOpen ? (row.status.lowercased() != "completed") : true
             let overdueOk = filterOverdue ? row.isOverdueAtCDL : true
-            return textOk && openOk && overdueOk
+            let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
+            let reviewOk = showNeedsReviewOnly ? needsReview : true
+            return textOk && openOk && overdueOk && reviewOk
         }
+    }
+
+    private var reviewQueueCount: Int {
+        rows.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }.count
     }
 
     var body: some View {
@@ -41,7 +48,13 @@ struct CDLCasesView: View {
                 Section {
                     Toggle("Open only", isOn: $showOnlyOpen)
                     Toggle("at-CDL older than 7 days", isOn: $filterOverdue)
+                    Toggle("Needs review only", isOn: $showNeedsReviewOnly)
                     TextField("Search cases...", text: $search)
+                    if reviewQueueCount > 0 {
+                        Text("Review queue: \(reviewQueueCount)")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                 }
 
                 ForEach(filtered) { row in
@@ -80,6 +93,12 @@ struct CDLCasesView: View {
                             if row.isOverdueAtCDL {
                                 Text("Overdue at CDL").font(.caption2).foregroundStyle(.red)
                             }
+                            let issues = CDLCaseQualityService.issues(for: row)
+                            if let firstIssue = issues.first {
+                                Text(firstIssue)
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                            }
                         }
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -105,6 +124,17 @@ struct CDLCasesView: View {
             }
             .onAppear {
                 _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
+                var changed = false
+                for row in rows {
+                    let prior = row.needsReview
+                    CDLCaseQualityService.applyReviewFlag(to: row)
+                    if row.needsReview != prior {
+                        changed = true
+                    }
+                }
+                if changed {
+                    try? modelContext.save()
+                }
             }
             .sheet(isPresented: $showAddSheet) {
                 AddCDLCaseSheet().presentationDetents([.medium, .large])
@@ -120,12 +150,15 @@ struct CDLCasesView: View {
 
     private func delete(at offsets: IndexSet) {
         for index in offsets {
-            modelContext.delete(filtered[index])
+            let row = filtered[index]
+            CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
+            modelContext.delete(row)
         }
         try? modelContext.save()
     }
 
     private func delete(_ row: CDLCaseLog) {
+        CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
         modelContext.delete(row)
         try? modelContext.save()
     }
@@ -205,9 +238,11 @@ struct AddCDLCaseSheet: View {
                             product: product.isEmpty ? nil : product,
                             requestedReturnDate: requestedReturn
                         )
+                        CDLCaseQualityService.applyReviewFlag(to: row)
                         modelContext.insert(row)
                         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                         try? modelContext.save()
+                        CDLCaseAuditService.log(action: "created", row: row, details: "Created case manually")
                         SheetsService.shared.autoPostIfEnabled(row: row)
                         dismiss()
                     }
@@ -231,6 +266,19 @@ struct ImportPaperworkSheet: View {
     @State private var recordDirection: String = "Outgoing"
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
+    @State private var saveAlertMessage: String?
+
+    @State private var draftLabel: String = ""
+    @State private var draftPatientId: String = ""
+    @State private var draftDoctor: String = ""
+    @State private var draftCaseType: String = ""
+    @State private var draftProduct: String = ""
+    @State private var draftTooth: String = ""
+    @State private var draftShade: String = ""
+    @State private var draftDocCaseId: String = ""
+    @State private var draftDigitalCase: Bool = false
+    @State private var draftRequestedReturnEnabled: Bool = false
+    @State private var draftRequestedReturnDate: Date = .now
 
     var body: some View {
         NavigationStack {
@@ -254,19 +302,30 @@ struct ImportPaperworkSheet: View {
 
                 if let res = parseResult {
                     Section("Parsed") {
-                        Text("Label: \(res.label ?? "-")")
-                        Text("Patient ID: \(res.patientId ?? "-")")
-                        Text("Case #: \(res.docCaseId ?? "-")")
-                        Text("Doctor: \(res.doctor ?? "-")")
-                        Text("Product: \(res.product ?? "-")")
-                        Text("Case type: \(res.caseType ?? "-")")
-                        Text("Tooth: \(res.tooth?.joined(separator: ", ") ?? "-")")
-                        Text("Shade: \(res.shade ?? "-")")
-                        Text("Return: \(res.requestedReturnDate?.formatted(date: .abbreviated, time: .omitted) ?? "-")")
-                        Toggle("Digital", isOn: .constant(res.digitalCase ?? false)).disabled(true)
+                        TextField("Label", text: $draftLabel)
+                        TextField("Patient ID", text: $draftPatientId)
+                        TextField("Case #", text: $draftDocCaseId)
+                            .textInputAutocapitalization(.characters)
+                        TextField("Doctor", text: $draftDoctor)
+                        TextField("Product", text: $draftProduct)
+                        TextField("Case type", text: $draftCaseType)
+                        TextField("Tooth", text: $draftTooth)
+                        TextField("Shade", text: $draftShade)
+                        Toggle("Digital", isOn: $draftDigitalCase)
+                        Toggle("Has requested return date", isOn: $draftRequestedReturnEnabled)
+                        if draftRequestedReturnEnabled {
+                            DatePicker("Return", selection: $draftRequestedReturnDate, displayedComponents: .date)
+                        }
                         Picker("Record as", selection: $recordDirection) {
                             Text("Outgoing (sent to CDL)").tag("Outgoing")
                             Text("Incoming (received from CDL)").tag("Incoming")
+                        }
+
+                        let issues = currentDraftIssues()
+                        if !issues.isEmpty {
+                            ForEach(issues, id: \.self) { issue in
+                                Text(issue).foregroundStyle(.orange).font(.caption)
+                            }
                         }
                         if let warning = res.warning {
                             Text(warning).foregroundStyle(.orange).font(.caption)
@@ -319,6 +378,14 @@ struct ImportPaperworkSheet: View {
             } message: {
                 Text(cameraAlertMessage ?? "")
             }
+            .alert("Save blocked", isPresented: Binding(
+                get: { saveAlertMessage != nil },
+                set: { if !$0 { saveAlertMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveAlertMessage ?? "")
+            }
         }
     }
 
@@ -333,6 +400,15 @@ struct ImportPaperworkSheet: View {
     private func saveParsedCase(result: CDLParseResult) {
         let isOutgoing = recordDirection == "Outgoing"
         let rawText = ocrText.isEmpty ? (result.ocrTextRaw ?? "") : ocrText
+        let label = cleanString(draftLabel)
+        let patientId = cleanString(draftPatientId)
+        let doctor = cleanString(draftDoctor) ?? "Dr"
+        let caseType = cleanString(draftCaseType) ?? "Case"
+        let product = cleanString(draftProduct)
+        let tooth = cleanString(draftTooth)
+        let shade = cleanString(draftShade)
+        let docCaseID = cleanString(draftDocCaseId)
+        let requestedReturn = draftRequestedReturnEnabled ? draftRequestedReturnDate : nil
 
         var noteChunks: [String] = []
         func appendNote(_ value: String?) {
@@ -345,71 +421,96 @@ struct ImportPaperworkSheet: View {
         appendNote(result.chartingNotesRaw)
         appendNote(rawText)
 
-        let incomingCaseID = normalizedCaseKey(result.docCaseId)
-        if !isOutgoing, let incomingCaseID, let existing = existingRows.first(where: {
-            normalizedCaseKey($0.docCaseId) == incomingCaseID
-        }) {
-            existing.direction = "Incoming"
-            existing.status = "Received from CDL"
-            existing.receivedFromCdlAt = .now
-            existing.updatedAt = .now
-            existing.provider = result.doctor ?? existing.provider
-            existing.patientId = result.patientId ?? existing.patientId
-            existing.caseType = result.caseType ?? existing.caseType
-            existing.label = result.label ?? existing.label
-            existing.digitalCase = result.digitalCase ?? existing.digitalCase
-            existing.docCaseId = result.docCaseId ?? existing.docCaseId
-            existing.product = result.product ?? existing.product
-            existing.tooth = result.tooth?.joined(separator: ",") ?? existing.tooth
-            existing.shade = result.shade ?? existing.shade
-            existing.requestedReturnDate = result.requestedReturnDate ?? existing.requestedReturnDate
-            existing.rxInstructionsRaw = result.rxInstructionsRaw ?? existing.rxInstructionsRaw
-            existing.chartingNotesRaw = result.chartingNotesRaw ?? existing.chartingNotesRaw
-            existing.needsReview = result.needsReview ?? existing.needsReview
-
-            if !noteChunks.isEmpty {
-                let newNotes = noteChunks.joined(separator: "\n\n")
-                if let prior = existing.notes, !prior.isEmpty {
-                    existing.notes = "\(prior)\n\n\(newNotes)"
-                } else {
-                    existing.notes = newNotes
+        let incomingCaseID = normalizedCaseKey(docCaseID)
+        if isOutgoing, let incomingCaseID {
+            let duplicates = existingRows.filter { normalizedCaseKey($0.docCaseId) == incomingCaseID }
+            if !duplicates.isEmpty {
+                saveAlertMessage = "This case number already exists. Open the existing case instead of creating a duplicate."
+                return
+            }
+        }
+        if !isOutgoing, let incomingCaseID {
+            let matchingRows = existingRows.filter { normalizedCaseKey($0.docCaseId) == incomingCaseID }
+            if matchingRows.count > 1 {
+                saveAlertMessage = "Multiple existing rows share this case number. Resolve duplicates before marking received."
+                return
+            }
+            if let existing = matchingRows.first {
+                let existingPatientKey = normalizedPatientKey(existing.patientId)
+                let incomingPatientKey = normalizedPatientKey(patientId)
+                if let existingPatientKey, let incomingPatientKey, existingPatientKey != incomingPatientKey {
+                    saveAlertMessage = "Case number matched, but patient ID does not match existing record. Review manually in CDL Cases."
+                    return
                 }
-            }
 
-            if let img = uiImage, let filename = ImageStorageService.shared.save(image: img, for: existing.id) {
-                var attachments = existing.attachments ?? []
-                attachments.append(filename)
-                existing.attachments = attachments
-            }
+                let before = CDLCaseSnapshot(row: existing)
+                existing.direction = "Incoming"
+                existing.status = "Received from CDL"
+                existing.receivedFromCdlAt = .now
+                existing.updatedAt = .now
+                existing.provider = doctor
+                if let patientId { existing.patientId = patientId }
+                existing.caseType = caseType
+                existing.label = label ?? existing.label
+                existing.digitalCase = draftDigitalCase
+                existing.docCaseId = docCaseID ?? existing.docCaseId
+                existing.product = product ?? existing.product
+                existing.tooth = tooth ?? existing.tooth
+                existing.shade = shade ?? existing.shade
+                existing.requestedReturnDate = requestedReturn ?? existing.requestedReturnDate
+                existing.rxInstructionsRaw = result.rxInstructionsRaw ?? existing.rxInstructionsRaw
+                existing.chartingNotesRaw = result.chartingNotesRaw ?? existing.chartingNotesRaw
 
-            _ = PatientCaseLinker.ensurePatientExists(for: existing, in: modelContext)
-            try? modelContext.save()
-            SheetsService.shared.autoPostIfEnabled(row: existing)
-            dismiss()
-            return
+                if !noteChunks.isEmpty {
+                    let newNotes = noteChunks.joined(separator: "\n\n")
+                    if let prior = existing.notes, !prior.isEmpty {
+                        existing.notes = "\(prior)\n\n\(newNotes)"
+                    } else {
+                        existing.notes = newNotes
+                    }
+                }
+
+                if let img = uiImage, let filename = ImageStorageService.shared.save(image: img, for: existing.id) {
+                    var attachments = existing.attachments ?? []
+                    attachments.append(filename)
+                    existing.attachments = attachments
+                }
+
+                CDLCaseQualityService.applyReviewFlag(to: existing)
+                _ = PatientCaseLinker.ensurePatientExists(for: existing, in: modelContext)
+                try? modelContext.save()
+                let summary = CDLCaseAuditService.changeSummary(from: before, to: existing)
+                CDLCaseAuditService.log(action: "import-updated", row: existing, details: summary.isEmpty ? "Incoming scan applied to existing case" : summary)
+                SheetsService.shared.autoPostIfEnabled(row: existing)
+                dismiss()
+                return
+            }
         }
 
         let row = CDLCaseLog(
             direction: isOutgoing ? "Outgoing" : "Incoming",
             status: isOutgoing ? "at-CDL" : "Received from CDL",
-            provider: result.doctor ?? "Dr",
-            patientId: result.patientId ?? (result.label ?? "UNKNOWN"),
-            caseType: result.caseType ?? "Case",
+            provider: doctor,
+            patientId: patientId ?? (label ?? "UNKNOWN"),
+            caseType: caseType,
             priority: "routine",
             sentToCdlAt: isOutgoing ? .now : nil,
             receivedFromCdlAt: isOutgoing ? nil : .now,
             notes: noteChunks.isEmpty ? nil : noteChunks.joined(separator: "\n\n"),
-            label: result.label,
-            digitalCase: result.digitalCase,
-            docCaseId: result.docCaseId,
-            product: result.product,
-            tooth: result.tooth?.joined(separator: ","),
-            shade: result.shade,
-            requestedReturnDate: result.requestedReturnDate,
+            label: label,
+            digitalCase: draftDigitalCase,
+            docCaseId: docCaseID,
+            product: product,
+            tooth: tooth,
+            shade: shade,
+            requestedReturnDate: requestedReturn,
             rxInstructionsRaw: result.rxInstructionsRaw ?? (rawText.isEmpty ? nil : rawText),
             chartingNotesRaw: result.chartingNotesRaw,
             needsReview: result.needsReview ?? false
         )
+
+        let qualityIssues = CDLCaseQualityService.issues(for: row)
+        row.needsReview = !qualityIssues.isEmpty
 
         if let img = uiImage, let filename = ImageStorageService.shared.save(image: img, for: row.id) {
             row.attachments = [filename]
@@ -418,8 +519,61 @@ struct ImportPaperworkSheet: View {
         modelContext.insert(row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         try? modelContext.save()
+        let qualitySummary = qualityIssues.isEmpty ? "Imported new case from paperwork" : "Imported with review flags: \(qualityIssues.joined(separator: ", "))"
+        CDLCaseAuditService.log(action: "import-created", row: row, details: qualitySummary)
         SheetsService.shared.autoPostIfEnabled(row: row)
         dismiss()
+    }
+
+    private func cleanString(_ value: String?) -> String? {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func normalizedPatientKey(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let upper = value.uppercased()
+        let digits = String(upper.filter(\.isNumber).suffix(4))
+        guard digits.count == 4 else { return nil }
+        let letters = upper.filter { $0.isLetter || $0 == "," }
+        let parts = letters.split(separator: ",").map { String($0) }
+        guard let last = parts.first?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty else {
+            return nil
+        }
+        return "\(last)|\(digits)"
+    }
+
+    private func currentDraftIssues() -> [String] {
+        CDLCaseQualityService.issues(
+            direction: recordDirection,
+            label: cleanString(draftLabel),
+            patientId: cleanString(draftPatientId),
+            provider: cleanString(draftDoctor),
+            docCaseId: cleanString(draftDocCaseId),
+            product: cleanString(draftProduct),
+            caseType: cleanString(draftCaseType),
+            requestedReturnDate: draftRequestedReturnEnabled ? draftRequestedReturnDate : nil,
+            sentToCdlAt: recordDirection == "Outgoing" ? .now : nil,
+            receivedFromCdlAt: recordDirection == "Incoming" ? .now : nil
+        )
+    }
+
+    private func applyDraft(from result: CDLParseResult) {
+        draftLabel = result.label ?? ""
+        draftPatientId = result.patientId ?? ""
+        draftDoctor = result.doctor ?? ""
+        draftCaseType = result.caseType ?? ""
+        draftProduct = result.product ?? ""
+        draftTooth = result.tooth?.joined(separator: ", ") ?? ""
+        draftShade = result.shade ?? ""
+        draftDocCaseId = result.docCaseId ?? ""
+        draftDigitalCase = result.digitalCase ?? false
+        if let date = result.requestedReturnDate {
+            draftRequestedReturnEnabled = true
+            draftRequestedReturnDate = date
+        } else {
+            draftRequestedReturnEnabled = false
+        }
     }
 
     private func loadImage() async {
@@ -440,7 +594,9 @@ struct ImportPaperworkSheet: View {
         do {
             let text = try await OcrParser.recognizeText(in: image)
             ocrText = text
-            parseResult = CDLFreeTextParser.parse(text: text)
+            let parsed = CDLFreeTextParser.parse(text: text)
+            parseResult = parsed
+            applyDraft(from: parsed)
         } catch {
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")
         }
@@ -516,6 +672,7 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func markReceived(row: CDLCaseLog) {
+        let before = CDLCaseSnapshot(row: row)
         row.direction = "Incoming"
         row.status = "Received from CDL"
         row.receivedFromCdlAt = receivedAt
@@ -531,8 +688,11 @@ struct ReceiveCDLCaseSheet: View {
                 row.notes = "[Received update] \(trimmedNote)"
             }
         }
+        CDLCaseQualityService.applyReviewFlag(to: row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         try? modelContext.save()
+        let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
+        CDLCaseAuditService.log(action: "received", row: row, details: summary.isEmpty ? "Marked as received from CDL" : summary)
         SheetsService.shared.autoPostIfEnabled(row: row)
         dismiss()
     }

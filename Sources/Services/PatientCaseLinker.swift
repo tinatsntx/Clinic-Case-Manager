@@ -49,10 +49,17 @@ enum PatientCaseLinker {
         guard let c = components(from: row) else { return nil }
         let patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
 
-        if let existing = patients.first(where: { patient in
+        let matches = patients.filter { patient in
             normalized(patient.lastName) == normalized(c.lastName)
                 && normalizedDigits(patient.last4) == normalizedDigits(c.last4)
-        }) {
+        }
+
+        if matches.count > 1 {
+            // Multiple patients map to the same identity key; skip auto-link to avoid bad merges.
+            return nil
+        }
+
+        if let existing = matches.first {
             let initial = c.firstInitial.prefix(1).uppercased()
             let existingInitial = String(existing.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
             var changed = false

@@ -9,6 +9,8 @@ struct CDLCaseDetailView: View {
     
     @State private var selectedItem: PhotosPickerItem?
     @State private var showDeleteConfirm: Bool = false
+    @State private var initialSnapshot: CDLCaseSnapshot?
+    @State private var auditEvents: [CDLCaseAuditEvent] = []
     
     var body: some View {
         Form {
@@ -62,6 +64,37 @@ struct CDLCaseDetailView: View {
                 TextEditor(text: Binding($row.notes, default: ""))
                     .frame(minHeight: 120)
             }
+            Section("Quality checks") {
+                let issues = CDLCaseQualityService.issues(for: row)
+                if issues.isEmpty {
+                    Text("Case is clean and ready to post.")
+                        .foregroundStyle(.green)
+                } else {
+                    ForEach(issues, id: \.self) { issue in
+                        Text(issue).foregroundStyle(.orange)
+                    }
+                }
+            }
+            Section("Audit trail") {
+                if auditEvents.isEmpty {
+                    Text("No audit entries yet.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(auditEvents) { event in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(event.action.capitalized) - \(event.actor)")
+                                .font(.caption)
+                                .bold()
+                            Text(event.timestamp.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(event.details)
+                                .font(.caption)
+                        }
+                        Divider()
+                    }
+                }
+            }
             if row.isOverdueAtCDL {
                 Section { Text("Overdue at CDL (> 7 days since sent)").foregroundStyle(.red) }
             }
@@ -77,19 +110,36 @@ struct CDLCaseDetailView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
+                    let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
+                    row.updatedAt = .now
+                    CDLCaseQualityService.applyReviewFlag(to: row)
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                     try? modelContext.save()
+                    let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
+                    if summary.isEmpty {
+                        CDLCaseAuditService.log(action: "saved", row: row, details: "Saved case with no field changes")
+                    } else {
+                        CDLCaseAuditService.log(action: "updated", row: row, details: summary)
+                    }
+                    initialSnapshot = CDLCaseSnapshot(row: row)
+                    refreshAuditEvents()
                     SheetsService.shared.autoPostIfEnabled(row: row)
                 }
             }
         }
         .confirmationDialog("Delete this CDL case?", isPresented: $showDeleteConfirm) {
             Button("Delete Case", role: .destructive) {
+                CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from detail screen")
                 modelContext.delete(row)
                 try? modelContext.save()
                 dismiss()
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .onAppear {
+            CDLCaseQualityService.applyReviewFlag(to: row)
+            initialSnapshot = CDLCaseSnapshot(row: row)
+            refreshAuditEvents()
         }
         .onChange(of: selectedItem) { newItem in
             Task {
@@ -100,11 +150,18 @@ struct CDLCaseDetailView: View {
                             row.attachments = []
                         }
                         row.attachments?.append(filename)
+                        row.updatedAt = .now
+                        CDLCaseAuditService.log(action: "attachment", row: row, details: "Added attachment \(filename)")
                         try? modelContext.save()
+                        refreshAuditEvents()
                     }
                 }
             }
         }
+    }
+
+    private func refreshAuditEvents() {
+        auditEvents = CDLCaseAuditService.events(for: row.id)
     }
 }
 

@@ -1,14 +1,17 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+import UIKit
 
 struct DailySummaryView: View {
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
+    @State private var weekAnchor: Date = Date()
 
     private var day: Date {
         Calendar.current.startOfDay(for: selectedDay)
     }
+
     private var nextDay: Date {
         Calendar.current.date(byAdding: .day, value: 1, to: day)!
     }
@@ -19,7 +22,9 @@ struct DailySummaryView: View {
 
     private var incoming: Int { dayRows.filter { $0.direction.lowercased() == "incoming" }.count }
     private var outgoing: Int { dayRows.filter { $0.direction.lowercased() == "outgoing" }.count }
-    private var completed: Int { rows.filter { ($0.completedAt ?? .distantPast) >= day && ($0.completedAt ?? .distantPast) < nextDay }.count }
+    private var completed: Int {
+        rows.filter { ($0.completedAt ?? .distantPast) >= day && ($0.completedAt ?? .distantPast) < nextDay }.count
+    }
     private var overdueCount: Int { rows.filter { $0.isOverdueAtCDL }.count }
     private var newReworks: Int { dayRows.filter { $0.status.lowercased() == "rework" }.count }
 
@@ -28,79 +33,177 @@ struct DailySummaryView: View {
         let grouped = Dictionary(grouping: completedToday, by: { $0.caseType })
         return grouped.map { (k, arr) in
             let values = arr.compactMap { $0.turnaroundDays }
-            let avg = values.isEmpty ? 0.0 : (values.reduce(0,+) / Double(values.count))
+            let avg = values.isEmpty ? 0.0 : (values.reduce(0, +) / Double(values.count))
             return (k, avg)
         }.sorted { $0.0 < $1.0 }
+    }
+
+    private var weekInterval: DateInterval {
+        Calendar.current.dateInterval(of: .weekOfYear, for: weekAnchor)
+            ?? DateInterval(start: Calendar.current.startOfDay(for: weekAnchor), duration: 7 * 86400)
+    }
+
+    private var weekRows: [CDLCaseLog] {
+        rows.filter { row in
+            isInSelectedWeek(row.date)
+                || isInSelectedWeek(row.sentToCdlAt)
+                || isInSelectedWeek(row.receivedFromCdlAt)
+                || isInSelectedWeek(row.completedAt)
+                || isInSelectedWeek(row.updatedAt)
+        }
+    }
+
+    private var weeklyStats: [DoctorWeeklyStat] {
+        let grouped = Dictionary(grouping: weekRows, by: { normalizeDoctor($0.provider) })
+        return grouped.map { doctor, items in
+            let outgoing = items.filter { $0.direction.lowercased() == "outgoing" }.count
+            let incoming = items.filter { $0.direction.lowercased() == "incoming" }.count
+            let open = items.filter { $0.status.lowercased() != "completed" }.count
+            let completed = items.filter { $0.status.lowercased() == "completed" }.count
+            let overdue = items.filter { $0.isOverdueAtCDL }.count
+            let needsReview = items.filter { $0.needsReview }.count
+            let lateReturns = items.filter { row in
+                guard let due = row.requestedReturnDate, let received = row.receivedFromCdlAt else { return false }
+                return received > due
+            }.count
+            let noteHighlights = items
+                .compactMap(\.notes)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .prefix(2)
+                .map { summarize($0, max: 90) }
+
+            return DoctorWeeklyStat(
+                doctor: doctor,
+                outgoing: outgoing,
+                incoming: incoming,
+                open: open,
+                completed: completed,
+                overdue: overdue,
+                needsReview: needsReview,
+                lateReturns: lateReturns,
+                notes: Array(noteHighlights)
+            )
+        }
+        .sorted { lhs, rhs in
+            if lhs.needsReview != rhs.needsReview { return lhs.needsReview > rhs.needsReview }
+            if lhs.overdue != rhs.overdue { return lhs.overdue > rhs.overdue }
+            return lhs.doctor < rhs.doctor
+        }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Pick date") {
-                    DatePicker("Date", selection: $selectedDay, displayedComponents: .date)
+                Section("Weekly doctor update") {
+                    DatePicker("Week of", selection: $weekAnchor, displayedComponents: .date)
+                    Text("Range: \(weekInterval.start.formatted(date: .abbreviated, time: .omitted)) - \(Calendar.current.date(byAdding: .day, value: -1, to: weekInterval.end)!.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if weeklyStats.isEmpty {
+                        Text("No weekly case activity.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(weeklyStats) { row in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.doctor).bold()
+                                Text("Out \(row.outgoing) | In \(row.incoming) | Open \(row.open) | Done \(row.completed)")
+                                    .font(.caption)
+                                Text("Overdue \(row.overdue) | Needs review \(row.needsReview) | Late returns \(row.lateReturns)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    TextEditor(text: .constant(weeklyDoctorUpdateText()))
+                        .frame(minHeight: 180)
+                        .font(.caption.monospaced())
+
+                    Button("Copy weekly doctor update") {
+                        UIPasteboard.general.setValue(weeklyDoctorUpdateText(), forPasteboardType: UTType.plainText.identifier)
+                    }
                 }
-                Section("Totals") {
+
+                Section("Daily snapshot") {
+                    DatePicker("Date", selection: $selectedDay, displayedComponents: .date)
                     HStack { Text("Incoming"); Spacer(); Text("\(incoming)") }
                     HStack { Text("Outgoing"); Spacer(); Text("\(outgoing)") }
                     HStack { Text("Completed"); Spacer(); Text("\(completed)") }
+                    HStack { Text("Overdue at-CDL > 7d"); Spacer(); Text("\(overdueCount)") }
+                    HStack { Text("New reworks"); Spacer(); Text("\(newReworks)") }
                 }
-                Section("Avg turnaround (by case type)") {
+
+                Section("Avg turnaround by case type") {
                     if avgTurnaroundByCaseType.isEmpty {
-                        Text("—").foregroundStyle(.secondary)
+                        Text("-").foregroundStyle(.secondary)
                     } else {
                         ForEach(avgTurnaroundByCaseType, id: \.0) { (t, avg) in
                             HStack { Text(t); Spacer(); Text(String(format: "%.1f d", avg)) }
                         }
                     }
                 }
-                Section("Watch‑outs") {
-                    HStack { Text("Overdue at‑CDL > 7d"); Spacer(); Text("\(overdueCount)") }
-                    HStack { Text("New reworks"); Spacer(); Text("\(newReworks)") }
-                }
-                Section("Provider email draft") {
-                    TextEditor(text: .constant(providerEmail()))
-                        .frame(minHeight: 160)
-                    Button("Copy to clipboard") {
-                        UIPasteboard.general.setValue(providerEmail(), forPasteboardType: UTType.plainText.identifier)
-                    }
-                }
             }
-            .navigationTitle("Daily Summary")
+            .navigationTitle("Summary")
         }
     }
 
-    private var productionByDoctor: [(String, Int)] {
-        let grouped = Dictionary(grouping: dayRows, by: { $0.provider })
-        return grouped.map { ($0.key, $0.value.count) }
-            .sorted { $0.1 > $1.1 }
-    }
+    private func weeklyDoctorUpdateText() -> String {
+        let start = weekInterval.start.formatted(date: .abbreviated, time: .omitted)
+        let end = Calendar.current.date(byAdding: .day, value: -1, to: weekInterval.end)!.formatted(date: .abbreviated, time: .omitted)
 
-    private var remakePercentage: String {
-        guard !dayRows.isEmpty else { return "0.0%" }
-        let pct = Double(newReworks) / Double(dayRows.count) * 100.0
-        return String(format: "%.1f%%", pct)
-    }
+        if weeklyStats.isEmpty {
+            return """
+Weekly CDL Update (\(start) - \(end))
 
-    private func providerEmail() -> String {
-        let d = CDLCaseLog.isoDayFormatter.string(from: selectedDay)
-        let speed = avgTurnaroundByCaseType.map { "\($0.0): " + String(format: "%.1f d", $0.1) }.joined(separator: ", ")
-        let docProd = productionByDoctor.map { "\($0.0): \($0.1)" }.joined(separator: ", ")
-        
-        return """
-Subject: Lab Report — \(d)
-
-**KPIs**
-• Volume: \(incoming) In / \(outgoing) Out / \(completed) Done
-• Remake Rate: \(remakePercentage) (\(newReworks) cases)
-
-**Doctor Production**
-\(docProd.isEmpty ? "No activity" : docProd)
-
-**Turnaround**
-\(speed.isEmpty ? "—" : speed)
-
-**Alerts**
-• \(overdueCount) overdue (>7d)
+No case activity recorded this week.
 """
+        }
+
+        var body: [String] = []
+        body.append("Weekly CDL Update (\(start) - \(end))")
+        body.append("")
+
+        for stat in weeklyStats {
+            body.append("\(stat.doctor)")
+            body.append("- Outgoing: \(stat.outgoing), Incoming: \(stat.incoming), Open: \(stat.open), Completed: \(stat.completed)")
+            body.append("- Overdue at CDL: \(stat.overdue), Needs review: \(stat.needsReview), Late returns: \(stat.lateReturns)")
+            if !stat.notes.isEmpty {
+                for note in stat.notes {
+                    body.append("- Note: \(note)")
+                }
+            }
+            body.append("")
+        }
+        return body.joined(separator: "\n")
     }
+
+    private func normalizeDoctor(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Unknown Provider" : trimmed
+    }
+
+    private func summarize(_ value: String, max: Int) -> String {
+        if value.count <= max { return value }
+        return String(value.prefix(max)) + "..."
+    }
+
+    private func isInSelectedWeek(_ value: Date?) -> Bool {
+        guard let value else { return false }
+        return value >= weekInterval.start && value < weekInterval.end
+    }
+}
+
+private struct DoctorWeeklyStat: Identifiable {
+    var id: String { doctor }
+    let doctor: String
+    let outgoing: Int
+    let incoming: Int
+    let open: Int
+    let completed: Int
+    let overdue: Int
+    let needsReview: Int
+    let lateReturns: Int
+    let notes: [String]
 }

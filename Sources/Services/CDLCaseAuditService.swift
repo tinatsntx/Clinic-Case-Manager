@@ -1,0 +1,164 @@
+import Foundation
+
+struct CDLCaseAuditEvent: Codable, Identifiable {
+    let id: UUID
+    let caseID: UUID
+    let timestamp: Date
+    let actor: String
+    let action: String
+    let details: String
+
+    init(caseID: UUID, actor: String, action: String, details: String) {
+        self.id = UUID()
+        self.caseID = caseID
+        self.timestamp = .now
+        self.actor = actor
+        self.action = action
+        self.details = details
+    }
+}
+
+struct CDLCaseSnapshot {
+    let direction: String
+    let status: String
+    let provider: String
+    let patientId: String
+    let label: String?
+    let docCaseId: String?
+    let caseType: String
+    let product: String?
+    let tooth: String?
+    let shade: String?
+    let requestedReturnDate: Date?
+    let sentToCdlAt: Date?
+    let receivedFromCdlAt: Date?
+    let notes: String?
+    let needsReview: Bool
+
+    init(row: CDLCaseLog) {
+        direction = row.direction
+        status = row.status
+        provider = row.provider
+        patientId = row.patientId
+        label = row.label
+        docCaseId = row.docCaseId
+        caseType = row.caseType
+        product = row.product
+        tooth = row.tooth
+        shade = row.shade
+        requestedReturnDate = row.requestedReturnDate
+        sentToCdlAt = row.sentToCdlAt
+        receivedFromCdlAt = row.receivedFromCdlAt
+        notes = row.notes
+        needsReview = row.needsReview
+    }
+}
+
+enum CDLCaseAuditService {
+    private static let queue = DispatchQueue(label: "CDLCaseAuditService.queue")
+    private static let actorKey = "ClinicCaseManagerActorName"
+
+    static var actorName: String {
+        let raw = UserDefaults.standard.string(forKey: actorKey) ?? ""
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Clinic User" : trimmed
+    }
+
+    static func setActorName(_ value: String) {
+        UserDefaults.standard.set(value.trimmingCharacters(in: .whitespacesAndNewlines), forKey: actorKey)
+    }
+
+    static func events(for caseID: UUID) -> [CDLCaseAuditEvent] {
+        queue.sync {
+            loadEvents()
+                .filter { $0.caseID == caseID }
+                .sorted { $0.timestamp > $1.timestamp }
+        }
+    }
+
+    static func log(action: String, row: CDLCaseLog, details: String) {
+        log(caseID: row.id, action: action, details: details)
+    }
+
+    static func log(caseID: UUID, action: String, details: String) {
+        let trimmedDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedDetails.isEmpty else { return }
+        queue.sync {
+            var items = loadEvents()
+            items.append(
+                CDLCaseAuditEvent(
+                    caseID: caseID,
+                    actor: actorName,
+                    action: action,
+                    details: trimmedDetails
+                )
+            )
+            saveEvents(items)
+        }
+    }
+
+    static func changeSummary(from before: CDLCaseSnapshot, to after: CDLCaseLog) -> String {
+        var changes: [String] = []
+        func add(_ field: String, _ old: String, _ new: String) {
+            if old != new {
+                changes.append("\(field): '\(old)' -> '\(new)'")
+            }
+        }
+        func addDate(_ field: String, _ old: Date?, _ new: Date?) {
+            let a = old.map { CDLCaseLog.isoDayFormatter.string(from: $0) } ?? "-"
+            let b = new.map { CDLCaseLog.isoDayFormatter.string(from: $0) } ?? "-"
+            if a != b {
+                changes.append("\(field): \(a) -> \(b)")
+            }
+        }
+
+        add("direction", before.direction, after.direction)
+        add("status", before.status, after.status)
+        add("provider", before.provider, after.provider)
+        add("patientId", before.patientId, after.patientId)
+        add("label", before.label ?? "-", after.label ?? "-")
+        add("docCaseId", before.docCaseId ?? "-", after.docCaseId ?? "-")
+        add("caseType", before.caseType, after.caseType)
+        add("product", before.product ?? "-", after.product ?? "-")
+        add("tooth", before.tooth ?? "-", after.tooth ?? "-")
+        add("shade", before.shade ?? "-", after.shade ?? "-")
+        addDate("requestedReturn", before.requestedReturnDate, after.requestedReturnDate)
+        addDate("sentToCdlAt", before.sentToCdlAt, after.sentToCdlAt)
+        addDate("receivedFromCdlAt", before.receivedFromCdlAt, after.receivedFromCdlAt)
+        add("needsReview", before.needsReview ? "true" : "false", after.needsReview ? "true" : "false")
+        add("notes", summarize(before.notes), summarize(after.notes))
+
+        return changes.joined(separator: "; ")
+    }
+
+    private static func summarize(_ value: String?) -> String {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "-" }
+        if trimmed.count <= 30 { return trimmed }
+        return String(trimmed.prefix(30)) + "..."
+    }
+
+    private static func eventsURL() -> URL? {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return docs.appendingPathComponent("cdl_case_audit_log.json")
+    }
+
+    private static func loadEvents() -> [CDLCaseAuditEvent] {
+        guard let url = eventsURL(),
+              let data = try? Data(contentsOf: url) else {
+            return []
+        }
+        return (try? JSONDecoder().decode([CDLCaseAuditEvent].self, from: data)) ?? []
+    }
+
+    private static func saveEvents(_ events: [CDLCaseAuditEvent]) {
+        guard let url = eventsURL(),
+              let data = try? JSONEncoder().encode(events) else {
+            return
+        }
+        try? data.write(to: url, options: [.atomic])
+    }
+}
+

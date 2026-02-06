@@ -14,6 +14,8 @@ final class SheetsService: ObservableObject {
 
     func autoPostIfEnabled(row: CDLCaseLog) {
         guard autoPost else { return }
+        guard !row.needsReview else { return }
+        guard CDLCaseQualityService.issues(for: row).isEmpty else { return }
         Task { try? await post(row: row) }
     }
 
@@ -26,6 +28,8 @@ final class SheetsService: ObservableObject {
         let payload: [String: Any] = [
             "direction": row.direction.lowercased() == "outgoing" ? "outgoing" : "incoming",
             "doctor": row.provider,
+            "doc_case_id": row.docCaseId ?? "",
+            "patient_id": row.patientId,
             "case_type": row.caseType,
             "priority": row.priority,
             "due_date": row.requestedReturnDate.map { CDLCaseLog.isoDayFormatter.string(from: $0) } ?? "",

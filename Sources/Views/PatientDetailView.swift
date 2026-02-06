@@ -8,6 +8,7 @@ struct PatientDetailView: View {
     @Query private var allTasks: [TaskItem]
     @Query private var allNotes: [CaseNote]
     @Query private var allAppts: [Appointment]
+    @Query private var allCDLCases: [CDLCaseLog]
 
     private var tasks: [TaskItem] {
         allTasks
@@ -27,6 +28,12 @@ struct PatientDetailView: View {
             .sorted { $0.startsAt < $1.startsAt }
     }
 
+    private var cdlCases: [CDLCaseLog] {
+        allCDLCases
+            .filter { PatientCaseLinker.matches($0, patient: patient) }
+            .sorted { $0.date > $1.date }
+    }
+
     @State private var newNote: String = ""
     @State private var newTaskTitle: String = ""
     @State private var newTaskDate: Date = .now
@@ -35,6 +42,30 @@ struct PatientDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+
+                GroupBox("CDL Cases") {
+                    if cdlCases.isEmpty {
+                        Text("No linked CDL cases.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(cdlCases.prefix(12)) { row in
+                            NavigationLink {
+                                CDLCaseDetailView(row: row)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(row.docCaseId ?? row.label ?? row.patientId).bold()
+                                    Text(row.status).font(.caption).foregroundStyle(.secondary)
+                                    if let due = row.requestedReturnDate {
+                                        Text("Return: \(due.formatted(date: .abbreviated, time: .omitted))")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            Divider()
+                        }
+                    }
+                }
 
                 GroupBox("Tasks") {
                     if tasks.isEmpty {

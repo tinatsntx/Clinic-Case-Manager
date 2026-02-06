@@ -6,6 +6,7 @@ import UIKit
 struct PatientsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlCases: [CDLCaseLog]
     @State private var search: String = ""
     @State private var showAdd: Bool = false
 
@@ -37,6 +38,13 @@ struct PatientsView: View {
                             Text("DoD last4: \(patient.last4)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            let linked = linkedCDLCases(for: patient)
+                            if !linked.isEmpty {
+                                let openCount = linked.filter { $0.status.lowercased() != "completed" }.count
+                                Text("CDL cases: \(linked.count) total, \(openCount) open")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -71,6 +79,10 @@ struct PatientsView: View {
         case .medium: return .orange
         case .high: return .red
         }
+    }
+
+    private func linkedCDLCases(for patient: Patient) -> [CDLCaseLog] {
+        cdlCases.filter { PatientCaseLinker.matches($0, patient: patient) }
     }
 }
 

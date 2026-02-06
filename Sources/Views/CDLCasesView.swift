@@ -12,6 +12,7 @@ struct CDLCasesView: View {
     @State private var filterOverdue: Bool = false
     @State private var showAddSheet: Bool = false
     @State private var showImportSheet: Bool = false
+    @State private var showReceiveSheet: Bool = false
 
     private var filtered: [CDLCaseLog] {
         rows.filter { row in
@@ -88,6 +89,7 @@ struct CDLCasesView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
+                    Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
                     Button { showAddSheet = true } label: { Image(systemName: "plus") }
                 }
             }
@@ -96,6 +98,9 @@ struct CDLCasesView: View {
             }
             .sheet(isPresented: $showImportSheet) {
                 ImportPaperworkSheet()
+            }
+            .sheet(isPresented: $showReceiveSheet) {
+                ReceiveCDLCaseSheet()
             }
         }
     }
@@ -183,6 +188,7 @@ struct AddCDLCaseSheet: View {
                             requestedReturnDate: requestedReturn
                         )
                         modelContext.insert(row)
+                        _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                         try? modelContext.save()
                         SheetsService.shared.autoPostIfEnabled(row: row)
                         dismiss()
@@ -197,6 +203,7 @@ struct AddCDLCaseSheet: View {
 struct ImportPaperworkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var existingRows: [CDLCaseLog]
 
     @State private var picked: PhotosPickerItem?
     @State private var uiImage: UIImage?
@@ -320,6 +327,50 @@ struct ImportPaperworkSheet: View {
         appendNote(result.chartingNotesRaw)
         appendNote(rawText)
 
+        let incomingCaseID = normalizedCaseKey(result.docCaseId)
+        if !isOutgoing, let incomingCaseID, let existing = existingRows.first(where: {
+            normalizedCaseKey($0.docCaseId) == incomingCaseID
+        }) {
+            existing.direction = "Incoming"
+            existing.status = "Received from CDL"
+            existing.receivedFromCdlAt = .now
+            existing.updatedAt = .now
+            existing.provider = result.doctor ?? existing.provider
+            existing.patientId = result.patientId ?? existing.patientId
+            existing.caseType = result.caseType ?? existing.caseType
+            existing.label = result.label ?? existing.label
+            existing.digitalCase = result.digitalCase ?? existing.digitalCase
+            existing.docCaseId = result.docCaseId ?? existing.docCaseId
+            existing.product = result.product ?? existing.product
+            existing.tooth = result.tooth?.joined(separator: ",") ?? existing.tooth
+            existing.shade = result.shade ?? existing.shade
+            existing.requestedReturnDate = result.requestedReturnDate ?? existing.requestedReturnDate
+            existing.rxInstructionsRaw = result.rxInstructionsRaw ?? existing.rxInstructionsRaw
+            existing.chartingNotesRaw = result.chartingNotesRaw ?? existing.chartingNotesRaw
+            existing.needsReview = result.needsReview ?? existing.needsReview
+
+            if !noteChunks.isEmpty {
+                let newNotes = noteChunks.joined(separator: "\n\n")
+                if let prior = existing.notes, !prior.isEmpty {
+                    existing.notes = "\(prior)\n\n\(newNotes)"
+                } else {
+                    existing.notes = newNotes
+                }
+            }
+
+            if let img = uiImage, let filename = ImageStorageService.shared.save(image: img, for: existing.id) {
+                var attachments = existing.attachments ?? []
+                attachments.append(filename)
+                existing.attachments = attachments
+            }
+
+            _ = PatientCaseLinker.ensurePatientExists(for: existing, in: modelContext)
+            try? modelContext.save()
+            SheetsService.shared.autoPostIfEnabled(row: existing)
+            dismiss()
+            return
+        }
+
         let row = CDLCaseLog(
             direction: isOutgoing ? "Outgoing" : "Incoming",
             status: isOutgoing ? "at-CDL" : "Received from CDL",
@@ -347,6 +398,7 @@ struct ImportPaperworkSheet: View {
         }
 
         modelContext.insert(row)
+        _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         try? modelContext.save()
         SheetsService.shared.autoPostIfEnabled(row: row)
         dismiss()
@@ -375,6 +427,107 @@ struct ImportPaperworkSheet: View {
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")
         }
     }
+}
+
+struct ReceiveCDLCaseSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
+
+    @State private var caseNumber: String = ""
+    @State private var receivedAt: Date = .now
+    @State private var note: String = ""
+
+    private var matches: [CDLCaseLog] {
+        let key = normalizedCaseKey(caseNumber)
+        let candidates = rows.filter { row in
+            guard let caseID = normalizedCaseKey(row.docCaseId), !caseID.isEmpty else { return false }
+            guard let key, !key.isEmpty else { return false }
+            return caseID.contains(key)
+        }
+        if candidates.isEmpty, let key, !key.isEmpty {
+            return rows.filter { row in
+                let haystack = [row.patientId, row.label ?? "", row.docCaseId ?? ""].joined(separator: " ").uppercased()
+                return haystack.contains(key)
+            }
+        }
+        return candidates
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Lookup") {
+                    TextField("Case # (e.g. CN870254-1)", text: $caseNumber)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                    DatePicker("Received at", selection: $receivedAt, displayedComponents: [.date, .hourAndMinute])
+                    TextField("Optional note", text: $note, axis: .vertical)
+                }
+
+                Section("Matches") {
+                    if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("Enter a case number to find and mark received.")
+                            .foregroundStyle(.secondary)
+                    } else if matches.isEmpty {
+                        Text("No matching case found.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(matches) { row in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(row.docCaseId ?? row.label ?? row.patientId).bold()
+                                Text(row.patientId).font(.caption).foregroundStyle(.secondary)
+                                Text("Current status: \(row.status)").font(.caption).foregroundStyle(.secondary)
+                                Button("Mark as received from CDL") {
+                                    markReceived(row: row)
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Receive CDL Case")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func markReceived(row: CDLCaseLog) {
+        row.direction = "Incoming"
+        row.status = "Received from CDL"
+        row.receivedFromCdlAt = receivedAt
+        row.updatedAt = .now
+        if let requested = row.requestedReturnDate, receivedAt > requested {
+            row.needsReview = true
+        }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedNote.isEmpty {
+            if let current = row.notes, !current.isEmpty {
+                row.notes = "\(current)\n\n[Received update] \(trimmedNote)"
+            } else {
+                row.notes = "[Received update] \(trimmedNote)"
+            }
+        }
+        _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
+        try? modelContext.save()
+        SheetsService.shared.autoPostIfEnabled(row: row)
+        dismiss()
+    }
+}
+
+private func normalizedCaseKey(_ value: String?) -> String? {
+    guard let value else { return nil }
+    let cleaned = value
+        .uppercased()
+        .replacingOccurrences(of: " ", with: "")
+        .replacingOccurrences(of: "-", with: "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return cleaned.isEmpty ? nil : cleaned
 }
 
 struct CameraImagePicker: UIViewControllerRepresentable {

@@ -67,7 +67,11 @@ struct CDLCaseDetailView: View {
         .navigationTitle(row.label ?? row.patientId)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { try? modelContext.save(); SheetsService.shared.autoPostIfEnabled(row: row) }
+                Button("Save") {
+                    _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
+                    try? modelContext.save()
+                    SheetsService.shared.autoPostIfEnabled(row: row)
+                }
             }
         }
         .onChange(of: selectedItem) { newItem in

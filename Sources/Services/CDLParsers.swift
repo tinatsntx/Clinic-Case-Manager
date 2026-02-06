@@ -25,6 +25,7 @@ enum CDLFreeTextParser {
         var res = CDLParseResult()
         let normalized = normalizeWhitespace(text)
         let lower = normalized.lowercased()
+        let lines = nonEmptyLines(from: normalized)
         res.ocrTextRaw = text
 
         if let m = capture(normalized, pattern: #"(?i)\bDigital\s*Case\??\s*[:\-]?\s*(YES|NO|Y|N|TRUE|FALSE)\b"#) {
@@ -36,14 +37,10 @@ enum CDLFreeTextParser {
             res.digitalCase = false
         }
 
-        if let m = capture(normalized, pattern: #"(?i)\b(DOC|CN)\s*(?:ID)?\s*[:#\-]?\s*([A-Za-z0-9\-]{3,})\b"#) {
-            res.docCaseId = "\(m[0].uppercased())\(m[1].uppercased())"
-        } else if let m = capture(normalized, pattern: #"(?i)\bDOC/CN\s*(?:ID)?\s*[:#\-]?\s*([A-Za-z0-9\-]{3,})\b"#) {
-            res.docCaseId = m[0].uppercased()
-        }
+        res.docCaseId = extractDocCaseId(from: normalized)
 
         let last4 = extractLast4(from: normalized)
-        if let (last, first) = extractPatientName(from: text) {
+        if let (last, first) = extractPatientName(from: normalized, lines: lines) {
             let cleanLast = sanitizeName(last, forceUppercase: true)
             let cleanFirst = sanitizeName(first, forceUppercase: false)
             let safeLast4 = last4 ?? "????"
@@ -53,7 +50,7 @@ enum CDLFreeTextParser {
             res.patientId = "UNKNOWN, ?\(last4)"
         }
 
-        if let doctor = extractDoctor(from: text) {
+        if let doctor = extractDoctor(from: normalized, lines: lines) {
             res.doctor = doctor
         }
 
@@ -82,11 +79,12 @@ enum CDLFreeTextParser {
             }
         }
 
-        if res.requestedReturnDate == nil, let m = capture(
-            normalized,
-            pattern: #"(?i)\b([A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/(?:\d{2}|\d{4})|\d{1,2}-\d{1,2}-(?:\d{2}|\d{4}))\b"#
-        ) {
-            res.requestedReturnDate = parseDate(m[0])
+        if res.requestedReturnDate == nil {
+            let pattern = #"(?i)\b([A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/(?:\d{2}|\d{4})|\d{1,2}-\d{1,2}-(?:\d{2}|\d{4}))\b"#
+            if let matches = captureAll(normalized, pattern: pattern) {
+                let dates = matches.compactMap(parseDate)
+                res.requestedReturnDate = dates.max()
+            }
         }
 
         if let d = parseStampedMonthDate(normalized) {
@@ -139,11 +137,11 @@ enum CDLFreeTextParser {
         return nil
     }
 
-    private static func extractPatientName(from text: String) -> (last: String, first: String)? {
+    private static func extractPatientName(from text: String, lines: [String]) -> (last: String, first: String)? {
+        // Prefer explicit patient-name fields to avoid address fallback like "Dallas, TX".
         let patterns = [
-            #"(?im)Patient'?s?\s+Name(?:\s*\(.*?\))?\s*[:\-]\s*([A-Za-z][A-Za-z'\-\s]{1,}),\s*([A-Za-z][A-Za-z'\-\s]{0,})"#,
-            #"(?im)^\s*Patient\s*[:\-]\s*([A-Za-z][A-Za-z'\-\s]{1,}),\s*([A-Za-z][A-Za-z'\-\s]{0,})"#,
-            #"(?im)\b([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{0,})\b"#
+            #"(?im)Patient'?s?\s+Name(?:\s*\(.*?\))?\s*[:\-]?\s*(?:Last,?\s*)?([A-Za-z][A-Za-z'\-]{1,})\s*,\s*(?:First,?\s*)?([A-Za-z][A-Za-z'\-]{1,})"#,
+            #"(?im)^\s*Patient\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{1,})"#
         ]
 
         for pattern in patterns {
@@ -151,12 +149,26 @@ enum CDLFreeTextParser {
                 return (m[0], m[1])
             }
         }
+
+        for line in lines {
+            if line.lowercased().contains("patient") && line.contains(",") {
+                if let m = capture(line, pattern: #"(?i)([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{1,})"#), m.count >= 2 {
+                    return (m[0], m[1])
+                }
+            }
+        }
         return nil
     }
 
-    private static func extractDoctor(from text: String) -> String? {
-        if let m = capture(text, pattern: #"(?im)^\s*(?:Doctor|Provider)\s*[:\-]\s*([^\n]{2,80})"#) {
+    private static func extractDoctor(from text: String, lines: [String]) -> String? {
+        if let m = capture(text, pattern: #"(?im)^\s*(?:Doctor|Provider)\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\s*$"#) {
             return m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let m = capture(text, pattern: #"(?im)^\s*From\s+([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\s*$"#) {
+            return m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let doctor = valueAfterLabel(in: lines, labels: ["doctor", "provider"]) {
+            return doctor
         }
         if let m = capture(text, pattern: #"(?i)\bDr\.?\s+([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){0,2})"#) {
             return "Dr. \(m[0].trimmingCharacters(in: .whitespacesAndNewlines))"
@@ -170,6 +182,25 @@ enum CDLFreeTextParser {
         }
         if let m = capture(text, pattern: #"(?i)\b(RPD\s*-\s*[^\n]+|Template/Vacuformed\s*\(\d+\)|Retainer[^\n]*|Night\s*Guard[^\n]*|Flipper[^\n]*|Partial[^\n]*|Crown[^\n]*|Implant[^\n]*)"#) {
             return m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return nil
+    }
+
+    private static func extractDocCaseId(from text: String) -> String? {
+        if let all = captureAll(text, pattern: #"(?i)\b(CN\d{4,}(?:\s*-\s*[A-Za-z0-9]{1,8})?)\b"#) {
+            let normalized = all.map { $0.uppercased().replacingOccurrences(of: " ", with: "") }
+            if let preferred = normalized.first(where: { $0.contains("-") }) {
+                return preferred
+            }
+            if let first = normalized.first {
+                return first
+            }
+        }
+        if let m = capture(text, pattern: #"(?i)\bDOC\s*(?:ID)?\s*[:#]?\s*([A-Za-z0-9]{4,}(?:\s*-\s*[A-Za-z0-9]{1,8})?)\b"#) {
+            return "DOC\(m[0].uppercased().replacingOccurrences(of: " ", with: ""))"
+        }
+        if let m = capture(text, pattern: #"(?i)\bDOC/CN\s*(?:ID)?\s*[:#\-]?\s*([A-Za-z0-9\-]{3,})\b"#) {
+            return m[0].uppercased().replacingOccurrences(of: " ", with: "")
         }
         return nil
     }
@@ -189,6 +220,40 @@ enum CDLFreeTextParser {
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .replacingOccurrences(of: "\t", with: " ")
+    }
+
+    private static func nonEmptyLines(from text: String) -> [String] {
+        text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func valueAfterLabel(in lines: [String], labels: [String]) -> String? {
+        let labelSet = Set(labels.map { $0.lowercased() })
+        for i in lines.indices {
+            let line = lines[i].lowercased()
+            if labelSet.contains(line) || labels.contains(where: { line.hasPrefix($0.lowercased() + ":") }) {
+                let current = lines[i]
+                if let inline = capture(current, pattern: #"(?i)^(?:doctor|provider)\s*[:\-]\s*([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})$"#)?[0] {
+                    return inline
+                }
+                let upper = min(i + 5, lines.count - 1)
+                if upper > i {
+                    for j in (i + 1)...upper {
+                        let candidate = lines[j]
+                        let lower = candidate.lowercased()
+                        if lower == "patient" || lower.contains("ship date") || lower.contains("estimated") {
+                            continue
+                        }
+                        if capture(candidate, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3}$"#) != nil {
+                            return candidate
+                        }
+                    }
+                }
+            }
+        }
+        return nil
     }
 
     private static func expandToothField(_ s: String) -> [String] {
@@ -236,7 +301,7 @@ enum CDLFreeTextParser {
     }
 
     private static func parseAnyDate(afterLabel label: String, in s: String) -> Date? {
-        let pattern = #"(?is)\b#(label)#\b[^\n]*?([A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/(?:\d{2}|\d{4})|\d{1,2}-\d{1,2}-(?:\d{2}|\d{4}))"#
+        let pattern = #"(?is)\b#(label)#\b[\s:\-]*([A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/(?:\d{2}|\d{4})|\d{1,2}-\d{1,2}-(?:\d{2}|\d{4}))"#
             .replacingOccurrences(of: "#(label)#", with: NSRegularExpression.escapedPattern(for: label))
         if let m = capture(s, pattern: pattern) { return parseDate(m[0]) }
         return nil
@@ -263,5 +328,17 @@ enum CDLFreeTextParser {
             return parseDate(m[0])
         }
         return nil
+    }
+
+    private static func captureAll(_ s: String, pattern: String, options: NSRegularExpression.Options = []) -> [String]? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+        let ns = s as NSString
+        let matches = re.matches(in: s, options: [], range: NSRange(location: 0, length: ns.length))
+        let vals = matches.compactMap { m -> String? in
+            let r = m.range(at: 1)
+            if r.location == NSNotFound { return nil }
+            return ns.substring(with: r)
+        }
+        return vals.isEmpty ? nil : vals
     }
 }

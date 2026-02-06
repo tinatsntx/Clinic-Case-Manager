@@ -231,6 +231,7 @@ struct ImportPaperworkSheet: View {
                     Section("Parsed") {
                         Text("Label: \(res.label ?? "-")")
                         Text("Patient ID: \(res.patientId ?? "-")")
+                        Text("Case #: \(res.docCaseId ?? "-")")
                         Text("Doctor: \(res.doctor ?? "-")")
                         Text("Product: \(res.product ?? "-")")
                         Text("Case type: \(res.caseType ?? "-")")

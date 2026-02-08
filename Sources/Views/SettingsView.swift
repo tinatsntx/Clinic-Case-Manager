@@ -27,6 +27,8 @@ struct SettingsView: View {
             Section("About") {
                 Text("Pan label format: LASTNAME FIRST_INITIAL LAST4").font(.footnote)
                 Text("Overdue rule: at-CDL > 7 days since 'Sent to CDL'.").font(.footnote)
+                Text("Privacy default: no RX photo retention and no raw OCR text retention.")
+                    .font(.footnote)
             }
         }
         .navigationTitle("Settings")

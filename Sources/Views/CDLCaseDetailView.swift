@@ -1,13 +1,11 @@
 import SwiftUI
 import SwiftData
-import PhotosUI
 
 struct CDLCaseDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Bindable var row: CDLCaseLog
     
-    @State private var selectedItem: PhotosPickerItem?
     @State private var showDeleteConfirm: Bool = false
     @State private var initialSnapshot: CDLCaseSnapshot?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
@@ -42,22 +40,14 @@ struct CDLCaseDetailView: View {
                     Text(String(format: "Turnaround: %.1f d", t)).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section("Photos") {
-                if let attachments = row.attachments, !attachments.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 80))]) {
-                        ForEach(attachments, id: \.self) { filename in
-                            if let img = ImageStorageService.shared.load(filename: filename) {
-                                Image(uiImage: img)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 80, height: 80)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-                        }
-                    }
-                }
-                PhotosPicker(selection: $selectedItem, matching: .images) {
-                    Label("Take/Select Photo", systemImage: "camera")
+            Section("Privacy") {
+                Text("RX photos and raw OCR text are not retained.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if row.attachments?.isEmpty == false || row.rxInstructionsRaw != nil || row.chartingNotesRaw != nil {
+                    Text("Legacy data detected. It will be purged on Save.")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
                 }
             }
             Section("Notes") {
@@ -112,6 +102,7 @@ struct CDLCaseDetailView: View {
                 Button("Save") {
                     let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
                     row.updatedAt = .now
+                    _ = CDLPrivacyService.sanitizeCaseStorage(row)
                     CDLCaseQualityService.applyReviewFlag(to: row)
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                     try? modelContext.save()
@@ -137,26 +128,14 @@ struct CDLCaseDetailView: View {
             Button("Cancel", role: .cancel) {}
         }
         .onAppear {
+            if CDLPrivacyService.sanitizeCaseStorage(row) {
+                row.updatedAt = .now
+                try? modelContext.save()
+                CDLCaseAuditService.log(action: "privacy-purge", row: row, details: "Removed stored attachments/raw OCR fields")
+            }
             CDLCaseQualityService.applyReviewFlag(to: row)
             initialSnapshot = CDLCaseSnapshot(row: row)
             refreshAuditEvents()
-        }
-        .onChange(of: selectedItem) { newItem in
-            Task {
-                if let data = try? await newItem?.loadTransferable(type: Data.self),
-                   let image = UIImage(data: data) {
-                    if let filename = ImageStorageService.shared.save(image: image, for: row.id) {
-                        if row.attachments == nil {
-                            row.attachments = []
-                        }
-                        row.attachments?.append(filename)
-                        row.updatedAt = .now
-                        CDLCaseAuditService.log(action: "attachment", row: row, details: "Added attachment \(filename)")
-                        try? modelContext.save()
-                        refreshAuditEvents()
-                    }
-                }
-            }
         }
     }
 

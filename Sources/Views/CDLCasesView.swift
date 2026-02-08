@@ -123,6 +123,7 @@ struct CDLCasesView: View {
                 }
             }
             .onAppear {
+                _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
                 _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
                 var changed = false
                 for row in rows {
@@ -239,6 +240,7 @@ struct AddCDLCaseSheet: View {
                             requestedReturnDate: requestedReturn
                         )
                         CDLCaseQualityService.applyReviewFlag(to: row)
+                        _ = CDLPrivacyService.sanitizeCaseStorage(row)
                         modelContext.insert(row)
                         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                         try? modelContext.save()
@@ -336,6 +338,9 @@ struct ImportPaperworkSheet: View {
                         TextEditor(text: .constant(ocrText.isEmpty ? (res.ocrTextRaw ?? "") : ocrText))
                             .font(.caption.monospaced())
                             .frame(minHeight: 140)
+                        Text("Privacy: RX photo and full OCR text are not stored after save.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
 
                     Button("Save case") {
@@ -399,7 +404,6 @@ struct ImportPaperworkSheet: View {
 
     private func saveParsedCase(result: CDLParseResult) {
         let isOutgoing = recordDirection == "Outgoing"
-        let rawText = ocrText.isEmpty ? (result.ocrTextRaw ?? "") : ocrText
         let label = cleanString(draftLabel)
         let patientId = cleanString(draftPatientId)
         let doctor = cleanString(draftDoctor) ?? "Dr"
@@ -409,17 +413,6 @@ struct ImportPaperworkSheet: View {
         let shade = cleanString(draftShade)
         let docCaseID = cleanString(draftDocCaseId)
         let requestedReturn = draftRequestedReturnEnabled ? draftRequestedReturnDate : nil
-
-        var noteChunks: [String] = []
-        func appendNote(_ value: String?) {
-            let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return }
-            if !noteChunks.contains(trimmed) { noteChunks.append(trimmed) }
-        }
-
-        appendNote(result.rxInstructionsRaw)
-        appendNote(result.chartingNotesRaw)
-        appendNote(rawText)
 
         let incomingCaseID = normalizedCaseKey(docCaseID)
         if isOutgoing, let incomingCaseID {
@@ -458,24 +451,7 @@ struct ImportPaperworkSheet: View {
                 existing.tooth = tooth ?? existing.tooth
                 existing.shade = shade ?? existing.shade
                 existing.requestedReturnDate = requestedReturn ?? existing.requestedReturnDate
-                existing.rxInstructionsRaw = result.rxInstructionsRaw ?? existing.rxInstructionsRaw
-                existing.chartingNotesRaw = result.chartingNotesRaw ?? existing.chartingNotesRaw
-
-                if !noteChunks.isEmpty {
-                    let newNotes = noteChunks.joined(separator: "\n\n")
-                    if let prior = existing.notes, !prior.isEmpty {
-                        existing.notes = "\(prior)\n\n\(newNotes)"
-                    } else {
-                        existing.notes = newNotes
-                    }
-                }
-
-                if let img = uiImage, let filename = ImageStorageService.shared.save(image: img, for: existing.id) {
-                    var attachments = existing.attachments ?? []
-                    attachments.append(filename)
-                    existing.attachments = attachments
-                }
-
+                _ = CDLPrivacyService.sanitizeCaseStorage(existing)
                 CDLCaseQualityService.applyReviewFlag(to: existing)
                 _ = PatientCaseLinker.ensurePatientExists(for: existing, in: modelContext)
                 try? modelContext.save()
@@ -496,7 +472,7 @@ struct ImportPaperworkSheet: View {
             priority: "routine",
             sentToCdlAt: isOutgoing ? .now : nil,
             receivedFromCdlAt: isOutgoing ? nil : .now,
-            notes: noteChunks.isEmpty ? nil : noteChunks.joined(separator: "\n\n"),
+            notes: nil,
             label: label,
             digitalCase: draftDigitalCase,
             docCaseId: docCaseID,
@@ -504,17 +480,14 @@ struct ImportPaperworkSheet: View {
             tooth: tooth,
             shade: shade,
             requestedReturnDate: requestedReturn,
-            rxInstructionsRaw: result.rxInstructionsRaw ?? (rawText.isEmpty ? nil : rawText),
-            chartingNotesRaw: result.chartingNotesRaw,
+            rxInstructionsRaw: nil,
+            chartingNotesRaw: nil,
             needsReview: result.needsReview ?? false
         )
 
         let qualityIssues = CDLCaseQualityService.issues(for: row)
         row.needsReview = !qualityIssues.isEmpty
-
-        if let img = uiImage, let filename = ImageStorageService.shared.save(image: img, for: row.id) {
-            row.attachments = [filename]
-        }
+        _ = CDLPrivacyService.sanitizeCaseStorage(row)
 
         modelContext.insert(row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
@@ -688,6 +661,7 @@ struct ReceiveCDLCaseSheet: View {
                 row.notes = "[Received update] \(trimmedNote)"
             }
         }
+        _ = CDLPrivacyService.sanitizeCaseStorage(row)
         CDLCaseQualityService.applyReviewFlag(to: row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         try? modelContext.save()

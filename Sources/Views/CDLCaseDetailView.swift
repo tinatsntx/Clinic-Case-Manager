@@ -18,11 +18,22 @@ struct CDLCaseDetailView: View {
     @State private var photoViewerStartIndex: Int = 0
     @State private var initialSnapshot: CDLCaseSnapshot?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
+
+    private var hasDistinctLabel: Bool {
+        normalizedIdentityKey(row.label) != normalizedIdentityKey(row.patientId)
+    }
+
+    private var caseTitle: String {
+        let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return doc.isEmpty ? "CDL Case" : doc
+    }
     
     var body: some View {
         Form {
             Section("Identity") {
-                TextField("Label", text: Binding($row.label, default: ""))
+                if hasDistinctLabel {
+                    TextField("Label", text: Binding($row.label, default: ""))
+                }
                 TextField("Patient ID", text: $row.patientId)
                 TextField("Provider", text: $row.provider)
                 TextField("DOC/CN ID", text: Binding($row.docCaseId, default: ""))
@@ -151,7 +162,7 @@ struct CDLCaseDetailView: View {
                 Section { Text("Overdue at CDL (> 7 days since sent)").foregroundStyle(.red) }
             }
         }
-        .navigationTitle(row.label ?? row.patientId)
+        .navigationTitle(caseTitle)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button(role: .destructive) {
@@ -292,6 +303,12 @@ struct CDLCaseDetailView: View {
         try? modelContext.save()
         CDLCaseAuditService.log(action: "attachment-deleted", row: row, details: "Deleted case photo \(filename)")
         refreshAuditEvents()
+    }
+
+    private func normalizedIdentityKey(_ value: String?) -> String {
+        let text = (value ?? "").uppercased()
+        let filtered = text.filter { $0.isLetter || $0.isNumber }
+        return filtered
     }
 }
 

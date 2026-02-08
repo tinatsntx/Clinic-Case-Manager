@@ -344,6 +344,10 @@ struct ImportPaperworkSheet: View {
     @State private var draftRequestedReturnEnabled: Bool = false
     @State private var draftRequestedReturnDate: Date = .now
 
+    private var showSeparateLabelField: Bool {
+        normalizedIdentityKey(draftLabel) != normalizedIdentityKey(draftPatientId)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -366,7 +370,9 @@ struct ImportPaperworkSheet: View {
 
                 if let res = parseResult {
                     Section("Parsed") {
-                        TextField("Label", text: $draftLabel)
+                        if showSeparateLabelField {
+                            TextField("Label", text: $draftLabel)
+                        }
                         TextField("Patient ID", text: $draftPatientId)
                         TextField("Case #", text: $draftDocCaseId)
                             .textInputAutocapitalization(.characters)
@@ -609,6 +615,12 @@ struct ImportPaperworkSheet: View {
         } else {
             draftRequestedReturnEnabled = false
         }
+    }
+
+    private func normalizedIdentityKey(_ value: String?) -> String {
+        let text = (value ?? "").uppercased()
+        let filtered = text.filter { $0.isLetter || $0.isNumber }
+        return filtered
     }
 
     private func loadImage() async {

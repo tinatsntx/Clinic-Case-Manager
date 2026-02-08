@@ -1,3 +1,4 @@
+import Foundation
 import PhotosUI
 import SwiftData
 import SwiftUI
@@ -63,7 +64,7 @@ struct CDLCasesView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text(row.label ?? row.patientId).bold()
+                                Text(displayPatientIdentity(for: row)).bold()
                                 if row.needsReview {
                                     Text("Needs review")
                                         .font(.caption2)
@@ -163,6 +164,15 @@ struct CDLCasesView: View {
         modelContext.delete(row)
         try? modelContext.save()
     }
+
+    private func displayPatientIdentity(for row: CDLCaseLog) -> String {
+        let id = row.patientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !id.isEmpty {
+            return id
+        }
+        let fallback = (row.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return fallback.isEmpty ? "UNKNOWN" : fallback
+    }
 }
 
 struct AddCDLCaseSheet: View {
@@ -188,7 +198,6 @@ struct AddCDLCaseSheet: View {
     @State private var cameraAlertMessage: String?
 
     private var patientId: String { "\(lastName.uppercased()), \(firstName.prefix(1).uppercased())\(last4)" }
-    private var label: String { LabelBuilder.panLabel(lastName: lastName, firstName: firstName, last4: last4) }
 
     var body: some View {
         NavigationStack {
@@ -205,7 +214,7 @@ struct AddCDLCaseSheet: View {
                         TextField("First name", text: $firstName).textInputAutocapitalization(.words)
                         TextField("DoD last-4", text: $last4).keyboardType(.numberPad)
                     }
-                    Text("Pan label: \(label)").font(.caption).foregroundStyle(.secondary)
+                    Text("Patient ID: \(patientId)").font(.caption).foregroundStyle(.secondary)
                 }
 
                 Section("Case") {
@@ -254,7 +263,7 @@ struct AddCDLCaseSheet: View {
                             priority: priority,
                             sentToCdlAt: sentToCDL,
                             notes: nil,
-                            label: label,
+                            label: labelFromPatientId(patientId),
                             digitalCase: digital,
                             deliveryMode: deliveryMode,
                             product: product.isEmpty ? nil : product,
@@ -332,7 +341,6 @@ struct ImportPaperworkSheet: View {
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
 
-    @State private var draftLabel: String = ""
     @State private var draftPatientId: String = ""
     @State private var draftDoctor: String = ""
     @State private var draftCaseType: String = ""
@@ -343,10 +351,6 @@ struct ImportPaperworkSheet: View {
     @State private var draftDigitalCase: Bool = false
     @State private var draftRequestedReturnEnabled: Bool = false
     @State private var draftRequestedReturnDate: Date = .now
-
-    private var showSeparateLabelField: Bool {
-        normalizedIdentityKey(draftLabel) != normalizedIdentityKey(draftPatientId)
-    }
 
     var body: some View {
         NavigationStack {
@@ -370,9 +374,6 @@ struct ImportPaperworkSheet: View {
 
                 if let res = parseResult {
                     Section("Parsed") {
-                        if showSeparateLabelField {
-                            TextField("Label", text: $draftLabel)
-                        }
                         TextField("Patient ID", text: $draftPatientId)
                         TextField("Case #", text: $draftDocCaseId)
                             .textInputAutocapitalization(.characters)
@@ -472,8 +473,7 @@ struct ImportPaperworkSheet: View {
 
     private func saveParsedCase(result: CDLParseResult) {
         let isOutgoing = recordDirection == "Outgoing"
-        let label = cleanString(draftLabel)
-        let patientId = cleanString(draftPatientId)
+        let patientId = canonicalPatientId(cleanString(draftPatientId)) ?? canonicalPatientIdFromLabel(result.label)
         let doctor = cleanString(draftDoctor) ?? "Dr"
         let caseType = cleanString(draftCaseType) ?? "Case"
         let product = cleanString(draftProduct)
@@ -512,7 +512,7 @@ struct ImportPaperworkSheet: View {
                 existing.provider = doctor
                 if let patientId { existing.patientId = patientId }
                 existing.caseType = caseType
-                existing.label = label ?? existing.label
+                existing.label = labelFromPatientId(existing.patientId)
                 existing.digitalCase = draftDigitalCase
                 existing.docCaseId = docCaseID ?? existing.docCaseId
                 existing.product = product ?? existing.product
@@ -535,13 +535,13 @@ struct ImportPaperworkSheet: View {
             direction: isOutgoing ? "Outgoing" : "Incoming",
             status: isOutgoing ? "at-CDL" : "Received from CDL",
             provider: doctor,
-            patientId: patientId ?? (label ?? "UNKNOWN"),
+            patientId: patientId ?? "UNKNOWN",
             caseType: caseType,
             priority: "routine",
             sentToCdlAt: isOutgoing ? .now : nil,
             receivedFromCdlAt: isOutgoing ? nil : .now,
             notes: nil,
-            label: label,
+            label: labelFromPatientId(patientId),
             digitalCase: draftDigitalCase,
             docCaseId: docCaseID,
             product: product,
@@ -585,10 +585,11 @@ struct ImportPaperworkSheet: View {
     }
 
     private func currentDraftIssues() -> [String] {
+        let patientId = canonicalPatientId(cleanString(draftPatientId))
         CDLCaseQualityService.issues(
             direction: recordDirection,
-            label: cleanString(draftLabel),
-            patientId: cleanString(draftPatientId),
+            label: labelFromPatientId(patientId),
+            patientId: patientId,
             provider: cleanString(draftDoctor),
             docCaseId: cleanString(draftDocCaseId),
             product: cleanString(draftProduct),
@@ -600,8 +601,7 @@ struct ImportPaperworkSheet: View {
     }
 
     private func applyDraft(from result: CDLParseResult) {
-        draftLabel = result.label ?? ""
-        draftPatientId = result.patientId ?? ""
+        draftPatientId = canonicalPatientId(result.patientId) ?? canonicalPatientIdFromLabel(result.label) ?? ""
         draftDoctor = result.doctor ?? ""
         draftCaseType = result.caseType ?? ""
         draftProduct = result.product ?? ""
@@ -615,12 +615,6 @@ struct ImportPaperworkSheet: View {
         } else {
             draftRequestedReturnEnabled = false
         }
-    }
-
-    private func normalizedIdentityKey(_ value: String?) -> String {
-        let text = (value ?? "").uppercased()
-        let filtered = text.filter { $0.isLetter || $0.isNumber }
-        return filtered
     }
 
     private func loadImage() async {
@@ -672,7 +666,7 @@ struct ReceiveCDLCaseSheet: View {
         }
         if candidates.isEmpty, let key, !key.isEmpty {
             return rows.filter { row in
-                let haystack = [row.patientId, row.label ?? "", row.docCaseId ?? ""].joined(separator: " ").uppercased()
+                let haystack = [row.patientId, row.docCaseId ?? ""].joined(separator: " ").uppercased()
                 return haystack.contains(key)
             }
         }
@@ -717,7 +711,7 @@ struct ReceiveCDLCaseSheet: View {
                     } else {
                         ForEach(matches) { row in
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(row.docCaseId ?? row.label ?? row.patientId).bold()
+                                Text(row.docCaseId ?? row.patientId).bold()
                                 Text(row.patientId).font(.caption).foregroundStyle(.secondary)
                                 Text("Current status: \(row.status)").font(.caption).foregroundStyle(.secondary)
                                 Button("Mark as received from CDL") {
@@ -818,6 +812,73 @@ private func normalizedCaseKey(_ value: String?) -> String? {
         .replacingOccurrences(of: "-", with: "")
         .trimmingCharacters(in: .whitespacesAndNewlines)
     return cleaned.isEmpty ? nil : cleaned
+}
+
+private func canonicalPatientId(_ value: String?) -> String? {
+    guard let value else { return nil }
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+
+    if let groups = firstMatchGroups(
+        in: trimmed,
+        pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#
+    ), groups.count >= 3 {
+        let last = groups[0].uppercased()
+        let initial = groups[1].uppercased()
+        let last4 = groups[2]
+        return "\(last), \(initial)\(last4)"
+    }
+
+    if let fromLabel = canonicalPatientIdFromLabel(trimmed) {
+        return fromLabel
+    }
+
+    let normalized = trimmed
+        .replacingOccurrences(of: "\n", with: " ")
+        .replacingOccurrences(of: "  ", with: " ")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .uppercased()
+    return normalized.isEmpty ? nil : normalized
+}
+
+private func canonicalPatientIdFromLabel(_ value: String?) -> String? {
+    guard let value else { return nil }
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    guard let groups = firstMatchGroups(
+        in: trimmed,
+        pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])\s+([0-9]{4})\s*$"#
+    ), groups.count >= 3 else {
+        return nil
+    }
+    return "\(groups[0].uppercased()), \(groups[1].uppercased())\(groups[2])"
+}
+
+private func labelFromPatientId(_ value: String?) -> String? {
+    guard let canonical = canonicalPatientId(value) else { return nil }
+    guard let groups = firstMatchGroups(
+        in: canonical,
+        pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#
+    ), groups.count >= 3 else {
+        return nil
+    }
+    return "\(groups[0].uppercased()) \(groups[1].uppercased()) \(groups[2])"
+}
+
+private func firstMatchGroups(in text: String, pattern: String) -> [String]? {
+    guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+    let ns = text as NSString
+    guard let match = re.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)) else {
+        return nil
+    }
+    var groups: [String] = []
+    for idx in 1..<match.numberOfRanges {
+        let range = match.range(at: idx)
+        if range.location != NSNotFound {
+            groups.append(ns.substring(with: range))
+        }
+    }
+    return groups
 }
 
 struct CameraImagePicker: UIViewControllerRepresentable {

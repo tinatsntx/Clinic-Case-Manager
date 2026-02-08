@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import SwiftData
 import PhotosUI
@@ -19,10 +20,6 @@ struct CDLCaseDetailView: View {
     @State private var initialSnapshot: CDLCaseSnapshot?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
 
-    private var hasDistinctLabel: Bool {
-        normalizedIdentityKey(row.label) != normalizedIdentityKey(row.patientId)
-    }
-
     private var caseTitle: String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return doc.isEmpty ? "CDL Case" : doc
@@ -31,9 +28,6 @@ struct CDLCaseDetailView: View {
     var body: some View {
         Form {
             Section("Identity") {
-                if hasDistinctLabel {
-                    TextField("Label", text: Binding($row.label, default: ""))
-                }
                 TextField("Patient ID", text: $row.patientId)
                 TextField("Provider", text: $row.provider)
                 TextField("DOC/CN ID", text: Binding($row.docCaseId, default: ""))
@@ -174,6 +168,10 @@ struct CDLCaseDetailView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
+                    if let canonicalID = canonicalPatientId(row.patientId) {
+                        row.patientId = canonicalID
+                    }
+                    row.label = labelFromPatientId(row.patientId)
                     row.updatedAt = .now
                     _ = CDLPrivacyService.sanitizeCaseStorage(row)
                     CDLCaseQualityService.applyReviewFlag(to: row)
@@ -305,10 +303,36 @@ struct CDLCaseDetailView: View {
         refreshAuditEvents()
     }
 
-    private func normalizedIdentityKey(_ value: String?) -> String {
-        let text = (value ?? "").uppercased()
-        let filtered = text.filter { $0.isLetter || $0.isNumber }
-        return filtered
+    private func canonicalPatientId(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let re = try? NSRegularExpression(pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#) else {
+            return trimmed.uppercased()
+        }
+        let ns = trimmed as NSString
+        guard let match = re.firstMatch(in: trimmed, options: [], range: NSRange(location: 0, length: ns.length)) else {
+            return trimmed.uppercased()
+        }
+        let last = ns.substring(with: match.range(at: 1)).uppercased()
+        let initial = ns.substring(with: match.range(at: 2)).uppercased()
+        let last4 = ns.substring(with: match.range(at: 3))
+        return "\(last), \(initial)\(last4)"
+    }
+
+    private func labelFromPatientId(_ value: String?) -> String? {
+        guard let canonical = canonicalPatientId(value) else { return nil }
+        guard let re = try? NSRegularExpression(pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#) else {
+            return nil
+        }
+        let ns = canonical as NSString
+        guard let match = re.firstMatch(in: canonical, options: [], range: NSRange(location: 0, length: ns.length)) else {
+            return nil
+        }
+        let last = ns.substring(with: match.range(at: 1)).uppercased()
+        let initial = ns.substring(with: match.range(at: 2)).uppercased()
+        let last4 = ns.substring(with: match.range(at: 3))
+        return "\(last) \(initial) \(last4)"
     }
 }
 

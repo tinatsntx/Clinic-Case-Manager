@@ -12,11 +12,11 @@ enum PatientCaseLinker {
         if let fromText = components(fromCaseText: row) {
             return fromText
         }
-        if let fromLabel = components(fromLabel: row.label) {
-            return fromLabel
-        }
         if let fromPatientID = components(fromPatientID: row.patientId) {
             return fromPatientID
+        }
+        if let fromLabel = components(fromLabel: row.label) {
+            return fromLabel
         }
         return nil
     }

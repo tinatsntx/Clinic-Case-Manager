@@ -55,7 +55,7 @@ struct PatientDetailView: View {
                                 CDLCaseDetailView(row: row)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(row.docCaseId ?? row.label ?? row.patientId).bold()
+                                    Text(row.docCaseId ?? row.patientId).bold()
                                     Text(row.status).font(.caption).foregroundStyle(.secondary)
                                     if let due = row.requestedReturnDate {
                                         Text("Return: \(due.formatted(date: .abbreviated, time: .omitted))")

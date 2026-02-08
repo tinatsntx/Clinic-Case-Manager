@@ -30,11 +30,15 @@ enum CDLCaseQualityService {
     ) -> [String] {
         var out: [String] = []
         let dir = direction.lowercased()
+        let canonicalPatientId = normalized(patientId)
 
-        if normalized(label).isEmpty && normalized(patientId).isEmpty {
-            out.append("Missing patient label/ID")
+        if canonicalPatientId.isEmpty {
+            out.append("Missing patient ID")
         }
-        if normalized(label).uppercased().hasPrefix("LAST ") || normalized(patientId).uppercased().contains("UNKNOWN") {
+        if canonicalPatientId.uppercased().hasPrefix("LAST,")
+            || canonicalPatientId.uppercased().contains("UNKNOWN")
+            || normalized(label).uppercased().hasPrefix("LAST ")
+        {
             out.append("Patient identity likely OCR placeholder")
         }
         if normalized(provider).isEmpty || normalized(provider) == "DR" {

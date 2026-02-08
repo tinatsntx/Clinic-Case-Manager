@@ -586,7 +586,7 @@ struct ImportPaperworkSheet: View {
 
     private func currentDraftIssues() -> [String] {
         let patientId = canonicalPatientId(cleanString(draftPatientId))
-        CDLCaseQualityService.issues(
+        return CDLCaseQualityService.issues(
             direction: recordDirection,
             label: labelFromPatientId(patientId),
             patientId: patientId,

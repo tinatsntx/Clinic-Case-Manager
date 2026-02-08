@@ -145,7 +145,7 @@ struct PatientDetailView: View {
             }
             .padding()
         }
-        .navigationTitle(patient.displayLabel)
+        .navigationTitle("Patient")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink("Edit") {

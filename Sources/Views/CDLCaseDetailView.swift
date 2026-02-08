@@ -230,15 +230,17 @@ struct CDLCaseDetailView: View {
         .fullScreenCover(isPresented: $showPhotoViewer) {
             CasePhotoViewer(
                 filenames: row.attachments ?? [],
-                startIndex: photoViewerStartIndex
-            ) { filename in
-                deletePhotoAttachment(filename: filename)
-                if (row.attachments ?? []).isEmpty {
+                startIndex: photoViewerStartIndex,
+                onDeleteCurrent: { filename in
+                    deletePhotoAttachment(filename: filename)
+                    if (row.attachments ?? []).isEmpty {
+                        showPhotoViewer = false
+                    }
+                },
+                onClose: {
                     showPhotoViewer = false
                 }
-            ) {
-                showPhotoViewer = false
-            }
+            )
         }
     }
 

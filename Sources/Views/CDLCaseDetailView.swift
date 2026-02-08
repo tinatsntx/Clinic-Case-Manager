@@ -12,6 +12,10 @@ struct CDLCaseDetailView: View {
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var showDeleteConfirm: Bool = false
+    @State private var showDeletePhotoConfirm: Bool = false
+    @State private var pendingDeletePhotoFilename: String?
+    @State private var showPhotoViewer: Bool = false
+    @State private var photoViewerStartIndex: Int = 0
     @State private var initialSnapshot: CDLCaseSnapshot?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
     
@@ -58,13 +62,39 @@ struct CDLCaseDetailView: View {
             Section("Case photos (send/receive)") {
                 if let attachments = row.attachments, !attachments.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) {
-                        ForEach(attachments, id: \.self) { filename in
-                            if let image = ImageStorageService.shared.load(filename: filename) {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 90, height: 90)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                        ForEach(Array(attachments.enumerated()), id: \.element) { index, filename in
+                            ZStack(alignment: .topTrailing) {
+                                Button {
+                                    photoViewerStartIndex = index
+                                    showPhotoViewer = true
+                                } label: {
+                                    if let image = ImageStorageService.shared.load(filename: filename) {
+                                        Image(uiImage: image)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 90, height: 90)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .fill(Color.secondary.opacity(0.2))
+                                            .frame(width: 90, height: 90)
+                                            .overlay {
+                                                Image(systemName: "photo")
+                                            }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+
+                                Button(role: .destructive) {
+                                    pendingDeletePhotoFilename = filename
+                                    showDeletePhotoConfirm = true
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(.white, .red)
+                                        .padding(4)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -159,6 +189,14 @@ struct CDLCaseDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .confirmationDialog("Delete this photo?", isPresented: $showDeletePhotoConfirm) {
+            Button("Delete Photo", role: .destructive) {
+                deletePhotoAttachment()
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDeletePhotoFilename = nil
+            }
+        }
         .onAppear {
             if CDLPrivacyService.sanitizeCaseStorage(row) {
                 row.updatedAt = .now
@@ -188,6 +226,14 @@ struct CDLCaseDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(cameraAlertMessage ?? "")
+        }
+        .fullScreenCover(isPresented: $showPhotoViewer) {
+            CasePhotoViewer(
+                filenames: row.attachments ?? [],
+                startIndex: photoViewerStartIndex
+            ) {
+                showPhotoViewer = false
+            }
         }
     }
 
@@ -222,6 +268,75 @@ struct CDLCaseDetailView: View {
         try? modelContext.save()
         CDLCaseAuditService.log(action: "attachment", row: row, details: "Added case photo \(filename)")
         refreshAuditEvents()
+    }
+
+    private func deletePhotoAttachment() {
+        guard let filename = pendingDeletePhotoFilename else { return }
+        ImageStorageService.shared.delete(filename: filename)
+        var attachments = row.attachments ?? []
+        attachments.removeAll { $0 == filename }
+        row.attachments = attachments.isEmpty ? nil : attachments
+        row.updatedAt = .now
+        try? modelContext.save()
+        CDLCaseAuditService.log(action: "attachment-deleted", row: row, details: "Deleted case photo \(filename)")
+        pendingDeletePhotoFilename = nil
+        refreshAuditEvents()
+    }
+}
+
+private struct CasePhotoViewer: View {
+    let filenames: [String]
+    let startIndex: Int
+    var onClose: () -> Void
+    @State private var selectedIndex: Int = 0
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+
+                if filenames.isEmpty {
+                    Text("No photos available.")
+                        .foregroundStyle(.white)
+                } else {
+                    TabView(selection: $selectedIndex) {
+                        ForEach(Array(filenames.enumerated()), id: \.offset) { index, filename in
+                            ZStack {
+                                if let image = ImageStorageService.shared.load(filename: filename) {
+                                    Image(uiImage: image)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .padding()
+                                } else {
+                                    Text("Photo unavailable")
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                            .tag(index)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .always))
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Close") { onClose() }
+                }
+                ToolbarItem(placement: .principal) {
+                    if !filenames.isEmpty {
+                        Text("\(selectedIndex + 1) / \(filenames.count)")
+                            .foregroundStyle(.white)
+                    }
+                }
+            }
+            .onAppear {
+                if filenames.isEmpty {
+                    selectedIndex = 0
+                } else {
+                    selectedIndex = min(max(0, startIndex), filenames.count - 1)
+                }
+            }
+        }
     }
 }
 

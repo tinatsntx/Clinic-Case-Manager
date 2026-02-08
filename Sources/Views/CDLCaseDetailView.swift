@@ -231,6 +231,11 @@ struct CDLCaseDetailView: View {
             CasePhotoViewer(
                 filenames: row.attachments ?? [],
                 startIndex: photoViewerStartIndex
+            ) { filename in
+                deletePhotoAttachment(filename: filename)
+                if (row.attachments ?? []).isEmpty {
+                    showPhotoViewer = false
+                }
             ) {
                 showPhotoViewer = false
             }
@@ -272,6 +277,11 @@ struct CDLCaseDetailView: View {
 
     private func deletePhotoAttachment() {
         guard let filename = pendingDeletePhotoFilename else { return }
+        pendingDeletePhotoFilename = nil
+        deletePhotoAttachment(filename: filename)
+    }
+
+    private func deletePhotoAttachment(filename: String) {
         ImageStorageService.shared.delete(filename: filename)
         var attachments = row.attachments ?? []
         attachments.removeAll { $0 == filename }
@@ -279,7 +289,6 @@ struct CDLCaseDetailView: View {
         row.updatedAt = .now
         try? modelContext.save()
         CDLCaseAuditService.log(action: "attachment-deleted", row: row, details: "Deleted case photo \(filename)")
-        pendingDeletePhotoFilename = nil
         refreshAuditEvents()
     }
 }
@@ -287,8 +296,10 @@ struct CDLCaseDetailView: View {
 private struct CasePhotoViewer: View {
     let filenames: [String]
     let startIndex: Int
+    var onDeleteCurrent: (String) -> Void
     var onClose: () -> Void
     @State private var selectedIndex: Int = 0
+    @State private var showDeleteConfirm: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -328,12 +339,36 @@ private struct CasePhotoViewer: View {
                             .foregroundStyle(.white)
                     }
                 }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if !filenames.isEmpty {
+                        Button(role: .destructive) {
+                            showDeleteConfirm = true
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(.white)
+                        }
+                    }
+                }
+            }
+            .confirmationDialog("Delete this photo?", isPresented: $showDeleteConfirm) {
+                Button("Delete Photo", role: .destructive) {
+                    guard filenames.indices.contains(selectedIndex) else { return }
+                    onDeleteCurrent(filenames[selectedIndex])
+                }
+                Button("Cancel", role: .cancel) {}
             }
             .onAppear {
                 if filenames.isEmpty {
                     selectedIndex = 0
                 } else {
                     selectedIndex = min(max(0, startIndex), filenames.count - 1)
+                }
+            }
+            .onChange(of: filenames.count) { _ in
+                if filenames.isEmpty {
+                    onClose()
+                } else {
+                    selectedIndex = min(selectedIndex, filenames.count - 1)
                 }
             }
         }

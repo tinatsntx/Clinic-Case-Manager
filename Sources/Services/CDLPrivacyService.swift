@@ -21,14 +21,6 @@ enum CDLPrivacyService {
     static func sanitizeCaseStorage(_ row: CDLCaseLog) -> Bool {
         var changed = false
 
-        if let attachments = row.attachments, !attachments.isEmpty {
-            for filename in attachments {
-                ImageStorageService.shared.delete(filename: filename)
-            }
-            row.attachments = nil
-            changed = true
-        }
-
         if row.rxInstructionsRaw != nil {
             row.rxInstructionsRaw = nil
             changed = true
@@ -74,4 +66,3 @@ enum CDLPrivacyService {
         return hits >= 2
     }
 }
-

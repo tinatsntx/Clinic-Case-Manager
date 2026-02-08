@@ -182,6 +182,10 @@ struct AddCDLCaseSheet: View {
     @State private var deliveryMode: String = "digital"
     @State private var requestedReturn: Date = Calendar.current.date(byAdding: .day, value: 7, to: .now)!
     @State private var sentToCDL: Date = .now
+    @State private var pickedProofPhoto: PhotosPickerItem?
+    @State private var proofImage: UIImage?
+    @State private var showCamera: Bool = false
+    @State private var cameraAlertMessage: String?
 
     private var patientId: String { "\(lastName.uppercased()), \(firstName.prefix(1).uppercased())\(last4)" }
     private var label: String { LabelBuilder.panLabel(lastName: lastName, firstName: firstName, last4: last4) }
@@ -216,6 +220,23 @@ struct AddCDLCaseSheet: View {
                     DatePicker("Requested return", selection: $requestedReturn, displayedComponents: .date)
                     DatePicker("Sent to CDL", selection: $sentToCDL, displayedComponents: .date)
                 }
+
+                Section("Case photos (send/receive)") {
+                    Button {
+                        presentCamera()
+                    } label: {
+                        Label("Take photo", systemImage: "camera")
+                    }
+                    PhotosPicker(selection: $pickedProofPhoto, matching: .images) {
+                        Label("Choose photo", systemImage: "photo.on.rectangle")
+                    }
+                    if let image = proofImage {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 180)
+                    }
+                }
             }
             .navigationTitle("New CDL Case")
             .toolbar {
@@ -239,6 +260,11 @@ struct AddCDLCaseSheet: View {
                             product: product.isEmpty ? nil : product,
                             requestedReturnDate: requestedReturn
                         )
+                        if let image = proofImage,
+                           let filename = ImageStorageService.shared.save(image: image, for: row.id) {
+                            row.attachments = [filename]
+                            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
+                        }
                         CDLCaseQualityService.applyReviewFlag(to: row)
                         _ = CDLPrivacyService.sanitizeCaseStorage(row)
                         modelContext.insert(row)
@@ -251,6 +277,42 @@ struct AddCDLCaseSheet: View {
                     .disabled(lastName.isEmpty || firstName.isEmpty || last4.count != 4)
                 }
             }
+            .onChange(of: pickedProofPhoto) { _ in
+                Task { await loadProofPhoto() }
+            }
+            .sheet(isPresented: $showCamera) {
+                CameraImagePicker { image in
+                    showCamera = false
+                    proofImage = image
+                } onCancel: {
+                    showCamera = false
+                }
+                .ignoresSafeArea()
+            }
+            .alert("Camera unavailable", isPresented: Binding(
+                get: { cameraAlertMessage != nil },
+                set: { if !$0 { cameraAlertMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(cameraAlertMessage ?? "")
+            }
+        }
+    }
+
+    private func presentCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            cameraAlertMessage = "This device does not have an available camera."
+            return
+        }
+        showCamera = true
+    }
+
+    private func loadProofPhoto() async {
+        guard let pickedProofPhoto else { return }
+        if let data = try? await pickedProofPhoto.loadTransferable(type: Data.self),
+           let image = UIImage(data: data) {
+            proofImage = image
         }
     }
 }
@@ -584,6 +646,10 @@ struct ReceiveCDLCaseSheet: View {
     @State private var caseNumber: String = ""
     @State private var receivedAt: Date = .now
     @State private var note: String = ""
+    @State private var pickedProofPhoto: PhotosPickerItem?
+    @State private var proofImage: UIImage?
+    @State private var showCamera: Bool = false
+    @State private var cameraAlertMessage: String?
 
     private var matches: [CDLCaseLog] {
         let key = normalizedCaseKey(caseNumber)
@@ -610,6 +676,23 @@ struct ReceiveCDLCaseSheet: View {
                         .autocorrectionDisabled()
                     DatePicker("Received at", selection: $receivedAt, displayedComponents: [.date, .hourAndMinute])
                     TextField("Optional note", text: $note, axis: .vertical)
+                }
+
+                Section("Case photos (send/receive)") {
+                    Button {
+                        presentCamera()
+                    } label: {
+                        Label("Take photo", systemImage: "camera")
+                    }
+                    PhotosPicker(selection: $pickedProofPhoto, matching: .images) {
+                        Label("Choose photo", systemImage: "photo.on.rectangle")
+                    }
+                    if let image = proofImage {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 180)
+                    }
                 }
 
                 Section("Matches") {
@@ -641,6 +724,26 @@ struct ReceiveCDLCaseSheet: View {
                     Button("Close") { dismiss() }
                 }
             }
+            .onChange(of: pickedProofPhoto) { _ in
+                Task { await loadProofPhoto() }
+            }
+            .sheet(isPresented: $showCamera) {
+                CameraImagePicker { image in
+                    showCamera = false
+                    proofImage = image
+                } onCancel: {
+                    showCamera = false
+                }
+                .ignoresSafeArea()
+            }
+            .alert("Camera unavailable", isPresented: Binding(
+                get: { cameraAlertMessage != nil },
+                set: { if !$0 { cameraAlertMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(cameraAlertMessage ?? "")
+            }
         }
     }
 
@@ -661,6 +764,13 @@ struct ReceiveCDLCaseSheet: View {
                 row.notes = "[Received update] \(trimmedNote)"
             }
         }
+        if let image = proofImage,
+           let filename = ImageStorageService.shared.save(image: image, for: row.id) {
+            var attachments = row.attachments ?? []
+            attachments.append(filename)
+            row.attachments = attachments
+            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added receive photo \(filename)")
+        }
         _ = CDLPrivacyService.sanitizeCaseStorage(row)
         CDLCaseQualityService.applyReviewFlag(to: row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
@@ -669,6 +779,22 @@ struct ReceiveCDLCaseSheet: View {
         CDLCaseAuditService.log(action: "received", row: row, details: summary.isEmpty ? "Marked as received from CDL" : summary)
         SheetsService.shared.autoPostIfEnabled(row: row)
         dismiss()
+    }
+
+    private func presentCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            cameraAlertMessage = "This device does not have an available camera."
+            return
+        }
+        showCamera = true
+    }
+
+    private func loadProofPhoto() async {
+        guard let pickedProofPhoto else { return }
+        if let data = try? await pickedProofPhoto.loadTransferable(type: Data.self),
+           let image = UIImage(data: data) {
+            proofImage = image
+        }
     }
 }
 

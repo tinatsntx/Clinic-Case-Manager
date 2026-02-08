@@ -1,11 +1,16 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
+import UIKit
 
 struct CDLCaseDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Bindable var row: CDLCaseLog
     
+    @State private var selectedItem: PhotosPickerItem?
+    @State private var showCamera: Bool = false
+    @State private var cameraAlertMessage: String?
     @State private var showDeleteConfirm: Bool = false
     @State private var initialSnapshot: CDLCaseSnapshot?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
@@ -41,13 +46,40 @@ struct CDLCaseDetailView: View {
                 }
             }
             Section("Privacy") {
-                Text("RX photos and raw OCR text are not retained.")
+                Text("Imported RX photos/raw OCR are not retained. Operational case photos are retained.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if row.attachments?.isEmpty == false || row.rxInstructionsRaw != nil || row.chartingNotesRaw != nil {
-                    Text("Legacy data detected. It will be purged on Save.")
+                if row.rxInstructionsRaw != nil || row.chartingNotesRaw != nil {
+                    Text("Legacy raw OCR fields detected. They will be purged on Save.")
                         .font(.caption2)
                         .foregroundStyle(.orange)
+                }
+            }
+            Section("Case photos (send/receive)") {
+                if let attachments = row.attachments, !attachments.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) {
+                        ForEach(attachments, id: \.self) { filename in
+                            if let image = ImageStorageService.shared.load(filename: filename) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 90, height: 90)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                    }
+                } else {
+                    Text("No case photos yet.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    presentCamera()
+                } label: {
+                    Label("Take photo", systemImage: "camera")
+                }
+                PhotosPicker(selection: $selectedItem, matching: .images) {
+                    Label("Choose photo", systemImage: "photo.on.rectangle")
                 }
             }
             Section("Notes") {
@@ -131,16 +163,65 @@ struct CDLCaseDetailView: View {
             if CDLPrivacyService.sanitizeCaseStorage(row) {
                 row.updatedAt = .now
                 try? modelContext.save()
-                CDLCaseAuditService.log(action: "privacy-purge", row: row, details: "Removed stored attachments/raw OCR fields")
+                CDLCaseAuditService.log(action: "privacy-purge", row: row, details: "Removed stored raw OCR fields")
             }
             CDLCaseQualityService.applyReviewFlag(to: row)
             initialSnapshot = CDLCaseSnapshot(row: row)
             refreshAuditEvents()
         }
+        .onChange(of: selectedItem) { _ in
+            Task { await addPickedPhoto() }
+        }
+        .sheet(isPresented: $showCamera) {
+            CameraImagePicker { image in
+                showCamera = false
+                addImageAttachment(image)
+            } onCancel: {
+                showCamera = false
+            }
+            .ignoresSafeArea()
+        }
+        .alert("Camera unavailable", isPresented: Binding(
+            get: { cameraAlertMessage != nil },
+            set: { if !$0 { cameraAlertMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(cameraAlertMessage ?? "")
+        }
     }
 
     private func refreshAuditEvents() {
         auditEvents = CDLCaseAuditService.events(for: row.id)
+    }
+
+    private func presentCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            cameraAlertMessage = "This device does not have an available camera."
+            return
+        }
+        showCamera = true
+    }
+
+    private func addPickedPhoto() async {
+        guard let selectedItem else { return }
+        if let data = try? await selectedItem.loadTransferable(type: Data.self),
+           let image = UIImage(data: data) {
+            addImageAttachment(image)
+        }
+    }
+
+    private func addImageAttachment(_ image: UIImage) {
+        guard let filename = ImageStorageService.shared.save(image: image, for: row.id) else {
+            return
+        }
+        var attachments = row.attachments ?? []
+        attachments.append(filename)
+        row.attachments = attachments
+        row.updatedAt = .now
+        try? modelContext.save()
+        CDLCaseAuditService.log(action: "attachment", row: row, details: "Added case photo \(filename)")
+        refreshAuditEvents()
     }
 }
 

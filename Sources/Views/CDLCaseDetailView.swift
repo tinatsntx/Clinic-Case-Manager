@@ -46,9 +46,15 @@ struct CDLCaseDetailView: View {
                 TextField("Status", text: $row.status)
             }
             Section("Dates") {
-                DatePicker("Sent to CDL", selection: Binding(get: { row.sentToCdlAt ?? Date() }, set: { row.sentToCdlAt = $0 }), displayedComponents: .date)
-                DatePicker("Received from CDL", selection: Binding(get: { row.receivedFromCdlAt ?? Date() }, set: { row.receivedFromCdlAt = $0 }), displayedComponents: .date)
-                DatePicker("Completed at", selection: Binding(get: { row.completedAt ?? Date() }, set: { row.completedAt = $0 }), displayedComponents: .date)
+                DatePicker("Sent to CDL", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
+                Toggle("Received from CDL", isOn: hasReceivedDateBinding)
+                if row.receivedFromCdlAt != nil {
+                    DatePicker("Received from CDL date", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
+                }
+                Toggle("Completed", isOn: hasCompletedDateBinding)
+                if row.completedAt != nil {
+                    DatePicker("Completed at", selection: Binding($row.completedAt, default: Date()), displayedComponents: .date)
+                }
                 DatePicker("Requested return", selection: Binding(get: { row.requestedReturnDate ?? Date() }, set: { row.requestedReturnDate = $0 }), displayedComponents: .date)
                 if let t = row.turnaroundDays {
                     Text(String(format: "Turnaround: %.1f d", t)).font(.caption).foregroundStyle(.secondary)
@@ -172,6 +178,7 @@ struct CDLCaseDetailView: View {
                         row.patientId = canonicalID
                     }
                     row.label = labelFromPatientId(row.patientId)
+                    _ = normalizeCaseDatesForStatus()
                     row.updatedAt = .now
                     _ = CDLPrivacyService.sanitizeCaseStorage(row)
                     CDLCaseQualityService.applyReviewFlag(to: row)
@@ -207,6 +214,10 @@ struct CDLCaseDetailView: View {
             }
         }
         .onAppear {
+            if normalizeCaseDatesForStatus() {
+                row.updatedAt = .now
+                try? modelContext.save()
+            }
             if CDLPrivacyService.sanitizeCaseStorage(row) {
                 row.updatedAt = .now
                 try? modelContext.save()
@@ -301,6 +312,50 @@ struct CDLCaseDetailView: View {
         try? modelContext.save()
         CDLCaseAuditService.log(action: "attachment-deleted", row: row, details: "Deleted case photo \(filename)")
         refreshAuditEvents()
+    }
+
+    private var hasReceivedDateBinding: Binding<Bool> {
+        Binding(
+            get: { row.receivedFromCdlAt != nil },
+            set: { enabled in
+                row.receivedFromCdlAt = enabled ? (row.receivedFromCdlAt ?? Date()) : nil
+            }
+        )
+    }
+
+    private var hasCompletedDateBinding: Binding<Bool> {
+        Binding(
+            get: { row.completedAt != nil },
+            set: { enabled in
+                row.completedAt = enabled ? (row.completedAt ?? Date()) : nil
+            }
+        )
+    }
+
+    @discardableResult
+    private func normalizeCaseDatesForStatus() -> Bool {
+        var changed = false
+        let status = row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        // A case still "at-CDL" cannot be received/completed yet.
+        if status == "at-cdl" {
+            if row.receivedFromCdlAt != nil {
+                row.receivedFromCdlAt = nil
+                changed = true
+            }
+            if row.completedAt != nil {
+                row.completedAt = nil
+                changed = true
+            }
+        }
+
+        // Only keep completed timestamp when status is explicitly completed.
+        if status != "completed", row.completedAt != nil {
+            row.completedAt = nil
+            changed = true
+        }
+
+        return changed
     }
 
     private func canonicalPatientId(_ value: String?) -> String? {

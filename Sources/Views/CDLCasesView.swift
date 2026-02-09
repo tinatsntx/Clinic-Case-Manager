@@ -506,8 +506,9 @@ struct ImportPaperworkSheet: View {
 
                 let before = CDLCaseSnapshot(row: existing)
                 existing.direction = "Incoming"
-                existing.status = "Received from CDL"
+                existing.status = "completed"
                 existing.receivedFromCdlAt = .now
+                existing.completedAt = .now
                 existing.updatedAt = .now
                 existing.provider = doctor
                 if let patientId { existing.patientId = patientId }
@@ -533,13 +534,14 @@ struct ImportPaperworkSheet: View {
 
         let row = CDLCaseLog(
             direction: isOutgoing ? "Outgoing" : "Incoming",
-            status: isOutgoing ? "at-CDL" : "Received from CDL",
+            status: isOutgoing ? "at-CDL" : "completed",
             provider: doctor,
             patientId: patientId ?? "UNKNOWN",
             caseType: caseType,
             priority: "routine",
             sentToCdlAt: isOutgoing ? .now : nil,
             receivedFromCdlAt: isOutgoing ? nil : .now,
+            completedAt: isOutgoing ? nil : .now,
             notes: nil,
             label: labelFromPatientId(patientId),
             digitalCase: draftDigitalCase,
@@ -714,7 +716,7 @@ struct ReceiveCDLCaseSheet: View {
                                 Text(row.docCaseId ?? row.patientId).bold()
                                 Text(row.patientId).font(.caption).foregroundStyle(.secondary)
                                 Text("Current status: \(row.status)").font(.caption).foregroundStyle(.secondary)
-                                Button("Mark as received from CDL") {
+                                Button("Mark received + close") {
                                     markReceived(row: row)
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -756,8 +758,9 @@ struct ReceiveCDLCaseSheet: View {
     private func markReceived(row: CDLCaseLog) {
         let before = CDLCaseSnapshot(row: row)
         row.direction = "Incoming"
-        row.status = "Received from CDL"
+        row.status = "completed"
         row.receivedFromCdlAt = receivedAt
+        row.completedAt = receivedAt
         row.updatedAt = .now
         if let requested = row.requestedReturnDate, receivedAt > requested {
             row.needsReview = true
@@ -782,7 +785,7 @@ struct ReceiveCDLCaseSheet: View {
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         try? modelContext.save()
         let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
-        CDLCaseAuditService.log(action: "received", row: row, details: summary.isEmpty ? "Marked as received from CDL" : summary)
+        CDLCaseAuditService.log(action: "received", row: row, details: summary.isEmpty ? "Marked as received from CDL and closed" : summary)
         SheetsService.shared.autoPostIfEnabled(row: row)
         dismiss()
     }

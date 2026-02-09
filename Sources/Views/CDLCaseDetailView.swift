@@ -47,15 +47,31 @@ struct CDLCaseDetailView: View {
             }
             Section("Dates") {
                 DatePicker("Sent to CDL", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
-                Toggle("Received from CDL", isOn: hasReceivedDateBinding)
                 if row.receivedFromCdlAt != nil {
-                    DatePicker("Received from CDL date", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
+                    DatePicker("Received from CDL", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
+                } else {
+                    Text("Received from CDL: not received yet")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                Toggle("Completed", isOn: hasCompletedDateBinding)
                 if row.completedAt != nil {
                     DatePicker("Completed at", selection: Binding($row.completedAt, default: Date()), displayedComponents: .date)
+                } else {
+                    Text("Completed at: not completed")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 DatePicker("Requested return", selection: Binding(get: { row.requestedReturnDate ?? Date() }, set: { row.requestedReturnDate = $0 }), displayedComponents: .date)
+                if row.receivedFromCdlAt == nil || row.completedAt == nil {
+                    Button("Mark received + close now") {
+                        let now = Date()
+                        row.direction = "Incoming"
+                        row.status = "completed"
+                        row.receivedFromCdlAt = row.receivedFromCdlAt ?? now
+                        row.completedAt = now
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
                 if let t = row.turnaroundDays {
                     Text(String(format: "Turnaround: %.1f d", t)).font(.caption).foregroundStyle(.secondary)
                 }
@@ -312,24 +328,6 @@ struct CDLCaseDetailView: View {
         try? modelContext.save()
         CDLCaseAuditService.log(action: "attachment-deleted", row: row, details: "Deleted case photo \(filename)")
         refreshAuditEvents()
-    }
-
-    private var hasReceivedDateBinding: Binding<Bool> {
-        Binding(
-            get: { row.receivedFromCdlAt != nil },
-            set: { enabled in
-                row.receivedFromCdlAt = enabled ? (row.receivedFromCdlAt ?? Date()) : nil
-            }
-        )
-    }
-
-    private var hasCompletedDateBinding: Binding<Bool> {
-        Binding(
-            get: { row.completedAt != nil },
-            set: { enabled in
-                row.completedAt = enabled ? (row.completedAt ?? Date()) : nil
-            }
-        )
     }
 
     @discardableResult

@@ -54,7 +54,7 @@ enum CDLFreeTextParser {
             res.doctor = doctor
         }
 
-        if let product = extractProduct(from: text) {
+        if let product = extractProduct(from: normalized, lines: lines) {
             res.product = product
         }
         res.caseType = classifyCaseType(from: res.product ?? normalized)
@@ -151,10 +151,24 @@ enum CDLFreeTextParser {
             }
         }
 
+        // Common table format where the value is on the next line:
+        // Patient's Name (Last, First)
+        // OLIVAS, SERGIO
+        if let m = capture(
+            text,
+            pattern: #"(?is)Patient'?s?\s+Name[^\n\r]*\n+\s*([A-Za-z0-9'\-]{2,})\s*,\s*([A-Za-z0-9'\-]{1,})"#
+        ), m.count >= 2 {
+            let last = m[0]
+            let first = m[1]
+            if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                return (last, first)
+            }
+        }
+
         // Prefer explicit patient-name fields to avoid address fallback like "Dallas, TX".
         let patterns = [
-            #"(?im)Patient'?s?\s+Name(?:\s*\(.*?\))?\s*[:\-]?\s*(?:Last,?\s*)?([A-Za-z][A-Za-z'\-]{1,})\s*,\s*(?:First,?\s*)?([A-Za-z][A-Za-z'\-]{1,})"#,
-            #"(?im)^\s*Patient\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{1,})"#
+            #"(?im)Patient'?s?\s+Name(?:\s*\(.*?\))?\s*[:\-]?\s*(?:Last,?\s*)?([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*(?:First,?\s*)?([A-Za-z0-9][A-Za-z0-9'\-]{1,})"#,
+            #"(?im)^\s*Patient\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})"#
         ]
 
         for pattern in patterns {
@@ -169,7 +183,34 @@ enum CDLFreeTextParser {
 
         for line in lines {
             if line.lowercased().contains("patient") && line.contains(",") {
-                if let m = capture(line, pattern: #"(?i)([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{1,})"#), m.count >= 2 {
+                if let m = capture(line, pattern: #"(?i)([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})"#), m.count >= 2 {
+                    let last = m[0]
+                    let first = m[1]
+                    if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                        return (last, first)
+                    }
+                }
+            }
+        }
+
+        // OCR sometimes splits "Patient" and the actual name across adjacent lines.
+        for i in lines.indices {
+            let line = lines[i].lowercased()
+            let looksLikePatientLabel =
+                line == "patient"
+                || line.hasPrefix("patient:")
+                || line.contains("patient name")
+                || line.contains("patient's name")
+            guard looksLikePatientLabel else { continue }
+
+            let upper = min(i + 3, lines.count - 1)
+            if upper <= i { continue }
+            for j in (i + 1)...upper {
+                let candidate = lines[j]
+                if let m = capture(
+                    candidate,
+                    pattern: #"(?i)^\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\b"#
+                ), m.count >= 2 {
                     let last = m[0]
                     let first = m[1]
                     if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
@@ -200,12 +241,46 @@ enum CDLFreeTextParser {
         return nil
     }
 
-    private static func extractProduct(from text: String) -> String? {
+    private static func extractProduct(from text: String, lines: [String]) -> String? {
         if let m = capture(text, pattern: #"(?im)^\s*(?:Product|Appliance|Case Type|Rx Type)\s*[:\-]\s*([^\n]{2,120})"#) {
-            return m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            if let cleaned = cleanProductLine(m[0]) {
+                return cleaned
+            }
         }
-        if let m = capture(text, pattern: #"(?i)\b(RPD\s*-\s*[^\n]+|Template/Vacuformed\s*\(\d+\)|Retainer[^\n]*|Night\s*Guard[^\n]*|Flipper[^\n]*|Partial[^\n]*|Crown[^\n]*|Implant[^\n]*)"#) {
-            return m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let labels = ["product", "appliance", "case type", "rx type"]
+        for i in lines.indices {
+            let line = lines[i].trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = line.lowercased()
+            let isLabel = labels.contains(lower) || labels.contains(where: { lower.hasPrefix($0 + ":") || lower.hasPrefix($0 + "-") })
+            guard isLabel else { continue }
+
+            if let inline = capture(line, pattern: #"(?i)^(?:Product|Appliance|Case Type|Rx Type)\s*[:\-]\s*(.+)$"#)?[0],
+               let cleaned = cleanProductLine(inline) {
+                return cleaned
+            }
+
+            let upper = min(i + 3, lines.count - 1)
+            if upper <= i { continue }
+            for j in (i + 1)...upper {
+                let candidate = lines[j]
+                if isLikelyProductLine(candidate), let cleaned = cleanProductLine(candidate) {
+                    return cleaned
+                }
+            }
+        }
+
+        if let m = capture(
+            text,
+            pattern: #"(?i)\b(FPD\s*-\s*[^\n]+|FPD\s+[^\n]{3,90}|RPD\s*-\s*[^\n]+|Template/Vacuformed\s*\(\d+\)|Retainer[^\n]*|Night\s*Guard[^\n]*|Flipper[^\n]*|Partial[^\n]*|Crown[^\n]*|Implant[^\n]*|Porcelain[^\n]*Occlusion[^\n]*)"#
+        ), let cleaned = cleanProductLine(m[0]) {
+            return cleaned
+        }
+
+        for line in lines {
+            if isLikelyProductLine(line), let cleaned = cleanProductLine(line) {
+                return cleaned
+            }
         }
         return nil
     }
@@ -230,8 +305,14 @@ enum CDLFreeTextParser {
     }
 
     private static func sanitizeName(_ value: String, forceUppercase: Bool) -> String {
-        let cleaned = value
+        let correctedOCR = value
+            .replacingOccurrences(of: "0", with: "O")
+            .replacingOccurrences(of: "1", with: "I")
+            .replacingOccurrences(of: "5", with: "S")
+            .replacingOccurrences(of: "8", with: "B")
+        let cleaned = correctedOCR
             .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: #"[^\p{L}'\-\s]"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .components(separatedBy: .whitespaces)
             .filter { !$0.isEmpty }
@@ -247,7 +328,11 @@ enum CDLFreeTextParser {
     }
 
     private static func isLikelyNamePart(_ token: String) -> Bool {
-        capture(token, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]{1,}$"#) != nil
+        let cleaned = sanitizeName(token, forceUppercase: false)
+            .components(separatedBy: .whitespaces)
+            .first ?? ""
+        if cleaned.isEmpty { return false }
+        return capture(cleaned, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]{1,}$"#) != nil
     }
 
     private static func isNameLabelToken(_ token: String) -> Bool {
@@ -274,6 +359,48 @@ enum CDLFreeTextParser {
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+    }
+
+    private static func cleanProductLine(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let stripped = value
+            .replacingOccurrences(of: #"^\s*(?:Product|Appliance|Case Type|Rx Type)\s*[:\-]?\s*"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard stripped.count >= 2 else { return nil }
+        return stripped
+    }
+
+    private static func isLikelyProductLine(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 3 else { return false }
+        let lower = trimmed.lowercased()
+
+        let excludedPrefixes = [
+            "patient", "doctor", "provider", "ship date", "estimated", "requested return",
+            "charting", "enclosures", "documents attached", "case notes",
+            "tooth", "shade", "digital case", "class", "dental eligibility",
+            "va central", "u.s.", "department", "from "
+        ]
+        if excludedPrefixes.contains(where: { lower.hasPrefix($0) }) {
+            return false
+        }
+
+        let productKeywords = [
+            "fpd", "rpd", "crown", "bridge", "implant", "retainer",
+            "night guard", "guard", "flipper", "partial", "denture",
+            "vacuformed", "vacuform", "template", "porcelain", "zirconia",
+            "pfm", "occlusion", "abutment"
+        ]
+        if productKeywords.contains(where: { lower.contains($0) }) {
+            return true
+        }
+
+        if capture(trimmed, pattern: #"(?i)\b(?:FPD|RPD)\b"#) != nil {
+            return true
+        }
+
+        return false
     }
 
     private static func valueAfterLabel(in lines: [String], labels: [String]) -> String? {

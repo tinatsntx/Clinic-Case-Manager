@@ -482,6 +482,12 @@ struct ImportPaperworkSheet: View {
         let docCaseID = cleanString(draftDocCaseId)
         let requestedReturn = draftRequestedReturnEnabled ? draftRequestedReturnDate : nil
 
+        let normalizedPatientID = (patientId ?? "").uppercased()
+        if patientId == nil || normalizedPatientID.contains("UNKNOWN") || normalizedPatientID.hasPrefix("LAST,") {
+            saveAlertMessage = "Patient name could not be parsed. Please correct Patient ID before saving."
+            return
+        }
+
         let incomingCaseID = normalizedCaseKey(docCaseID)
         if isOutgoing, let incomingCaseID {
             let duplicates = existingRows.filter { normalizedCaseKey($0.docCaseId) == incomingCaseID }
@@ -503,6 +509,11 @@ struct ImportPaperworkSheet: View {
                     saveAlertMessage = "Case number matched, but patient ID does not match existing record. Review manually in CDL Cases."
                     return
                 }
+                let resolvedProduct = product ?? cleanString(existing.product)
+                if resolvedProduct == nil {
+                    saveAlertMessage = "Product could not be parsed. Please fill Product before saving."
+                    return
+                }
 
                 let before = CDLCaseSnapshot(row: existing)
                 existing.direction = "Incoming"
@@ -516,7 +527,7 @@ struct ImportPaperworkSheet: View {
                 existing.label = labelFromPatientId(existing.patientId)
                 existing.digitalCase = draftDigitalCase
                 existing.docCaseId = docCaseID ?? existing.docCaseId
-                existing.product = product ?? existing.product
+                existing.product = resolvedProduct
                 existing.tooth = tooth ?? existing.tooth
                 existing.shade = shade ?? existing.shade
                 existing.requestedReturnDate = requestedReturn ?? existing.requestedReturnDate
@@ -530,6 +541,11 @@ struct ImportPaperworkSheet: View {
                 dismiss()
                 return
             }
+        }
+
+        if product == nil {
+            saveAlertMessage = "Product could not be parsed. Please fill Product before saving."
+            return
         }
 
         let row = CDLCaseLog(

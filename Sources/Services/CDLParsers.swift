@@ -222,26 +222,41 @@ enum CDLFreeTextParser {
                         return (last, first)
                     }
                 }
+                if let m = capture(
+                    candidate,
+                    pattern: #"(?i)^\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s+([A-Za-z0-9][A-Za-z0-9'\-]{1,})\b"#
+                ), m.count >= 2 {
+                    let last = m[0]
+                    let first = m[1]
+                    if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                        return (last, first)
+                    }
+                }
             }
+        }
+        if let fallback = fallbackPatientNameCandidate(from: text) {
+            return fallback
         }
         return nil
     }
 
     private static func extractDoctor(from text: String, lines: [String]) -> String? {
-        if let m = capture(text, pattern: #"(?im)^\s*(?:Doctor|Provider)\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\s*$"#) {
+        if let m = capture(
+            text,
+            pattern: #"(?im)^\s*(?:Doctor|Provider)\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\b(?:\s+\d|,|$)"#
+        ) {
             let candidate = m[0].trimmingCharacters(in: .whitespacesAndNewlines)
             if isLikelyDoctorName(candidate) { return candidate }
         }
-        if let m = capture(text, pattern: #"(?im)^\s*From\s+([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\s*$"#) {
+        if let m = capture(
+            text,
+            pattern: #"(?im)^\s*From\s+([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\b(?:\s+\d|,|$)"#
+        ) {
             let candidate = m[0].trimmingCharacters(in: .whitespacesAndNewlines)
             if isLikelyDoctorName(candidate) { return candidate }
         }
         if let doctor = valueAfterLabel(in: lines, labels: ["doctor", "provider"]), isLikelyDoctorName(doctor) {
             return doctor
-        }
-        if let m = capture(text, pattern: #"(?i)\bDr\.?\s+([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){0,2})"#) {
-            let candidate = m[0].trimmingCharacters(in: .whitespacesAndNewlines)
-            if isLikelyDoctorName(candidate) { return "Dr. \(candidate)" }
         }
         return nil
     }
@@ -355,7 +370,7 @@ enum CDLFreeTextParser {
         let banned = [
             "patient", "ship", "date", "estimated", "arrive",
             "return", "requested", "laboratory", "central", "dental",
-            "va", "case", "notes", "first", "last"
+            "va", "case", "notes", "first", "last", "signature", "license", "document", "attached"
         ]
         return !banned.contains { lowered.contains($0) }
     }
@@ -503,6 +518,46 @@ enum CDLFreeTextParser {
                         }
                     }
                 }
+            }
+        }
+        return nil
+    }
+
+    private static func fallbackPatientNameCandidate(from text: String) -> (last: String, first: String)? {
+        guard let re = try? NSRegularExpression(pattern: #"(?i)\b([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\b"#) else {
+            return nil
+        }
+        let ns = text as NSString
+        let matches = re.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length))
+
+        let stateCodes: Set<String> = [
+            "AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA","HI","ID","IL","IN","IA","KS","KY","LA","ME",
+            "MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND","OH","OK","OR","PA",
+            "RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY","DC","PR"
+        ]
+
+        for match in matches {
+            guard match.numberOfRanges >= 3 else { continue }
+            let rawLast = ns.substring(with: match.range(at: 1))
+            let rawFirst = ns.substring(with: match.range(at: 2))
+            let last = sanitizeName(rawLast, forceUppercase: true)
+            let first = sanitizeName(rawFirst, forceUppercase: false)
+
+            guard isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) else {
+                continue
+            }
+            let firstUpper = first.uppercased()
+            if stateCodes.contains(firstUpper) {
+                continue
+            }
+
+            let contextStart = max(0, match.range.location - 120)
+            let contextLen = min(ns.length - contextStart, 240)
+            let context = ns.substring(with: NSRange(location: contextStart, length: contextLen)).lowercased()
+            let nearPatientLabel = context.contains("patient") || context.contains("last, first") || context.contains("patient's nam") || context.contains("patient name")
+
+            if nearPatientLabel {
+                return (last, first)
             }
         }
         return nil

@@ -195,6 +195,7 @@ jobs:
 
           echo "Using scheme: $SCHEME"
 
+          set +e
           xcodebuild \
             "${BUILD_TARGET[@]}" \
             -scheme "$SCHEME" \
@@ -209,7 +210,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
-            archive
+            archive 2>&1 | tee build/xcodebuild_archive.log
+          XCBUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+          if [[ "$XCBUILD_EXIT" -ne 0 ]]; then
+            echo "ERROR: xcodebuild archive failed with exit code $XCBUILD_EXIT"
+            echo "Last 200 lines from build/xcodebuild_archive.log:"
+            tail -n 200 build/xcodebuild_archive.log || true
+            exit "$XCBUILD_EXIT"
+          fi
 
       - name: Package unsigned IPA (Payload method)
         run: |
@@ -472,7 +481,7 @@ jobs:
           } | tee -a "$DIAG"
 
       - name: Upload unsigned IPA
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-ipa
@@ -480,9 +489,17 @@ jobs:
           if-no-files-found: error
 
       - name: Upload IPA diagnostics
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: ipa-diagnostics
           path: build/ipa_diagnostics.txt
           if-no-files-found: error
+
+      - name: Upload xcodebuild log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: build/xcodebuild_archive.log
+          if-no-files-found: ignore

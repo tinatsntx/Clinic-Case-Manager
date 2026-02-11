@@ -75,12 +75,23 @@ enum AppBackupService {
             ImageStorageService.shared.delete(filename: filename)
         }
 
-        try deleteAll(Patient.self, in: context)
-        try deleteAll(CaseRecord.self, in: context)
-        try deleteAll(TaskItem.self, in: context)
-        try deleteAll(CaseNote.self, in: context)
-        try deleteAll(Appointment.self, in: context)
-        try deleteAll(CDLCaseLog.self, in: context)
+        let existingPatients = try context.fetch(FetchDescriptor<Patient>())
+        for row in existingPatients { context.delete(row) }
+
+        let existingCaseRecords = try context.fetch(FetchDescriptor<CaseRecord>())
+        for row in existingCaseRecords { context.delete(row) }
+
+        let existingTasks = try context.fetch(FetchDescriptor<TaskItem>())
+        for row in existingTasks { context.delete(row) }
+
+        let existingNotes = try context.fetch(FetchDescriptor<CaseNote>())
+        for row in existingNotes { context.delete(row) }
+
+        let existingAppointments = try context.fetch(FetchDescriptor<Appointment>())
+        for row in existingAppointments { context.delete(row) }
+
+        let existingCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        for row in existingCases { context.delete(row) }
 
         for record in payload.patients {
             context.insert(record.model())
@@ -117,13 +128,6 @@ enum AppBackupService {
             appointments: payload.appointments.count,
             images: payload.images.count
         )
-    }
-
-    private static func deleteAll<T: PersistentModel>(_ model: T.Type, in context: ModelContext) throws {
-        let rows = try context.fetch(FetchDescriptor<T>())
-        for row in rows {
-            context.delete(row)
-        }
     }
 }
 

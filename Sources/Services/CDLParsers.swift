@@ -28,9 +28,8 @@ enum CDLFreeTextParser {
         let lines = nonEmptyLines(from: normalized)
         res.ocrTextRaw = text
 
-        if let m = capture(normalized, pattern: #"(?i)\bDigital\s*Case\??\s*[:\-]?\s*(YES|NO|Y|N|TRUE|FALSE)\b"#) {
-            let token = m[0].uppercased()
-            res.digitalCase = ["YES", "Y", "TRUE"].contains(token)
+        if let parsedDigital = extractDigitalCase(from: normalized, lines: lines) {
+            res.digitalCase = parsedDigital
         } else if lower.contains("digital: yes") || lower.contains("digital case yes") {
             res.digitalCase = true
         } else if lower.contains("digital: no") || lower.contains("digital case no") {
@@ -129,7 +128,7 @@ enum CDLFreeTextParser {
     private static func extractLast4(from text: String) -> String? {
         let patterns = [
             #"(?:\*{2,})(\d{4})"#,
-            #"(?i)\b(?:DoD|Patient(?:\s*ID)?|ID)\s*(?:No\.?|Number|#)?\s*[:\-]?\s*(?:\*{0,12})?(\d{4})\b"#,
+            #"(?i)\b(?:DoD|Patient(?:\s*ID)?)\s*(?:No\.?|Number|#)?\s*[:\-]?\s*(?:\*{0,12})?(\d{4})\b"#,
             #"(?i)\b(?:last\s*4|last4)\s*[:\-]?\s*(\d{4})\b"#
         ]
         for pattern in patterns {
@@ -228,7 +227,7 @@ enum CDLFreeTextParser {
                 ), m.count >= 2 {
                     let last = m[0]
                     let first = m[1]
-                    if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                    if isLikelyPatientName(last: last, first: first) {
                         return (last, first)
                     }
                 }
@@ -257,6 +256,43 @@ enum CDLFreeTextParser {
         }
         if let doctor = valueAfterLabel(in: lines, labels: ["doctor", "provider"]), isLikelyDoctorName(doctor) {
             return doctor
+        }
+        return nil
+    }
+
+    private static func extractDigitalCase(from text: String, lines: [String]) -> Bool? {
+        if let m = capture(
+            text,
+            pattern: #"(?is)\bDigital\s*C[a-z]{2,5}\??\s*[:\-]?\s*(YES|NO|Y|N|TRUE|FALSE)\b"#
+        ) {
+            return ["YES", "Y", "TRUE"].contains(m[0].uppercased())
+        }
+
+        for i in lines.indices {
+            let lower = lines[i].lowercased()
+            let hasDigitalLabel =
+                lower.contains("digital case")
+                || lower.contains("digital cas")
+                || lower.contains("digital cace")
+                || lower.contains("digital cax")
+            guard hasDigitalLabel else { continue }
+
+            let upper = min(i + 3, lines.count - 1)
+            for j in i...upper {
+                if let parsed = parseDigitalToken(from: lines[j]) {
+                    return parsed
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func parseDigitalToken(from line: String) -> Bool? {
+        if capture(line, pattern: #"(?i)\b(YES|Y|TRUE)\b"#) != nil {
+            return true
+        }
+        if capture(line, pattern: #"(?i)\b(NO|N|FALSE)\b"#) != nil {
+            return false
         }
         return nil
     }
@@ -522,7 +558,9 @@ enum CDLFreeTextParser {
             if labelSet.contains(line) || labels.contains(where: { line.hasPrefix($0.lowercased() + ":") }) {
                 let current = lines[i]
                 if let inline = capture(current, pattern: #"(?i)^(?:doctor|provider)\s*[:\-]\s*([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})$"#)?[0] {
-                    return inline
+                    if isLikelyDoctorName(inline) {
+                        return inline
+                    }
                 }
                 let upper = min(i + 5, lines.count - 1)
                 if upper > i {

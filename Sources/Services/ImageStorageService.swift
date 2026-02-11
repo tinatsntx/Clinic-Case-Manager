@@ -30,6 +30,24 @@ final class ImageStorageService {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
         return UIImage(contentsOfFile: fileURL.path)
     }
+
+    func readData(filename: String) -> Data? {
+        let fileURL = documentsDirectory.appendingPathComponent(filename)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        return try? Data(contentsOf: fileURL)
+    }
+
+    @discardableResult
+    func write(data: Data, filename: String) -> Bool {
+        let fileURL = documentsDirectory.appendingPathComponent(filename)
+        do {
+            try data.write(to: fileURL, options: .atomic)
+            return true
+        } catch {
+            print("Error writing image data: \(error)")
+            return false
+        }
+    }
     
     func delete(filename: String) {
         let fileURL = documentsDirectory.appendingPathComponent(filename)

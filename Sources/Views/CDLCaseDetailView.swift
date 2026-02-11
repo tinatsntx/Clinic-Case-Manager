@@ -17,6 +17,8 @@ struct CDLCaseDetailView: View {
     @State private var pendingDeletePhotoFilename: String?
     @State private var showPhotoViewer: Bool = false
     @State private var photoViewerStartIndex: Int = 0
+    @State private var saveToast: String?
+    @State private var saveToastWorkItem: DispatchWorkItem?
     @State private var initialSnapshot: CDLCaseSnapshot?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
 
@@ -203,8 +205,10 @@ struct CDLCaseDetailView: View {
                     let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
                     if summary.isEmpty {
                         CDLCaseAuditService.log(action: "saved", row: row, details: "Saved case with no field changes")
+                        showSaveToast("Saved")
                     } else {
                         CDLCaseAuditService.log(action: "updated", row: row, details: summary)
+                        showSaveToast("Saved changes")
                     }
                     initialSnapshot = CDLCaseSnapshot(row: row)
                     refreshAuditEvents()
@@ -278,6 +282,18 @@ struct CDLCaseDetailView: View {
                 }
             )
         }
+        .overlay(alignment: .bottom) {
+            if let saveToast {
+                Text(saveToast)
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.ultraThickMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: saveToast != nil)
     }
 
     private func refreshAuditEvents() {
@@ -386,6 +402,21 @@ struct CDLCaseDetailView: View {
         let initial = ns.substring(with: match.range(at: 2)).uppercased()
         let last4 = ns.substring(with: match.range(at: 3))
         return "\(last) \(initial) \(last4)"
+    }
+
+    private func showSaveToast(_ message: String) {
+        saveToastWorkItem?.cancel()
+        withAnimation {
+            saveToast = message
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        let work = DispatchWorkItem {
+            withAnimation {
+                saveToast = nil
+            }
+        }
+        saveToastWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 }
 

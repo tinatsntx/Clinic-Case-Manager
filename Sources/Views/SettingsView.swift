@@ -1,8 +1,18 @@
 import SwiftUI
+import SwiftData
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    @Environment(\.modelContext) private var modelContext
     @StateObject private var sheets = SheetsService.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
+    @State private var latestBackupURL: URL?
+    @State private var isCreatingBackup: Bool = false
+    @State private var showRestorePicker: Bool = false
+    @State private var selectedRestoreURL: URL?
+    @State private var showRestoreConfirm: Bool = false
+    @State private var backupMessage: String?
+    @State private var backupMessageIsError: Bool = false
     private var appVersionLine: String {
         let shortVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
         let buildNumber = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "unknown"
@@ -29,6 +39,37 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Data backup") {
+                Button(isCreatingBackup ? "Creating backup..." : "Create backup file") {
+                    createBackup()
+                }
+                .disabled(isCreatingBackup)
+
+                if let latestBackupURL {
+                    ShareLink(item: latestBackupURL) {
+                        Label("Share latest backup", systemImage: "square.and.arrow.up")
+                    }
+                    Text(latestBackupURL.lastPathComponent)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Button("Restore from backup file") {
+                    showRestorePicker = true
+                }
+                .foregroundStyle(.orange)
+
+                Text("Restore replaces all local data and case photos on this device.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                if let backupMessage {
+                    Text(backupMessage)
+                        .font(.caption)
+                        .foregroundStyle(backupMessageIsError ? .red : .green)
+                }
+            }
+
             Section("About") {
                 Text(appVersionLine).font(.footnote)
                 Text("Pan label format: LASTNAME FIRST_INITIAL LAST4").font(.footnote)
@@ -40,6 +81,67 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .onAppear {
             actorName = CDLCaseAuditService.actorName
+        }
+        .fileImporter(
+            isPresented: $showRestorePicker,
+            allowedContentTypes: [.json],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case let .success(urls):
+                selectedRestoreURL = urls.first
+                showRestoreConfirm = selectedRestoreURL != nil
+            case let .failure(error):
+                backupMessageIsError = true
+                backupMessage = "Backup import failed: \(error.localizedDescription)"
+            }
+        }
+        .confirmationDialog("Restore backup and replace local data?", isPresented: $showRestoreConfirm) {
+            Button("Restore Now", role: .destructive) {
+                restoreBackup()
+            }
+            Button("Cancel", role: .cancel) {
+                selectedRestoreURL = nil
+            }
+        } message: {
+            Text("This will replace all local data and case photos on this device.")
+        }
+    }
+
+    private func createBackup() {
+        isCreatingBackup = true
+        defer { isCreatingBackup = false }
+        do {
+            let url = try AppBackupService.exportBackup(in: modelContext)
+            latestBackupURL = url
+            backupMessageIsError = false
+            backupMessage = "Backup ready. Share and save this file in iCloud/Files."
+        } catch {
+            backupMessageIsError = true
+            backupMessage = "Backup failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func restoreBackup() {
+        guard let selectedRestoreURL else { return }
+        let accessed = selectedRestoreURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                selectedRestoreURL.stopAccessingSecurityScopedResource()
+            }
+            self.selectedRestoreURL = nil
+        }
+
+        do {
+            let summary = try AppBackupService.restoreBackup(from: selectedRestoreURL, in: modelContext)
+            backupMessageIsError = false
+            backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.patients) patients, \(summary.images) photos."
+        } catch AppBackupError.unsupportedSchema(let schemaVersion) {
+            backupMessageIsError = true
+            backupMessage = "Unsupported backup schema v\(schemaVersion)."
+        } catch {
+            backupMessageIsError = true
+            backupMessage = "Restore failed: \(error.localizedDescription)"
         }
     }
 }

@@ -4,23 +4,45 @@ import LocalAuthentication
 
 @main
 struct ClinicCaseManagerAgentApp: App {
-    var container: ModelContainer = {
-        do {
-            return try ModelContainer(for: Patient.self,
-                                      CaseRecord.self,
-                                      TaskItem.self,
-                                      CaseNote.self,
-                                      Appointment.self,
-                                      CDLCaseLog.self)
-        } catch {
-            fatalError("Failed to create ModelContainer: \(error)")
-        }
-    }()
+    private let bootstrap = AppContainerBootstrap.make()
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .modelContainer(container)
+            RootView(launchWarning: bootstrap.warning)
+                .modelContainer(bootstrap.container)
+        }
+    }
+}
+
+private enum AppContainerBootstrap {
+    static func make() -> (container: ModelContainer, warning: String?) {
+        do {
+            let container = try ModelContainer(
+                for: Patient.self,
+                CaseRecord.self,
+                TaskItem.self,
+                CaseNote.self,
+                Appointment.self,
+                CDLCaseLog.self
+            )
+            return (container, nil)
+        } catch {
+            // Keep the app launchable even if the on-disk store is temporarily unreadable.
+            do {
+                let fallback = try ModelContainer(
+                    for: Patient.self,
+                    CaseRecord.self,
+                    TaskItem.self,
+                    CaseNote.self,
+                    Appointment.self,
+                    CDLCaseLog.self,
+                    configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+                )
+                let warning = "Data store failed to load. Running in temporary memory mode for this launch."
+                return (fallback, warning)
+            } catch {
+                fatalError("Failed to create ModelContainer. Persistent + fallback init both failed: \(error)")
+            }
         }
     }
 }

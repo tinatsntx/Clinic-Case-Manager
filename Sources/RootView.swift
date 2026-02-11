@@ -16,8 +16,10 @@ enum RootTab: Hashable {
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @AppStorage("appLockEnabled") private var appLockEnabled: Bool = false
+    let launchWarning: String?
     @State private var isUnlocked: Bool = true
     @State private var showSeedBanner: Bool = true
+    @State private var showLaunchWarning: Bool = true
     @StateObject private var agent = RuleBasedAgentService()
     @State private var selectedTab: RootTab = .home
 
@@ -59,6 +61,11 @@ struct RootView: View {
             FileProtection.apply()
         }
         .overlay(alignment: .top) {
+            if showLaunchWarning, let launchWarning {
+                LaunchWarningBanner(message: launchWarning, show: $showLaunchWarning)
+            }
+        }
+        .overlay(alignment: .top) {
             if showSeedBanner && Seed.shouldShowSeedBanner(in: modelContext) {
                 SeedBanner(show: $showSeedBanner)
             }
@@ -69,6 +76,25 @@ struct RootView: View {
         .fullScreenCover(isPresented: Binding(get: { appLockEnabled && !isUnlocked }, set: { _ in })) {
             AppLockView(isUnlocked: $isUnlocked)
         }
+    }
+}
+
+struct LaunchWarningBanner: View {
+    let message: String
+    @Binding var show: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+            Text(message)
+                .font(.footnote)
+            Spacer()
+            Button("Dismiss") { withAnimation { show = false } }
+        }
+        .padding(10)
+        .background(.ultraThickMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding()
     }
 }
 

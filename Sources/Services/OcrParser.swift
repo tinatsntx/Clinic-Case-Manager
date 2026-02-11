@@ -52,7 +52,7 @@ enum OcrParser {
         }
 
         var seen = Set<String>()
-        let deduped = lines.compactMap { line in
+        let deduped: [String] = lines.compactMap { line -> String? in
             let key = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !key.isEmpty else { return nil }
             if seen.contains(key) { return nil }

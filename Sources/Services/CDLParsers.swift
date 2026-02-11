@@ -149,7 +149,7 @@ enum CDLFreeTextParser {
         ), m.count >= 2 {
             let last = m[0]
             let first = m[1]
-            if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+            if isLikelyPatientName(last: last, first: first) {
                 return (last, first)
             }
         }
@@ -163,7 +163,7 @@ enum CDLFreeTextParser {
         ), m.count >= 2 {
             let last = m[0]
             let first = m[1]
-            if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+            if isLikelyPatientName(last: last, first: first) {
                 return (last, first)
             }
         }
@@ -178,7 +178,7 @@ enum CDLFreeTextParser {
             if let m = capture(text, pattern: pattern), m.count >= 2 {
                 let last = m[0]
                 let first = m[1]
-                if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                if isLikelyPatientName(last: last, first: first) {
                     return (last, first)
                 }
             }
@@ -189,7 +189,7 @@ enum CDLFreeTextParser {
                 if let m = capture(line, pattern: #"(?i)([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})"#), m.count >= 2 {
                     let last = m[0]
                     let first = m[1]
-                    if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                    if isLikelyPatientName(last: last, first: first) {
                         return (last, first)
                     }
                 }
@@ -218,7 +218,7 @@ enum CDLFreeTextParser {
                 ), m.count >= 2 {
                     let last = m[0]
                     let first = m[1]
-                    if isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) {
+                    if isLikelyPatientName(last: last, first: first) {
                         return (last, first)
                     }
                 }
@@ -354,6 +354,25 @@ enum CDLFreeTextParser {
             .first ?? ""
         if cleaned.isEmpty { return false }
         return capture(cleaned, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]{1,}$"#) != nil
+    }
+
+    private static func isLikelyPatientName(last: String, first: String) -> Bool {
+        guard isLikelyNamePart(last), isLikelyNamePart(first) else { return false }
+        guard !isNameLabelToken(last), !isNameLabelToken(first) else { return false }
+
+        let blocked: Set<String> = [
+            "SHIP", "DATE", "DOCTOR", "PATIENT", "REQUESTED", "RETURN", "DIGITAL", "CASE",
+            "DENTAL", "ELIGIBILITY", "CLASS", "FROM", "TO", "CENTRAL", "LABORATORY",
+            "UPPER", "LOWER", "RIGHT", "LEFT", "CHARTING", "NOTES", "DOCUMENTS", "ATTACHED",
+            "SIGNATURE", "LICENSE", "ENCLOSURES"
+        ]
+
+        let upperLast = sanitizeName(last, forceUppercase: true)
+        let upperFirst = sanitizeName(first, forceUppercase: true)
+        if blocked.contains(upperLast) || blocked.contains(upperFirst) {
+            return false
+        }
+        return true
     }
 
     private static func isNameLabelToken(_ token: String) -> Bool {
@@ -543,7 +562,7 @@ enum CDLFreeTextParser {
             let last = sanitizeName(rawLast, forceUppercase: true)
             let first = sanitizeName(rawFirst, forceUppercase: false)
 
-            guard isLikelyNamePart(last), isLikelyNamePart(first), !isNameLabelToken(last), !isNameLabelToken(first) else {
+            guard isLikelyPatientName(last: last, first: first) else {
                 continue
             }
             let firstUpper = first.uppercased()

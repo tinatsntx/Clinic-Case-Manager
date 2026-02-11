@@ -483,7 +483,7 @@ struct ImportPaperworkSheet: View {
         let requestedReturn = draftRequestedReturnEnabled ? draftRequestedReturnDate : nil
 
         let normalizedPatientID = (patientId ?? "").uppercased()
-        if patientId == nil || normalizedPatientID.contains("UNKNOWN") || normalizedPatientID.hasPrefix("LAST,") {
+        if patientId == nil || normalizedPatientID.contains("UNKNOWN") || normalizedPatientID.hasPrefix("LAST,") || hasBlockedPatientToken(patientId) {
             saveAlertMessage = "Patient name could not be parsed. Please correct Patient ID before saving."
             return
         }
@@ -587,6 +587,20 @@ struct ImportPaperworkSheet: View {
     private func cleanString(_ value: String?) -> String? {
         let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func hasBlockedPatientToken(_ patientId: String?) -> Bool {
+        guard let patientId else { return true }
+        let upper = patientId.uppercased()
+        let parts = upper.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let last = parts.first, !last.isEmpty else { return true }
+        let blocked: Set<String> = [
+            "SHIP", "DATE", "DOCTOR", "PATIENT", "REQUESTED", "RETURN", "DIGITAL", "CASE",
+            "DENTAL", "ELIGIBILITY", "CLASS", "FROM", "TO", "CENTRAL", "LABORATORY",
+            "UPPER", "LOWER", "RIGHT", "LEFT", "CHARTING", "NOTES", "DOCUMENTS", "ATTACHED",
+            "SIGNATURE", "LICENSE", "ENCLOSURES"
+        ]
+        return blocked.contains(last)
     }
 
     private func normalizedPatientKey(_ value: String?) -> String? {

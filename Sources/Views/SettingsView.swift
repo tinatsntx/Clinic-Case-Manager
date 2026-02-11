@@ -3,6 +3,11 @@ import SwiftUI
 struct SettingsView: View {
     @StateObject private var sheets = SheetsService.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
+    private var appVersionLine: String {
+        let shortVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
+        let buildNumber = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "unknown"
+        return "App version: \(shortVersion) (\(buildNumber))"
+    }
 
     var body: some View {
         Form {
@@ -25,6 +30,7 @@ struct SettingsView: View {
             }
 
             Section("About") {
+                Text(appVersionLine).font(.footnote)
                 Text("Pan label format: LASTNAME FIRST_INITIAL LAST4").font(.footnote)
                 Text("Overdue rule: at-CDL > 7 days since 'Sent to CDL'.").font(.footnote)
                 Text("Privacy default: imported RX photos/raw OCR are not retained; operational case photos are retained.")

@@ -117,12 +117,14 @@ jobs:
       - name: Build unsigned .xcarchive (device, no signing)
         env:
           CI_SCHEME: ${{ steps.xcodegen.outputs.ci_scheme }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           shopt -s nullglob
 
           echo "Xcode version:"
           xcodebuild -version
+          echo "Build number for this IPA: ${BUILD_NUMBER}"
 
           rm -rf build
           mkdir -p build
@@ -201,6 +203,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             -archivePath build/unsigned.xcarchive \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \

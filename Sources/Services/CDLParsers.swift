@@ -59,10 +59,21 @@ enum CDLFreeTextParser {
         res.caseType = classifyCaseType(from: res.product ?? normalized)
 
         if let line = capture(normalized, pattern: #"(?im)^\s*(?:Tooth|Teeth)\s*#?\s*[:\-]?\s*([^\n]+)"#)?[0] {
+            // Single-line: "Tooth: 13" / "Teeth: 11 13 14"
             let expanded = expandToothField(line)
             res.tooth = expanded.isEmpty ? nil : expanded
         } else if let line = valueAfterToothLabel(in: lines) {
+            // Multi-line: "Tooth #" label followed by value on next line
             let expanded = expandToothField(line)
+            res.tooth = expanded.isEmpty ? nil : expanded
+        } else if let block = extractToothBlock(in: lines) {
+            // Multi-line tooth blocks sometimes span more than one line
+            let expanded = expandToothField(block)
+            res.tooth = expanded.isEmpty ? nil : expanded
+        } else if let block = extractToothNearChartingNotes(in: lines) {
+            // Some OCR outputs place the tooth number(s) as standalone lines right after
+            // Charting Notes / Crown/Implant product lines.
+            let expanded = expandToothField(block)
             res.tooth = expanded.isEmpty ? nil : expanded
         } else if lower.contains("upper arch") {
             res.tooth = ["upper"]
@@ -551,6 +562,98 @@ enum CDLFreeTextParser {
         return false
     }
 
+    /// When OCR outputs a multi-line tooth section, e.g.:
+    /// "Tooth #" then next line "11 13 14".
+    /// This is a more aggressive collector than valueAfterToothLabel (it can grab multiple lines).
+    private static func extractToothBlock(in lines: [String]) -> String? {
+        let headers = ["tooth #", "tooth#", "tooth", "teeth #", "teeth"]
+
+        func isHeader(_ s: String) -> Bool {
+            let low = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return headers.contains(low)
+        }
+
+        func isStop(_ s: String) -> Bool {
+            let low = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if low.isEmpty { return true }
+            let stopPrefixes = [
+                "shade", "tooth shade", "product", "charting", "charting notes", "documents", "case notes",
+                "requested return", "ship date", "estimated", "privacy", "doctor", "patient",
+                "digital case", "class", "arch"
+            ]
+            return stopPrefixes.contains { low.hasPrefix($0) }
+        }
+
+        for i in lines.indices {
+            let line = lines[i]
+            guard isHeader(line) else { continue }
+
+            var collected: [String] = []
+            var j = i + 1
+            while j < lines.count {
+                let next = lines[j].trimmingCharacters(in: .whitespacesAndNewlines)
+                if isStop(next) { break }
+
+                // Keep plausible tooth-number lines; reject long digit runs (IDs/phone numbers)
+                if capture(next, pattern: #"\d"#) != nil, capture(next, pattern: #"\d{5,}"#) == nil {
+                    collected.append(next)
+                }
+
+                if collected.count >= 3 { break }
+                j += 1
+            }
+
+            let block = collected.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !expandToothField(block).isEmpty { return block }
+        }
+
+        return nil
+    }
+
+    /// Fallback: if we see a charting/product line mentioning crown/implant, and the
+    /// next line is a lone tooth number (e.g. "13"), treat that as the tooth.
+    private static func extractToothNearChartingNotes(in lines: [String]) -> String? {
+        func isAnchor(_ s: String) -> Bool {
+            let low = s.lowercased()
+            return low.hasPrefix("charting notes") || low.contains("crown") || low.contains("implant")
+        }
+
+        func isStop(_ s: String) -> Bool {
+            let low = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if low.isEmpty { return true }
+            let stopPrefixes = [
+                "shade", "tooth shade", "product", "documents", "case notes",
+                "requested return", "ship date", "estimated", "privacy", "doctor", "patient",
+                "digital case", "class"
+            ]
+            return stopPrefixes.contains { low.hasPrefix($0) }
+        }
+
+        for i in lines.indices {
+            let line = lines[i].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isAnchor(line) else { continue }
+
+            var collected: [String] = []
+            var j = i + 1
+            while j < lines.count {
+                let next = lines[j].trimmingCharacters(in: .whitespacesAndNewlines)
+                if isStop(next) { break }
+
+                if capture(next, pattern: #"\d"#) != nil, capture(next, pattern: #"\d{5,}"#) == nil {
+                    collected.append(next)
+                }
+
+                if collected.count >= 2 { break }
+                j += 1
+            }
+
+            let block = collected.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !expandToothField(block).isEmpty { return block }
+        }
+
+        return nil
+    }
+
     private static func valueAfterLabel(in lines: [String], labels: [String]) -> String? {
         let labelSet = Set(labels.map { $0.lowercased() })
         for i in lines.indices {
@@ -621,7 +724,10 @@ enum CDLFreeTextParser {
     }
 
     private static func expandToothField(_ s: String) -> [String] {
-        let cleaned = s.replacingOccurrences(of: ",", with: " ").replacingOccurrences(of: ";", with: " ")
+        let cleaned = s
+            .replacingOccurrences(of: ",", with: " ")
+            .replacingOccurrences(of: ";", with: " ")
+            .replacingOccurrences(of: "#", with: " ")
         var out: [String] = []
         for token in cleaned.split(separator: " ") {
             let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -638,7 +744,13 @@ enum CDLFreeTextParser {
                 out.append(String(format: "%02d", Int(t) ?? 0))
             }
         }
-        return out
+        // Dedupe, preserve order
+        var seen = Set<String>()
+        var deduped: [String] = []
+        for x in out {
+            if seen.insert(x).inserted { deduped.append(x) }
+        }
+        return deduped
     }
 
     private static func classifyCaseType(from text: String?) -> String? {

@@ -114,6 +114,40 @@ struct DashboardView: View {
                     Button("Open Agent") { selectedTab = .agent }
                 }
 
+                Section("Leadership Reporting") {
+                    Button {
+                        selectedTab = .summary
+                    } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Executive Summary and PDF", systemImage: "doc.richtext.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.indigo)
+                            Text("Generate polished Week / Month / Quarter / Year reports and copy a leadership-ready brief.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            HStack(spacing: 8) {
+                                SnapshotBadge(text: "\(overdueCDLCases.count) overdue", tint: .red)
+                                SnapshotBadge(text: "\(reviewQueueCases.count) review queue", tint: .orange)
+                                SnapshotBadge(text: "\(openTasks.count) open tasks", tint: .blue)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.indigo.opacity(0.16), Color.indigo.opacity(0.05)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 if !overdueTasks.isEmpty || !overdueCDLCases.isEmpty {
                     Section("Attention Needed") {
                         if !overdueTasks.isEmpty {
@@ -175,6 +209,20 @@ struct DashboardView: View {
     private func patientLabel(for task: TaskItem) -> String? {
         guard let patientID = task.patientID else { return nil }
         return patients.first(where: { $0.id == patientID })?.displayLabel
+    }
+}
+
+private struct SnapshotBadge: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(tint.opacity(0.18), in: Capsule())
+            .foregroundStyle(tint)
     }
 }
 

@@ -61,6 +61,29 @@ enum ExecutiveReportPeriod: String, CaseIterable, Identifiable {
 }
 
 enum ExecutiveReportPDFService {
+    static func executiveBrief(rows: [CDLCaseLog], period: ExecutiveReportPeriod, anchorDate: Date) -> String {
+        let calendar = Calendar.current
+        let current = Snapshot(rows: rows, interval: period.interval(anchorDate: anchorDate, calendar: calendar))
+        let previous = Snapshot(rows: rows, interval: period.previousInterval(anchorDate: anchorDate, calendar: calendar))
+        let providerStats = buildProviderStats(from: current)
+        let highlights = buildHighlights(current: current, previous: previous, topProvider: providerStats.first)
+        let actionItems = buildActionItems(current: current, previous: previous, period: period)
+
+        var lines: [String] = []
+        lines.append("\(period.rawValue) Executive Brief (\(period.rangeLabel(anchorDate: anchorDate)))")
+        lines.append("")
+        lines.append("Performance Highlights")
+        for line in highlights {
+            lines.append("- \(line)")
+        }
+        lines.append("")
+        lines.append("Recommended Actions")
+        for action in actionItems {
+            lines.append("- \(action)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     static func export(rows: [CDLCaseLog], period: ExecutiveReportPeriod, anchorDate: Date) throws -> URL {
         let calendar = Calendar.current
         let interval = period.interval(anchorDate: anchorDate, calendar: calendar)
@@ -72,6 +95,7 @@ enum ExecutiveReportPDFService {
         let caseTypeStats = buildCaseTypeStats(from: current)
         let riskCases = buildRiskCases(from: current)
         let highlights = buildHighlights(current: current, previous: previous, topProvider: providerStats.first)
+        let actionItems = buildActionItems(current: current, previous: previous, period: period)
 
         let filename = "Clinic-Executive-Report-\(period.rawValue)-\(timestampForFilename(Date())).pdf"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
@@ -102,10 +126,13 @@ enum ExecutiveReportPDFService {
 
             let completionRate = ratio(current.completedCount, of: max(current.createdCount, 1))
             let previousCompletionRate = ratio(previous.completedCount, of: max(previous.createdCount, 1))
-            let onTimeText = percentString(current.onTimeRate)
+            let onTimeText = percentStringOrNA(current.onTimeRate, samples: current.onTimeSamples)
             let completionDelta = percentagePointDelta(current: completionRate, previous: previousCompletionRate)
             let createdDelta = percentDelta(current: current.createdCount, previous: previous.createdCount)
             let completedDelta = percentDelta(current: current.completedCount, previous: previous.completedCount)
+            let receivedDelta = percentDelta(current: current.receivedCount, previous: previous.receivedCount)
+            let lateReturnRate = ratio(current.lateReturnCount, of: max(current.onTimeSamples, 1))
+            let digitalMix = ratio(current.digitalCreatedCount, of: max(current.createdCount, 1))
 
             builder.drawSectionTitle("Executive Snapshot")
             builder.drawMetricCards([
@@ -125,6 +152,11 @@ enum ExecutiveReportPDFService {
                     subtitle: "\(completionDelta) vs prior period"
                 ),
                 MetricCard(
+                    title: "Received from CDL",
+                    value: "\(current.receivedCount)",
+                    subtitle: "\(receivedDelta) vs prior \(period.rawValue.lowercased())"
+                ),
+                MetricCard(
                     title: "Open Backlog",
                     value: "\(current.openBacklogCount)",
                     subtitle: "\(current.overdueOpenCount) overdue at CDL"
@@ -140,19 +172,27 @@ enum ExecutiveReportPDFService {
                     subtitle: "\(current.onTimeSamples) completed cases with return targets"
                 ),
                 MetricCard(
+                    title: "Late Returns",
+                    value: "\(current.lateReturnCount)",
+                    subtitle: current.onTimeSamples == 0 ? "No timed return targets" : "\(percentString(lateReturnRate)) of timed returns"
+                ),
+                MetricCard(
                     title: "Avg Turnaround",
                     value: dayString(current.avgTurnaroundDays),
                     subtitle: "Sent-to-received/completed cycle"
                 ),
                 MetricCard(
-                    title: "Rush Priority Mix",
-                    value: percentString(ratio(current.rushCount, of: max(current.createdCount, 1))),
-                    subtitle: "\(current.rushCount) rush cases in period"
+                    title: "Digital Case Mix",
+                    value: percentString(digitalMix),
+                    subtitle: "\(current.digitalCreatedCount) digital cases in period"
                 )
             ])
 
             builder.drawSectionTitle("Executive Highlights")
             builder.drawBullets(highlights)
+
+            builder.drawSectionTitle("Leadership Actions")
+            builder.drawBullets(actionItems)
 
             builder.drawSectionTitle("Provider Performance")
             if providerStats.isEmpty {
@@ -233,6 +273,11 @@ enum ExecutiveReportPDFService {
 
     private static func percentString(_ value: Double) -> String {
         String(format: "%.0f%%", value * 100)
+    }
+
+    private static func percentStringOrNA(_ value: Double, samples: Int) -> String {
+        guard samples > 0 else { return "N/A" }
+        return percentString(value)
     }
 
     private static func dayString(_ value: Double?) -> String {
@@ -323,10 +368,15 @@ enum ExecutiveReportPDFService {
         var lines: [String] = []
         let completionRate = ratio(current.completedCount, of: max(current.createdCount, 1))
         let previousCompletionRate = ratio(previous.completedCount, of: max(previous.createdCount, 1))
+        let digitalMix = ratio(current.digitalCreatedCount, of: max(current.createdCount, 1))
 
         lines.append("Created \(current.createdCount) cases and completed \(current.completedCount), with a completion rate of \(percentString(completionRate)) (\(percentagePointDelta(current: completionRate, previous: previousCompletionRate)) vs prior period).")
         lines.append("Open backlog stands at \(current.openBacklogCount), including \(current.overdueOpenCount) overdue at CDL and \(current.reviewOpenCount) flagged for quality review.")
-        lines.append("On-time return rate is \(percentString(current.onTimeRate)) across \(current.onTimeSamples) completed cases with requested return targets.")
+        lines.append("Received \(current.receivedCount) cases from CDL in the period; on-time return rate is \(percentStringOrNA(current.onTimeRate, samples: current.onTimeSamples)) across \(current.onTimeSamples) completed cases with requested return targets.")
+        if current.onTimeSamples > 0 {
+            lines.append("Late returns totaled \(current.lateReturnCount) cases (\(percentString(ratio(current.lateReturnCount, of: max(current.onTimeSamples, 1)))) of timed returns).")
+        }
+        lines.append("Digital workflow mix is \(percentString(digitalMix)) (\(current.digitalCreatedCount) of \(current.createdCount) created cases).")
         if let topProvider {
             lines.append("Top volume provider: \(topProvider.provider) (\(topProvider.created) created / \(topProvider.completed) completed).")
         } else {
@@ -334,6 +384,32 @@ enum ExecutiveReportPDFService {
         }
         if let avg = current.avgTurnaroundDays {
             lines.append(String(format: "Average turnaround is %.1f days for completed cases in this period.", avg))
+        }
+        return lines
+    }
+
+    private static func buildActionItems(current: Snapshot, previous: Snapshot, period: ExecutiveReportPeriod) -> [String] {
+        var lines: [String] = []
+        let completionRate = ratio(current.completedCount, of: max(current.createdCount, 1))
+        let previousCompletionRate = ratio(previous.completedCount, of: max(previous.createdCount, 1))
+
+        if current.overdueOpenCount > 0 {
+            lines.append("Escalate and close \(current.overdueOpenCount) overdue at-CDL cases within 48 hours.")
+        }
+        if current.reviewOpenCount > 0 {
+            lines.append("Assign owners for \(current.reviewOpenCount) open quality-review cases and clear required data fields.")
+        }
+        if current.onTimeSamples > 0 && current.onTimeRate < 0.85 {
+            lines.append("On-time return performance is \(percentString(current.onTimeRate)); validate requested-return dates and lab handoff timing.")
+        }
+        if completionRate + 0.03 < previousCompletionRate {
+            lines.append("Completion rate declined \(percentagePointDelta(current: completionRate, previous: previousCompletionRate)); schedule extra closeout capacity for next \(period.rawValue.lowercased()).")
+        }
+        if current.createdCount > current.completedCount {
+            lines.append("Intake exceeded closures by \(current.createdCount - current.completedCount) cases this period; rebalance work queues next cycle.")
+        }
+        if lines.isEmpty {
+            lines.append("Operational indicators are stable. Maintain cadence and continue weekly quality-review sweeps.")
         }
         return lines
     }
@@ -387,6 +463,9 @@ private struct Snapshot {
     let overdueOpenCount: Int
     let reviewOpenCount: Int
     let rushCount: Int
+    let receivedCount: Int
+    let lateReturnCount: Int
+    let digitalCreatedCount: Int
     let onTimeRate: Double
     let onTimeSamples: Int
     let avgTurnaroundDays: Double?
@@ -409,6 +488,14 @@ private struct Snapshot {
         let overdueOpenCount = openRows.filter { ExecutiveReportPDFService.isOverdue(row: $0, referenceDate: referenceDate) }.count
         let reviewOpenCount = openRows.filter { ExecutiveReportPDFService.needsReview($0) }.count
         let rushCount = createdRows.filter { $0.priority.lowercased() == "rush" }.count
+        let receivedCount = rows.filter {
+            guard let received = $0.receivedFromCdlAt else { return false }
+            return received >= interval.start && received < interval.end
+        }.count
+        let digitalCreatedCount = createdRows.filter { row in
+            if row.digitalCase == true { return true }
+            return row.deliveryMode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "digital"
+        }.count
 
         let onTimeChecks: [Bool] = completedRows.compactMap { row in
             guard let requested = row.requestedReturnDate else { return nil }
@@ -420,6 +507,7 @@ private struct Snapshot {
             }
             return nil
         }
+        let lateReturnCount = onTimeChecks.filter { !$0 }.count
         let onTimeSamples = onTimeChecks.count
         let onTimeRate: Double
         if onTimeChecks.isEmpty {
@@ -447,6 +535,9 @@ private struct Snapshot {
         self.overdueOpenCount = overdueOpenCount
         self.reviewOpenCount = reviewOpenCount
         self.rushCount = rushCount
+        self.receivedCount = receivedCount
+        self.lateReturnCount = lateReturnCount
+        self.digitalCreatedCount = digitalCreatedCount
         self.onTimeRate = onTimeRate
         self.onTimeSamples = onTimeSamples
         self.avgTurnaroundDays = avgTurnaroundDays

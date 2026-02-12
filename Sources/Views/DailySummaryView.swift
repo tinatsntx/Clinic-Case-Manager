@@ -13,6 +13,14 @@ struct DailySummaryView: View {
     @State private var reportErrorMessage: String?
     @State private var exportingReport: Bool = false
 
+    private var executiveBriefText: String {
+        ExecutiveReportPDFService.executiveBrief(
+            rows: rows,
+            period: reportPeriod,
+            anchorDate: reportAnchorDate
+        )
+    }
+
     private var day: Date {
         Calendar.current.startOfDay(for: selectedDay)
     }
@@ -109,6 +117,19 @@ struct DailySummaryView: View {
                     .pickerStyle(.segmented)
 
                     DatePicker("Anchor date", selection: $reportAnchorDate, displayedComponents: .date)
+                    ControlGroup {
+                        Button("Previous") {
+                            shiftReportAnchor(by: -1)
+                        }
+                        Button("Today") {
+                            reportAnchorDate = Date()
+                        }
+                        Button("Next") {
+                            shiftReportAnchor(by: 1)
+                        }
+                    }
+                    .font(.caption)
+
                     Text("Reporting range: \(reportPeriod.rangeLabel(anchorDate: reportAnchorDate))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -125,6 +146,17 @@ struct DailySummaryView: View {
                         Text(reportURL.lastPathComponent)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                    }
+
+                    Text("Executive brief preview")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    TextEditor(text: .constant(executiveBriefText))
+                        .frame(minHeight: 180)
+                        .font(.caption.monospaced())
+
+                    Button("Copy executive brief") {
+                        UIPasteboard.general.setValue(executiveBriefText, forPasteboardType: UTType.plainText.identifier)
                     }
                 }
 
@@ -251,6 +283,24 @@ No case activity recorded this week.
             reportURL = url
         } catch {
             reportErrorMessage = "Could not generate report: \(error.localizedDescription)"
+        }
+    }
+
+    private func shiftReportAnchor(by step: Int) {
+        let calendar = Calendar.current
+        let shifted: Date?
+        switch reportPeriod {
+        case .week:
+            shifted = calendar.date(byAdding: .weekOfYear, value: step, to: reportAnchorDate)
+        case .month:
+            shifted = calendar.date(byAdding: .month, value: step, to: reportAnchorDate)
+        case .quarter:
+            shifted = calendar.date(byAdding: .month, value: step * 3, to: reportAnchorDate)
+        case .year:
+            shifted = calendar.date(byAdding: .year, value: step, to: reportAnchorDate)
+        }
+        if let shifted {
+            reportAnchorDate = shifted
         }
     }
 }

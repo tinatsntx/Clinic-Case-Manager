@@ -305,15 +305,31 @@ enum ExecutiveReportPDFService {
     }
 
     private static func buildProviderStats(from snapshot: Snapshot) -> [ProviderStat] {
-        let grouped = Dictionary(grouping: snapshot.createdRows) { normalizeProvider($0.provider) }
-        return grouped.map { provider, rows in
-            let completed = rows.filter { $0.status.lowercased() == "completed" || dateInInterval($0.completedAt, snapshot.interval) }.count
-            let overdue = rows.filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate) }.count
-            let review = rows.filter { needsReview($0) }.count
-            return ProviderStat(provider: provider, created: rows.count, completed: completed, overdue: overdue, review: review)
+        let createdByProvider = Dictionary(grouping: snapshot.createdRows) { normalizeProvider($0.provider) }
+        let completedByProvider = Dictionary(grouping: snapshot.completedRows) { normalizeProvider($0.provider) }
+        let openByProvider = Dictionary(grouping: snapshot.openRows) { normalizeProvider($0.provider) }
+
+        let providers = Set(createdByProvider.keys)
+            .union(completedByProvider.keys)
+            .union(openByProvider.keys)
+
+        return providers.map { provider in
+            let createdRows = createdByProvider[provider] ?? []
+            let completedRows = completedByProvider[provider] ?? []
+            let openRows = openByProvider[provider] ?? []
+            let overdue = openRows.filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate) }.count
+            let review = openRows.filter { needsReview($0) }.count
+            return ProviderStat(
+                provider: provider,
+                created: createdRows.count,
+                completed: completedRows.count,
+                overdue: overdue,
+                review: review
+            )
         }
         .sorted { lhs, rhs in
             if lhs.created != rhs.created { return lhs.created > rhs.created }
+            if lhs.completed != rhs.completed { return lhs.completed > rhs.completed }
             if lhs.review != rhs.review { return lhs.review > rhs.review }
             return lhs.provider < rhs.provider
         }

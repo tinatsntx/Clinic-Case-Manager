@@ -1,75 +1,161 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 struct DashboardView: View {
-    @Environment(\.modelContext) private var modelContext
     @Binding var selectedTab: RootTab
     @Query(sort: [SortDescriptor(\Patient.createdAt, order: .reverse)]) private var patients: [Patient]
-    @Query private var tasksAll: [TaskItem]
-    @Query private var apptsAll: [Appointment]
+    @Query(sort: [SortDescriptor(\TaskItem.updatedAt, order: .reverse)]) private var tasksAll: [TaskItem]
+    @Query(sort: [SortDescriptor(\Appointment.startsAt)]) private var apptsAll: [Appointment]
+    @Query(sort: [SortDescriptor(\CDLCaseLog.updatedAt, order: .reverse)]) private var cdlCases: [CDLCaseLog]
 
-    private var overdueOrTodayTasks: [TaskItem] {
-        let now = Date()
-        return tasksAll.filter { task in
-            guard task.taskStatus != .completed else { return false }
+    private var openTasks: [TaskItem] {
+        tasksAll.filter { $0.taskStatus != .completed && $0.taskStatus != .canceled }
+    }
+
+    private var overdueTasks: [TaskItem] {
+        let today = Calendar.current.startOfDay(for: .now)
+        return openTasks.filter { task in
             guard let due = task.dueDate else { return false }
-            return Calendar.current.startOfDay(for: due) <= Calendar.current.startOfDay(for: now)
-        }.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
+            return Calendar.current.startOfDay(for: due) < today
+        }
+    }
+
+    private var dueTodayTasks: [TaskItem] {
+        openTasks.filter { task in
+            guard let due = task.dueDate else { return false }
+            return Calendar.current.isDateInToday(due)
+        }
     }
 
     private var upcomingAppointments: [Appointment] {
         let now = Date()
-        let in7 = Calendar.current.date(byAdding: .day, value: 7, to: now)!
+        let in7 = Calendar.current.date(byAdding: .day, value: 7, to: now) ?? now
         return apptsAll.filter { $0.startsAt >= now && $0.startsAt <= in7 }
-            .sorted { $0.startsAt < $1.startsAt }
+    }
+
+    private var openCDLCases: [CDLCaseLog] {
+        cdlCases.filter { $0.status.lowercased() != "completed" }
+    }
+
+    private var reviewQueueCases: [CDLCaseLog] {
+        cdlCases.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }
+    }
+
+    private var overdueCDLCases: [CDLCaseLog] {
+        cdlCases.filter(\.isOverdueAtCDL)
     }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("At a glance") {
-                    HStack {
+                Section("Operations Snapshot") {
+                    HStack(spacing: 10) {
                         Button {
                             selectedTab = .patients
                         } label: {
-                            StatTile(title: "Patients", value: patients.count)
+                            DashboardMetricCard(
+                                title: "Patients",
+                                value: patients.count,
+                                subtitle: "Active records",
+                                tint: .blue,
+                                symbol: "person.2.fill"
+                            )
                         }
                         .buttonStyle(.plain)
 
                         Button {
                             selectedTab = .tasks
                         } label: {
-                            StatTile(title: "Tasks", value: tasksAll.filter { $0.taskStatus != .completed }.count)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            selectedTab = .tasks
-                        } label: {
-                            StatTile(title: "Overdue/Today", value: overdueOrTodayTasks.count)
+                            DashboardMetricCard(
+                                title: "Open Tasks",
+                                value: openTasks.count,
+                                subtitle: "\(dueTodayTasks.count) due today",
+                                tint: .orange,
+                                symbol: "checklist"
+                            )
                         }
                         .buttonStyle(.plain)
                     }
-                    .listRowInsets(EdgeInsets())
+
+                    HStack(spacing: 10) {
+                        Button {
+                            selectedTab = .cdlCases
+                        } label: {
+                            DashboardMetricCard(
+                                title: "CDL Open",
+                                value: openCDLCases.count,
+                                subtitle: "\(overdueCDLCases.count) overdue",
+                                tint: .indigo,
+                                symbol: "shippingbox.fill"
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            selectedTab = .cdlCases
+                        } label: {
+                            DashboardMetricCard(
+                                title: "Review Queue",
+                                value: reviewQueueCases.count,
+                                subtitle: "Needs quality check",
+                                tint: .red,
+                                symbol: "exclamationmark.triangle.fill"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
 
-                Section("Quick actions") {
+                Section("Quick Actions") {
                     Button("Open Patients") { selectedTab = .patients }
                     Button("Open CDL Cases") { selectedTab = .cdlCases }
                     Button("Open Tasks") { selectedTab = .tasks }
                     Button("Open Summary") { selectedTab = .summary }
+                    Button("Open Agent") { selectedTab = .agent }
                 }
 
-                if !overdueOrTodayTasks.isEmpty {
-                    Section("Due today & overdue") {
-                        ForEach(overdueOrTodayTasks) { task in
-                            TaskRow(task: task)
+                if !overdueTasks.isEmpty || !overdueCDLCases.isEmpty {
+                    Section("Attention Needed") {
+                        if !overdueTasks.isEmpty {
+                            Text("Overdue tasks")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            ForEach(overdueTasks.prefix(5)) { task in
+                                TaskRow(task: task, patientLabel: patientLabel(for: task), showStatusMenu: false)
+                                    .onTapGesture { selectedTab = .tasks }
+                            }
+                        }
+
+                        if !overdueCDLCases.isEmpty {
+                            Text("Overdue CDL cases")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            ForEach(overdueCDLCases.prefix(5)) { row in
+                                HStack(alignment: .top) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(row.docCaseId ?? row.patientId)
+                                            .font(.subheadline.weight(.semibold))
+                                        Text("\(row.provider) • \(row.caseType)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text("Overdue")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 5)
+                                        .background(Color.red.opacity(0.15), in: Capsule())
+                                        .foregroundStyle(.red)
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture { selectedTab = .cdlCases }
+                            }
                         }
                     }
                 }
 
                 if !upcomingAppointments.isEmpty {
-                    Section("Upcoming 7 days") {
+                    Section("Upcoming 7 Days") {
                         ForEach(upcomingAppointments) { appt in
                             AppointmentRow(appt: appt)
                         }
@@ -85,22 +171,50 @@ struct DashboardView: View {
             .navigationTitle("Clinic Case Manager")
         }
     }
+
+    private func patientLabel(for task: TaskItem) -> String? {
+        guard let patientID = task.patientID else { return nil }
+        return patients.first(where: { $0.id == patientID })?.displayLabel
+    }
 }
 
-struct StatTile: View {
+private struct DashboardMetricCard: View {
     let title: String
     let value: Int
+    let subtitle: String
+    let tint: Color
+    let symbol: String
+
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(tint)
+
             Text("\(value)")
-                .font(.largeTitle).bold()
-            Text(title).font(.caption).foregroundStyle(.secondary)
+                .font(.title2.weight(.bold))
+                .foregroundStyle(.primary)
+
+            Text(subtitle)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(
+                    LinearGradient(
+                        colors: [tint.opacity(0.18), tint.opacity(0.07)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+        )
     }
 }
 

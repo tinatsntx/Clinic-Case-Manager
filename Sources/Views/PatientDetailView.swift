@@ -209,24 +209,111 @@ struct PatientDetailView: View {
 struct TaskRow: View {
     @Environment(\.modelContext) private var modelContext
     @Bindable var task: TaskItem
+    var patientLabel: String? = nil
+    var showStatusMenu: Bool = true
+
+    private var isOverdue: Bool {
+        guard let due = task.dueDate else { return false }
+        guard task.taskStatus != .completed && task.taskStatus != .canceled else { return false }
+        return Calendar.current.startOfDay(for: due) < Calendar.current.startOfDay(for: .now)
+    }
+
+    private var dueStyle: Color {
+        if isOverdue { return .red }
+        guard let due = task.dueDate else { return .secondary }
+        if Calendar.current.isDateInToday(due) && task.taskStatus != .completed && task.taskStatus != .canceled {
+            return .orange
+        }
+        return .secondary
+    }
 
     var body: some View {
-        HStack {
+        HStack(alignment: .top, spacing: 12) {
             Button {
                 task.taskStatus = task.taskStatus == .completed ? .pending : .completed
+                task.updatedAt = .now
                 try? modelContext.save()
             } label: {
                 Image(systemName: task.taskStatus == .completed ? "checkmark.circle.fill" : "circle")
                     .imageScale(.large)
+                    .foregroundStyle(task.taskStatus == .completed ? .green : .secondary)
             }
             .buttonStyle(.plain)
-            VStack(alignment: .leading) {
-                Text(task.title).strikethrough(task.taskStatus == .completed)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(task.title)
+                    .font(.body.weight(.semibold))
+                    .strikethrough(task.taskStatus == .completed)
+
+                if let patientLabel, !patientLabel.isEmpty {
+                    Text(patientLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 if let due = task.dueDate {
-                    Text(due, style: .date).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Image(systemName: isOverdue ? "exclamationmark.triangle.fill" : "calendar")
+                        Text(due, style: .date)
+                        Text(due, style: .time)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(dueStyle)
+                } else {
+                    Text("No due date")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
-            Spacer()
+
+            Spacer(minLength: 8)
+
+            if showStatusMenu {
+                Menu {
+                    ForEach(TaskStatus.allCases) { status in
+                        Button(statusLabel(status), systemImage: statusIcon(status)) {
+                            task.taskStatus = status
+                            task.updatedAt = .now
+                            try? modelContext.save()
+                        }
+                    }
+                } label: {
+                    Text(statusLabel(task.taskStatus))
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(statusColor(task.taskStatus).opacity(0.18))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func statusLabel(_ status: TaskStatus) -> String {
+        switch status {
+        case .pending: return "Pending"
+        case .inProgress: return "In Progress"
+        case .completed: return "Completed"
+        case .canceled: return "Canceled"
+        }
+    }
+
+    private func statusIcon(_ status: TaskStatus) -> String {
+        switch status {
+        case .pending: return "clock"
+        case .inProgress: return "play.fill"
+        case .completed: return "checkmark"
+        case .canceled: return "xmark"
+        }
+    }
+
+    private func statusColor(_ status: TaskStatus) -> Color {
+        switch status {
+        case .pending: return .gray
+        case .inProgress: return .blue
+        case .completed: return .green
+        case .canceled: return .red
         }
     }
 }

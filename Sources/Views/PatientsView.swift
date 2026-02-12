@@ -1,63 +1,148 @@
-import SwiftUI
-import SwiftData
 import PhotosUI
+import SwiftData
+import SwiftUI
 import UIKit
+
+private enum PatientRiskFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case high = "High"
+    case medium = "Medium"
+    case low = "Low"
+
+    var id: String { rawValue }
+}
 
 struct PatientsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlCases: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\TaskItem.updatedAt, order: .reverse)]) private var tasks: [TaskItem]
+
     @State private var search: String = ""
+    @State private var selectedRiskFilter: PatientRiskFilter = .all
     @State private var showAdd: Bool = false
+    @State private var listAlertMessage: String?
 
     private var filtered: [Patient] {
-        guard !search.isEmpty else { return patients }
-        return patients.filter { patient in
-            patient.displayLabel.localizedCaseInsensitiveContains(search)
-                || patient.lastName.localizedCaseInsensitiveContains(search)
-                || patient.last4.localizedCaseInsensitiveContains(search)
+        patients.filter { patient in
+            let matchesRisk: Bool = {
+                switch selectedRiskFilter {
+                case .all:
+                    return true
+                case .high:
+                    return patient.riskLevel == .high
+                case .medium:
+                    return patient.riskLevel == .medium
+                case .low:
+                    return patient.riskLevel == .low
+                }
+            }()
+
+            let matchesSearch: Bool = {
+                guard !search.isEmpty else { return true }
+                return patient.displayLabel.localizedCaseInsensitiveContains(search)
+                    || patient.lastName.localizedCaseInsensitiveContains(search)
+                    || patient.last4.localizedCaseInsensitiveContains(search)
+            }()
+
+            return matchesRisk && matchesSearch
         }
+    }
+
+    private var highRiskCount: Int {
+        patients.filter { $0.riskLevel == .high }.count
+    }
+
+    private var withOpenCDLCount: Int {
+        patients.filter { openCDLCaseCount(for: $0) > 0 }.count
     }
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(filtered) { patient in
-                    NavigationLink {
-                        PatientDetailView(patient: patient)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(patient.displayLabel).bold()
-                                Spacer()
-                                Text(patient.riskLevel.rawValue.capitalized)
-                                    .font(.caption2).padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(riskColor(patient.riskLevel).opacity(0.15))
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(PatientRiskFilter.allCases) { filter in
+                                    Button(filter.rawValue) {
+                                        withAnimation(.easeInOut(duration: 0.15)) {
+                                            selectedRiskFilter = filter
+                                        }
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(selectedRiskFilter == filter ? Color.indigo.opacity(0.2) : Color.secondary.opacity(0.12))
                                     .clipShape(Capsule())
+                                    .foregroundStyle(selectedRiskFilter == filter ? .indigo : .primary)
+                                }
                             }
-                            Text("DoD last4: \(patient.last4)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            let linked = linkedCDLCases(for: patient)
-                            if !linked.isEmpty {
-                                let openCount = linked.filter { $0.status.lowercased() != "completed" }.count
-                                Text("CDL cases: \(linked.count) total, \(openCount) open")
+                            .padding(.vertical, 2)
+                        }
+                        TextField("Search patients...", text: $search)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("At a glance") {
+                    HStack(spacing: 10) {
+                        PatientStatCard(title: "Patients", value: patients.count, tint: .blue)
+                        PatientStatCard(title: "High Risk", value: highRiskCount, tint: .red)
+                        PatientStatCard(title: "Open CDL", value: withOpenCDLCount, tint: .orange)
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                }
+
+                if filtered.isEmpty {
+                    Section {
+                        ContentUnavailableView(
+                            "No matching patients",
+                            systemImage: "person.crop.circle.badge.exclamationmark",
+                            description: Text("Try a different search or risk filter.")
+                        )
+                    }
+                } else {
+                    Section("Patients") {
+                        ForEach(filtered) { patient in
+                            NavigationLink {
+                                PatientDetailView(patient: patient)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text(patient.displayLabel)
+                                            .font(.headline)
+                                        Spacer()
+                                        Text(patient.riskLevel.rawValue.capitalized)
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 5)
+                                            .background(riskColor(patient.riskLevel).opacity(0.15), in: Capsule())
+                                    }
+                                    Text("DoD last4: \(patient.last4)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+
+                                    HStack(spacing: 14) {
+                                        Text("Open Tasks: \(openTaskCount(for: patient))")
+                                        Text("CDL Open: \(openCDLCaseCount(for: patient))")
+                                    }
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
+                                }
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    delete(patient)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
                             }
                         }
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
-                            delete(patient)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
+                        .onDelete(perform: delete)
                     }
                 }
-                .onDelete(perform: delete)
             }
-            .searchable(text: $search, prompt: "Search patients")
             .navigationTitle("Patients")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -65,13 +150,21 @@ struct PatientsView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: { showAdd = true }) {
-                        Image(systemName: "plus")
+                        Label("New Patient", systemImage: "plus")
                     }
                 }
             }
             .sheet(isPresented: $showAdd) {
                 AddPatientSheet()
                     .presentationDetents([.medium, .large])
+            }
+            .alert("Patients", isPresented: Binding(
+                get: { listAlertMessage != nil },
+                set: { if !$0 { listAlertMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(listAlertMessage ?? "")
             }
             .onAppear {
                 _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
@@ -83,12 +176,20 @@ struct PatientsView: View {
         for index in offsets {
             modelContext.delete(filtered[index])
         }
-        try? modelContext.save()
+        guard persist("Failed to delete patient") else { return }
     }
 
     private func delete(_ patient: Patient) {
         modelContext.delete(patient)
-        try? modelContext.save()
+        guard persist("Failed to delete patient") else { return }
+    }
+
+    private func openTaskCount(for patient: Patient) -> Int {
+        tasks.filter { $0.patientID == patient.id && $0.taskStatus != .completed && $0.taskStatus != .canceled }.count
+    }
+
+    private func openCDLCaseCount(for patient: Patient) -> Int {
+        linkedCDLCases(for: patient).filter { $0.status.lowercased() != "completed" }.count
     }
 
     private func riskColor(_ level: RiskLevel) -> Color {
@@ -101,6 +202,37 @@ struct PatientsView: View {
 
     private func linkedCDLCases(for patient: Patient) -> [CDLCaseLog] {
         cdlCases.filter { PatientCaseLinker.matches($0, patient: patient) }
+    }
+
+    @discardableResult
+    private func persist(_ failurePrefix: String) -> Bool {
+        do {
+            try modelContext.save()
+            return true
+        } catch {
+            listAlertMessage = "\(failurePrefix): \(error.localizedDescription)"
+            return false
+        }
+    }
+}
+
+private struct PatientStatCard: View {
+    let title: String
+    let value: Int
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(value)")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(tint)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -117,6 +249,7 @@ struct AddPatientSheet: View {
     @State private var ticketImage: UIImage?
     @State private var extracting: Bool = false
     @State private var extractError: String?
+    @State private var saveErrorMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -145,7 +278,7 @@ struct AddPatientSheet: View {
                     if let err = extractError {
                         Text(err).font(.footnote).foregroundStyle(.orange)
                     } else {
-                        Text("Ticket image/text is not stored-only the last4 you save.")
+                        Text("Ticket image/text is not stored - only the last4 you save.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -155,6 +288,9 @@ struct AddPatientSheet: View {
                     TextField("Last name", text: $lastName)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
+                        .onChange(of: lastName) { _, newValue in
+                            lastName = newValue.uppercased()
+                        }
                     TextField("First initial", text: $firstInitial)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
@@ -182,19 +318,21 @@ struct AddPatientSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let patient = Patient(firstName: firstInitial,
-                                              lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-                                              last4: last4,
-                                              risk: risk)
-                        modelContext.insert(patient)
-                        try? modelContext.save()
-                        dismiss()
+                        savePatient()
                     }
                     .disabled(firstInitial.isEmpty || lastName.isEmpty || last4.count != 4)
                 }
             }
             .onChange(of: ticketPhotoItem) { _, _ in
                 Task { await loadTicketImage() }
+            }
+            .alert("Couldn’t save patient", isPresented: Binding(
+                get: { saveErrorMessage != nil },
+                set: { if !$0 { saveErrorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveErrorMessage ?? "")
             }
         }
     }
@@ -223,6 +361,22 @@ struct AddPatientSheet: View {
             }
         } catch {
             extractError = "OCR failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func savePatient() {
+        let patient = Patient(
+            firstName: firstInitial,
+            lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+            last4: last4,
+            risk: risk
+        )
+        modelContext.insert(patient)
+        do {
+            try modelContext.save()
+            dismiss()
+        } catch {
+            saveErrorMessage = error.localizedDescription
         }
     }
 }

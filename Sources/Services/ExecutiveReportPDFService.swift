@@ -392,26 +392,23 @@ private struct Snapshot {
     let avgTurnaroundDays: Double?
 
     init(rows: [CDLCaseLog], interval: DateInterval) {
-        self.interval = interval
-        self.referenceDate = min(Date(), interval.end)
-
-        self.createdRows = rows.filter { $0.date >= interval.start && $0.date < interval.end }
-        self.completedRows = rows.filter {
+        let referenceDate = min(Date(), interval.end)
+        let createdRows = rows.filter { $0.date >= interval.start && $0.date < interval.end }
+        let completedRows = rows.filter {
             guard let completedAt = $0.completedAt else { return false }
             return completedAt >= interval.start && completedAt < interval.end
         }
-
-        self.openRows = rows.filter {
+        let openRows = rows.filter {
             $0.status.lowercased() != "completed"
                 && $0.date < interval.end
         }
 
-        self.createdCount = createdRows.count
-        self.completedCount = completedRows.count
-        self.openBacklogCount = openRows.count
-        self.overdueOpenCount = openRows.filter { ExecutiveReportPDFService.isOverdue(row: $0, referenceDate: referenceDate) }.count
-        self.reviewOpenCount = openRows.filter { ExecutiveReportPDFService.needsReview($0) }.count
-        self.rushCount = createdRows.filter { $0.priority.lowercased() == "rush" }.count
+        let createdCount = createdRows.count
+        let completedCount = completedRows.count
+        let openBacklogCount = openRows.count
+        let overdueOpenCount = openRows.filter { ExecutiveReportPDFService.isOverdue(row: $0, referenceDate: referenceDate) }.count
+        let reviewOpenCount = openRows.filter { ExecutiveReportPDFService.needsReview($0) }.count
+        let rushCount = createdRows.filter { $0.priority.lowercased() == "rush" }.count
 
         let onTimeChecks: [Bool] = completedRows.compactMap { row in
             guard let requested = row.requestedReturnDate else { return nil }
@@ -423,19 +420,36 @@ private struct Snapshot {
             }
             return nil
         }
-        self.onTimeSamples = onTimeChecks.count
+        let onTimeSamples = onTimeChecks.count
+        let onTimeRate: Double
         if onTimeChecks.isEmpty {
-            self.onTimeRate = 0
+            onTimeRate = 0
         } else {
-            self.onTimeRate = Double(onTimeChecks.filter { $0 }.count) / Double(onTimeChecks.count)
+            onTimeRate = Double(onTimeChecks.filter { $0 }.count) / Double(onTimeChecks.count)
         }
 
         let turnarounds = completedRows.compactMap(\.turnaroundDays)
+        let avgTurnaroundDays: Double?
         if turnarounds.isEmpty {
-            self.avgTurnaroundDays = nil
+            avgTurnaroundDays = nil
         } else {
-            self.avgTurnaroundDays = turnarounds.reduce(0, +) / Double(turnarounds.count)
+            avgTurnaroundDays = turnarounds.reduce(0, +) / Double(turnarounds.count)
         }
+
+        self.interval = interval
+        self.referenceDate = referenceDate
+        self.createdRows = createdRows
+        self.completedRows = completedRows
+        self.openRows = openRows
+        self.createdCount = createdCount
+        self.completedCount = completedCount
+        self.openBacklogCount = openBacklogCount
+        self.overdueOpenCount = overdueOpenCount
+        self.reviewOpenCount = reviewOpenCount
+        self.rushCount = rushCount
+        self.onTimeRate = onTimeRate
+        self.onTimeSamples = onTimeSamples
+        self.avgTurnaroundDays = avgTurnaroundDays
     }
 }
 

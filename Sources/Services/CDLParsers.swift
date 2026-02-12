@@ -169,7 +169,7 @@ enum CDLFreeTextParser {
         // OLIVAS, SERGIO
         if let m = capture(
             text,
-            pattern: #"(?is)Patient'?s?\s+Nam[e]?[^\n\r]*\n+\s*([A-Za-z0-9'\-]{2,})\s*,\s*([A-Za-z0-9'\-]{1,})"#
+            pattern: #"(?is)Patient'?s?\s+Nam[e]?[^\n\r]*\n+\s*([A-Za-z0-9'\-]{2,})\s*,\s*([A-Za-z0-9'\-]{1,})(?:\s+[A-Za-z0-9'\-]{1,})*"#
         ), m.count >= 2 {
             let last = m[0]
             let first = m[1]
@@ -196,12 +196,8 @@ enum CDLFreeTextParser {
 
         for line in lines {
             if line.lowercased().contains("patient") && line.contains(",") {
-                if let m = capture(line, pattern: #"(?i)([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})"#), m.count >= 2 {
-                    let last = m[0]
-                    let first = m[1]
-                    if isLikelyPatientName(last: last, first: first) {
-                        return (last, first)
-                    }
+                if let parsed = parsePatientNameLine(line) {
+                    return parsed
                 }
             }
         }
@@ -222,15 +218,8 @@ enum CDLFreeTextParser {
             if upper <= i { continue }
             for j in (i + 1)...upper {
                 let candidate = lines[j]
-                if let m = capture(
-                    candidate,
-                    pattern: #"(?i)^\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\b"#
-                ), m.count >= 2 {
-                    let last = m[0]
-                    let first = m[1]
-                    if isLikelyPatientName(last: last, first: first) {
-                        return (last, first)
-                    }
+                if let parsed = parsePatientNameLine(candidate) {
+                    return parsed
                 }
                 // Only allow "Last First" fallback when label explicitly says patient name.
                 if hasExplicitNameLabel,
@@ -250,6 +239,24 @@ enum CDLFreeTextParser {
             return fallback
         }
         return nil
+    }
+
+    private static func parsePatientNameLine(_ line: String) -> (last: String, first: String)? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.contains(",") else { return nil }
+        let parts = trimmed.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: true)
+        guard parts.count == 2 else { return nil }
+        let rawLast = String(parts[0])
+        let rawRight = String(parts[1])
+        let cleanedRight = sanitizeName(rawRight, forceUppercase: false)
+        let first = cleanedRight
+            .split(separator: " ")
+            .map(String.init)
+            .first ?? ""
+        let last = sanitizeName(rawLast, forceUppercase: true)
+        guard !first.isEmpty, !last.isEmpty else { return nil }
+        guard isLikelyPatientName(last: last, first: first) else { return nil }
+        return (last, first)
     }
 
     private static func extractDoctor(from text: String, lines: [String]) -> String? {

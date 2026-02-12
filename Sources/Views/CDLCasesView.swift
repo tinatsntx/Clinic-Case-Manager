@@ -15,6 +15,7 @@ struct CDLCasesView: View {
     @State private var showAddSheet: Bool = false
     @State private var showImportSheet: Bool = false
     @State private var showReceiveSheet: Bool = false
+    @State private var listAlertMessage: String?
 
     private var filtered: [CDLCaseLog] {
         rows.filter { row in
@@ -135,7 +136,11 @@ struct CDLCasesView: View {
                     }
                 }
                 if changed {
-                    try? modelContext.save()
+                    do {
+                        try modelContext.save()
+                    } catch {
+                        listAlertMessage = "Failed to refresh case quality flags: \(error.localizedDescription)"
+                    }
                 }
             }
             .sheet(isPresented: $showAddSheet) {
@@ -147,6 +152,14 @@ struct CDLCasesView: View {
             .sheet(isPresented: $showReceiveSheet) {
                 ReceiveCDLCaseSheet()
             }
+            .alert("CDL Cases", isPresented: Binding(
+                get: { listAlertMessage != nil },
+                set: { if !$0 { listAlertMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(listAlertMessage ?? "")
+            }
         }
     }
 
@@ -156,13 +169,21 @@ struct CDLCasesView: View {
             CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
             modelContext.delete(row)
         }
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            listAlertMessage = "Failed to delete case: \(error.localizedDescription)"
+        }
     }
 
     private func delete(_ row: CDLCaseLog) {
         CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
         modelContext.delete(row)
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            listAlertMessage = "Failed to delete case: \(error.localizedDescription)"
+        }
     }
 
     private func displayPatientIdentity(for row: CDLCaseLog) -> String {
@@ -340,6 +361,7 @@ struct ImportPaperworkSheet: View {
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
+    @State private var saveSuccessMessage: String?
 
     @State private var draftPatientId: String = ""
     @State private var draftDoctor: String = ""
@@ -460,6 +482,14 @@ struct ImportPaperworkSheet: View {
             } message: {
                 Text(saveAlertMessage ?? "")
             }
+            .alert("Saved", isPresented: Binding(
+                get: { saveSuccessMessage != nil },
+                set: { if !$0 { saveSuccessMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveSuccessMessage ?? "")
+            }
         }
     }
 
@@ -484,7 +514,7 @@ struct ImportPaperworkSheet: View {
 
         let normalizedPatientID = (patientId ?? "").uppercased()
         if patientId == nil || normalizedPatientID.contains("UNKNOWN") || normalizedPatientID.hasPrefix("LAST,") || hasBlockedPatientToken(patientId) {
-            saveAlertMessage = "Patient name could not be parsed. Please correct Patient ID before saving."
+            saveAlertMessage = "Patient name could not be parsed. Enter Patient ID as LAST, X1234."
             return
         }
 
@@ -534,11 +564,11 @@ struct ImportPaperworkSheet: View {
                 _ = CDLPrivacyService.sanitizeCaseStorage(existing)
                 CDLCaseQualityService.applyReviewFlag(to: existing)
                 _ = PatientCaseLinker.ensurePatientExists(for: existing, in: modelContext)
-                try? modelContext.save()
+                guard persistContext(or: "Failed to update matching case") else { return }
                 let summary = CDLCaseAuditService.changeSummary(from: before, to: existing)
                 CDLCaseAuditService.log(action: "import-updated", row: existing, details: summary.isEmpty ? "Incoming scan applied to existing case" : summary)
                 SheetsService.shared.autoPostIfEnabled(row: existing)
-                dismiss()
+                showSaveSuccess("Updated existing case and marked it received.")
                 return
             }
         }
@@ -577,11 +607,11 @@ struct ImportPaperworkSheet: View {
 
         modelContext.insert(row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
-        try? modelContext.save()
+        guard persistContext(or: "Failed to save imported case") else { return }
         let qualitySummary = qualityIssues.isEmpty ? "Imported new case from paperwork" : "Imported with review flags: \(qualityIssues.joined(separator: ", "))"
         CDLCaseAuditService.log(action: "import-created", row: row, details: qualitySummary)
         SheetsService.shared.autoPostIfEnabled(row: row)
-        dismiss()
+        showSaveSuccess("Saved new case.")
     }
 
     private func cleanString(_ value: String?) -> String? {
@@ -674,6 +704,42 @@ struct ImportPaperworkSheet: View {
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")
         }
     }
+
+    @discardableResult
+    private func persistContext(or message: String) -> Bool {
+        do {
+            try modelContext.save()
+            return true
+        } catch {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            saveAlertMessage = "\(message): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    private func showSaveSuccess(_ message: String) {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        saveSuccessMessage = message
+        resetImportDraft()
+    }
+
+    private func resetImportDraft() {
+        picked = nil
+        uiImage = nil
+        parseResult = nil
+        ocrText = ""
+        draftPatientId = ""
+        draftDoctor = ""
+        draftCaseType = ""
+        draftProduct = ""
+        draftTooth = ""
+        draftShade = ""
+        draftDocCaseId = ""
+        draftDigitalCase = false
+        draftRequestedReturnEnabled = false
+        draftRequestedReturnDate = .now
+        recordDirection = "Outgoing"
+    }
 }
 
 struct ReceiveCDLCaseSheet: View {
@@ -688,6 +754,7 @@ struct ReceiveCDLCaseSheet: View {
     @State private var proofImage: UIImage?
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
+    @State private var receiveAlertMessage: String?
 
     private var matches: [CDLCaseLog] {
         let key = normalizedCaseKey(caseNumber)
@@ -782,6 +849,14 @@ struct ReceiveCDLCaseSheet: View {
             } message: {
                 Text(cameraAlertMessage ?? "")
             }
+            .alert("Receive update", isPresented: Binding(
+                get: { receiveAlertMessage != nil },
+                set: { if !$0 { receiveAlertMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(receiveAlertMessage ?? "")
+            }
         }
     }
 
@@ -813,10 +888,17 @@ struct ReceiveCDLCaseSheet: View {
         _ = CDLPrivacyService.sanitizeCaseStorage(row)
         CDLCaseQualityService.applyReviewFlag(to: row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            receiveAlertMessage = "Failed to mark case received: \(error.localizedDescription)"
+            return
+        }
         let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
         CDLCaseAuditService.log(action: "received", row: row, details: summary.isEmpty ? "Marked as received from CDL and closed" : summary)
         SheetsService.shared.autoPostIfEnabled(row: row)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
         dismiss()
     }
 
@@ -862,16 +944,21 @@ private func canonicalPatientId(_ value: String?) -> String? {
         return "\(last), \(initial)\(last4)"
     }
 
+    if let groups = firstMatchGroups(
+        in: trimmed,
+        pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z][A-Z'\-]{1,})\s*([0-9]{4})\s*$"#
+    ), groups.count >= 3 {
+        let last = groups[0].uppercased()
+        let firstInitial = String(groups[1].prefix(1)).uppercased()
+        let last4 = groups[2]
+        return "\(last), \(firstInitial)\(last4)"
+    }
+
     if let fromLabel = canonicalPatientIdFromLabel(trimmed) {
         return fromLabel
     }
 
-    let normalized = trimmed
-        .replacingOccurrences(of: "\n", with: " ")
-        .replacingOccurrences(of: "  ", with: " ")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-        .uppercased()
-    return normalized.isEmpty ? nil : normalized
+    return nil
 }
 
 private func canonicalPatientIdFromLabel(_ value: String?) -> String? {

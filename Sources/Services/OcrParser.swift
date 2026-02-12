@@ -51,14 +51,7 @@ enum OcrParser {
             return lhs.passPriority < rhs.passPriority
         }
 
-        var seen = Set<String>()
-        let deduped: [String] = lines.compactMap { line -> String? in
-            let key = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !key.isEmpty else { return nil }
-            if seen.contains(key) { return nil }
-            seen.insert(key)
-            return key
-        }
+        let deduped = dedupeLines(lines)
 
         return deduped.joined(separator: "\n")
     }
@@ -77,7 +70,8 @@ enum OcrParser {
         request.recognitionLanguages = ["en-US"]
         request.customWords = [
             "CDL", "DOC", "RPD", "vacuformed", "retainer", "shade",
-            "mandibular", "maxillary", "implant", "occlusal"
+            "mandibular", "maxillary", "implant", "occlusal",
+            "Avadent", "Meharry", "porcelain", "zirconia", "occlusion"
         ]
 
         let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
@@ -87,6 +81,63 @@ enum OcrParser {
             guard let text = observation.topCandidates(1).first?.string else { return nil }
             return RecognizedLine(text: text, boundingBox: observation.boundingBox, passPriority: passPriority)
         }
+    }
+
+    private static func dedupeLines(_ lines: [RecognizedLine]) -> [String] {
+        var order: [String] = []
+        var bestByKey: [String: (text: String, score: Int)] = [:]
+
+        for line in lines {
+            let normalizedText = normalizedOCRLine(line.text)
+            guard isUsefulOCRLine(normalizedText) else { continue }
+            let key = dedupeKey(for: normalizedText)
+            guard !key.isEmpty else { continue }
+            let score = lineQualityScore(normalizedText)
+
+            if let existing = bestByKey[key] {
+                if score > existing.score {
+                    bestByKey[key] = (normalizedText, score)
+                }
+            } else {
+                order.append(key)
+                bestByKey[key] = (normalizedText, score)
+            }
+        }
+
+        return order.compactMap { bestByKey[$0]?.text }
+    }
+
+    private static func normalizedOCRLine(_ line: String) -> String {
+        line
+            .replacingOccurrences(of: "\u{2013}", with: "-")
+            .replacingOccurrences(of: "\u{2014}", with: "-")
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func dedupeKey(for line: String) -> String {
+        line
+            .lowercased()
+            .replacingOccurrences(of: #"[^\p{L}\p{N}]"#, with: "", options: .regularExpression)
+    }
+
+    private static func isUsefulOCRLine(_ line: String) -> Bool {
+        guard !line.isEmpty else { return false }
+        if line.count == 1 {
+            return line.contains(where: \.isNumber)
+        }
+        // Drop obvious OCR noise fragments.
+        if line.count <= 2, !line.contains(where: \.isNumber) {
+            return false
+        }
+        return true
+    }
+
+    private static func lineQualityScore(_ line: String) -> Int {
+        let alnumCount = line.filter { $0.isLetter || $0.isNumber }.count
+        let punctuationBonus = line.contains(":") ? 4 : 0
+        let tokenBonus = min(line.split(separator: " ").count, 12)
+        return alnumCount + punctuationBonus + tokenBonus
     }
 }
 

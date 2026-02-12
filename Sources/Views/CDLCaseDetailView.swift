@@ -21,6 +21,7 @@ struct CDLCaseDetailView: View {
     @State private var saveToastWorkItem: DispatchWorkItem?
     @State private var initialSnapshot: CDLCaseSnapshot?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
+    @State private var persistErrorMessage: String?
 
     private var caseTitle: String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -192,16 +193,18 @@ struct CDLCaseDetailView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
-                    if let canonicalID = canonicalPatientId(row.patientId) {
-                        row.patientId = canonicalID
+                    guard let canonicalID = canonicalPatientId(row.patientId) else {
+                        persistErrorMessage = "Patient ID must be in LAST, X1234 format."
+                        return
                     }
+                    row.patientId = canonicalID
                     row.label = labelFromPatientId(row.patientId)
                     _ = normalizeCaseDatesForStatus()
                     row.updatedAt = .now
                     _ = CDLPrivacyService.sanitizeCaseStorage(row)
                     CDLCaseQualityService.applyReviewFlag(to: row)
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
-                    try? modelContext.save()
+                    guard persistContext("Failed to save case") else { return }
                     let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
                     if summary.isEmpty {
                         CDLCaseAuditService.log(action: "saved", row: row, details: "Saved case with no field changes")
@@ -220,8 +223,9 @@ struct CDLCaseDetailView: View {
             Button("Delete Case", role: .destructive) {
                 CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from detail screen")
                 modelContext.delete(row)
-                try? modelContext.save()
-                dismiss()
+                if persistContext("Failed to delete case") {
+                    dismiss()
+                }
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -236,12 +240,13 @@ struct CDLCaseDetailView: View {
         .onAppear {
             if normalizeCaseDatesForStatus() {
                 row.updatedAt = .now
-                try? modelContext.save()
+                _ = persistContext("Failed to normalize case dates")
             }
             if CDLPrivacyService.sanitizeCaseStorage(row) {
                 row.updatedAt = .now
-                try? modelContext.save()
-                CDLCaseAuditService.log(action: "privacy-purge", row: row, details: "Removed stored raw OCR fields")
+                if persistContext("Failed to apply privacy cleanup") {
+                    CDLCaseAuditService.log(action: "privacy-purge", row: row, details: "Removed stored raw OCR fields")
+                }
             }
             CDLCaseQualityService.applyReviewFlag(to: row)
             initialSnapshot = CDLCaseSnapshot(row: row)
@@ -266,6 +271,14 @@ struct CDLCaseDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(cameraAlertMessage ?? "")
+        }
+        .alert("Save failed", isPresented: Binding(
+            get: { persistErrorMessage != nil },
+            set: { if !$0 { persistErrorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(persistErrorMessage ?? "")
         }
         .fullScreenCover(isPresented: $showPhotoViewer) {
             CasePhotoViewer(
@@ -324,7 +337,7 @@ struct CDLCaseDetailView: View {
         attachments.append(filename)
         row.attachments = attachments
         row.updatedAt = .now
-        try? modelContext.save()
+        guard persistContext("Failed to save photo attachment") else { return }
         CDLCaseAuditService.log(action: "attachment", row: row, details: "Added case photo \(filename)")
         refreshAuditEvents()
     }
@@ -341,7 +354,7 @@ struct CDLCaseDetailView: View {
         attachments.removeAll { $0 == filename }
         row.attachments = attachments.isEmpty ? nil : attachments
         row.updatedAt = .now
-        try? modelContext.save()
+        guard persistContext("Failed to delete photo attachment") else { return }
         CDLCaseAuditService.log(action: "attachment-deleted", row: row, details: "Deleted case photo \(filename)")
         refreshAuditEvents()
     }
@@ -377,15 +390,24 @@ struct CDLCaseDetailView: View {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         guard let re = try? NSRegularExpression(pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#) else {
-            return trimmed.uppercased()
+            return nil
         }
         let ns = trimmed as NSString
-        guard let match = re.firstMatch(in: trimmed, options: [], range: NSRange(location: 0, length: ns.length)) else {
-            return trimmed.uppercased()
+        if let match = re.firstMatch(in: trimmed, options: [], range: NSRange(location: 0, length: ns.length)) {
+            let last = ns.substring(with: match.range(at: 1)).uppercased()
+            let initial = ns.substring(with: match.range(at: 2)).uppercased()
+            let last4 = ns.substring(with: match.range(at: 3))
+            return "\(last), \(initial)\(last4)"
         }
-        let last = ns.substring(with: match.range(at: 1)).uppercased()
-        let initial = ns.substring(with: match.range(at: 2)).uppercased()
-        let last4 = ns.substring(with: match.range(at: 3))
+
+        guard let reLong = try? NSRegularExpression(pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z][A-Z'\-]{1,})\s*([0-9]{4})\s*$"#),
+              let longMatch = reLong.firstMatch(in: trimmed, options: [], range: NSRange(location: 0, length: ns.length)) else {
+            return nil
+        }
+        let last = ns.substring(with: longMatch.range(at: 1)).uppercased()
+        let firstName = ns.substring(with: longMatch.range(at: 2))
+        let initial = String(firstName.prefix(1)).uppercased()
+        let last4 = ns.substring(with: longMatch.range(at: 3))
         return "\(last), \(initial)\(last4)"
     }
 
@@ -417,6 +439,18 @@ struct CDLCaseDetailView: View {
         }
         saveToastWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    @discardableResult
+    private func persistContext(_ message: String) -> Bool {
+        do {
+            try modelContext.save()
+            return true
+        } catch {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            persistErrorMessage = "\(message): \(error.localizedDescription)"
+            return false
+        }
     }
 }
 

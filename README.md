@@ -26,3 +26,7 @@ You cannot compile/sign iOS apps on Windows directly. The lowest-cost path is:
 - In AltStore on iPhone: My Apps -> + -> select `ClinicCaseManagerAgent-unsigned.ipa`.
 
 The app's DoD ID last4 extraction runs on-device (Vision OCR).
+
+## QA Checklist
+
+Before release, run the manual checklist in `QA_CHECKLIST.md`.

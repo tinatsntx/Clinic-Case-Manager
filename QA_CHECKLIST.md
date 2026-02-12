@@ -1,0 +1,62 @@
+# Clinic Case Manager QA Checklist
+
+Use this checklist before shipping a release build.
+
+## 1. Dashboard
+- Open the app and verify the Dashboard cards load without delay.
+- Confirm each quick action routes to the correct tab (`Patients`, `CDL Cases`, `Tasks`, `Summary`, `Agent`).
+- Confirm `Attention Needed` shows overdue tasks and overdue CDL cases when test data includes them.
+- Confirm tapping overdue task rows from Dashboard navigates to task management flow.
+
+## 2. Patients Workflow
+- Create a new patient manually and verify `LASTNAME, I####` label format is preserved.
+- Test risk filters (`All`, `High`, `Medium`, `Low`) and verify list counts/rows update correctly.
+- Confirm search matches by last name and DoD last-4.
+- Delete a patient and verify list refreshes and no stale row remains visible.
+
+## 3. Tasks Workflow
+- Create tasks with and without due dates from the Tasks tab.
+- Verify task filter chips (`Attention`, `Open`, `Completed`, `All`) return correct rows.
+- Validate swipe actions:
+  - `Start` sets status to `In Progress`
+  - `Done` sets status to `Completed`
+  - `Reopen` sets status to `Pending`
+  - `Cancel` sets status to `Canceled`
+- Confirm overdue tasks display urgency styling.
+
+## 4. CDL Case List
+- Add a case from `+` and verify it appears in list immediately.
+- Test filter chips (`Attention`, `Open`, `Overdue`, `All`) and confirm expected rows.
+- Verify `At a glance` cards update when case statuses change.
+- Use list swipe `Receive` on an open case and confirm it becomes `completed` with received/completed dates.
+- Verify search matches patient ID, provider, product/case type, notes, and case number.
+
+## 5. CDL Case Detail
+- Open a case and edit direction/status/priority/product fields.
+- Confirm Save blocks invalid patient ID formats and accepts `LAST, I####`.
+- Verify direction/status changes normalize dependent dates (e.g., `at-CDL` clears completion fields).
+- Add and delete case photos; verify audit trail updates.
+- Confirm quality issues section updates after Save.
+
+## 6. Import Paperwork
+- Import a valid photo and verify OCR/parse fields auto-populate.
+- Confirm duplicate case number handling:
+  - Outgoing duplicate blocks creation
+  - Incoming duplicate updates matching existing row
+- Verify save blocks if product is missing or patient ID is invalid/placeholder.
+
+## 7. Receive Case Sheet
+- Search for an open case by case number.
+- Mark a case as received and confirm status becomes `completed`.
+- Verify optional note appends to case notes.
+- Confirm completed rows no longer appear in receive matches.
+
+## 8. Backup/Restore + Settings
+- Create a backup file and confirm a share action is available.
+- Restore from backup and verify summary message includes case/patient/photo counts.
+- Change audit actor name and confirm subsequent audit entries use the new actor.
+
+## 9. Regression Smoke
+- Launch app from a cold start and verify no launch warnings in normal storage mode.
+- Navigate all tabs and verify no empty white screens or broken navigation links.
+- Confirm data persists after app restart.

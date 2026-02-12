@@ -4,22 +4,48 @@ import SwiftData
 import SwiftUI
 import UIKit
 
+private enum CDLListFilter: String, CaseIterable, Identifiable {
+    case attention = "Attention"
+    case open = "Open"
+    case overdue = "Overdue"
+    case all = "All"
+
+    var id: String { rawValue }
+}
+
 struct CDLCasesView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
 
     @State private var search: String = ""
-    @State private var showOnlyOpen: Bool = false
-    @State private var filterOverdue: Bool = false
-    @State private var showNeedsReviewOnly: Bool = false
+    @State private var selectedFilter: CDLListFilter = .open
     @State private var showAddSheet: Bool = false
     @State private var showImportSheet: Bool = false
     @State private var showReceiveSheet: Bool = false
     @State private var listAlertMessage: String?
 
+    private var openCount: Int {
+        rows.filter { $0.status.lowercased() != "completed" }.count
+    }
+
+    private var overdueCount: Int {
+        rows.filter(\.isOverdueAtCDL).count
+    }
+
+    private var reviewQueueCount: Int {
+        rows.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }.count
+    }
+
+    private var dueTodayCount: Int {
+        rows.filter { row in
+            guard let due = row.requestedReturnDate else { return false }
+            return Calendar.current.isDateInToday(due)
+        }.count
+    }
+
     private var filtered: [CDLCaseLog] {
         rows.filter { row in
-            let textOk: Bool = {
+            let textOK: Bool = {
                 guard !search.isEmpty else { return true }
                 let haystack = [
                     row.patientId,
@@ -32,86 +58,129 @@ struct CDLCasesView: View {
                 ].joined(separator: " ").lowercased()
                 return haystack.contains(search.lowercased())
             }()
-            let openOk = showOnlyOpen ? (row.status.lowercased() != "completed") : true
-            let overdueOk = filterOverdue ? row.isOverdueAtCDL : true
-            let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
-            let reviewOk = showNeedsReviewOnly ? needsReview : true
-            return textOk && openOk && overdueOk && reviewOk
+            return textOK && matchesFilter(row)
         }
-    }
-
-    private var reviewQueueCount: Int {
-        rows.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }.count
+        .sorted { lhs, rhs in
+            let leftPriority = sortPriority(lhs)
+            let rightPriority = sortPriority(rhs)
+            if leftPriority != rightPriority { return leftPriority > rightPriority }
+            return lhs.date > rhs.date
+        }
     }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Toggle("Open only", isOn: $showOnlyOpen)
-                    Toggle("at-CDL older than 7 days", isOn: $filterOverdue)
-                    Toggle("Needs review only", isOn: $showNeedsReviewOnly)
-                    TextField("Search cases...", text: $search)
-                    if reviewQueueCount > 0 {
-                        Text("Review queue: \(reviewQueueCount)")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 12) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(CDLListFilter.allCases) { filter in
+                                    Button(filter.rawValue) {
+                                        withAnimation(.easeInOut(duration: 0.15)) {
+                                            selectedFilter = filter
+                                        }
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(selectedFilter == filter ? Color.indigo.opacity(0.2) : Color.secondary.opacity(0.12))
+                                    .clipShape(Capsule())
+                                    .foregroundStyle(selectedFilter == filter ? .indigo : .primary)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+
+                        TextField("Search cases...", text: $search)
                     }
                 }
 
-                ForEach(filtered) { row in
-                    NavigationLink {
-                        CDLCaseDetailView(row: row)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(displayPatientIdentity(for: row)).bold()
-                                if row.needsReview {
-                                    Text("Needs review")
-                                        .font(.caption2)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.orange.opacity(0.2))
-                                        .clipShape(Capsule())
-                                }
-                                Spacer()
-                                Text(row.status).font(.caption).foregroundStyle(.secondary)
-                            }
-
-                            HStack(spacing: 12) {
-                                if let product = row.product, !product.isEmpty {
-                                    Text(product).font(.caption)
-                                } else {
-                                    Text(row.caseType).font(.caption)
-                                }
-                                if let tooth = row.tooth, !tooth.isEmpty {
-                                    Text("Tooth: \(tooth)").font(.caption).foregroundStyle(.secondary)
-                                }
-                                if let due = row.requestedReturnDate {
-                                    Text("Return: \(due, style: .date)").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-
-                            if row.isOverdueAtCDL {
-                                Text("Overdue at CDL").font(.caption2).foregroundStyle(.red)
-                            }
-                            let issues = CDLCaseQualityService.issues(for: row)
-                            if let firstIssue = issues.first {
-                                Text(firstIssue)
-                                    .font(.caption2)
-                                    .foregroundStyle(.orange)
-                            }
-                        }
+                Section("At a glance") {
+                    HStack(spacing: 10) {
+                        CDLStatCard(title: "Open", value: openCount, tint: .blue)
+                        CDLStatCard(title: "Overdue", value: overdueCount, tint: .red)
+                        CDLStatCard(title: "Review", value: reviewQueueCount, tint: .orange)
+                        CDLStatCard(title: "Due Today", value: dueTodayCount, tint: .purple)
                     }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
-                            delete(row)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                }
+
+                if filtered.isEmpty {
+                    Section {
+                        ContentUnavailableView(
+                            "No matching CDL cases",
+                            systemImage: "shippingbox",
+                            description: Text("Adjust filters or add/import a case.")
+                        )
+                    }
+                } else {
+                    Section("Cases") {
+                        ForEach(filtered) { row in
+                            NavigationLink {
+                                CDLCaseDetailView(row: row)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(alignment: .top) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(row.docCaseId ?? displayPatientIdentity(for: row))
+                                                .font(.headline)
+                                            Text(displayPatientIdentity(for: row))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Text(row.status)
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 5)
+                                            .background(statusColor(row.status).opacity(0.18), in: Capsule())
+                                    }
+
+                                    HStack(spacing: 12) {
+                                        Text(row.provider)
+                                            .font(.caption)
+                                        Text(row.product?.isEmpty == false ? (row.product ?? "") : row.caseType)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        if let due = row.requestedReturnDate {
+                                            Text("Return: \(due, style: .date)")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+
+                                    HStack(spacing: 8) {
+                                        if row.isOverdueAtCDL {
+                                            labelBadge("Overdue", tint: .red)
+                                        }
+                                        if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
+                                            labelBadge("Needs review", tint: .orange)
+                                        }
+                                    }
+                                }
+                            }
+                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                if row.status.lowercased() != "completed" {
+                                    Button {
+                                        quickMarkReceived(row)
+                                    } label: {
+                                        Label("Receive", systemImage: "checkmark.circle")
+                                    }
+                                    .tint(.green)
+                                }
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    delete(row)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
                         }
+                        .onDelete(perform: delete)
                     }
                 }
-                .onDelete(perform: delete)
             }
             .navigationTitle("CDL Cases")
             .toolbar {
@@ -194,13 +263,97 @@ struct CDLCasesView: View {
         let fallback = (row.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return fallback.isEmpty ? "UNKNOWN" : fallback
     }
+
+    private func matchesFilter(_ row: CDLCaseLog) -> Bool {
+        let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
+        switch selectedFilter {
+        case .attention:
+            return row.isOverdueAtCDL || needsReview
+        case .open:
+            return row.status.lowercased() != "completed"
+        case .overdue:
+            return row.isOverdueAtCDL
+        case .all:
+            return true
+        }
+    }
+
+    private func sortPriority(_ row: CDLCaseLog) -> Int {
+        if row.isOverdueAtCDL { return 3 }
+        if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty { return 2 }
+        if row.status.lowercased() != "completed" { return 1 }
+        return 0
+    }
+
+    private func quickMarkReceived(_ row: CDLCaseLog) {
+        let before = CDLCaseSnapshot(row: row)
+        let now = Date()
+        row.direction = "Incoming"
+        row.status = "completed"
+        row.receivedFromCdlAt = row.receivedFromCdlAt ?? now
+        row.completedAt = now
+        row.updatedAt = now
+        CDLCaseQualityService.applyReviewFlag(to: row)
+        _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
+        do {
+            try modelContext.save()
+            let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
+            CDLCaseAuditService.log(action: "quick-received", row: row, details: summary.isEmpty ? "Marked received from list" : summary)
+            SheetsService.shared.autoPostIfEnabled(row: row)
+        } catch {
+            listAlertMessage = "Failed to mark received: \(error.localizedDescription)"
+        }
+    }
+
+    private func statusColor(_ status: String) -> Color {
+        switch status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "completed":
+            return .green
+        case "at-cdl":
+            return .indigo
+        case "rework":
+            return .orange
+        default:
+            return .gray
+        }
+    }
+
+    @ViewBuilder
+    private func labelBadge(_ text: String, tint: Color) -> some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(tint.opacity(0.18), in: Capsule())
+            .foregroundStyle(tint)
+    }
+}
+
+private struct CDLStatCard: View {
+    let title: String
+    let value: Int
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(value)")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(tint)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+    }
 }
 
 struct AddCDLCaseSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
-    @State private var direction: String = "Incoming"
+    @State private var direction: String = "Outgoing"
     @State private var status: String = "at-CDL"
     @State private var provider: String = "Dr BV"
     @State private var lastName: String = ""
@@ -217,6 +370,7 @@ struct AddCDLCaseSheet: View {
     @State private var proofImage: UIImage?
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
+    @State private var saveAlertMessage: String?
 
     private var patientId: String { "\(lastName.uppercased()), \(firstName.prefix(1).uppercased())\(last4)" }
 
@@ -228,12 +382,29 @@ struct AddCDLCaseSheet: View {
                         Text("Incoming").tag("Incoming")
                         Text("Outgoing").tag("Outgoing")
                     }
-                    TextField("Status", text: $status)
+                    Picker("Status", selection: $status) {
+                        Text("at-CDL").tag("at-CDL")
+                        Text("completed").tag("completed")
+                        Text("rework").tag("rework")
+                        Text("intake").tag("intake")
+                    }
                     TextField("Provider", text: $provider)
                     HStack {
-                        TextField("Last name", text: $lastName).textInputAutocapitalization(.words)
-                        TextField("First name", text: $firstName).textInputAutocapitalization(.words)
-                        TextField("DoD last-4", text: $last4).keyboardType(.numberPad)
+                        TextField("Last name", text: $lastName)
+                            .textInputAutocapitalization(.characters)
+                            .onChange(of: lastName) { _, newValue in
+                                lastName = newValue.uppercased()
+                            }
+                        TextField("First name", text: $firstName)
+                            .textInputAutocapitalization(.characters)
+                            .onChange(of: firstName) { _, newValue in
+                                firstName = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+                            }
+                        TextField("DoD last-4", text: $last4)
+                            .keyboardType(.numberPad)
+                            .onChange(of: last4) { _, newValue in
+                                last4 = String(newValue.filter(\.isNumber).prefix(4))
+                            }
                     }
                     Text("Patient ID: \(patientId)").font(.caption).foregroundStyle(.secondary)
                 }
@@ -275,40 +446,20 @@ struct AddCDLCaseSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let row = CDLCaseLog(
-                            direction: direction,
-                            status: status,
-                            provider: provider,
-                            patientId: patientId,
-                            caseType: caseType,
-                            priority: priority,
-                            sentToCdlAt: sentToCDL,
-                            notes: nil,
-                            label: labelFromPatientId(patientId),
-                            digitalCase: digital,
-                            deliveryMode: deliveryMode,
-                            product: product.isEmpty ? nil : product,
-                            requestedReturnDate: requestedReturn
-                        )
-                        if let image = proofImage,
-                           let filename = ImageStorageService.shared.save(image: image, for: row.id) {
-                            row.attachments = [filename]
-                            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
-                        }
-                        CDLCaseQualityService.applyReviewFlag(to: row)
-                        _ = CDLPrivacyService.sanitizeCaseStorage(row)
-                        modelContext.insert(row)
-                        _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
-                        try? modelContext.save()
-                        CDLCaseAuditService.log(action: "created", row: row, details: "Created case manually")
-                        SheetsService.shared.autoPostIfEnabled(row: row)
-                        dismiss()
+                        saveCase()
                     }
-                    .disabled(lastName.isEmpty || firstName.isEmpty || last4.count != 4)
+                    .disabled(lastName.isEmpty || firstName.isEmpty || last4.count != 4 || provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || caseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .onChange(of: pickedProofPhoto) { _ in
                 Task { await loadProofPhoto() }
+            }
+            .onChange(of: direction) { _, newValue in
+                if newValue == "Incoming", status == "at-CDL" {
+                    status = "completed"
+                } else if newValue == "Outgoing", status == "completed" {
+                    status = "at-CDL"
+                }
             }
             .sheet(isPresented: $showCamera) {
                 CameraImagePicker { image in
@@ -327,6 +478,14 @@ struct AddCDLCaseSheet: View {
             } message: {
                 Text(cameraAlertMessage ?? "")
             }
+            .alert("Couldn’t save case", isPresented: Binding(
+                get: { saveAlertMessage != nil },
+                set: { if !$0 { saveAlertMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveAlertMessage ?? "")
+            }
         }
     }
 
@@ -344,6 +503,59 @@ struct AddCDLCaseSheet: View {
            let image = UIImage(data: data) {
             proofImage = image
         }
+    }
+
+    private func saveCase() {
+        let trimmedProvider = provider.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCaseType = caseType.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !trimmedProvider.isEmpty else {
+            saveAlertMessage = "Provider is required."
+            return
+        }
+        guard !trimmedCaseType.isEmpty else {
+            saveAlertMessage = "Case type is required."
+            return
+        }
+
+        let row = CDLCaseLog(
+            direction: direction,
+            status: status,
+            provider: trimmedProvider,
+            patientId: patientId,
+            caseType: trimmedCaseType,
+            priority: priority,
+            sentToCdlAt: direction == "Outgoing" ? sentToCDL : nil,
+            receivedFromCdlAt: direction == "Incoming" ? .now : nil,
+            completedAt: status.lowercased() == "completed" ? .now : nil,
+            notes: nil,
+            label: labelFromPatientId(patientId),
+            digitalCase: digital,
+            deliveryMode: deliveryMode,
+            product: product.isEmpty ? nil : product,
+            requestedReturnDate: requestedReturn
+        )
+        if let image = proofImage,
+           let filename = ImageStorageService.shared.save(image: image, for: row.id) {
+            row.attachments = [filename]
+            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
+        }
+
+        CDLCaseQualityService.applyReviewFlag(to: row)
+        _ = CDLPrivacyService.sanitizeCaseStorage(row)
+        modelContext.insert(row)
+        _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
+
+        do {
+            try modelContext.save()
+        } catch {
+            saveAlertMessage = "Failed to save case: \(error.localizedDescription)"
+            return
+        }
+
+        CDLCaseAuditService.log(action: "created", row: row, details: "Created case manually")
+        SheetsService.shared.autoPostIfEnabled(row: row)
+        dismiss()
     }
 }
 
@@ -756,15 +968,19 @@ struct ReceiveCDLCaseSheet: View {
     @State private var cameraAlertMessage: String?
     @State private var receiveAlertMessage: String?
 
+    private var openRows: [CDLCaseLog] {
+        rows.filter { $0.status.lowercased() != "completed" }
+    }
+
     private var matches: [CDLCaseLog] {
         let key = normalizedCaseKey(caseNumber)
-        let candidates = rows.filter { row in
+        let candidates = openRows.filter { row in
             guard let caseID = normalizedCaseKey(row.docCaseId), !caseID.isEmpty else { return false }
             guard let key, !key.isEmpty else { return false }
             return caseID.contains(key)
         }
         if candidates.isEmpty, let key, !key.isEmpty {
-            return rows.filter { row in
+            return openRows.filter { row in
                 let haystack = [row.patientId, row.docCaseId ?? ""].joined(separator: " ").uppercased()
                 return haystack.contains(key)
             }
@@ -805,7 +1021,7 @@ struct ReceiveCDLCaseSheet: View {
                         Text("Enter a case number to find and mark received.")
                             .foregroundStyle(.secondary)
                     } else if matches.isEmpty {
-                        Text("No matching case found.")
+                        Text("No open matching case found.")
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(matches) { row in

@@ -22,10 +22,17 @@ struct CDLCaseDetailView: View {
     @State private var initialSnapshot: CDLCaseSnapshot?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
     @State private var persistErrorMessage: String?
+    @State private var photoErrorMessage: String?
 
     private var caseTitle: String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return doc.isEmpty ? "CDL Case" : doc
+    }
+
+    private var canSave: Bool {
+        !row.provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !row.caseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !row.patientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     
     var body: some View {
@@ -34,6 +41,10 @@ struct CDLCaseDetailView: View {
                 TextField("Patient ID", text: $row.patientId)
                 TextField("Provider", text: $row.provider)
                 TextField("DOC/CN ID", text: Binding($row.docCaseId, default: ""))
+                Picker("Direction", selection: $row.direction) {
+                    Text("Outgoing").tag("Outgoing")
+                    Text("Incoming").tag("Incoming")
+                }
             }
             Section("Case") {
                 TextField("Case Type", text: $row.caseType)
@@ -46,7 +57,12 @@ struct CDLCaseDetailView: View {
                     Text("routine").tag("routine")
                     Text("rush").tag("rush")
                 }
-                TextField("Status", text: $row.status)
+                Picker("Status", selection: $row.status) {
+                    Text("at-CDL").tag("at-CDL")
+                    Text("completed").tag("completed")
+                    Text("rework").tag("rework")
+                    Text("intake").tag("intake")
+                }
             }
             Section("Dates") {
                 DatePicker("Sent to CDL", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
@@ -193,6 +209,7 @@ struct CDLCaseDetailView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
+                    normalizeEditableFields()
                     guard let canonicalID = canonicalPatientId(row.patientId) else {
                         persistErrorMessage = "Patient ID must be in LAST, X1234 format."
                         return
@@ -217,6 +234,7 @@ struct CDLCaseDetailView: View {
                     refreshAuditEvents()
                     SheetsService.shared.autoPostIfEnabled(row: row)
                 }
+                .disabled(!canSave)
             }
         }
         .confirmationDialog("Delete this CDL case?", isPresented: $showDeleteConfirm) {
@@ -255,6 +273,18 @@ struct CDLCaseDetailView: View {
         .onChange(of: selectedItem) { _ in
             Task { await addPickedPhoto() }
         }
+        .onChange(of: row.status) { _, _ in
+            _ = normalizeCaseDatesForStatus()
+        }
+        .onChange(of: row.direction) { _, newDirection in
+            if newDirection == "Incoming", row.status == "at-CDL" {
+                row.status = "completed"
+            }
+            if newDirection == "Outgoing", row.status == "completed" {
+                row.status = "at-CDL"
+            }
+            _ = normalizeCaseDatesForStatus()
+        }
         .sheet(isPresented: $showCamera) {
             CameraImagePicker { image in
                 showCamera = false
@@ -279,6 +309,14 @@ struct CDLCaseDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(persistErrorMessage ?? "")
+        }
+        .alert("Photo save failed", isPresented: Binding(
+            get: { photoErrorMessage != nil },
+            set: { if !$0 { photoErrorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(photoErrorMessage ?? "")
         }
         .fullScreenCover(isPresented: $showPhotoViewer) {
             CasePhotoViewer(
@@ -331,6 +369,7 @@ struct CDLCaseDetailView: View {
 
     private func addImageAttachment(_ image: UIImage) {
         guard let filename = ImageStorageService.shared.save(image: image, for: row.id) else {
+            photoErrorMessage = "Image could not be stored. Please try another photo."
             return
         }
         var attachments = row.attachments ?? []
@@ -383,6 +422,17 @@ struct CDLCaseDetailView: View {
         }
 
         return changed
+    }
+
+    private func normalizeEditableFields() {
+        row.provider = row.provider.trimmingCharacters(in: .whitespacesAndNewlines)
+        row.caseType = row.caseType.trimmingCharacters(in: .whitespacesAndNewlines)
+        row.patientId = row.patientId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        row.docCaseId = row.docCaseId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        row.product = row.product?.trimmingCharacters(in: .whitespacesAndNewlines)
+        row.tooth = row.tooth?.trimmingCharacters(in: .whitespacesAndNewlines)
+        row.shade = row.shade?.trimmingCharacters(in: .whitespacesAndNewlines)
+        row.deliveryMode = row.deliveryMode?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func canonicalPatientId(_ value: String?) -> String? {

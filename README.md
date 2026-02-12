@@ -27,7 +27,10 @@ You cannot compile/sign iOS apps on Windows directly. The lowest-cost path is:
 
 The app's DoD ID last4 extraction runs on-device (Vision OCR).
 
-Executive reports can be exported from `Summary` as polished PDFs for `Week`, `Month`, `Quarter`, or `Year`.
+Executive reporting:
+- Export polished PDFs from `Summary` for `Week`, `Month`, `Quarter`, or `Year`.
+- Review/copy an executive brief directly in-app before sharing.
+- Jump to reporting from the Dashboard `Leadership Reporting` section.
 
 ## QA Checklist
 

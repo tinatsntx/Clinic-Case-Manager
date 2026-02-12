@@ -60,3 +60,13 @@ Use this checklist before shipping a release build.
 - Launch app from a cold start and verify no launch warnings in normal storage mode.
 - Navigate all tabs and verify no empty white screens or broken navigation links.
 - Confirm data persists after app restart.
+
+## 10. Executive PDF Report
+- In `Summary`, generate each report type: `Week`, `Month`, `Quarter`, and `Year`.
+- Confirm generated range label matches selected period and anchor date.
+- Open/share each PDF and verify:
+  - Executive snapshot metrics render in cards.
+  - Executive highlights section is present.
+  - Provider and case-type tables are present (or clear empty-state text when no data).
+  - Risk register section appears with actionable rows when risks exist.
+- Re-generate report for a different period and verify a new filename is produced.

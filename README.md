@@ -27,6 +27,8 @@ You cannot compile/sign iOS apps on Windows directly. The lowest-cost path is:
 
 The app's DoD ID last4 extraction runs on-device (Vision OCR).
 
+Executive reports can be exported from `Summary` as polished PDFs for `Week`, `Month`, `Quarter`, or `Year`.
+
 ## QA Checklist
 
 Before release, run the manual checklist in `QA_CHECKLIST.md`.

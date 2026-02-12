@@ -7,6 +7,11 @@ struct DailySummaryView: View {
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
     @State private var weekAnchor: Date = Date()
+    @State private var reportPeriod: ExecutiveReportPeriod = .week
+    @State private var reportAnchorDate: Date = Date()
+    @State private var reportURL: URL?
+    @State private var reportErrorMessage: String?
+    @State private var exportingReport: Bool = false
 
     private var day: Date {
         Calendar.current.startOfDay(for: selectedDay)
@@ -95,6 +100,34 @@ struct DailySummaryView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Executive PDF report") {
+                    Picker("Period", selection: $reportPeriod) {
+                        ForEach(ExecutiveReportPeriod.allCases) { period in
+                            Text(period.rawValue).tag(period)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    DatePicker("Anchor date", selection: $reportAnchorDate, displayedComponents: .date)
+                    Text("Reporting range: \(reportPeriod.rangeLabel(anchorDate: reportAnchorDate))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Button(exportingReport ? "Generating PDF..." : "Generate Executive PDF") {
+                        generateExecutiveReportPDF()
+                    }
+                    .disabled(exportingReport)
+
+                    if let reportURL {
+                        ShareLink(item: reportURL) {
+                            Label("Share latest report", systemImage: "square.and.arrow.up")
+                        }
+                        Text(reportURL.lastPathComponent)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("Weekly doctor update") {
                     DatePicker("Week of", selection: $weekAnchor, displayedComponents: .date)
                     Text("Range: \(weekInterval.start.formatted(date: .abbreviated, time: .omitted)) - \(Calendar.current.date(byAdding: .day, value: -1, to: weekInterval.end)!.formatted(date: .abbreviated, time: .omitted))")
@@ -146,6 +179,14 @@ struct DailySummaryView: View {
                 }
             }
             .navigationTitle("Summary")
+            .alert("PDF export failed", isPresented: Binding(
+                get: { reportErrorMessage != nil },
+                set: { if !$0 { reportErrorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(reportErrorMessage ?? "")
+            }
         }
     }
 
@@ -192,6 +233,25 @@ No case activity recorded this week.
     private func isInSelectedWeek(_ value: Date?) -> Bool {
         guard let value else { return false }
         return value >= weekInterval.start && value < weekInterval.end
+    }
+
+    private func generateExecutiveReportPDF() {
+        exportingReport = true
+        defer { exportingReport = false }
+
+        do {
+            let url = try ExecutiveReportPDFService.export(
+                rows: rows,
+                period: reportPeriod,
+                anchorDate: reportAnchorDate
+            )
+            if let previous = reportURL {
+                try? FileManager.default.removeItem(at: previous)
+            }
+            reportURL = url
+        } catch {
+            reportErrorMessage = "Could not generate report: \(error.localizedDescription)"
+        }
     }
 }
 

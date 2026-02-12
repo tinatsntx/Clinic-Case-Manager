@@ -1,0 +1,734 @@
+import Foundation
+import SwiftData
+import UIKit
+
+enum ExecutiveReportPeriod: String, CaseIterable, Identifiable {
+    case week = "Week"
+    case month = "Month"
+    case quarter = "Quarter"
+    case year = "Year"
+
+    var id: String { rawValue }
+
+    func interval(anchorDate: Date, calendar: Calendar = .current) -> DateInterval {
+        switch self {
+        case .week:
+            return calendar.dateInterval(of: .weekOfYear, for: anchorDate)
+                ?? DateInterval(start: calendar.startOfDay(for: anchorDate), duration: 7 * 86400)
+        case .month:
+            return calendar.dateInterval(of: .month, for: anchorDate)
+                ?? DateInterval(start: calendar.startOfDay(for: anchorDate), duration: 30 * 86400)
+        case .quarter:
+            let comps = calendar.dateComponents([.year, .month], from: anchorDate)
+            let year = comps.year ?? calendar.component(.year, from: anchorDate)
+            let month = comps.month ?? calendar.component(.month, from: anchorDate)
+            let startMonth = ((month - 1) / 3) * 3 + 1
+            let start = calendar.date(from: DateComponents(year: year, month: startMonth, day: 1))
+                ?? calendar.startOfDay(for: anchorDate)
+            let end = calendar.date(byAdding: .month, value: 3, to: start) ?? start.addingTimeInterval(90 * 86400)
+            return DateInterval(start: start, end: end)
+        case .year:
+            return calendar.dateInterval(of: .year, for: anchorDate)
+                ?? DateInterval(start: calendar.startOfDay(for: anchorDate), duration: 365 * 86400)
+        }
+    }
+
+    func previousInterval(anchorDate: Date, calendar: Calendar = .current) -> DateInterval {
+        let current = interval(anchorDate: anchorDate, calendar: calendar)
+        switch self {
+        case .week:
+            let start = calendar.date(byAdding: .weekOfYear, value: -1, to: current.start) ?? current.start.addingTimeInterval(-7 * 86400)
+            return DateInterval(start: start, end: current.start)
+        case .month:
+            let start = calendar.date(byAdding: .month, value: -1, to: current.start) ?? current.start.addingTimeInterval(-30 * 86400)
+            return DateInterval(start: start, end: current.start)
+        case .quarter:
+            let start = calendar.date(byAdding: .month, value: -3, to: current.start) ?? current.start.addingTimeInterval(-90 * 86400)
+            return DateInterval(start: start, end: current.start)
+        case .year:
+            let start = calendar.date(byAdding: .year, value: -1, to: current.start) ?? current.start.addingTimeInterval(-365 * 86400)
+            return DateInterval(start: start, end: current.start)
+        }
+    }
+
+    func rangeLabel(anchorDate: Date, calendar: Calendar = .current) -> String {
+        let interval = interval(anchorDate: anchorDate, calendar: calendar)
+        let endInclusive = calendar.date(byAdding: .day, value: -1, to: interval.end) ?? interval.end
+        let startText = interval.start.formatted(date: .abbreviated, time: .omitted)
+        let endText = endInclusive.formatted(date: .abbreviated, time: .omitted)
+        return "\(startText) - \(endText)"
+    }
+}
+
+enum ExecutiveReportPDFService {
+    static func export(rows: [CDLCaseLog], period: ExecutiveReportPeriod, anchorDate: Date) throws -> URL {
+        let calendar = Calendar.current
+        let interval = period.interval(anchorDate: anchorDate, calendar: calendar)
+        let previousInterval = period.previousInterval(anchorDate: anchorDate, calendar: calendar)
+
+        let current = Snapshot(rows: rows, interval: interval)
+        let previous = Snapshot(rows: rows, interval: previousInterval)
+        let providerStats = buildProviderStats(from: current)
+        let caseTypeStats = buildCaseTypeStats(from: current)
+        let riskCases = buildRiskCases(from: current)
+        let highlights = buildHighlights(current: current, previous: previous, topProvider: providerStats.first)
+
+        let filename = "Clinic-Executive-Report-\(period.rawValue)-\(timestampForFilename(Date())).pdf"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+
+        let title = "Clinic Case Manager Executive Report"
+        let subtitle = "\(period.rawValue) Report (\(period.rangeLabel(anchorDate: anchorDate)))"
+        let generated = "Generated \(Date().formatted(date: .abbreviated, time: .shortened))"
+
+        let pageRect = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [
+            kCGPDFContextTitle as String: title,
+            kCGPDFContextAuthor as String: "Clinic Case Manager",
+            kCGPDFContextCreator as String: "Clinic Case Manager iOS App"
+        ]
+
+        let renderer = UIGraphicsPDFRenderer(bounds: pageRect, format: format)
+        try renderer.writePDF(to: url) { context in
+            let builder = PDFBuilder(
+                context: context,
+                pageRect: pageRect,
+                title: title,
+                subtitle: subtitle,
+                generatedLine: generated
+            )
+
+            builder.start()
+
+            let completionRate = ratio(current.completedCount, of: max(current.createdCount, 1))
+            let previousCompletionRate = ratio(previous.completedCount, of: max(previous.createdCount, 1))
+            let onTimeText = percentString(current.onTimeRate)
+            let completionDelta = percentagePointDelta(current: completionRate, previous: previousCompletionRate)
+            let createdDelta = percentDelta(current: current.createdCount, previous: previous.createdCount)
+            let completedDelta = percentDelta(current: current.completedCount, previous: previous.completedCount)
+
+            builder.drawSectionTitle("Executive Snapshot")
+            builder.drawMetricCards([
+                MetricCard(
+                    title: "Cases Created",
+                    value: "\(current.createdCount)",
+                    subtitle: "\(createdDelta) vs prior \(period.rawValue.lowercased())"
+                ),
+                MetricCard(
+                    title: "Cases Completed",
+                    value: "\(current.completedCount)",
+                    subtitle: "\(completedDelta) vs prior \(period.rawValue.lowercased())"
+                ),
+                MetricCard(
+                    title: "Completion Rate",
+                    value: percentString(completionRate),
+                    subtitle: "\(completionDelta) vs prior period"
+                ),
+                MetricCard(
+                    title: "Open Backlog",
+                    value: "\(current.openBacklogCount)",
+                    subtitle: "\(current.overdueOpenCount) overdue at CDL"
+                ),
+                MetricCard(
+                    title: "Needs Review",
+                    value: "\(current.reviewOpenCount)",
+                    subtitle: "Open cases flagged for quality"
+                ),
+                MetricCard(
+                    title: "On-Time Returns",
+                    value: onTimeText,
+                    subtitle: "\(current.onTimeSamples) completed cases with return targets"
+                ),
+                MetricCard(
+                    title: "Avg Turnaround",
+                    value: dayString(current.avgTurnaroundDays),
+                    subtitle: "Sent-to-received/completed cycle"
+                ),
+                MetricCard(
+                    title: "Rush Priority Mix",
+                    value: percentString(ratio(current.rushCount, of: max(current.createdCount, 1))),
+                    subtitle: "\(current.rushCount) rush cases in period"
+                )
+            ])
+
+            builder.drawSectionTitle("Executive Highlights")
+            builder.drawBullets(highlights)
+
+            builder.drawSectionTitle("Provider Performance")
+            if providerStats.isEmpty {
+                builder.drawParagraph("No provider activity recorded in this period.")
+            } else {
+                let providerRows = providerStats.prefix(10).map { stat in
+                    [
+                        stat.provider,
+                        "\(stat.created)",
+                        "\(stat.completed)",
+                        "\(stat.overdue)",
+                        "\(stat.review)"
+                    ]
+                }
+                builder.drawTable(
+                    headers: ["Provider", "Created", "Completed", "Overdue", "Review"],
+                    rows: providerRows,
+                    columnWidths: [210, 75, 80, 75, 72]
+                )
+            }
+
+            builder.drawSectionTitle("Case Type Turnaround")
+            if caseTypeStats.isEmpty {
+                builder.drawParagraph("No completed cases with turnaround data in this period.")
+            } else {
+                let rows = caseTypeStats.prefix(10).map { stat in
+                    [
+                        stat.caseType,
+                        "\(stat.count)",
+                        String(format: "%.1f d", stat.avgDays)
+                    ]
+                }
+                builder.drawTable(
+                    headers: ["Case Type", "Completed", "Avg Turnaround"],
+                    rows: rows,
+                    columnWidths: [320, 100, 112]
+                )
+            }
+
+            builder.drawSectionTitle("Operational Risk Register")
+            if riskCases.isEmpty {
+                builder.drawParagraph("No overdue or needs-review open cases in this reporting window.")
+            } else {
+                let rows = riskCases.prefix(12).map { item in
+                    [
+                        item.caseLabel,
+                        item.provider,
+                        item.riskLabel,
+                        item.nextAction
+                    ]
+                }
+                builder.drawTable(
+                    headers: ["Case", "Provider", "Risk", "Suggested Action"],
+                    rows: rows,
+                    columnWidths: [172, 120, 96, 144]
+                )
+            }
+
+            builder.drawFooter(
+                "Prepared by Clinic Case Manager. This report contains operational metrics derived from CDL case logs."
+            )
+        }
+
+        return url
+    }
+
+    private static func timestampForFilename(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter.string(from: date)
+    }
+
+    private static func ratio(_ numerator: Int, of denominator: Int) -> Double {
+        guard denominator > 0 else { return 0 }
+        return Double(numerator) / Double(denominator)
+    }
+
+    private static func percentString(_ value: Double) -> String {
+        String(format: "%.0f%%", value * 100)
+    }
+
+    private static func dayString(_ value: Double?) -> String {
+        guard let value else { return "-" }
+        return String(format: "%.1f d", value)
+    }
+
+    private static func percentDelta(current: Int, previous: Int) -> String {
+        if previous == 0 {
+            return current == 0 ? "0%" : "New"
+        }
+        let change = (Double(current - previous) / Double(previous)) * 100
+        if change >= 0 {
+            return String(format: "+%.0f%%", change)
+        }
+        return String(format: "%.0f%%", change)
+    }
+
+    private static func percentagePointDelta(current: Double, previous: Double) -> String {
+        let delta = (current - previous) * 100
+        if delta >= 0 {
+            return String(format: "+%.1f pp", delta)
+        }
+        return String(format: "%.1f pp", delta)
+    }
+
+    private static func buildProviderStats(from snapshot: Snapshot) -> [ProviderStat] {
+        let grouped = Dictionary(grouping: snapshot.createdRows) { normalizeProvider($0.provider) }
+        return grouped.map { provider, rows in
+            let completed = rows.filter { $0.status.lowercased() == "completed" || dateInInterval($0.completedAt, snapshot.interval) }.count
+            let overdue = rows.filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate) }.count
+            let review = rows.filter { needsReview($0) }.count
+            return ProviderStat(provider: provider, created: rows.count, completed: completed, overdue: overdue, review: review)
+        }
+        .sorted { lhs, rhs in
+            if lhs.created != rhs.created { return lhs.created > rhs.created }
+            if lhs.review != rhs.review { return lhs.review > rhs.review }
+            return lhs.provider < rhs.provider
+        }
+    }
+
+    private static func buildCaseTypeStats(from snapshot: Snapshot) -> [CaseTypeStat] {
+        let completed = snapshot.completedRows
+        let grouped = Dictionary(grouping: completed) { normalizedCaseType($0.caseType) }
+        return grouped.compactMap { caseType, rows in
+            let values = rows.compactMap(\.turnaroundDays)
+            guard !values.isEmpty else { return nil }
+            let avg = values.reduce(0, +) / Double(values.count)
+            return CaseTypeStat(caseType: caseType, count: rows.count, avgDays: avg)
+        }
+        .sorted { lhs, rhs in
+            if lhs.avgDays != rhs.avgDays { return lhs.avgDays > rhs.avgDays }
+            return lhs.caseType < rhs.caseType
+        }
+    }
+
+    private static func buildRiskCases(from snapshot: Snapshot) -> [RiskCase] {
+        snapshot.openRows
+            .filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate) || needsReview($0) }
+            .sorted { lhs, rhs in
+                let leftOverdue = isOverdue(row: lhs, referenceDate: snapshot.referenceDate)
+                let rightOverdue = isOverdue(row: rhs, referenceDate: snapshot.referenceDate)
+                if leftOverdue != rightOverdue { return leftOverdue && !rightOverdue }
+                return lhs.date < rhs.date
+            }
+            .map { row in
+                let overdue = isOverdue(row: row, referenceDate: snapshot.referenceDate)
+                let review = needsReview(row)
+                let riskLabel: String
+                if overdue && review {
+                    riskLabel = "Overdue + Review"
+                } else if overdue {
+                    riskLabel = "Overdue"
+                } else {
+                    riskLabel = "Needs review"
+                }
+                let action = overdue ? "Prioritize closeout with provider/CDL" : "Validate required case fields"
+                return RiskCase(
+                    caseLabel: trimmedCaseLabel(for: row),
+                    provider: normalizeProvider(row.provider),
+                    riskLabel: riskLabel,
+                    nextAction: action
+                )
+            }
+    }
+
+    private static func buildHighlights(current: Snapshot, previous: Snapshot, topProvider: ProviderStat?) -> [String] {
+        var lines: [String] = []
+        let completionRate = ratio(current.completedCount, of: max(current.createdCount, 1))
+        let previousCompletionRate = ratio(previous.completedCount, of: max(previous.createdCount, 1))
+
+        lines.append("Created \(current.createdCount) cases and completed \(current.completedCount), with a completion rate of \(percentString(completionRate)) (\(percentagePointDelta(current: completionRate, previous: previousCompletionRate)) vs prior period).")
+        lines.append("Open backlog stands at \(current.openBacklogCount), including \(current.overdueOpenCount) overdue at CDL and \(current.reviewOpenCount) flagged for quality review.")
+        lines.append("On-time return rate is \(percentString(current.onTimeRate)) across \(current.onTimeSamples) completed cases with requested return targets.")
+        if let topProvider {
+            lines.append("Top volume provider: \(topProvider.provider) (\(topProvider.created) created / \(topProvider.completed) completed).")
+        } else {
+            lines.append("No provider activity was recorded in this reporting window.")
+        }
+        if let avg = current.avgTurnaroundDays {
+            lines.append(String(format: "Average turnaround is %.1f days for completed cases in this period.", avg))
+        }
+        return lines
+    }
+
+    private static func normalizeProvider(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Unknown Provider" : trimmed
+    }
+
+    private static func normalizedCaseType(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Unspecified" : trimmed
+    }
+
+    private static func dateInInterval(_ date: Date?, _ interval: DateInterval) -> Bool {
+        guard let date else { return false }
+        return date >= interval.start && date < interval.end
+    }
+
+    fileprivate static func needsReview(_ row: CDLCaseLog) -> Bool {
+        row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
+    }
+
+    fileprivate static func isOverdue(row: CDLCaseLog, referenceDate: Date) -> Bool {
+        guard row.status.lowercased() == "at-cdl", let sent = row.sentToCdlAt else { return false }
+        let elapsedDays = referenceDate.timeIntervalSince(sent) / 86400.0
+        if elapsedDays <= 7 { return false }
+        if let received = row.receivedFromCdlAt, received <= referenceDate {
+            return false
+        }
+        return true
+    }
+
+    private static func trimmedCaseLabel(for row: CDLCaseLog) -> String {
+        let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !doc.isEmpty { return doc }
+        let patient = row.patientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return patient.isEmpty ? "Unknown Case" : patient
+    }
+}
+
+private struct Snapshot {
+    let interval: DateInterval
+    let referenceDate: Date
+    let createdRows: [CDLCaseLog]
+    let completedRows: [CDLCaseLog]
+    let openRows: [CDLCaseLog]
+    let createdCount: Int
+    let completedCount: Int
+    let openBacklogCount: Int
+    let overdueOpenCount: Int
+    let reviewOpenCount: Int
+    let rushCount: Int
+    let onTimeRate: Double
+    let onTimeSamples: Int
+    let avgTurnaroundDays: Double?
+
+    init(rows: [CDLCaseLog], interval: DateInterval) {
+        self.interval = interval
+        self.referenceDate = min(Date(), interval.end)
+
+        self.createdRows = rows.filter { $0.date >= interval.start && $0.date < interval.end }
+        self.completedRows = rows.filter {
+            guard let completedAt = $0.completedAt else { return false }
+            return completedAt >= interval.start && completedAt < interval.end
+        }
+
+        self.openRows = rows.filter {
+            $0.status.lowercased() != "completed"
+                && $0.date < interval.end
+        }
+
+        self.createdCount = createdRows.count
+        self.completedCount = completedRows.count
+        self.openBacklogCount = openRows.count
+        self.overdueOpenCount = openRows.filter { ExecutiveReportPDFService.isOverdue(row: $0, referenceDate: referenceDate) }.count
+        self.reviewOpenCount = openRows.filter { ExecutiveReportPDFService.needsReview($0) }.count
+        self.rushCount = createdRows.filter { $0.priority.lowercased() == "rush" }.count
+
+        let onTimeChecks: [Bool] = completedRows.compactMap { row in
+            guard let requested = row.requestedReturnDate else { return nil }
+            if let received = row.receivedFromCdlAt {
+                return received <= requested
+            }
+            if let completed = row.completedAt {
+                return completed <= requested
+            }
+            return nil
+        }
+        self.onTimeSamples = onTimeChecks.count
+        if onTimeChecks.isEmpty {
+            self.onTimeRate = 0
+        } else {
+            self.onTimeRate = Double(onTimeChecks.filter { $0 }.count) / Double(onTimeChecks.count)
+        }
+
+        let turnarounds = completedRows.compactMap(\.turnaroundDays)
+        if turnarounds.isEmpty {
+            self.avgTurnaroundDays = nil
+        } else {
+            self.avgTurnaroundDays = turnarounds.reduce(0, +) / Double(turnarounds.count)
+        }
+    }
+}
+
+private struct ProviderStat {
+    let provider: String
+    let created: Int
+    let completed: Int
+    let overdue: Int
+    let review: Int
+}
+
+private struct CaseTypeStat {
+    let caseType: String
+    let count: Int
+    let avgDays: Double
+}
+
+private struct RiskCase {
+    let caseLabel: String
+    let provider: String
+    let riskLabel: String
+    let nextAction: String
+}
+
+private struct MetricCard {
+    let title: String
+    let value: String
+    let subtitle: String
+}
+
+private final class PDFBuilder {
+    private let context: UIGraphicsPDFRendererContext
+    private let pageRect: CGRect
+    private let title: String
+    private let subtitle: String
+    private let generatedLine: String
+
+    private let margin: CGFloat = 38
+    private var cursorY: CGFloat = 0
+
+    init(context: UIGraphicsPDFRendererContext, pageRect: CGRect, title: String, subtitle: String, generatedLine: String) {
+        self.context = context
+        self.pageRect = pageRect
+        self.title = title
+        self.subtitle = subtitle
+        self.generatedLine = generatedLine
+    }
+
+    func start() {
+        beginPage()
+    }
+
+    func drawSectionTitle(_ text: String) {
+        ensureSpace(30)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 16, weight: .semibold),
+            .foregroundColor: UIColor.label
+        ]
+        (text as NSString).draw(
+            in: CGRect(x: margin, y: cursorY, width: contentWidth, height: 24),
+            withAttributes: attrs
+        )
+        cursorY += 26
+    }
+
+    func drawParagraph(_ text: String) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 11),
+            .foregroundColor: UIColor.secondaryLabel
+        ]
+        let height = textHeight(text, font: attrs[.font] as! UIFont, width: contentWidth)
+        ensureSpace(height + 8)
+        (text as NSString).draw(
+            in: CGRect(x: margin, y: cursorY, width: contentWidth, height: height),
+            withAttributes: attrs
+        )
+        cursorY += height + 10
+    }
+
+    func drawMetricCards(_ cards: [MetricCard]) {
+        let columns = 2
+        let spacing: CGFloat = 10
+        let cardHeight: CGFloat = 86
+        let cardWidth = (contentWidth - spacing) / CGFloat(columns)
+        let rows = Int(ceil(Double(cards.count) / Double(columns)))
+        ensureSpace(CGFloat(rows) * (cardHeight + spacing))
+
+        for (index, card) in cards.enumerated() {
+            let row = index / columns
+            let col = index % columns
+            let x = margin + CGFloat(col) * (cardWidth + spacing)
+            let y = cursorY + CGFloat(row) * (cardHeight + spacing)
+            drawCard(card, rect: CGRect(x: x, y: y, width: cardWidth, height: cardHeight))
+        }
+
+        cursorY += CGFloat(rows) * (cardHeight + spacing) + 2
+    }
+
+    func drawBullets(_ bullets: [String]) {
+        let bulletIndent: CGFloat = 12
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 11),
+            .foregroundColor: UIColor.label
+        ]
+
+        for bullet in bullets {
+            let line = "• \(bullet)"
+            let height = textHeight(line, font: attrs[.font] as! UIFont, width: contentWidth - bulletIndent)
+            ensureSpace(height + 6)
+            (line as NSString).draw(
+                in: CGRect(x: margin, y: cursorY, width: contentWidth - bulletIndent, height: height),
+                withAttributes: attrs
+            )
+            cursorY += height + 6
+        }
+        cursorY += 2
+    }
+
+    func drawTable(headers: [String], rows: [[String]], columnWidths: [CGFloat]) {
+        guard !headers.isEmpty else { return }
+        guard headers.count == columnWidths.count else { return }
+
+        let headerFont = UIFont.systemFont(ofSize: 10, weight: .semibold)
+        let rowFont = UIFont.systemFont(ofSize: 10)
+        let rowHeight: CGFloat = 24
+        let headerHeight: CGFloat = 26
+
+        func drawHeader() {
+            ensureSpace(headerHeight + rowHeight)
+            let cg = context.cgContext
+            let headerRect = CGRect(x: margin, y: cursorY, width: contentWidth, height: headerHeight)
+            cg.saveGState()
+            cg.setFillColor(UIColor.systemIndigo.withAlphaComponent(0.12).cgColor)
+            cg.fill(headerRect)
+            cg.restoreGState()
+
+            var x = margin
+            for (idx, header) in headers.enumerated() {
+                let width = columnWidths[idx]
+                (header as NSString).draw(
+                    in: CGRect(x: x + 6, y: cursorY + 7, width: width - 10, height: headerHeight - 8),
+                    withAttributes: [
+                        .font: headerFont,
+                        .foregroundColor: UIColor.label
+                    ]
+                )
+                x += width
+            }
+            cursorY += headerHeight
+        }
+
+        drawHeader()
+        let cg = context.cgContext
+        for row in rows {
+            if row.count != headers.count { continue }
+            ensureSpace(rowHeight)
+            if cursorY + rowHeight > pageRect.height - margin {
+                beginPage()
+                drawHeader()
+            }
+
+            cg.saveGState()
+            cg.setStrokeColor(UIColor.separator.cgColor)
+            cg.setLineWidth(0.6)
+            cg.move(to: CGPoint(x: margin, y: cursorY + rowHeight))
+            cg.addLine(to: CGPoint(x: margin + contentWidth, y: cursorY + rowHeight))
+            cg.strokePath()
+            cg.restoreGState()
+
+            var x = margin
+            for (idx, cellValue) in row.enumerated() {
+                let width = columnWidths[idx]
+                let clipped = clippedText(cellValue, max: idx == row.count - 1 ? 36 : 28)
+                (clipped as NSString).draw(
+                    in: CGRect(x: x + 6, y: cursorY + 6, width: width - 10, height: rowHeight - 8),
+                    withAttributes: [
+                        .font: rowFont,
+                        .foregroundColor: UIColor.label
+                    ]
+                )
+                x += width
+            }
+            cursorY += rowHeight
+        }
+
+        cursorY += 12
+    }
+
+    func drawFooter(_ text: String) {
+        ensureSpace(30)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 9),
+            .foregroundColor: UIColor.secondaryLabel
+        ]
+        let height = textHeight(text, font: attrs[.font] as! UIFont, width: contentWidth)
+        (text as NSString).draw(
+            in: CGRect(x: margin, y: pageRect.height - margin - max(18, height), width: contentWidth, height: max(18, height)),
+            withAttributes: attrs
+        )
+    }
+
+    private var contentWidth: CGFloat {
+        pageRect.width - (margin * 2)
+    }
+
+    private func beginPage() {
+        context.beginPage()
+        cursorY = margin
+        drawHeader()
+    }
+
+    private func drawHeader() {
+        let titleAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 20, weight: .bold),
+            .foregroundColor: UIColor.label
+        ]
+        let subtitleAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 11, weight: .regular),
+            .foregroundColor: UIColor.secondaryLabel
+        ]
+
+        (title as NSString).draw(
+            in: CGRect(x: margin, y: cursorY, width: contentWidth, height: 28),
+            withAttributes: titleAttrs
+        )
+        (subtitle as NSString).draw(
+            in: CGRect(x: margin, y: cursorY + 24, width: contentWidth, height: 18),
+            withAttributes: subtitleAttrs
+        )
+        (generatedLine as NSString).draw(
+            in: CGRect(x: margin, y: cursorY + 40, width: contentWidth, height: 16),
+            withAttributes: subtitleAttrs
+        )
+
+        let cg = context.cgContext
+        cg.saveGState()
+        cg.setFillColor(UIColor.systemIndigo.cgColor)
+        cg.fill(CGRect(x: margin, y: cursorY + 60, width: contentWidth, height: 2))
+        cg.restoreGState()
+
+        cursorY += 72
+    }
+
+    private func ensureSpace(_ needed: CGFloat) {
+        if cursorY + needed > pageRect.height - margin {
+            beginPage()
+        }
+    }
+
+    private func drawCard(_ card: MetricCard, rect: CGRect) {
+        let cg = context.cgContext
+        cg.saveGState()
+        let path = UIBezierPath(roundedRect: rect, cornerRadius: 10)
+        UIColor.systemBlue.withAlphaComponent(0.10).setFill()
+        path.fill()
+        cg.restoreGState()
+
+        (card.title as NSString).draw(
+            in: CGRect(x: rect.minX + 10, y: rect.minY + 10, width: rect.width - 16, height: 16),
+            withAttributes: [
+                .font: UIFont.systemFont(ofSize: 10, weight: .semibold),
+                .foregroundColor: UIColor.secondaryLabel
+            ]
+        )
+        (card.value as NSString).draw(
+            in: CGRect(x: rect.minX + 10, y: rect.minY + 26, width: rect.width - 16, height: 26),
+            withAttributes: [
+                .font: UIFont.systemFont(ofSize: 22, weight: .bold),
+                .foregroundColor: UIColor.label
+            ]
+        )
+        (card.subtitle as NSString).draw(
+            in: CGRect(x: rect.minX + 10, y: rect.minY + 54, width: rect.width - 16, height: 24),
+            withAttributes: [
+                .font: UIFont.systemFont(ofSize: 9),
+                .foregroundColor: UIColor.secondaryLabel
+            ]
+        )
+    }
+
+    private func textHeight(_ text: String, font: UIFont, width: CGFloat) -> CGFloat {
+        let rect = (text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font],
+            context: nil
+        )
+        return ceil(rect.height)
+    }
+
+    private func clippedText(_ text: String, max: Int) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > max else { return trimmed }
+        return String(trimmed.prefix(max - 1)) + "…"
+    }
+}

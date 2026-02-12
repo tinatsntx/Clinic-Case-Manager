@@ -81,8 +81,8 @@ enum CDLFreeTextParser {
             res.tooth = ["lower"]
         }
 
-        if let shade = capture(normalized, pattern: #"(?i)\bShade\s*[:\-]?\s*([A-D]\d(?:\.5)?)\b"#)?[0] {
-            res.shade = shade.uppercased()
+        if let shade = extractShade(from: normalized, lines: lines) {
+            res.shade = shade
         }
 
         for label in ["Requested Return", "Return Date", "Due Date", "Date Needed", "Need By"] {
@@ -209,13 +209,13 @@ enum CDLFreeTextParser {
         // OCR sometimes splits "Patient" and the actual name across adjacent lines.
         for i in lines.indices {
             let line = lines[i].lowercased()
-            let looksLikePatientLabel =
-                line == "patient"
-                || line.hasPrefix("patient:")
-                || line.contains("patient name")
+            let isGenericPatientLabel = line == "patient" || line.hasPrefix("patient:")
+            let hasExplicitNameLabel =
+                line.contains("patient name")
                 || line.contains("patient nam")
                 || line.contains("patient's name")
                 || line.contains("patient's nam")
+            let looksLikePatientLabel = isGenericPatientLabel || hasExplicitNameLabel
             guard looksLikePatientLabel else { continue }
 
             let upper = min(i + 3, lines.count - 1)
@@ -232,10 +232,12 @@ enum CDLFreeTextParser {
                         return (last, first)
                     }
                 }
-                if let m = capture(
+                // Only allow "Last First" fallback when label explicitly says patient name.
+                if hasExplicitNameLabel,
+                   let m = capture(
                     candidate,
                     pattern: #"(?i)^\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s+([A-Za-z0-9][A-Za-z0-9'\-]{1,})\b"#
-                ), m.count >= 2 {
+                   ), m.count >= 2 {
                     let last = m[0]
                     let first = m[1]
                     if isLikelyPatientName(last: last, first: first) {
@@ -308,6 +310,71 @@ enum CDLFreeTextParser {
         return nil
     }
 
+    private static func extractShade(from text: String, lines: [String]) -> String? {
+        let inlinePatterns = [
+            #"(?im)^\s*(?:Try[\s\-]?In\s+Tooth\s+Shade|Tooth\s+Shade|Shade)\s*[:\-]\s*([^\n]{1,40})$"#,
+            #"(?im)^\s*(?:Gold\s+Color|Color)\s*[:\-]\s*([^\n]{1,40})$"#
+        ]
+        for pattern in inlinePatterns {
+            if let m = capture(text, pattern: pattern),
+               let normalized = normalizeShadeCandidate(m[0]) {
+                return normalized
+            }
+        }
+
+        let labelPattern = #"(?i)^\s*(?:Try[\s\-]?In\s+Tooth\s+Shade|Tooth\s+Shade|Shade|Gold\s+Color|Color)\s*[:\-]?\s*$"#
+        for i in lines.indices {
+            let line = lines[i].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard capture(line, pattern: labelPattern) != nil else { continue }
+            let upper = min(i + 3, lines.count - 1)
+            guard upper > i else { continue }
+            for j in (i + 1)...upper {
+                if let normalized = normalizeShadeCandidate(lines[j]) {
+                    return normalized
+                }
+            }
+        }
+
+        // Fallback for compact inline OCR strings (e.g. "Gold Color: Yellow Gold")
+        if let m = capture(text, pattern: #"(?i)\bGold\s+Color\s*[:\-]?\s*([A-Za-z][A-Za-z\s\-]{1,30})\b"#),
+           let normalized = normalizeShadeCandidate(m[0]) {
+            return normalized
+        }
+
+        return nil
+    }
+
+    private static func normalizeShadeCandidate(_ raw: String) -> String? {
+        let stripped = raw
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"^[\-\:\s]+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[\-\:\s]+$"#, with: "", options: .regularExpression)
+        guard !stripped.isEmpty, stripped.count <= 30 else { return nil }
+
+        let lowered = stripped.lowercased()
+        let blockedPrefixes = [
+            "product", "charting", "notes", "tooth", "digital", "class",
+            "patient", "doctor", "ship", "requested", "follow up", "basis for"
+        ]
+        if blockedPrefixes.contains(where: { lowered.hasPrefix($0) }) {
+            return nil
+        }
+
+        if let m = capture(stripped, pattern: #"(?i)^([A-D]\d(?:\.5)?|[A-Z]\d{1,2})$"#) {
+            return m[0].uppercased()
+        }
+
+        if capture(stripped, pattern: #"(?i)^[A-Za-z]+(?:[\s\-][A-Za-z]+){0,3}$"#) != nil {
+            return stripped
+                .split(separator: " ")
+                .map { $0.lowercased().capitalized }
+                .joined(separator: " ")
+        }
+
+        return nil
+    }
+
     private static func extractProduct(from text: String, lines: [String]) -> String? {
         if let m = capture(text, pattern: #"(?im)^\s*(?:Product|Appliance|Case Type|Rx Type)\s*[:\-]\s*([^\n]{2,120})"#) {
             if let cleaned = cleanProductLine(m[0]) {
@@ -325,10 +392,19 @@ enum CDLFreeTextParser {
                 return cleaned
             }
 
-            let upper = min(i + 3, lines.count - 1)
+            let upper = min(i + 12, lines.count - 1)
             if upper <= i { continue }
             for j in (i + 1)...upper {
                 let candidate = lines[j]
+                let lowerCandidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if lowerCandidate == "tooth #"
+                    || lowerCandidate == "tooth"
+                    || lowerCandidate == "teeth #"
+                    || lowerCandidate == "teeth"
+                    || lowerCandidate == "charting notes:"
+                    || lowerCandidate == "charting notes" {
+                    continue
+                }
                 if isLikelyProductLine(candidate), let cleaned = cleanProductLine(candidate) {
                     return cleaned
                 }
@@ -456,6 +532,20 @@ enum CDLFreeTextParser {
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard stripped.count >= 2 else { return nil }
+        let lower = stripped.lowercased()
+        let blockedExact: Set<String> = [
+            "product", "tooth #", "tooth", "teeth #", "teeth", "charting notes", "enclosures"
+        ]
+        if blockedExact.contains(lower) { return nil }
+        let blockedSubstrings = [
+            "rx upload",
+            "dental laboratory prescription form",
+            "va central dental laboratory",
+            "central dental laboratory"
+        ]
+        if blockedSubstrings.contains(where: { lower.contains($0) }) {
+            return nil
+        }
         return stripped
     }
 
@@ -473,12 +563,20 @@ enum CDLFreeTextParser {
         if excludedPrefixes.contains(where: { lower.hasPrefix($0) }) {
             return false
         }
+        let excludedContains = [
+            "rx upload",
+            "dental laboratory prescription form",
+            "central dental laboratory"
+        ]
+        if excludedContains.contains(where: { lower.contains($0) }) {
+            return false
+        }
 
         let productKeywords = [
             "fpd", "rpd", "crown", "bridge", "implant", "retainer",
             "night guard", "guard", "flipper", "partial", "denture",
             "vacuformed", "vacuform", "template", "porcelain", "zirconia",
-            "pfm", "occlusion", "abutment", "acrylic", "cad", "model rx", "print model", "rx"
+            "pfm", "occlusion", "abutment", "acrylic", "cad", "model rx", "print model"
         ]
         if productKeywords.contains(where: { lower.contains($0) }) {
             return true
@@ -539,16 +637,56 @@ enum CDLFreeTextParser {
                 }
             }
 
-            let upper = min(i + 2, lines.count - 1)
+            var directionalFallback: String?
+            let upper = min(i + 8, lines.count - 1)
             if upper <= i { continue }
             for j in (i + 1)...upper {
                 let candidate = lines[j].trimmingCharacters(in: .whitespacesAndNewlines)
-                if isLikelyToothValueLine(candidate) {
+                let lowerCandidate = candidate.lowercased()
+                if isToothSectionBoundary(lowerCandidate) {
+                    break
+                }
+                if lowerCandidate.contains("charting notes") {
+                    continue
+                }
+                if isLikelyToothNumberLine(candidate) {
                     return candidate
                 }
+                if isDirectionalToothLine(candidate), directionalFallback == nil {
+                    directionalFallback = candidate
+                }
+            }
+            if let directionalFallback {
+                return directionalFallback
             }
         }
         return nil
+    }
+
+    private static func isToothSectionBoundary(_ lower: String) -> Bool {
+        let boundaries = [
+            "documents attached", "case notes", "requested return", "patient's name",
+            "patient name", "dental eligibility", "digital case", "doctor", "provider"
+        ]
+        return boundaries.contains(where: { lower.contains($0) })
+    }
+
+    private static func isLikelyToothNumberLine(_ line: String) -> Bool {
+        let normalized = line
+            .replacingOccurrences(of: "\u{2013}", with: "-")
+            .replacingOccurrences(of: "\u{2014}", with: "-")
+            .replacingOccurrences(of: "\u{2012}", with: "-")
+            .replacingOccurrences(of: "\u{2212}", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if normalized.isEmpty || normalized.count > 48 { return false }
+        return capture(
+            normalized,
+            pattern: #"^#?\d{1,2}\*?(?:\s*-\s*#?\d{1,2}\*?)?(?:[\s,]+#?\d{1,2}\*?(?:\s*-\s*#?\d{1,2}\*?)?)*[.]?$"#
+        ) != nil
+    }
+
+    private static func isDirectionalToothLine(_ line: String) -> Bool {
+        capture(line.trimmingCharacters(in: .whitespacesAndNewlines), pattern: #"(?i)^(upper|lower)\s*(arch)?$"#) != nil
     }
 
     private static func isLikelyToothValueLine(_ line: String) -> Bool {
@@ -556,7 +694,7 @@ enum CDLFreeTextParser {
         if trimmed.isEmpty || trimmed.count > 48 { return false }
         if trimmed.lowercased().contains("charting") { return false }
         if capture(trimmed, pattern: #"(?i)^(upper|lower)\s*(arch)?$"#) != nil { return true }
-        if capture(trimmed, pattern: #"^\d{1,2}(?:\s*-\s*\d{1,2})?(?:[\s,]+\d{1,2}(?:\s*-\s*\d{1,2})?)*$"#) != nil {
+        if capture(trimmed, pattern: #"^#?\d{1,2}\*?(?:\s*-\s*#?\d{1,2}\*?)?(?:[\s,]+#?\d{1,2}\*?(?:\s*-\s*#?\d{1,2}\*?)?)*[.]?$"#) != nil {
             return true
         }
         return false
@@ -725,12 +863,18 @@ enum CDLFreeTextParser {
 
     private static func expandToothField(_ s: String) -> [String] {
         let cleaned = s
+            .replacingOccurrences(of: "\u{2013}", with: "-")
+            .replacingOccurrences(of: "\u{2014}", with: "-")
+            .replacingOccurrences(of: "\u{2012}", with: "-")
+            .replacingOccurrences(of: "\u{2212}", with: "-")
             .replacingOccurrences(of: ",", with: " ")
             .replacingOccurrences(of: ";", with: " ")
             .replacingOccurrences(of: "#", with: " ")
         var out: [String] = []
         for token in cleaned.split(separator: " ") {
-            let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            let t = String(token)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: #"[^\p{L}\p{N}\-]"#, with: "", options: .regularExpression)
             if t.isEmpty { continue }
             if let m = capture(t, pattern: #"(?i)^(upper|lower)$"#) {
                 out.append(m[0].lowercased())

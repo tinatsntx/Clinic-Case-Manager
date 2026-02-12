@@ -39,6 +39,7 @@ struct PatientDetailView: View {
     @State private var newTaskTitle: String = ""
     @State private var newTaskDate: Date = .now
     @State private var showDeleteConfirm: Bool = false
+    @State private var detailAlertMessage: String?
 
     var body: some View {
         ScrollView {
@@ -77,8 +78,13 @@ struct PatientDetailView: View {
                         ForEach(tasks) { task in
                             TaskRow(task: task)
                                 .contextMenu {
-                                    Button("Complete") { task.taskStatus = .completed; try? modelContext.save() }
-                                    Button("Delete", role: .destructive) { modelContext.delete(task); try? modelContext.save() }
+                                    Button("Complete") {
+                                        updateTask(task, status: .completed)
+                                    }
+                                    Button("Delete", role: .destructive) {
+                                        modelContext.delete(task)
+                                        _ = persist("Failed to delete task")
+                                    }
                                 }
                             Divider()
                         }
@@ -88,10 +94,12 @@ struct PatientDetailView: View {
                         TextField("New task title", text: $newTaskTitle)
                         DatePicker("Due", selection: $newTaskDate, displayedComponents: [.date, .hourAndMinute])
                         Button {
-                            let task = TaskItem(patientID: patient.id, title: newTaskTitle, dueDate: newTaskDate)
+                            let trimmedTitle = newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let task = TaskItem(patientID: patient.id, title: trimmedTitle, dueDate: newTaskDate)
                             modelContext.insert(task)
-                            try? modelContext.save()
-                            newTaskTitle = ""
+                            if persist("Failed to add task") {
+                                newTaskTitle = ""
+                            }
                         } label: {
                             Label("Add Task", systemImage: "plus.circle.fill")
                         }
@@ -114,10 +122,12 @@ struct PatientDetailView: View {
                         HStack {
                             Spacer()
                             Button("Save Note") {
-                                let note = CaseNote(patientID: patient.id, text: newNote)
+                                let trimmed = newNote.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let note = CaseNote(patientID: patient.id, text: trimmed)
                                 modelContext.insert(note)
-                                try? modelContext.save()
-                                newNote = ""
+                                if persist("Failed to save note") {
+                                    newNote = ""
+                                }
                             }
                             .disabled(newNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
@@ -137,7 +147,7 @@ struct PatientDetailView: View {
                             purpose: "Follow-up"
                         )
                         modelContext.insert(appt)
-                        try? modelContext.save()
+                        _ = persist("Failed to add appointment")
                     } label: {
                         Label("Add appointment next week", systemImage: "calendar.badge.plus")
                     }
@@ -165,6 +175,14 @@ struct PatientDetailView: View {
                 deletePatient()
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .alert("Patient update failed", isPresented: Binding(
+            get: { detailAlertMessage != nil },
+            set: { if !$0 { detailAlertMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(detailAlertMessage ?? "")
         }
     }
 
@@ -201,8 +219,32 @@ struct PatientDetailView: View {
             modelContext.delete(appt)
         }
         modelContext.delete(patient)
-        try? modelContext.save()
-        dismiss()
+        if persist("Failed to delete patient") {
+            dismiss()
+        }
+    }
+
+    private func updateTask(_ task: TaskItem, status: TaskStatus) {
+        let previousStatus = task.taskStatus
+        let previousUpdated = task.updatedAt
+        task.taskStatus = status
+        task.updatedAt = .now
+        guard persist("Failed to update task") else {
+            task.taskStatus = previousStatus
+            task.updatedAt = previousUpdated
+            return
+        }
+    }
+
+    @discardableResult
+    private func persist(_ failurePrefix: String) -> Bool {
+        do {
+            try modelContext.save()
+            return true
+        } catch {
+            detailAlertMessage = "\(failurePrefix): \(error.localizedDescription)"
+            return false
+        }
     }
 }
 
@@ -211,6 +253,7 @@ struct TaskRow: View {
     @Bindable var task: TaskItem
     var patientLabel: String? = nil
     var showStatusMenu: Bool = true
+    @State private var taskAlertMessage: String?
 
     private var isOverdue: Bool {
         guard let due = task.dueDate else { return false }
@@ -230,9 +273,7 @@ struct TaskRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Button {
-                task.taskStatus = task.taskStatus == .completed ? .pending : .completed
-                task.updatedAt = .now
-                try? modelContext.save()
+                setTaskStatus(task.taskStatus == .completed ? .pending : .completed)
             } label: {
                 Image(systemName: task.taskStatus == .completed ? "checkmark.circle.fill" : "circle")
                     .imageScale(.large)
@@ -272,9 +313,7 @@ struct TaskRow: View {
                 Menu {
                     ForEach(TaskStatus.allCases) { status in
                         Button(statusLabel(status), systemImage: statusIcon(status)) {
-                            task.taskStatus = status
-                            task.updatedAt = .now
-                            try? modelContext.save()
+                            setTaskStatus(status)
                         }
                     }
                 } label: {
@@ -287,6 +326,14 @@ struct TaskRow: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+        .alert("Task update failed", isPresented: Binding(
+            get: { taskAlertMessage != nil },
+            set: { if !$0 { taskAlertMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(taskAlertMessage ?? "")
         }
     }
 
@@ -316,12 +363,27 @@ struct TaskRow: View {
         case .canceled: return .red
         }
     }
+
+    private func setTaskStatus(_ status: TaskStatus) {
+        let previousStatus = task.taskStatus
+        let previousUpdated = task.updatedAt
+        task.taskStatus = status
+        task.updatedAt = .now
+        do {
+            try modelContext.save()
+        } catch {
+            task.taskStatus = previousStatus
+            task.updatedAt = previousUpdated
+            taskAlertMessage = "Could not save task changes: \(error.localizedDescription)"
+        }
+    }
 }
 
 struct EditPatientView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Bindable var patient: Patient
+    @State private var editSaveErrorMessage: String?
 
     var body: some View {
         Form {
@@ -360,14 +422,26 @@ struct EditPatientView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     sanitize(patient: patient)
-                    try? modelContext.save()
-                    dismiss()
+                    do {
+                        try modelContext.save()
+                        dismiss()
+                    } catch {
+                        editSaveErrorMessage = error.localizedDescription
+                    }
                 }
                 .disabled(patient.firstName.isEmpty || patient.lastName.isEmpty || patient.last4.count != 4)
             }
         }
         .onAppear {
             sanitize(patient: patient)
+        }
+        .alert("Couldn’t save patient", isPresented: Binding(
+            get: { editSaveErrorMessage != nil },
+            set: { if !$0 { editSaveErrorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(editSaveErrorMessage ?? "")
         }
     }
 

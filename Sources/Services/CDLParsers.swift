@@ -58,27 +58,33 @@ enum CDLFreeTextParser {
         }
         res.caseType = classifyCaseType(from: res.product ?? normalized)
 
-        if let line = capture(normalized, pattern: #"(?im)^\s*(?:Tooth|Teeth)\s*#?\s*[:\-]?\s*([^\n]+)"#)?[0] {
+        let toothCandidates: [String?] = [
             // Single-line: "Tooth: 13" / "Teeth: 11 13 14"
-            let expanded = expandToothField(line)
-            res.tooth = expanded.isEmpty ? nil : expanded
-        } else if let line = valueAfterToothLabel(in: lines) {
-            // Multi-line: "Tooth #" label followed by value on next line
-            let expanded = expandToothField(line)
-            res.tooth = expanded.isEmpty ? nil : expanded
-        } else if let block = extractToothBlock(in: lines) {
+            capture(normalized, pattern: #"(?im)^\s*(?:Tooth|Teeth)\s*#?\s*[:\-]?\s*([^\n]+)"#)?[0],
+            // Multi-line: "Tooth #" label followed by value on later line(s)
+            valueAfterToothLabel(in: lines),
             // Multi-line tooth blocks sometimes span more than one line
-            let expanded = expandToothField(block)
-            res.tooth = expanded.isEmpty ? nil : expanded
-        } else if let block = extractToothNearChartingNotes(in: lines) {
-            // Some OCR outputs place the tooth number(s) as standalone lines right after
-            // Charting Notes / Crown/Implant product lines.
-            let expanded = expandToothField(block)
-            res.tooth = expanded.isEmpty ? nil : expanded
-        } else if lower.contains("upper arch") {
-            res.tooth = ["upper"]
-        } else if lower.contains("lower arch") {
-            res.tooth = ["lower"]
+            extractToothBlock(in: lines),
+            // OCR may place tooth values near crown/implant charting lines
+            extractToothNearChartingNotes(in: lines)
+        ]
+        for candidate in toothCandidates {
+            guard let candidate else { continue }
+            let expanded = expandToothField(candidate)
+            if !expanded.isEmpty {
+                res.tooth = expanded
+                break
+            }
+        }
+        if res.tooth == nil {
+            let hasUpperJaw = lower.contains("upper arch") || lower.contains("upper jaw")
+            let hasLowerJaw = lower.contains("lower arch") || lower.contains("lower jaw")
+            if hasUpperJaw || hasLowerJaw {
+                var jaws: [String] = []
+                if hasUpperJaw { jaws.append("Upper Jaw") }
+                if hasLowerJaw { jaws.append("Lower Jaw") }
+                res.tooth = jaws
+            }
         }
 
         if let shade = extractShade(from: normalized, lines: lines) {
@@ -634,17 +640,17 @@ enum CDLFreeTextParser {
         for i in lines.indices {
             let raw = lines[i].trimmingCharacters(in: .whitespacesAndNewlines)
             let lower = raw.lowercased()
-            let isLabel = labels.contains(lower) || labels.contains(where: { lower.hasPrefix($0 + ":") || lower.hasPrefix($0 + "-") })
+            let hasToothLabel = capture(lower, pattern: #"\b(?:tooth|teeth)\s*#?\b"#) != nil && !lower.contains("tooth shade")
+            let isLabel = labels.contains(lower) || labels.contains(where: { lower.hasPrefix($0 + ":") || lower.hasPrefix($0 + "-") }) || hasToothLabel
             guard isLabel else { continue }
 
-            if let inline = capture(raw, pattern: #"(?i)^(?:Tooth|Teeth)\s*#?\s*[:\-]?\s*(.+)$"#)?[0] {
+            if let inline = capture(raw, pattern: #"(?i)\b(?:Tooth|Teeth)\s*#?\s*(?!Shade\b)[:\-]?\s*(.+)$"#)?[0] {
                 let value = inline.trimmingCharacters(in: .whitespacesAndNewlines)
                 if isLikelyToothValueLine(value) {
                     return value
                 }
             }
 
-            var directionalFallback: String?
             let upper = min(i + 8, lines.count - 1)
             if upper <= i { continue }
             for j in (i + 1)...upper {
@@ -656,15 +662,9 @@ enum CDLFreeTextParser {
                 if lowerCandidate.contains("charting notes") {
                     continue
                 }
-                if isLikelyToothNumberLine(candidate) {
+                if !expandToothField(candidate).isEmpty {
                     return candidate
                 }
-                if isDirectionalToothLine(candidate), directionalFallback == nil {
-                    directionalFallback = candidate
-                }
-            }
-            if let directionalFallback {
-                return directionalFallback
             }
         }
         return nil
@@ -693,14 +693,17 @@ enum CDLFreeTextParser {
     }
 
     private static func isDirectionalToothLine(_ line: String) -> Bool {
-        capture(line.trimmingCharacters(in: .whitespacesAndNewlines), pattern: #"(?i)^(upper|lower)\s*(arch)?$"#) != nil
+        capture(
+            line.trimmingCharacters(in: .whitespacesAndNewlines),
+            pattern: #"(?i)^(?:upper|lower)(?:\s+(?:arch|jaw))?(?:\s*(?:,|/|&|and|\s)\s*(?:upper|lower)(?:\s+(?:arch|jaw))?)*[.]?$"#
+        ) != nil
     }
 
     private static func isLikelyToothValueLine(_ line: String) -> Bool {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || trimmed.count > 48 { return false }
         if trimmed.lowercased().contains("charting") { return false }
-        if capture(trimmed, pattern: #"(?i)^(upper|lower)\s*(arch)?$"#) != nil { return true }
+        if isDirectionalToothLine(trimmed) { return true }
         if capture(trimmed, pattern: #"^#?\d{1,2}\*?(?:\s*-\s*#?\d{1,2}\*?)?(?:[\s,]+#?\d{1,2}\*?(?:\s*-\s*#?\d{1,2}\*?)?)*[.]?$"#) != nil {
             return true
         }
@@ -715,7 +718,9 @@ enum CDLFreeTextParser {
 
         func isHeader(_ s: String) -> Bool {
             let low = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return headers.contains(low)
+            if headers.contains(low) { return true }
+            if low.contains("tooth shade") { return false }
+            return capture(low, pattern: #"\b(?:tooth|teeth)\s*#?\b"#) != nil
         }
 
         func isStop(_ s: String) -> Bool {
@@ -739,8 +744,7 @@ enum CDLFreeTextParser {
                 let next = lines[j].trimmingCharacters(in: .whitespacesAndNewlines)
                 if isStop(next) { break }
 
-                // Keep plausible tooth-number lines; reject long digit runs (IDs/phone numbers)
-                if capture(next, pattern: #"\d"#) != nil, capture(next, pattern: #"\d{5,}"#) == nil {
+                if !expandToothField(next).isEmpty {
                     collected.append(next)
                 }
 
@@ -778,13 +782,17 @@ enum CDLFreeTextParser {
             let line = lines[i].trimmingCharacters(in: .whitespacesAndNewlines)
             guard isAnchor(line) else { continue }
 
+            if !expandToothField(line).isEmpty {
+                return line
+            }
+
             var collected: [String] = []
             var j = i + 1
             while j < lines.count {
                 let next = lines[j].trimmingCharacters(in: .whitespacesAndNewlines)
                 if isStop(next) { break }
 
-                if capture(next, pattern: #"\d"#) != nil, capture(next, pattern: #"\d{5,}"#) == nil {
+                if !expandToothField(next).isEmpty {
                     collected.append(next)
                 }
 
@@ -874,6 +882,8 @@ enum CDLFreeTextParser {
             .replacingOccurrences(of: "\u{2014}", with: "-")
             .replacingOccurrences(of: "\u{2012}", with: "-")
             .replacingOccurrences(of: "\u{2212}", with: "-")
+            .replacingOccurrences(of: "/", with: " ")
+            .replacingOccurrences(of: "&", with: " ")
             .replacingOccurrences(of: ",", with: " ")
             .replacingOccurrences(of: ";", with: " ")
             .replacingOccurrences(of: "#", with: " ")
@@ -883,8 +893,8 @@ enum CDLFreeTextParser {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: #"[^\p{L}\p{N}\-]"#, with: "", options: .regularExpression)
             if t.isEmpty { continue }
-            if let m = capture(t, pattern: #"(?i)^(upper|lower)$"#) {
-                out.append(m[0].lowercased())
+            if let m = capture(t, pattern: #"(?i)^(upper|lower)(?:arch|jaw)?$"#) {
+                out.append(m[0].lowercased() == "upper" ? "Upper Jaw" : "Lower Jaw")
                 continue
             }
             if let m = capture(t, pattern: #"^(\d{1,2})-(\d{1,2})$"#), let a = Int(m[0]), let b = Int(m[1]), a <= b {

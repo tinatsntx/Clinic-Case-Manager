@@ -112,9 +112,19 @@ final class CDLCaseLog: Identifiable {
     }
 
     var isOverdueAtCDL: Bool {
-        guard status.lowercased() == "at-cdl", let sent = sentToCdlAt else { return false }
-        let days = Date().timeIntervalSince(sent) / 86400.0
-        return days > 7 && receivedFromCdlAt == nil
+        guard status.lowercased() == "at-cdl", receivedFromCdlAt == nil else { return false }
+
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+
+        if let requestedReturnDate {
+            let dueDay = calendar.startOfDay(for: requestedReturnDate)
+            return today > dueDay
+        }
+
+        guard let sent = sentToCdlAt else { return false }
+        let daysAtCDL = Date().timeIntervalSince(sent) / 86400.0
+        return daysAtCDL > 7
     }
 }
 

@@ -1,3 +1,56 @@
-<INSTRUCTIONS>
-- Always auto-commit and push to Git after making changes.
-</INSTRUCTIONS>
+# AGENTS.md
+
+## Repository Scope
+- iOS app source lives in `Sources/` and `Supporting/`.
+- Build configuration is defined in `project.yml` (XcodeGen).
+- CI workflow: `.github/workflows/build-ios-ipa.yml`.
+
+## Prerequisites
+- macOS with Xcode 15+ (iOS 17 SDK).
+- Homebrew.
+- XcodeGen (`brew install xcodegen`).
+- Optional (only when Podfile exists): CocoaPods (`sudo gem install cocoapods`).
+
+## Install / Bootstrap
+1. Generate Xcode project:
+   - `xcodegen generate --spec project.yml`
+2. If a `Podfile` is present in root or `ios/`, install pods:
+   - `pod install`
+3. Open generated project/workspace in Xcode.
+
+## Run Dev Build
+- Xcode: run the app scheme on an iOS simulator/device.
+- CLI build (typecheck + compile):
+  - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgent -destination "platform=iOS Simulator,name=iPhone 16" build`
+
+## Standard Checks
+- Lint:
+  - No standalone linter is configured in this repo currently.
+- Typecheck:
+  - Use `xcodebuild ... build` (Swift compile/typecheck gate).
+- Tests:
+  - No XCTest target is currently committed. Use manual QA in `QA_CHECKLIST.md`.
+- Build (CI-equivalent local flow on macOS):
+  - `xcodegen generate --spec project.yml`
+  - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgent -configuration Release -sdk iphoneos -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive`
+
+## Required Services
+- No local DB/Redis/external service required for core app usage.
+- Optional external integration: Google Sheets webhook (configured in Settings at runtime).
+
+## Project Conventions
+- Keep minimum deployment target at iOS 17 unless intentionally raising across project + docs + CI.
+- Follow folder boundaries:
+  - `Sources/Views`: SwiftUI view layer.
+  - `Sources/Services`: business logic/integration services.
+  - `Sources/Utilities`: cross-cutting helpers.
+- Preserve existing patient identifier validation/display expectations (`LAST, I####`) and avoid silent format drift.
+- Avoid committing secrets/tokens; document required env/config placeholders instead.
+- Prefer focused, low-risk diffs; avoid broad refactors that change behavior without tests.
+
+## Release Smoke Checklist
+1. Regenerate project from `project.yml`.
+2. Build on simulator in Debug.
+3. Build archive in Release with signing disabled.
+4. Execute manual checks in `QA_CHECKLIST.md`.
+5. Validate GitHub Actions run `Build iOS IPA (unsigned)` succeeds on branch before merge.

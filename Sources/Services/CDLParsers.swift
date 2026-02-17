@@ -399,6 +399,22 @@ enum CDLFreeTextParser {
             return normalized
         }
 
+        // Narrative notes fallback (e.g. "final shade A2", "shade selected: A3.5")
+        let narrativePatterns = [
+            #"(?i)\b(?:final\s+shade|shade\s+selected|selected\s+shade|match(?:ed)?\s+shade|shade\s+match|shade\s+in\s+notes)\b\s*[:\-]?\s*([A-Za-z0-9\./\-\s]{1,30})"#,
+            #"(?i)\b(?:shade|stump\s+shade|vita)\b[^A-Za-z0-9]{0,10}((?:A[1-4](?:\.5)?|B[1-4]|C[1-4]|D[2-4]))\b"#
+        ]
+        for pattern in narrativePatterns {
+            if let m = capture(text, pattern: pattern),
+               let normalized = normalizeShadeCandidate(m[0]) {
+                return normalized
+            }
+        }
+
+        if let code = canonicalShadeCode(from: text) {
+            return code
+        }
+
         return nil
     }
 
@@ -419,8 +435,8 @@ enum CDLFreeTextParser {
             return nil
         }
 
-        if let m = capture(stripped, pattern: #"(?i)^([A-D]\d(?:\.5)?|[A-Z]\d{1,2})$"#) {
-            return m[0].uppercased()
+        if let canonical = canonicalShadeCode(from: stripped) {
+            return canonical
         }
 
         if capture(stripped, pattern: #"(?i)^[A-Za-z]+(?:[\s\-][A-Za-z]+){0,3}$"#) != nil {
@@ -430,6 +446,13 @@ enum CDLFreeTextParser {
                 .joined(separator: " ")
         }
 
+        return nil
+    }
+
+    private static func canonicalShadeCode(from text: String) -> String? {
+        if let m = capture(text, pattern: #"(?i)\b(A[1-4](?:\.5)?|B[1-4]|C[1-4]|D[2-4])\b"#) {
+            return m[0].uppercased()
+        }
         return nil
     }
 

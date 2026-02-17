@@ -606,6 +606,7 @@ struct ImportPaperworkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var existingRows: [CDLCaseLog]
+    @StateObject private var aiProxy = AIProxyClient.shared
 
     @State private var picked: PhotosPickerItem?
     @State private var uiImage: UIImage?
@@ -628,6 +629,10 @@ struct ImportPaperworkSheet: View {
     @State private var draftDigitalCase: Bool = false
     @State private var draftRequestedReturnEnabled: Bool = false
     @State private var draftRequestedReturnDate: Date = .now
+    @State private var aiEnhancing: Bool = false
+    @State private var aiEnhancementMessage: String?
+    @State private var aiFailureMessage: String?
+    @State private var aiFieldMetadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
 
     var body: some View {
         NavigationStack {
@@ -651,14 +656,39 @@ struct ImportPaperworkSheet: View {
 
                 if let res = parseResult {
                     Section("Parsed") {
+                        if aiEnhancing {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("AI enhancing missing fields...")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let aiEnhancementMessage {
+                            Text(aiEnhancementMessage)
+                                .font(.caption)
+                                .foregroundStyle(.green)
+                        }
+                        if let aiFailureMessage {
+                            Text(aiFailureMessage)
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+
                         TextField("Patient ID", text: $draftPatientId)
+                        aiBadge(.patientID)
                         TextField("Case #", text: $draftDocCaseId)
                             .textInputAutocapitalization(.characters)
                         TextField("Doctor", text: $draftDoctor)
+                        aiBadge(.doctor)
                         TextField("Product", text: $draftProduct)
+                        aiBadge(.product)
                         TextField("Case type", text: $draftCaseType)
+                        aiBadge(.caseType)
                         TextField("Tooth", text: $draftTooth)
+                        aiBadge(.tooth)
                         TextField("Shade", text: $draftShade)
+                        aiBadge(.shade)
                         Toggle("Digital", isOn: $draftDigitalCase)
                         Toggle("Has requested return date", isOn: $draftRequestedReturnEnabled)
                         if draftRequestedReturnEnabled {
@@ -943,6 +973,178 @@ struct ImportPaperworkSheet: View {
         }
     }
 
+    private func seedParserMetadataFromDraft() {
+        var metadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
+
+        func set(_ field: AIExtractionField, value: String?, confidence: Double? = nil) {
+            guard cleanString(value) != nil else { return }
+            metadata[field] = AIExtractionFieldMetadata(source: .parser, confidence: confidence)
+        }
+
+        let patientLooksValid = canonicalPatientId(cleanString(draftPatientId)) != nil
+        set(.patientID, value: draftPatientId, confidence: patientLooksValid ? 0.9 : 0.4)
+        set(.doctor, value: draftDoctor, confidence: 0.75)
+        set(.product, value: draftProduct, confidence: 0.75)
+        set(.caseType, value: draftCaseType, confidence: 0.7)
+        set(.tooth, value: draftTooth, confidence: 0.7)
+        set(.shade, value: draftShade, confidence: isStrongShade(draftShade) ? 0.85 : 0.45)
+
+        aiFieldMetadata = metadata
+    }
+
+    @ViewBuilder
+    private func aiBadge(_ field: AIExtractionField) -> some View {
+        if let metadata = aiFieldMetadata[field] {
+            HStack(spacing: 8) {
+                Text(metadata.source == .ai ? "AI" : "Parser")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background((metadata.source == .ai ? Color.green : Color.gray).opacity(0.2), in: Capsule())
+                if let confidence = metadata.confidence {
+                    Text("Confidence \(Int((max(0.0, min(1.0, confidence))) * 100))%")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+        }
+    }
+
+    private func fieldsNeedingAIFallback() -> [AIExtractionField] {
+        var fields: [AIExtractionField] = []
+
+        let canonicalPatient = canonicalPatientId(cleanString(draftPatientId))
+        let patientLooksWeak = canonicalPatient == nil
+            || hasBlockedPatientToken(canonicalPatient)
+            || (canonicalPatient?.uppercased().contains("UNKNOWN") ?? false)
+            || (canonicalPatient?.uppercased().hasPrefix("LAST,") ?? false)
+        if patientLooksWeak {
+            fields.append(.patientID)
+        }
+
+        let doctor = (cleanString(draftDoctor) ?? "").uppercased()
+        if doctor.isEmpty || doctor == "DR" || doctor == "UNKNOWN" {
+            fields.append(.doctor)
+        }
+
+        if cleanString(draftProduct) == nil {
+            fields.append(.product)
+        }
+
+        if cleanString(draftCaseType) == nil {
+            fields.append(.caseType)
+        }
+
+        if cleanString(draftTooth) == nil {
+            fields.append(.tooth)
+        }
+
+        if !isStrongShade(cleanString(draftShade)) {
+            fields.append(.shade)
+        }
+
+        return Array(Set(fields))
+    }
+
+    private func isStrongShade(_ value: String?) -> Bool {
+        guard let value = cleanString(value) else { return false }
+        if firstMatchGroups(
+            in: value,
+            pattern: #"(?i)\b(?:A[1-4](?:\.5)?|B[1-4]|C[1-4]|D[2-4])\b"#
+        ) != nil {
+            return true
+        }
+        let normalized = value.lowercased()
+        return normalized.contains("shade")
+            || normalized.contains("stump")
+            || normalized.contains("vita")
+    }
+
+    private func buildAIDraftFields() -> AIExtractionDraftFields {
+        AIExtractionDraftFields(
+            patientID: cleanString(draftPatientId),
+            doctor: cleanString(draftDoctor),
+            product: cleanString(draftProduct),
+            caseType: cleanString(draftCaseType),
+            tooth: cleanString(draftTooth),
+            shade: cleanString(draftShade)
+        )
+    }
+
+    private func applyAIResult(_ result: AIExtractionResult) -> Int {
+        var applied = 0
+
+        func apply(_ field: AIExtractionField, assign: (String) -> Void) {
+            guard let value = result.values[field]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !value.isEmpty else { return }
+            assign(value)
+            aiFieldMetadata[field] = result.metadata[field] ?? AIExtractionFieldMetadata(source: .ai, confidence: nil)
+            applied += 1
+        }
+
+        apply(.patientID) { draftPatientId = canonicalPatientId($0) ?? $0 }
+        apply(.doctor) { draftDoctor = $0 }
+        apply(.product) { draftProduct = $0 }
+        apply(.caseType) { draftCaseType = $0 }
+        apply(.tooth) { draftTooth = $0 }
+        apply(.shade) { draftShade = normalizedImportedShade($0) }
+
+        return applied
+    }
+
+    private func normalizedImportedShade(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return value }
+        if let groups = firstMatchGroups(
+            in: trimmed,
+            pattern: #"(?i)\b(A[1-4](?:\.5)?|B[1-4]|C[1-4]|D[2-4])\b"#
+        ), let canonical = groups.first {
+            return canonical.uppercased()
+        }
+        return trimmed.uppercased()
+    }
+
+    private func enhanceWithAIIfNeeded(ocrText: String, image: UIImage) async {
+        let requiredFields = fieldsNeedingAIFallback()
+        guard !requiredFields.isEmpty else { return }
+        ImportTelemetryService.increment(ImportTelemetryService.parserMissingFields, by: requiredFields.count)
+
+        guard aiProxy.fallbackEnabled else { return }
+        guard aiProxy.endpointValidationMessage() == nil else { return }
+        guard !aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        aiEnhancing = true
+        aiEnhancementMessage = nil
+        aiFailureMessage = nil
+        ImportTelemetryService.increment(ImportTelemetryService.aiFallbackInvoked)
+        defer { aiEnhancing = false }
+
+        do {
+            let result = try await aiProxy.extractFields(
+                ocrText: ocrText,
+                image: image,
+                draftFields: buildAIDraftFields(),
+                requiredFields: requiredFields
+            )
+            guard !result.isEmpty else {
+                aiEnhancementMessage = "AI checked the image and returned no additional field updates."
+                return
+            }
+
+            let appliedCount = applyAIResult(result)
+            if appliedCount > 0 {
+                ImportTelemetryService.increment(ImportTelemetryService.aiFieldsApplied, by: appliedCount)
+                aiEnhancementMessage = "AI enhanced \(appliedCount) field\(appliedCount == 1 ? "" : "s")."
+            } else {
+                aiEnhancementMessage = "AI response received, but no usable values were returned."
+            }
+        } catch {
+            ImportTelemetryService.increment(ImportTelemetryService.aiFailed)
+            aiFailureMessage = "AI enhancement unavailable right now. You can still edit fields manually."
+        }
+    }
+
     private func loadImage() async {
         guard let picked else { return }
         if let data = try? await picked.loadTransferable(type: Data.self),
@@ -958,12 +1160,18 @@ struct ImportPaperworkSheet: View {
         guard let image = uiImage else { return }
         parsing = true
         defer { parsing = false }
+        aiEnhancing = false
+        aiEnhancementMessage = nil
+        aiFailureMessage = nil
+        aiFieldMetadata = [:]
         do {
             let text = try await OcrParser.recognizeText(in: image)
             ocrText = text
             let parsed = CDLFreeTextParser.parse(text: text)
             parseResult = parsed
             applyDraft(from: parsed)
+            seedParserMetadataFromDraft()
+            await enhanceWithAIIfNeeded(ocrText: text, image: image)
         } catch {
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")
         }
@@ -1003,6 +1211,10 @@ struct ImportPaperworkSheet: View {
         draftRequestedReturnEnabled = false
         draftRequestedReturnDate = .now
         recordDirection = "Outgoing"
+        aiEnhancing = false
+        aiEnhancementMessage = nil
+        aiFailureMessage = nil
+        aiFieldMetadata = [:]
     }
 }
 

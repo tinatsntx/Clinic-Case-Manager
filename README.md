@@ -54,6 +54,10 @@ Executive reporting:
 
 Before release, run the manual checklist in `QA_CHECKLIST.md`.
 
+## AI Import Fallback Backend Contract
+
+If enabling AI-assisted field extraction during `Import Paperwork`, implement the proxy contract documented in `AI_PROXY_CONTRACT.md`.
+
 ## Release Smoke Checklist
 
 1. Regenerate project from `project.yml` (`xcodegen generate --spec project.yml`).

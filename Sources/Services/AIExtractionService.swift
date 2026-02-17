@@ -1,0 +1,83 @@
+import Foundation
+import UIKit
+
+enum AIExtractionField: String, CaseIterable, Codable, Identifiable, Hashable {
+    case patientID = "patient_id"
+    case doctor = "doctor"
+    case product = "product"
+    case caseType = "case_type"
+    case tooth = "tooth"
+    case shade = "shade"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .patientID: return "Patient ID"
+        case .doctor: return "Doctor"
+        case .product: return "Product"
+        case .caseType: return "Case Type"
+        case .tooth: return "Tooth"
+        case .shade: return "Shade"
+        }
+    }
+}
+
+enum AIExtractionFieldSource: String, Codable {
+    case parser
+    case ai
+    case unknown
+
+    init(serverValue: String?) {
+        let normalized = (serverValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch normalized {
+        case "parser":
+            self = .parser
+        case "ai":
+            self = .ai
+        default:
+            self = .unknown
+        }
+    }
+}
+
+struct AIExtractionFieldMetadata: Equatable {
+    var source: AIExtractionFieldSource
+    var confidence: Double?
+}
+
+struct AIExtractionDraftFields: Codable {
+    var patientID: String?
+    var doctor: String?
+    var product: String?
+    var caseType: String?
+    var tooth: String?
+    var shade: String?
+
+    enum CodingKeys: String, CodingKey {
+        case patientID = "patient_id"
+        case doctor
+        case product
+        case caseType = "case_type"
+        case tooth
+        case shade
+    }
+}
+
+struct AIExtractionResult {
+    var values: [AIExtractionField: String]
+    var metadata: [AIExtractionField: AIExtractionFieldMetadata]
+
+    var isEmpty: Bool {
+        values.isEmpty
+    }
+}
+
+protocol AIExtractionService {
+    func extractFields(
+        ocrText: String,
+        image: UIImage,
+        draftFields: AIExtractionDraftFields,
+        requiredFields: [AIExtractionField]
+    ) async throws -> AIExtractionResult
+}

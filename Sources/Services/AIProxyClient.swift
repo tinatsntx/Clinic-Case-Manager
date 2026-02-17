@@ -1,0 +1,221 @@
+import Combine
+import Combine
+import Foundation
+import UIKit
+
+private enum AIProxyClientError: LocalizedError {
+    case disabled
+    case missingEndpoint
+    case invalidEndpoint
+    case invalidImage
+    case badStatus(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .disabled:
+            return "AI fallback is disabled."
+        case .missingEndpoint:
+            return "AI proxy endpoint is not configured."
+        case .invalidEndpoint:
+            return "AI proxy endpoint URL is invalid."
+        case .invalidImage:
+            return "Unable to prepare image for AI extraction."
+        case let .badStatus(status):
+            return "AI proxy returned HTTP \(status)."
+        }
+    }
+}
+
+private struct AIProxyRequestPayload: Encodable {
+    var ocrText: String
+    var imageBase64: String
+    var draftFields: AIExtractionDraftFields
+    var requiredFields: [String]
+    var redactionMode: String
+    var retention: String
+    var responseFormat: String
+
+    enum CodingKeys: String, CodingKey {
+        case ocrText = "ocr_text"
+        case imageBase64 = "image_base64"
+        case draftFields = "draft_fields"
+        case requiredFields = "required_fields"
+        case redactionMode = "redaction_mode"
+        case retention
+        case responseFormat = "response_format"
+    }
+}
+
+private struct AIProxyResponsePayload: Decodable {
+    var patientID: String?
+    var doctor: String?
+    var product: String?
+    var caseType: String?
+    var tooth: String?
+    var shade: String?
+    var confidenceByField: [String: Double]?
+    var sourceByField: [String: String]?
+
+    enum CodingKeys: String, CodingKey {
+        case patientID = "patient_id"
+        case doctor
+        case product
+        case caseType = "case_type"
+        case tooth
+        case shade
+        case confidenceByField = "confidence_by_field"
+        case sourceByField = "source_by_field"
+    }
+}
+
+final class AIProxyClient: ObservableObject, AIExtractionService {
+    static let shared = AIProxyClient()
+
+    private static let endpointURLKey = "AIImportProxyEndpointURL"
+    private static let fallbackEnabledKey = "AIImportFallbackEnabled"
+    private static let timeoutSeconds: TimeInterval = 20
+    private static let maxAttempts = 2
+
+    @Published var endpointURL: String
+    @Published var fallbackEnabled: Bool
+
+    private let session: URLSession
+
+    private init() {
+        endpointURL = UserDefaults.standard.string(forKey: Self.endpointURLKey) ?? ""
+        fallbackEnabled = UserDefaults.standard.object(forKey: Self.fallbackEnabledKey) as? Bool ?? true
+
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = Self.timeoutSeconds
+        configuration.timeoutIntervalForResource = Self.timeoutSeconds * 2
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.waitsForConnectivity = true
+        session = URLSession(configuration: configuration)
+    }
+
+    func saveSettings() {
+        endpointURL = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(endpointURL, forKey: Self.endpointURLKey)
+        UserDefaults.standard.set(fallbackEnabled, forKey: Self.fallbackEnabledKey)
+    }
+
+    func endpointValidationMessage() -> String? {
+        let trimmed = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              let host = url.host,
+              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "Enter a valid proxy URL using http or https."
+        }
+        return nil
+    }
+
+    func extractFields(
+        ocrText: String,
+        image: UIImage,
+        draftFields: AIExtractionDraftFields,
+        requiredFields: [AIExtractionField]
+    ) async throws -> AIExtractionResult {
+        guard fallbackEnabled else { throw AIProxyClientError.disabled }
+        let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
+        guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
+        guard let imageData = image.jpegData(compressionQuality: 0.72) else { throw AIProxyClientError.invalidImage }
+
+        let payload = AIProxyRequestPayload(
+            ocrText: ocrText,
+            imageBase64: imageData.base64EncodedString(),
+            draftFields: draftFields,
+            requiredFields: requiredFields.map(\.rawValue),
+            redactionMode: "minimize",
+            retention: "none",
+            responseFormat: "strict_json"
+        )
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = Self.timeoutSeconds
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        request.setValue("none", forHTTPHeaderField: "X-Data-Retention")
+        request.httpBody = try JSONEncoder().encode(payload)
+
+        let response = try await execute(request: request, attemptsRemaining: Self.maxAttempts)
+        return mappedResult(from: response)
+    }
+
+    private func validatedEndpointURL() -> URL? {
+        let trimmed = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              let host = url.host,
+              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return url
+    }
+
+    private func execute(request: URLRequest, attemptsRemaining: Int) async throws -> AIProxyResponsePayload {
+        do {
+            let (data, response) = try await session.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+            guard status < 300 else {
+                if shouldRetry(statusCode: status), attemptsRemaining > 1 {
+                    try await pauseBeforeRetry()
+                    return try await execute(request: request, attemptsRemaining: attemptsRemaining - 1)
+                }
+                throw AIProxyClientError.badStatus(status)
+            }
+            return try JSONDecoder().decode(AIProxyResponsePayload.self, from: data)
+        } catch {
+            if attemptsRemaining > 1, shouldRetry(error: error) {
+                try await pauseBeforeRetry()
+                return try await execute(request: request, attemptsRemaining: attemptsRemaining - 1)
+            }
+            throw error
+        }
+    }
+
+    private func shouldRetry(statusCode: Int) -> Bool {
+        [408, 429, 500, 502, 503, 504].contains(statusCode)
+    }
+
+    private func shouldRetry(error: Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        switch urlError.code {
+        case .timedOut, .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func pauseBeforeRetry() async throws {
+        try await Task.sleep(nanoseconds: 500_000_000)
+    }
+
+    private func mappedResult(from payload: AIProxyResponsePayload) -> AIExtractionResult {
+        var values: [AIExtractionField: String] = [:]
+        var metadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
+
+        func apply(_ field: AIExtractionField, _ value: String?) {
+            let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            values[field] = trimmed
+            let confidence = payload.confidenceByField?[field.rawValue]
+            let source = AIExtractionFieldSource(serverValue: payload.sourceByField?[field.rawValue])
+            metadata[field] = AIExtractionFieldMetadata(source: source, confidence: confidence)
+        }
+
+        apply(.patientID, payload.patientID)
+        apply(.doctor, payload.doctor)
+        apply(.product, payload.product)
+        apply(.caseType, payload.caseType)
+        apply(.tooth, payload.tooth)
+        apply(.shade, payload.shade)
+
+        return AIExtractionResult(values: values, metadata: metadata)
+    }
+}

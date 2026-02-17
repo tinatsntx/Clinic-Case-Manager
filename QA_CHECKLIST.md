@@ -45,6 +45,12 @@ Use this checklist before shipping a release build.
   - Outgoing duplicate blocks creation
   - Incoming duplicate updates matching existing row
 - Verify save blocks if product is missing or patient ID is invalid/placeholder.
+- Verify parser-only path still works when AI endpoint is not configured.
+- With AI endpoint configured and fallback enabled, import:
+  - a case with shade only in narrative notes and verify `Shade` auto-populates.
+  - a case with missing doctor/patient after parser pass and verify AI can fill values.
+- Verify AI badges show source/confidence and all auto-filled fields remain editable before save.
+- Temporarily simulate proxy failure/unavailable endpoint and verify non-blocking AI failure message appears while manual save flow still works.
 
 ## 7. Receive Case Sheet
 - Search for an open case by case number.

@@ -37,6 +37,9 @@
 ## Required Services
 - No local DB/Redis/external service required for core app usage.
 - Optional external integration: Google Sheets webhook (configured in Settings at runtime).
+- Optional external integration: AI extraction proxy endpoint for import fallback (`/v1/cdl/extract-fields`).
+  - Configure in app: `Settings` -> `AI Import Fallback` -> `AI Proxy Endpoint URL`.
+  - Keep provider/API keys only on the proxy backend; never in the iOS app bundle.
 
 ## Project Conventions
 - Keep minimum deployment target at iOS 17 unless intentionally raising across project + docs + CI.
@@ -54,3 +57,4 @@
 3. Build archive in Release with signing disabled.
 4. Execute manual checks in `QA_CHECKLIST.md`.
 5. Validate GitHub Actions run `Build iOS IPA (unsigned)` succeeds on branch before merge.
+6. If AI fallback is enabled, run one import where parser misses a key field and verify AI enhancement applies editable values.

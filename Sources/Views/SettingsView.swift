@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @StateObject private var sheets = SheetsService.shared
+    @StateObject private var aiProxy = AIProxyClient.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
     @State private var latestBackupURL: URL?
     @State private var isCreatingBackup: Bool = false
@@ -34,6 +35,10 @@ struct SettingsView: View {
         return nil
     }
 
+    private var aiValidationMessage: String? {
+        aiProxy.endpointValidationMessage()
+    }
+
     var body: some View {
         Form {
             Section("Google Sheets Webhook") {
@@ -51,6 +56,28 @@ struct SettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            Section("AI Import Fallback") {
+                TextField("AI Proxy Endpoint URL", text: $aiProxy.endpointURL)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                Toggle("Enable AI fallback for Import Paperwork", isOn: $aiProxy.fallbackEnabled)
+                Button("Save") { aiProxy.saveSettings() }
+
+                if let aiValidationMessage {
+                    Text(aiValidationMessage)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                } else if aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("Leave blank to run parser-only import.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Text("Privacy mode: app sends OCR text + photo only to your configured proxy and requests no retention.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Audit") {

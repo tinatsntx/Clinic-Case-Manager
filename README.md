@@ -58,6 +58,29 @@ Before release, run the manual checklist in `QA_CHECKLIST.md`.
 
 If enabling AI-assisted field extraction during `Import Paperwork`, implement the proxy contract documented in `AI_PROXY_CONTRACT.md`.
 
+Reference backend implementation is included in `ai-proxy/`.
+
+### Backend Quickstart (Node 20+)
+
+1. `cd ai-proxy`
+2. Copy env template and set your server-side key:
+   - `cp .env.example .env`
+   - set `OPENAI_API_KEY=...`
+3. Start service:
+   - `npm start`
+4. Verify:
+   - `GET http://localhost:8787/health`
+   - `POST http://localhost:8787/v1/cdl/extract-fields`
+
+### Wire App to Proxy
+
+In the iOS app:
+1. `Settings` -> `AI Import Fallback`
+2. Set `AI Proxy Endpoint URL` to your hosted endpoint (example: `https://<your-host>/v1/cdl/extract-fields`)
+3. Leave fallback toggle enabled and tap `Save`
+
+Do not place API keys in the app bundle.
+
 ## Release Smoke Checklist
 
 1. Regenerate project from `project.yml` (`xcodegen generate --spec project.yml`).

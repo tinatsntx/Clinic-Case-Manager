@@ -1,6 +1,7 @@
 # AI Proxy Contract for CDL Import
 
 This app expects a backend proxy endpoint for AI fallback extraction during `Import Paperwork`.
+Reference implementation in this repo: `ai-proxy/`.
 
 ## Endpoint
 

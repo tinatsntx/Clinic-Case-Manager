@@ -10,6 +10,7 @@
 - Homebrew.
 - XcodeGen (`brew install xcodegen`).
 - Optional (only when Podfile exists): CocoaPods (`sudo gem install cocoapods`).
+- For backend proxy work: Node.js 20+.
 
 ## Install / Bootstrap
 1. Generate Xcode project:
@@ -22,6 +23,9 @@
 - Xcode: run the app scheme on an iOS simulator/device.
 - CLI build (typecheck + compile):
   - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgent -destination "platform=iOS Simulator,name=iPhone 16" build`
+- AI proxy dev server:
+  - `cd ai-proxy`
+  - `npm start`
 
 ## Standard Checks
 - Lint:
@@ -33,6 +37,10 @@
 - Build (CI-equivalent local flow on macOS):
   - `xcodegen generate --spec project.yml`
   - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgent -configuration Release -sdk iphoneos -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive`
+- AI proxy checks:
+  - `cd ai-proxy`
+  - `npm test`
+  - `npm start` then verify `GET /health` and `POST /v1/cdl/extract-fields`
 
 ## Required Services
 - No local DB/Redis/external service required for core app usage.
@@ -40,6 +48,7 @@
 - Optional external integration: AI extraction proxy endpoint for import fallback (`/v1/cdl/extract-fields`).
   - Configure in app: `Settings` -> `AI Import Fallback` -> `AI Proxy Endpoint URL`.
   - Keep provider/API keys only on the proxy backend; never in the iOS app bundle.
+  - Backend env var required: `OPENAI_API_KEY` (set on server host such as Render).
 
 ## Project Conventions
 - Keep minimum deployment target at iOS 17 unless intentionally raising across project + docs + CI.

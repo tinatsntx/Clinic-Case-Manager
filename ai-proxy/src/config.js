@@ -1,0 +1,47 @@
+import {
+  MAX_BODY_BYTES_DEFAULT,
+  MAX_IMAGE_BYTES_DEFAULT
+} from "./constants.js";
+
+function parseBoolean(input, fallback) {
+  if (typeof input !== "string") {
+    return fallback;
+  }
+  const normalized = input.trim().toLowerCase();
+  if (["1", "true", "yes", "y", "on"].includes(normalized)) {
+    return true;
+  }
+  if (["0", "false", "no", "n", "off"].includes(normalized)) {
+    return false;
+  }
+  return fallback;
+}
+
+function parseIntSafe(input, fallback, { min, max } = {}) {
+  const value = Number.parseInt(String(input ?? ""), 10);
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+  if (Number.isFinite(min) && value < min) {
+    return fallback;
+  }
+  if (Number.isFinite(max) && value > max) {
+    return fallback;
+  }
+  return value;
+}
+
+export function getConfig() {
+  return {
+    port: parseIntSafe(process.env.PORT, 8787, { min: 1, max: 65535 }),
+    aiFallbackEnabled: parseBoolean(process.env.AI_IMPORT_FALLBACK_ENABLED, true),
+    openAIApiKey: (process.env.OPENAI_API_KEY ?? "").trim(),
+    openAIModel: (process.env.OPENAI_MODEL ?? "gpt-4.1-mini").trim(),
+    openAIBaseUrl: (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").trim(),
+    requestTimeoutMs: parseIntSafe(process.env.REQUEST_TIMEOUT_MS, 20_000, { min: 1_000, max: 120_000 }),
+    maxRetries: parseIntSafe(process.env.MAX_RETRIES, 2, { min: 0, max: 5 }),
+    maxImageBytes: parseIntSafe(process.env.MAX_IMAGE_BYTES, MAX_IMAGE_BYTES_DEFAULT, { min: 128 * 1024, max: 20 * 1024 * 1024 }),
+    maxBodyBytes: parseIntSafe(process.env.MAX_BODY_BYTES, MAX_BODY_BYTES_DEFAULT, { min: 256 * 1024, max: 30 * 1024 * 1024 }),
+    logLevel: (process.env.LOG_LEVEL ?? "info").trim().toLowerCase()
+  };
+}

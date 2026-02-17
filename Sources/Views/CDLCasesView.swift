@@ -43,6 +43,7 @@ struct CDLCasesView: View {
 
     private var dueTodayCount: Int {
         rows.filter { row in
+            guard row.status.lowercased() != "completed" else { return false }
             guard let due = row.requestedReturnDate else { return false }
             return Calendar.current.isDateInToday(due)
         }.count

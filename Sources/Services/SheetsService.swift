@@ -1,28 +1,63 @@
 import Foundation
 
+private enum SheetsPostError: LocalizedError {
+    case httpStatus(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case let .httpStatus(code):
+            return "Webhook returned HTTP \(code)."
+        }
+    }
+}
+
 final class SheetsService: ObservableObject {
     static let shared = SheetsService()
-    private init() {}
 
-    @Published var endpointURL: String = UserDefaults.standard.string(forKey: "SheetsEndpointURL") ?? ""
-    @Published var autoPost: Bool = UserDefaults.standard.bool(forKey: "SheetsAutoPost")
+    private static let endpointURLKey = "SheetsEndpointURL"
+    private static let autoPostKey = "SheetsAutoPost"
+    private static let requestTimeout: TimeInterval = 15
+    private static let maxPostAttempts = 3
+
+    private let session: URLSession
+
+    private init() {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = Self.requestTimeout
+        config.timeoutIntervalForResource = Self.requestTimeout * 2
+        config.waitsForConnectivity = true
+        session = URLSession(configuration: config)
+    }
+
+    @Published var endpointURL: String = UserDefaults.standard.string(forKey: Self.endpointURLKey) ?? ""
+    @Published var autoPost: Bool = UserDefaults.standard.bool(forKey: Self.autoPostKey)
 
     func saveSettings() {
-        UserDefaults.standard.set(endpointURL, forKey: "SheetsEndpointURL")
-        UserDefaults.standard.set(autoPost, forKey: "SheetsAutoPost")
+        endpointURL = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(endpointURL, forKey: Self.endpointURLKey)
+        UserDefaults.standard.set(autoPost, forKey: Self.autoPostKey)
     }
 
     func autoPostIfEnabled(row: CDLCaseLog) {
         guard autoPost else { return }
         guard !row.needsReview else { return }
         guard CDLCaseQualityService.issues(for: row).isEmpty else { return }
-        Task { try? await post(row: row) }
+        Task(priority: .utility) {
+            do {
+                try await post(row: row)
+            } catch {
+                #if DEBUG
+                print("Sheets auto-post failed: \(error.localizedDescription)")
+                #endif
+            }
+        }
     }
 
     func post(row: CDLCaseLog) async throws {
-        guard let url = URL(string: endpointURL), !endpointURL.isEmpty else { return }
+        guard let url = validatedEndpointURL() else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
+        req.timeoutInterval = Self.requestTimeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let payload: [String: Any] = [
@@ -39,10 +74,61 @@ final class SheetsService: ObservableObject {
         ]
 
         req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
+        try await executePost(request: req, attemptsRemaining: Self.maxPostAttempts)
+    }
 
-        let (_, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, http.statusCode >= 300 {
-            print("Sheets post failed: status \(http.statusCode)")
+    private func validatedEndpointURL() -> URL? {
+        let trimmed = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let url = URL(string: trimmed) else { return nil }
+
+        let allowedSchemes = Set(["http", "https"])
+        guard let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme) else { return nil }
+        guard let host = url.host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+
+        return url
+    }
+
+    private func executePost(request: URLRequest, attemptsRemaining: Int) async throws {
+        do {
+            let (_, resp) = try await session.data(for: request)
+            let statusCode = (resp as? HTTPURLResponse)?.statusCode ?? 200
+            guard statusCode < 300 else {
+                if shouldRetry(statusCode: statusCode), attemptsRemaining > 1 {
+                    try await sleepBeforeRetry(attemptsRemaining: attemptsRemaining)
+                    try await executePost(request: request, attemptsRemaining: attemptsRemaining - 1)
+                    return
+                }
+                throw SheetsPostError.httpStatus(statusCode)
+            }
+        } catch {
+            if attemptsRemaining > 1, shouldRetry(error: error) {
+                try await sleepBeforeRetry(attemptsRemaining: attemptsRemaining)
+                try await executePost(request: request, attemptsRemaining: attemptsRemaining - 1)
+                return
+            }
+            throw error
         }
+    }
+
+    private func shouldRetry(statusCode: Int) -> Bool {
+        [408, 429, 500, 502, 503, 504].contains(statusCode)
+    }
+
+    private func shouldRetry(error: Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        switch urlError.code {
+        case .timedOut, .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func sleepBeforeRetry(attemptsRemaining: Int) async throws {
+        let attemptIndex = max(0, Self.maxPostAttempts - attemptsRemaining)
+        let delaySeconds = min(2.0, 0.6 * pow(2.0, Double(attemptIndex)))
+        let delayNanoseconds = UInt64(delaySeconds * 1_000_000_000)
+        try await Task.sleep(nanoseconds: delayNanoseconds)
     }
 }

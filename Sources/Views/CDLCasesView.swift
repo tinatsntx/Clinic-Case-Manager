@@ -11,6 +11,8 @@ private enum CDLListFilter: String, CaseIterable, Identifiable {
     case attention = "Attention"
     case open = "Open"
     case overdue = "Overdue"
+    case review = "Review"
+    case dueToday = "Due Today"
     case all = "All"
 
     var id: String { rawValue }
@@ -101,10 +103,10 @@ struct CDLCasesView: View {
 
                 Section("At a glance") {
                     HStack(spacing: 10) {
-                        CDLStatCard(title: "Open", value: openCount, tint: .blue)
-                        CDLStatCard(title: "Overdue", value: overdueCount, tint: .red)
-                        CDLStatCard(title: "Review", value: reviewQueueCount, tint: .orange)
-                        CDLStatCard(title: "Due Today", value: dueTodayCount, tint: .purple)
+                        statCardButton(filter: .open, title: "Open", value: openCount, tint: .blue)
+                        statCardButton(filter: .overdue, title: "Overdue", value: overdueCount, tint: .red)
+                        statCardButton(filter: .review, title: "Review", value: reviewQueueCount, tint: .orange)
+                        statCardButton(filter: .dueToday, title: "Due Today", value: dueTodayCount, tint: .purple)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
@@ -276,6 +278,13 @@ struct CDLCasesView: View {
             return row.status.lowercased() != "completed"
         case .overdue:
             return row.isOverdueAtCDL
+        case .review:
+            return needsReview
+        case .dueToday:
+            guard row.status.lowercased() != "completed", let due = row.requestedReturnDate else {
+                return false
+            }
+            return Calendar.current.isDateInToday(due)
         case .all:
             return true
         }
@@ -322,6 +331,23 @@ struct CDLCasesView: View {
     }
 
     @ViewBuilder
+    private func statCardButton(filter: CDLListFilter, title: String, value: Int, tint: Color) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                selectedFilter = filter
+            }
+        } label: {
+            CDLStatCard(
+                title: title,
+                value: value,
+                tint: tint,
+                isSelected: selectedFilter == filter
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
     private func labelBadge(_ text: String, tint: Color) -> some View {
         Text(text)
             .font(.caption2.weight(.semibold))
@@ -336,6 +362,7 @@ private struct CDLStatCard: View {
     let title: String
     let value: Int
     let tint: Color
+    let isSelected: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -348,7 +375,11 @@ private struct CDLStatCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .background((isSelected ? tint.opacity(0.22) : tint.opacity(0.12)), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(isSelected ? tint : .clear, lineWidth: 1.5)
+        )
     }
 }
 

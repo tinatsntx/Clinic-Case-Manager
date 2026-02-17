@@ -45,6 +45,9 @@ enum CDLFreeTextParser {
             let safeLast4 = last4 ?? "????"
             res.patientId = "\(cleanLast), \(cleanFirst.prefix(1).uppercased())\(safeLast4)"
             res.label = LabelBuilder.panLabel(lastName: cleanLast, firstName: cleanFirst, last4: safeLast4)
+        } else if let identity = extractPatientIdentityFallback(from: normalized, lines: lines) {
+            res.patientId = "\(identity.last), \(identity.firstInitial)\(identity.last4)"
+            res.label = LabelBuilder.panLabel(lastName: identity.last, firstName: identity.firstInitial, last4: identity.last4)
         } else if let last4 {
             res.patientId = "UNKNOWN, ?\(last4)"
         }
@@ -265,6 +268,37 @@ enum CDLFreeTextParser {
         return (last, first)
     }
 
+    private static func extractPatientIdentityFallback(from text: String, lines: [String]) -> (last: String, firstInitial: String, last4: String)? {
+        let prioritizedPatterns = [
+            #"(?im)\b(?:Patient(?:\s*(?:ID|Label))?|Pt\.?\s*ID)\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z])\s*([0-9]{4})\b"#,
+            #"(?im)\b([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z])\s*([0-9]{4})\b"#
+        ]
+
+        for pattern in prioritizedPatterns {
+            if let m = capture(text, pattern: pattern), m.count >= 3 {
+                let last = sanitizeName(m[0], forceUppercase: true)
+                let first = sanitizeName(m[1], forceUppercase: false)
+                let digits = String(m[2].filter(\.isNumber).prefix(4))
+                guard digits.count == 4 else { continue }
+                guard isLikelyPatientName(last: last, first: first) else { continue }
+                return (last: last, firstInitial: String(first.prefix(1)).uppercased(), last4: digits)
+            }
+        }
+
+        for line in lines {
+            guard line.contains(",") else { continue }
+            if let m = capture(line, pattern: #"(?i)\b([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z])\s*([0-9]{4})\b"#), m.count >= 3 {
+                let last = sanitizeName(m[0], forceUppercase: true)
+                let first = sanitizeName(m[1], forceUppercase: false)
+                let digits = String(m[2].filter(\.isNumber).prefix(4))
+                guard digits.count == 4 else { continue }
+                guard isLikelyPatientName(last: last, first: first) else { continue }
+                return (last: last, firstInitial: String(first.prefix(1)).uppercased(), last4: digits)
+            }
+        }
+        return nil
+    }
+
     private static func extractDoctor(from text: String, lines: [String]) -> String? {
         // Prefer explicit line-level doctor/provider extraction, which is more resilient
         // when OCR joins neighboring column headers (e.g., "... Enclosures").
@@ -276,19 +310,22 @@ enum CDLFreeTextParser {
 
         if let m = capture(
             text,
-            pattern: #"(?im)^\s*(?:Doctor|Provider)\s*[:\-]?\s*(.+)$"#
+            pattern: #"(?im)^\s*(?:(?:Doctor|Provider|Dentist)|(?:Prescribing|Attending)\s+(?:Doctor|Provider|Dentist))\s*[:\-]?\s*(.+)$"#
         ), let candidate = normalizedDoctorCandidate(m[0]) {
             return candidate
         }
 
         if let m = capture(
             text,
-            pattern: #"(?im)^\s*From\s+(.+)$"#
+            pattern: #"(?im)^\s*(?:From|Dr\.?)\s+(.+)$"#
         ), let candidate = normalizedDoctorCandidate(m[0]) {
             return candidate
         }
 
-        if let doctor = valueAfterLabel(in: lines, labels: ["doctor", "provider"]) {
+        if let doctor = valueAfterLabel(in: lines, labels: ["doctor", "provider", "dentist"]) {
+            return doctor
+        }
+        if let doctor = doctorFromHonorific(in: lines) {
             return doctor
         }
         return nil
@@ -500,8 +537,16 @@ enum CDLFreeTextParser {
         return capture(cleaned, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]{1,}$"#) != nil
     }
 
+    private static func isLikelyInitialOrNamePart(_ token: String) -> Bool {
+        let cleaned = sanitizeName(token, forceUppercase: false)
+            .components(separatedBy: .whitespaces)
+            .first ?? ""
+        if cleaned.isEmpty { return false }
+        return capture(cleaned, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]{0,}$"#) != nil
+    }
+
     private static func isLikelyPatientName(last: String, first: String) -> Bool {
-        guard isLikelyNamePart(last), isLikelyNamePart(first) else { return false }
+        guard isLikelyNamePart(last), isLikelyInitialOrNamePart(first) else { return false }
         guard !isNameLabelToken(last), !isNameLabelToken(first) else { return false }
 
         let blocked: Set<String> = [
@@ -526,7 +571,7 @@ enum CDLFreeTextParser {
 
     private static func isLikelyDoctorName(_ candidate: String) -> Bool {
         let c = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard capture(c, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3}$"#) != nil else {
+        guard capture(c, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*){1,4}$"#) != nil else {
             return false
         }
         let banned: Set<String> = [
@@ -828,7 +873,7 @@ enum CDLFreeTextParser {
             let line = lines[i].lowercased()
             if labelSet.contains(line) || labels.contains(where: { line.hasPrefix($0.lowercased() + ":") }) {
                 let current = lines[i]
-                if let inlineRaw = capture(current, pattern: #"(?i)^(?:doctor|provider)\s*[:\-]?\s*(.+)$"#)?[0],
+                if let inlineRaw = capture(current, pattern: #"(?i)^(?:doctor|provider|dentist)\s*[:\-]?\s*(.+)$"#)?[0],
                    let inline = normalizedDoctorCandidate(inlineRaw) {
                     return inline
                 }
@@ -856,7 +901,7 @@ enum CDLFreeTextParser {
     private static func doctorFromLabeledLine(_ line: String) -> String? {
         guard let raw = capture(
             line,
-            pattern: #"(?i)^\s*(?:Doctor|Provider)\s*[:\-]?\s*(.+)$"#
+            pattern: #"(?i)^\s*(?:(?:Doctor|Provider|Dentist)|(?:Prescribing|Attending)\s+(?:Doctor|Provider|Dentist))\s*[:\-]?\s*(.+)$"#
         )?[0] else {
             return nil
         }
@@ -872,7 +917,8 @@ enum CDLFreeTextParser {
         let stopTokens: Set<String> = [
             "ENCLOSURES", "PATIENT", "SHIP", "DATE", "ESTIMATED", "ARRIVE", "REQUESTED", "RETURN",
             "DIGITAL", "CASE", "CLASS", "DOCUMENTS", "ATTACHED", "CHARTING", "NOTES",
-            "PRODUCT", "TOOTH", "SHADE", "SIGNATURE", "LICENSE", "FROM", "TO"
+            "PRODUCT", "TOOTH", "SHADE", "SIGNATURE", "LICENSE", "FROM", "TO",
+            "DDS", "DMD", "MD", "DO", "NPI", "DEA"
         ]
 
         var tokens: [String] = []
@@ -892,6 +938,21 @@ enum CDLFreeTextParser {
         guard tokens.count >= 2 else { return nil }
         let candidate = tokens.joined(separator: " ")
         return isLikelyDoctorName(candidate) ? candidate : nil
+    }
+
+    private static func doctorFromHonorific(in lines: [String]) -> String? {
+        for line in lines {
+            guard let m = capture(line, pattern: #"(?i)\bDr\.?\s+([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*){0,3})\b"#),
+                  let rawName = m.first else { continue }
+            let candidate = "Dr \(rawName)"
+            if let normalized = normalizedDoctorCandidate(candidate) {
+                return normalized
+            }
+            if isLikelyDoctorName(candidate) {
+                return candidate
+            }
+        }
+        return nil
     }
 
     private static func fallbackPatientNameCandidate(from text: String) -> (last: String, first: String)? {

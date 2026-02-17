@@ -202,9 +202,15 @@ struct TasksView: View {
     }
 
     private func update(_ task: TaskItem, status: TaskStatus) {
+        let previousStatus = task.taskStatus
+        let previousUpdatedAt = task.updatedAt
         task.taskStatus = status
         task.updatedAt = .now
-        guard persist("Failed to update task status") else { return }
+        guard persist("Failed to update task status") else {
+            task.taskStatus = previousStatus
+            task.updatedAt = previousUpdatedAt
+            return
+        }
     }
 
     private func delete(at offsets: IndexSet) {
@@ -314,6 +320,7 @@ private struct AddTaskSheet: View {
             try modelContext.save()
             dismiss()
         } catch {
+            modelContext.delete(task)
             saveErrorMessage = error.localizedDescription
         }
     }

@@ -99,6 +99,8 @@ struct PatientDetailView: View {
                             modelContext.insert(task)
                             if persist("Failed to add task") {
                                 newTaskTitle = ""
+                            } else {
+                                modelContext.delete(task)
                             }
                         } label: {
                             Label("Add Task", systemImage: "plus.circle.fill")
@@ -127,6 +129,8 @@ struct PatientDetailView: View {
                                 modelContext.insert(note)
                                 if persist("Failed to save note") {
                                     newNote = ""
+                                } else {
+                                    modelContext.delete(note)
                                 }
                             }
                             .disabled(newNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -140,14 +144,17 @@ struct PatientDetailView: View {
                         Divider()
                     }
                     Button {
+                        let startsAt = Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now
                         let appt = Appointment(
                             patientID: patient.id,
-                            startsAt: Calendar.current.date(byAdding: .day, value: 7, to: .now)!,
+                            startsAt: startsAt,
                             location: "Clinic",
                             purpose: "Follow-up"
                         )
                         modelContext.insert(appt)
-                        _ = persist("Failed to add appointment")
+                        if !persist("Failed to add appointment") {
+                            modelContext.delete(appt)
+                        }
                     } label: {
                         Label("Add appointment next week", systemImage: "calendar.badge.plus")
                     }

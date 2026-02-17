@@ -570,10 +570,11 @@ struct AddCDLCaseSheet: View {
             product: product.isEmpty ? nil : product,
             requestedReturnDate: requestedReturn
         )
+        var attachmentFilename: String?
         if let image = proofImage,
            let filename = ImageStorageService.shared.save(image: image, for: row.id) {
+            attachmentFilename = filename
             row.attachments = [filename]
-            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
         }
 
         CDLCaseQualityService.applyReviewFlag(to: row)
@@ -584,10 +585,17 @@ struct AddCDLCaseSheet: View {
         do {
             try modelContext.save()
         } catch {
+            modelContext.delete(row)
+            if let attachmentFilename {
+                ImageStorageService.shared.delete(filename: attachmentFilename)
+            }
             saveAlertMessage = "Failed to save case: \(error.localizedDescription)"
             return
         }
 
+        if let attachmentFilename {
+            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(attachmentFilename)")
+        }
         CDLCaseAuditService.log(action: "created", row: row, details: "Created case manually")
         SheetsService.shared.autoPostIfEnabled(row: row)
         dismiss()
@@ -860,7 +868,10 @@ struct ImportPaperworkSheet: View {
 
         modelContext.insert(row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
-        guard persistContext(or: "Failed to save imported case") else { return }
+        guard persistContext(or: "Failed to save imported case") else {
+            modelContext.delete(row)
+            return
+        }
         let qualitySummary = qualityIssues.isEmpty ? "Imported new case from paperwork" : "Imported with review flags: \(qualityIssues.joined(separator: ", "))"
         CDLCaseAuditService.log(action: "import-created", row: row, details: qualitySummary)
         SheetsService.shared.autoPostIfEnabled(row: row)

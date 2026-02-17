@@ -401,6 +401,7 @@ struct AddPatientSheet: View {
             try modelContext.save()
             dismiss()
         } catch {
+            modelContext.delete(patient)
             saveErrorMessage = error.localizedDescription
         }
     }

@@ -8,6 +8,7 @@ private enum PatientRiskFilter: String, CaseIterable, Identifiable {
     case high = "High"
     case medium = "Medium"
     case low = "Low"
+    case openCDL = "Open CDL"
 
     var id: String { rawValue }
 }
@@ -35,6 +36,8 @@ struct PatientsView: View {
                     return patient.riskLevel == .medium
                 case .low:
                     return patient.riskLevel == .low
+                case .openCDL:
+                    return openCDLCaseCount(for: patient) > 0
                 }
             }()
 
@@ -87,9 +90,9 @@ struct PatientsView: View {
 
                 Section("At a glance") {
                     HStack(spacing: 10) {
-                        PatientStatCard(title: "Patients", value: patients.count, tint: .blue)
-                        PatientStatCard(title: "High Risk", value: highRiskCount, tint: .red)
-                        PatientStatCard(title: "Open CDL", value: withOpenCDLCount, tint: .orange)
+                        statCardButton(filter: .all, title: "Patients", value: patients.count, tint: .blue)
+                        statCardButton(filter: .high, title: "High Risk", value: highRiskCount, tint: .red)
+                        statCardButton(filter: .openCDL, title: "Open CDL", value: withOpenCDLCount, tint: .orange)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
@@ -204,6 +207,23 @@ struct PatientsView: View {
         cdlCases.filter { PatientCaseLinker.matches($0, patient: patient) }
     }
 
+    @ViewBuilder
+    private func statCardButton(filter: PatientRiskFilter, title: String, value: Int, tint: Color) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                selectedRiskFilter = filter
+            }
+        } label: {
+            PatientStatCard(
+                title: title,
+                value: value,
+                tint: tint,
+                isSelected: selectedRiskFilter == filter
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
     @discardableResult
     private func persist(_ failurePrefix: String) -> Bool {
         do {
@@ -220,6 +240,7 @@ private struct PatientStatCard: View {
     let title: String
     let value: Int
     let tint: Color
+    let isSelected: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -232,7 +253,11 @@ private struct PatientStatCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .background((isSelected ? tint.opacity(0.22) : tint.opacity(0.12)), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(isSelected ? tint : .clear, lineWidth: 1.5)
+        )
     }
 }
 

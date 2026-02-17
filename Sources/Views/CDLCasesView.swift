@@ -3,6 +3,9 @@ import PhotosUI
 import SwiftData
 import SwiftUI
 import UIKit
+#if canImport(VisionKit)
+import VisionKit
+#endif
 
 private enum CDLListFilter: String, CaseIterable, Identifiable {
     case attention = "Attention"
@@ -653,7 +656,13 @@ struct ImportPaperworkSheet: View {
             }
             .navigationTitle("Import Paperwork")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItemGroup(placement: .confirmationAction) {
+                    if let result = parseResult {
+                        Button("Save") {
+                            saveParsedCase(result: result)
+                        }
+                        .disabled(parsing)
+                    }
                     Button(parsing ? "Parsing..." : "Parse") {
                         Task { await parse() }
                     }
@@ -965,6 +974,7 @@ struct ReceiveCDLCaseSheet: View {
     @State private var pickedProofPhoto: PhotosPickerItem?
     @State private var proofImage: UIImage?
     @State private var showCamera: Bool = false
+    @State private var showBarcodeScanner: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var receiveAlertMessage: String?
 
@@ -995,6 +1005,11 @@ struct ReceiveCDLCaseSheet: View {
                     TextField("Case # (e.g. CN870254-1)", text: $caseNumber)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
+                    Button {
+                        presentBarcodeScanner()
+                    } label: {
+                        Label("Scan case barcode", systemImage: "barcode.viewfinder")
+                    }
                     DatePicker("Received at", selection: $receivedAt, displayedComponents: [.date, .hourAndMinute])
                     TextField("Optional note", text: $note, axis: .vertical)
                 }
@@ -1048,6 +1063,21 @@ struct ReceiveCDLCaseSheet: View {
             .onChange(of: pickedProofPhoto) { _ in
                 Task { await loadProofPhoto() }
             }
+#if canImport(VisionKit)
+            .sheet(isPresented: $showBarcodeScanner) {
+                CaseBarcodeScannerSheet { scannedValue in
+                    let normalized = normalizedScannedCaseInput(scannedValue)
+                    if normalized.isEmpty {
+                        receiveAlertMessage = "Scanned value did not look like a case number. Try again."
+                    } else {
+                        caseNumber = normalized
+                    }
+                    showBarcodeScanner = false
+                } onClose: {
+                    showBarcodeScanner = false
+                }
+            }
+#endif
             .sheet(isPresented: $showCamera) {
                 CameraImagePicker { image in
                     showCamera = false
@@ -1118,6 +1148,18 @@ struct ReceiveCDLCaseSheet: View {
         dismiss()
     }
 
+    private func presentBarcodeScanner() {
+#if canImport(VisionKit)
+        guard DataScannerViewController.isSupported, DataScannerViewController.isAvailable else {
+            receiveAlertMessage = "Live barcode scanning is unavailable on this device. Enter case number manually."
+            return
+        }
+        showBarcodeScanner = true
+#else
+        receiveAlertMessage = "Barcode scanning is unavailable in this build. Enter case number manually."
+#endif
+    }
+
     private func presentCamera() {
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             cameraAlertMessage = "This device does not have an available camera."
@@ -1133,6 +1175,36 @@ struct ReceiveCDLCaseSheet: View {
             proofImage = image
         }
     }
+}
+
+private func normalizedScannedCaseInput(_ raw: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return "" }
+
+    if let groups = firstMatchGroups(
+        in: trimmed.uppercased(),
+        pattern: #"(?i)\b(CN\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#
+    ), let match = groups.first {
+        return compactCaseCode(match)
+    }
+
+    if let groups = firstMatchGroups(
+        in: trimmed.uppercased(),
+        pattern: #"(?i)\b(DOC\s*[A-Z0-9]{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#
+    ), let match = groups.first {
+        return compactCaseCode(match)
+    }
+
+    return compactCaseCode(trimmed)
+}
+
+private func compactCaseCode(_ value: String) -> String {
+    let upper = value.uppercased()
+    let compacted = upper
+        .replacingOccurrences(of: #"\s*-\s*"#, with: "-", options: .regularExpression)
+        .replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return compacted
 }
 
 private func normalizedCaseKey(_ value: String?) -> String? {
@@ -1216,6 +1288,112 @@ private func firstMatchGroups(in text: String, pattern: String) -> [String]? {
     }
     return groups
 }
+
+#if canImport(VisionKit)
+private struct CaseBarcodeScannerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    var onScanned: (String) -> Void
+    var onClose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            CaseBarcodeScannerRepresentable { value in
+                onScanned(value)
+                dismiss()
+            }
+            .ignoresSafeArea()
+            .navigationTitle("Scan Case Barcode")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") {
+                        onClose()
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
+    var onScanned: (String) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onScanned: onScanned)
+    }
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let recognizedTypes: [DataScannerViewController.RecognizedDataType] = [
+            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .upce, .ean8, .ean13, .pdf417, .qr]),
+            .text()
+        ]
+        let controller = DataScannerViewController(
+            recognizedDataTypes: recognizedTypes,
+            qualityLevel: .balanced,
+            recognizesMultipleItems: true,
+            isHighFrameRateTrackingEnabled: false,
+            isPinchToZoomEnabled: true,
+            isGuidanceEnabled: true,
+            isHighlightingEnabled: true
+        )
+        controller.delegate = context.coordinator
+        try? controller.startScanning()
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ uiViewController: DataScannerViewController, coordinator: Coordinator) {
+        uiViewController.stopScanning()
+    }
+
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        private let onScanned: (String) -> Void
+        private var didEmitValue: Bool = false
+
+        init(onScanned: @escaping (String) -> Void) {
+            self.onScanned = onScanned
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
+            _ = emitIfRecognized(item)
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            for item in addedItems {
+                if emitIfRecognized(item) {
+                    break
+                }
+            }
+        }
+
+        @discardableResult
+        private func emitIfRecognized(_ item: RecognizedItem) -> Bool {
+            guard !didEmitValue else { return false }
+            guard let value = recognizedValue(from: item)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+                !value.isEmpty else {
+                return false
+            }
+            didEmitValue = true
+            onScanned(value)
+            return true
+        }
+
+        private func recognizedValue(from item: RecognizedItem) -> String? {
+            switch item {
+            case .barcode(let barcode):
+                return barcode.payloadStringValue
+            case .text(let text):
+                return text.transcript
+            @unknown default:
+                return nil
+            }
+        }
+    }
+}
+#endif
 
 struct CameraImagePicker: UIViewControllerRepresentable {
     var onImagePicked: (UIImage) -> Void

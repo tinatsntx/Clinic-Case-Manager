@@ -266,21 +266,29 @@ enum CDLFreeTextParser {
     }
 
     private static func extractDoctor(from text: String, lines: [String]) -> String? {
+        // Prefer explicit line-level doctor/provider extraction, which is more resilient
+        // when OCR joins neighboring column headers (e.g., "... Enclosures").
+        for line in lines {
+            if let parsed = doctorFromLabeledLine(line) {
+                return parsed
+            }
+        }
+
         if let m = capture(
             text,
-            pattern: #"(?im)^\s*(?:Doctor|Provider)\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\b(?:\s+\d|,|$)"#
-        ) {
-            let candidate = m[0].trimmingCharacters(in: .whitespacesAndNewlines)
-            if isLikelyDoctorName(candidate) { return candidate }
+            pattern: #"(?im)^\s*(?:Doctor|Provider)\s*[:\-]?\s*(.+)$"#
+        ), let candidate = normalizedDoctorCandidate(m[0]) {
+            return candidate
         }
+
         if let m = capture(
             text,
-            pattern: #"(?im)^\s*From\s+([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})\b(?:\s+\d|,|$)"#
-        ) {
-            let candidate = m[0].trimmingCharacters(in: .whitespacesAndNewlines)
-            if isLikelyDoctorName(candidate) { return candidate }
+            pattern: #"(?im)^\s*From\s+(.+)$"#
+        ), let candidate = normalizedDoctorCandidate(m[0]) {
+            return candidate
         }
-        if let doctor = valueAfterLabel(in: lines, labels: ["doctor", "provider"]), isLikelyDoctorName(doctor) {
+
+        if let doctor = valueAfterLabel(in: lines, labels: ["doctor", "provider"]) {
             return doctor
         }
         return nil
@@ -521,13 +529,20 @@ enum CDLFreeTextParser {
         guard capture(c, pattern: #"(?i)^[A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3}$"#) != nil else {
             return false
         }
-        let lowered = c.lowercased()
-        let banned = [
+        let banned: Set<String> = [
             "patient", "ship", "date", "estimated", "arrive",
             "return", "requested", "laboratory", "central", "dental",
             "va", "case", "notes", "first", "last", "signature", "license", "document", "attached"
         ]
-        return !banned.contains { lowered.contains($0) }
+        let tokens = c
+            .split(separator: " ")
+            .map { token in
+                String(token)
+                    .replacingOccurrences(of: #"[^\p{L}'\-]"#, with: "", options: .regularExpression)
+                    .lowercased()
+            }
+            .filter { !$0.isEmpty }
+        return !tokens.contains { banned.contains($0) }
     }
 
     private static func nonEmptyLines(from text: String) -> [String] {
@@ -813,10 +828,9 @@ enum CDLFreeTextParser {
             let line = lines[i].lowercased()
             if labelSet.contains(line) || labels.contains(where: { line.hasPrefix($0.lowercased() + ":") }) {
                 let current = lines[i]
-                if let inline = capture(current, pattern: #"(?i)^(?:doctor|provider)\s*[:\-]\s*([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+){1,3})$"#)?[0] {
-                    if isLikelyDoctorName(inline) {
-                        return inline
-                    }
+                if let inlineRaw = capture(current, pattern: #"(?i)^(?:doctor|provider)\s*[:\-]?\s*(.+)$"#)?[0],
+                   let inline = normalizedDoctorCandidate(inlineRaw) {
+                    return inline
                 }
                 let upper = min(i + 5, lines.count - 1)
                 if upper > i {
@@ -826,6 +840,9 @@ enum CDLFreeTextParser {
                         if lower == "patient" || lower.contains("ship date") || lower.contains("estimated") {
                             continue
                         }
+                        if let parsed = normalizedDoctorCandidate(candidate) {
+                            return parsed
+                        }
                         if isLikelyDoctorName(candidate) {
                             return candidate
                         }
@@ -834,6 +851,47 @@ enum CDLFreeTextParser {
             }
         }
         return nil
+    }
+
+    private static func doctorFromLabeledLine(_ line: String) -> String? {
+        guard let raw = capture(
+            line,
+            pattern: #"(?i)^\s*(?:Doctor|Provider)\s*[:\-]?\s*(.+)$"#
+        )?[0] else {
+            return nil
+        }
+        return normalizedDoctorCandidate(raw)
+    }
+
+    private static func normalizedDoctorCandidate(_ raw: String) -> String? {
+        let compact = raw
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !compact.isEmpty else { return nil }
+
+        let stopTokens: Set<String> = [
+            "ENCLOSURES", "PATIENT", "SHIP", "DATE", "ESTIMATED", "ARRIVE", "REQUESTED", "RETURN",
+            "DIGITAL", "CASE", "CLASS", "DOCUMENTS", "ATTACHED", "CHARTING", "NOTES",
+            "PRODUCT", "TOOTH", "SHADE", "SIGNATURE", "LICENSE", "FROM", "TO"
+        ]
+
+        var tokens: [String] = []
+        for token in compact.split(separator: " ") {
+            let cleaned = String(token)
+                .replacingOccurrences(of: #"[^\p{L}'\-]"#, with: "", options: .regularExpression)
+            guard !cleaned.isEmpty else { continue }
+            if stopTokens.contains(cleaned.uppercased()) {
+                break
+            }
+            tokens.append(cleaned)
+            if tokens.count >= 5 {
+                break
+            }
+        }
+
+        guard tokens.count >= 2 else { return nil }
+        let candidate = tokens.joined(separator: " ")
+        return isLikelyDoctorName(candidate) ? candidate : nil
     }
 
     private static func fallbackPatientNameCandidate(from text: String) -> (last: String, first: String)? {

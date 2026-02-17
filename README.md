@@ -72,6 +72,9 @@ Reference backend implementation is included in `ai-proxy/`.
    - `GET http://localhost:8787/health`
    - `POST http://localhost:8787/v1/cdl/extract-fields`
 
+Proxy CI workflow:
+- `.github/workflows/ai-proxy-ci.yml` runs tests on proxy-related push/PR changes.
+
 ### Wire App to Proxy
 
 In the iOS app:

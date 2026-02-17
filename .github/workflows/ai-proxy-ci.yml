@@ -1,0 +1,35 @@
+name: AI Proxy CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ai-proxy/**"
+      - "render.yaml"
+      - ".github/workflows/ai-proxy-ci.yml"
+  pull_request:
+    paths:
+      - "ai-proxy/**"
+      - "render.yaml"
+      - ".github/workflows/ai-proxy-ci.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install
+        working-directory: ai-proxy
+
+      - name: Run tests
+        run: npm test
+        working-directory: ai-proxy

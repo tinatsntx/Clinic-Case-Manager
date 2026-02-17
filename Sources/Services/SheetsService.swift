@@ -19,18 +19,21 @@ final class SheetsService: ObservableObject {
     private static let requestTimeout: TimeInterval = 15
     private static let maxPostAttempts = 3
 
+    @Published var endpointURL: String
+    @Published var autoPost: Bool
+
     private let session: URLSession
 
     private init() {
+        endpointURL = UserDefaults.standard.string(forKey: SheetsService.endpointURLKey) ?? ""
+        autoPost = UserDefaults.standard.bool(forKey: SheetsService.autoPostKey)
+
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = Self.requestTimeout
         config.timeoutIntervalForResource = Self.requestTimeout * 2
         config.waitsForConnectivity = true
         session = URLSession(configuration: config)
     }
-
-    @Published var endpointURL: String = UserDefaults.standard.string(forKey: Self.endpointURLKey) ?? ""
-    @Published var autoPost: Bool = UserDefaults.standard.bool(forKey: Self.autoPostKey)
 
     func saveSettings() {
         endpointURL = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)

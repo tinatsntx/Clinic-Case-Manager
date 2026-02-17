@@ -13,10 +13,25 @@ struct SettingsView: View {
     @State private var showRestoreConfirm: Bool = false
     @State private var backupMessage: String?
     @State private var backupMessageIsError: Bool = false
+
     private var appVersionLine: String {
         let shortVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
         let buildNumber = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "unknown"
         return "App version: \(shortVersion) (\(buildNumber))"
+    }
+
+    private var webhookValidationMessage: String? {
+        let trimmed = sheets.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              let host = url.host,
+              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "Enter a valid webhook URL using http or https."
+        }
+        return nil
     }
 
     var body: some View {
@@ -27,6 +42,15 @@ struct SettingsView: View {
                     .keyboardType(.URL)
                 Toggle("Auto-post to Sheets on save", isOn: $sheets.autoPost)
                 Button("Save") { sheets.saveSettings() }
+                if let webhookValidationMessage {
+                    Text(webhookValidationMessage)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                } else if sheets.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("Leave blank to disable webhook posting.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Audit") {

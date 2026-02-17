@@ -2,6 +2,24 @@
 
 This repo contains an iOS (SwiftUI + SwiftData) demo app under `Sources/`.
 
+## Developer Quickstart (macOS)
+
+Prereqs:
+- Xcode 15+
+- Homebrew
+- XcodeGen (`brew install xcodegen`)
+
+Bootstrap/build:
+1. Generate the Xcode project from `project.yml`:
+   - `xcodegen generate --spec project.yml`
+2. Build in Xcode, or use CLI:
+   - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgent -destination "platform=iOS Simulator,name=iPhone 16" build`
+
+Checks:
+- Lint: no standalone linter is configured in this repo currently.
+- Typecheck: covered by `xcodebuild ... build`.
+- Tests: no XCTest target is committed yet; run manual validation from `QA_CHECKLIST.md`.
+
 ## Run on macOS (Xcode)
 
 See `ClinicCaseManagerAgent/README.md`.
@@ -35,3 +53,11 @@ Executive reporting:
 ## QA Checklist
 
 Before release, run the manual checklist in `QA_CHECKLIST.md`.
+
+## Release Smoke Checklist
+
+1. Regenerate project from `project.yml` (`xcodegen generate --spec project.yml`).
+2. Build Debug on simulator (`xcodebuild ... -destination "platform=iOS Simulator,name=iPhone 16" build`).
+3. Build Release archive with signing disabled (`xcodebuild ... -configuration Release -sdk iphoneos -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive`).
+4. Execute manual checks in `QA_CHECKLIST.md`.
+5. Run/verify the GitHub Action `Build iOS IPA (unsigned)` before merge/release.

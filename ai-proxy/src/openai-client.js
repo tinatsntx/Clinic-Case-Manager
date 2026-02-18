@@ -59,9 +59,71 @@ function isRetryableError(error) {
   return false;
 }
 
+function unwrapCodeFence(value) {
+  const trimmed = String(value ?? "").trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenced ? fenced[1].trim() : trimmed;
+}
+
+function extractFirstJsonObject(value) {
+  const input = unwrapCodeFence(value);
+  const start = input.indexOf("{");
+  if (start === -1) {
+    throw new Error("Assistant response does not contain a JSON object.");
+  }
+
+  let depth = 0;
+  let inString = false;
+  let escaping = false;
+  for (let index = start; index < input.length; index += 1) {
+    const char = input[index];
+    if (inString) {
+      if (escaping) {
+        escaping = false;
+        continue;
+      }
+      if (char === "\\") {
+        escaping = true;
+        continue;
+      }
+      if (char === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === "\"") {
+      inString = true;
+      continue;
+    }
+    if (char === "{") {
+      depth += 1;
+      continue;
+    }
+    if (char === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return input.slice(start, index + 1);
+      }
+    }
+  }
+
+  throw new Error("Assistant response JSON object was incomplete.");
+}
+
+function parseAssistantJsonLoose(content) {
+  const unwrapped = unwrapCodeFence(content);
+  try {
+    return JSON.parse(unwrapped);
+  } catch {
+    const jsonObject = extractFirstJsonObject(unwrapped);
+    return JSON.parse(jsonObject);
+  }
+}
+
 function parseAssistantJson(content) {
   if (typeof content === "string") {
-    return JSON.parse(content);
+    return parseAssistantJsonLoose(content);
   }
   if (Array.isArray(content)) {
     const textParts = content
@@ -79,7 +141,7 @@ function parseAssistantJson(content) {
     if (!textParts) {
       throw new Error("Assistant returned empty content.");
     }
-    return JSON.parse(textParts);
+    return parseAssistantJsonLoose(textParts);
   }
   throw new Error("Assistant response content is not parseable JSON.");
 }
@@ -134,6 +196,19 @@ function mapProviderFailureMessage({ statusCode, providerMessage, model }) {
   return `AI provider error (${statusCode}).`;
 }
 
+function isStructuredOutputUnsupportedError(error) {
+  if (!(error instanceof HttpError)) {
+    return false;
+  }
+  if (error.providerStatusCode !== 400) {
+    return false;
+  }
+  const message = String(error.providerMessage ?? error.message ?? "").toLowerCase();
+  return message.includes("structured output")
+    || message.includes("response_format")
+    || message.includes("json_schema");
+}
+
 async function fetchWithTimeout(url, options, timeoutMs) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -147,10 +222,13 @@ async function fetchWithTimeout(url, options, timeoutMs) {
   }
 }
 
-function buildPrompt({ ocrText, draftFields, requiredFields }) {
+function buildPrompt({ ocrText, draftFields, requiredFields, structuredOutput }) {
+  const jsonInstruction = structuredOutput
+    ? "Output JSON only with fields defined by schema."
+    : "Return a single JSON object only (no prose, no markdown).";
   return [
     "Extract CDL case fields from the OCR text and image.",
-    "Output JSON only with fields defined by schema.",
+    jsonInstruction,
     "Do not output prose.",
     "Unknown values must be null.",
     "Prefer canonical shade codes (A1, A2, A3, A3.5, B1-B4, C1-C4, D2-D4).",
@@ -167,26 +245,20 @@ function buildPrompt({ ocrText, draftFields, requiredFields }) {
   ].join("\n");
 }
 
-export async function extractFieldsViaOpenAI({ payload, config, logger, requestId }) {
-  const url = openAIChatCompletionsURL(config.openAIBaseUrl);
-  const prompt = buildPrompt(payload);
-  const requestBody = {
+function buildRequestBody({ payload, config, structuredOutput }) {
+  const prompt = buildPrompt({
+    ...payload,
+    structuredOutput
+  });
+  const body = {
     model: config.openAIModel,
     temperature: 0,
     store: false,
-    response_format: {
-      type: "json_schema",
-      json_schema: {
-        name: "cdl_extract_fields",
-        strict: true,
-        schema: RESPONSE_SCHEMA
-      }
-    },
     messages: [
       {
         role: "system",
         content:
-          "You are a strict medical document extraction engine. Return only valid JSON matching the schema."
+          "You are a strict medical document extraction engine. Return only valid JSON matching the extraction fields."
       },
       {
         role: "user",
@@ -203,6 +275,24 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
       }
     ]
   };
+
+  if (structuredOutput) {
+    body.response_format = {
+      type: "json_schema",
+      json_schema: {
+        name: "cdl_extract_fields",
+        strict: true,
+        schema: RESPONSE_SCHEMA
+      }
+    };
+  }
+
+  return body;
+}
+
+async function runExtractionWithMode({ payload, config, logger, requestId, structuredOutput }) {
+  const url = openAIChatCompletionsURL(config.openAIBaseUrl);
+  const requestBody = buildRequestBody({ payload, config, structuredOutput });
 
   const maxAttempts = config.maxRetries + 1;
   let lastError;
@@ -258,16 +348,45 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
     }
   }
 
-  logger.error("openai.failure", {
-    requestId,
-    message: String(lastError?.message ?? "Unknown OpenAI error"),
-    providerStatusCode: lastError?.providerStatusCode,
-    providerMessage: lastError?.providerMessage
-  });
+      logger.error("openai.failure", {
+        requestId,
+        message: String(lastError?.message ?? "Unknown OpenAI error"),
+        providerStatusCode: lastError?.providerStatusCode,
+        providerMessage: lastError?.providerMessage,
+        structuredOutput
+      });
 
   if (lastError instanceof HttpError) {
     throw lastError;
   }
 
   throw new HttpError(502, "AI provider request failed.");
+}
+
+export async function extractFieldsViaOpenAI({ payload, config, logger, requestId }) {
+  try {
+    return await runExtractionWithMode({
+      payload,
+      config,
+      logger,
+      requestId,
+      structuredOutput: true
+    });
+  } catch (error) {
+    if (isStructuredOutputUnsupportedError(error)) {
+      logger.warn("openai.structured_output_fallback", {
+        requestId,
+        model: config.openAIModel,
+        message: String(error.message ?? "Structured output unsupported")
+      });
+      return runExtractionWithMode({
+        payload,
+        config,
+        logger,
+        requestId,
+        structuredOutput: false
+      });
+    }
+    throw error;
+  }
 }

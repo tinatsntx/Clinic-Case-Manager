@@ -1149,7 +1149,11 @@ struct ImportPaperworkSheet: View {
             case .requestTimedOut:
                 detail = "AI request timed out."
             case .networkUnavailable:
-                detail = "No network route to AI proxy."
+                detail = "No network route to AI proxy. Check endpoint host and phone access to /health."
+            case .insecureTransportBlocked:
+                detail = "AI proxy URL must use HTTPS on device builds."
+            case .secureConnectionFailed:
+                detail = "Secure connection to AI proxy failed."
             case .invalidResponse:
                 detail = "AI proxy returned an invalid response."
             }

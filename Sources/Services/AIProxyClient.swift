@@ -10,6 +10,8 @@ enum AIProxyClientError: LocalizedError {
     case badStatus(Int)
     case requestTimedOut
     case networkUnavailable
+    case insecureTransportBlocked
+    case secureConnectionFailed
     case invalidResponse
 
     var errorDescription: String? {
@@ -28,6 +30,10 @@ enum AIProxyClientError: LocalizedError {
             return "AI request timed out."
         case .networkUnavailable:
             return "Network unavailable for AI request."
+        case .insecureTransportBlocked:
+            return "iOS blocked insecure HTTP endpoint. Use HTTPS."
+        case .secureConnectionFailed:
+            return "Secure connection to AI proxy failed."
         case .invalidResponse:
             return "AI proxy returned an invalid response."
         }
@@ -117,7 +123,35 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
               !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return "Enter a valid proxy URL using http or https."
         }
+        if scheme == "http", !isLocalHost(host) {
+            return "Use https for AI proxy URLs on device builds. Non-local http is blocked by iOS."
+        }
         return nil
+    }
+
+    func testConnectivity() async throws -> Int {
+        let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
+        guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = min(Self.timeoutSeconds, 15)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("{}".utf8)
+
+        do {
+            let (_, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw AIProxyClientError.invalidResponse
+            }
+            return http.statusCode
+        } catch {
+            if let urlError = error as? URLError {
+                throw mappedTransportError(from: urlError)
+            }
+            throw error
+        }
     }
 
     func extractFields(
@@ -162,7 +196,15 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
               ["http", "https"].contains(scheme),
               let host = url.host,
               !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        if scheme == "http", !isLocalHost(host) {
+            return nil
+        }
         return url
+    }
+
+    private func isLocalHost(_ host: String) -> Bool {
+        let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
     }
 
     private func execute(request: URLRequest, attemptsRemaining: Int) async throws -> AIProxyResponsePayload {
@@ -215,6 +257,10 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         switch error.code {
         case .timedOut:
             return .requestTimedOut
+        case .appTransportSecurityRequiresSecureConnection:
+            return .insecureTransportBlocked
+        case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired:
+            return .secureConnectionFailed
         case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
             return .networkUnavailable
         default:

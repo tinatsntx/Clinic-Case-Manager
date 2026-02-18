@@ -14,6 +14,9 @@ struct SettingsView: View {
     @State private var showRestoreConfirm: Bool = false
     @State private var backupMessage: String?
     @State private var backupMessageIsError: Bool = false
+    @State private var aiConnectionMessage: String?
+    @State private var aiConnectionIsError: Bool = false
+    @State private var aiConnectionTesting: Bool = false
 
     private var appVersionLine: String {
         let shortVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
@@ -64,6 +67,10 @@ struct SettingsView: View {
                     .keyboardType(.URL)
                 Toggle("Enable AI fallback for Import Paperwork", isOn: $aiProxy.fallbackEnabled)
                 Button("Save") { aiProxy.saveSettings() }
+                Button(aiConnectionTesting ? "Testing..." : "Test AI Connection") {
+                    Task { await testAIConnection() }
+                }
+                .disabled(aiConnectionTesting)
 
                 if let aiValidationMessage {
                     Text(aiValidationMessage)
@@ -78,6 +85,12 @@ struct SettingsView: View {
                 Text("Privacy mode: app sends OCR text + photo only to your configured proxy and requests no retention.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+
+                if let aiConnectionMessage {
+                    Text(aiConnectionMessage)
+                        .font(.caption2)
+                        .foregroundStyle(aiConnectionIsError ? .orange : .green)
+                }
             }
 
             Section("Audit") {
@@ -193,6 +206,33 @@ struct SettingsView: View {
         } catch {
             backupMessageIsError = true
             backupMessage = "Restore failed: \(error.localizedDescription)"
+        }
+    }
+
+    @MainActor
+    private func testAIConnection() async {
+        aiConnectionTesting = true
+        defer { aiConnectionTesting = false }
+        aiConnectionMessage = nil
+
+        if let validation = aiProxy.endpointValidationMessage() {
+            aiConnectionIsError = true
+            aiConnectionMessage = validation
+            return
+        }
+
+        do {
+            let status = try await aiProxy.testConnectivity()
+            if status < 500 {
+                aiConnectionIsError = false
+                aiConnectionMessage = "AI proxy reachable (HTTP \(status))."
+            } else {
+                aiConnectionIsError = true
+                aiConnectionMessage = "AI proxy responded with HTTP \(status). Check proxy health/logs."
+            }
+        } catch {
+            aiConnectionIsError = true
+            aiConnectionMessage = "Connection test failed: \(error.localizedDescription)"
         }
     }
 }

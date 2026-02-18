@@ -60,6 +60,9 @@ If enabling AI-assisted field extraction during `Import Paperwork`, implement th
 
 Reference backend implementation is included in `ai-proxy/`.
 
+Google Sheets webhook setup guide:
+- `GOOGLE_SHEETS_WEBHOOK.md`
+
 ### Backend Quickstart (Node 20+)
 
 1. `cd ai-proxy`

@@ -2,13 +2,22 @@ import Foundation
 import SwiftData
 
 enum Seed {
+    private static let didSeedSampleDataKey = "Seed.didSeedSampleData.v1"
+    private static let seedBannerDismissedKey = "Seed.bannerDismissed.v1"
+
     static func shouldShowSeedBanner(in context: ModelContext) -> Bool {
+        guard UserDefaults.standard.bool(forKey: didSeedSampleDataKey) else { return false }
+        guard !UserDefaults.standard.bool(forKey: seedBannerDismissedKey) else { return false }
         do {
             let patients = try context.fetch(FetchDescriptor<Patient>())
             return !patients.isEmpty
         } catch {
             return false
         }
+    }
+
+    static func dismissSeedBanner() {
+        UserDefaults.standard.set(true, forKey: seedBannerDismissedKey)
     }
 
     static func ensureSampleDataIfNeeded(in context: ModelContext) {
@@ -44,6 +53,8 @@ enum Seed {
             context.insert(Appointment(patientID: p3.id, startsAt: Calendar.current.date(byAdding: .day, value: 1, to: .now)!, location: "Clinic A", purpose: "Transport setup"))
 
             try context.save()
+            UserDefaults.standard.set(true, forKey: didSeedSampleDataKey)
+            UserDefaults.standard.set(false, forKey: seedBannerDismissedKey)
         } catch {
             print("Seeding failed: \(error)")
         }

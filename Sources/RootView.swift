@@ -106,7 +106,10 @@ struct SeedBanner: View {
             Text("Loaded sample patients, tasks, and notes. You can delete them anytime.")
                 .font(.footnote)
             Spacer()
-            Button("Dismiss") { withAnimation { show = false } }
+            Button("Dismiss") {
+                Seed.dismissSeedBanner()
+                withAnimation { show = false }
+            }
         }
         .padding(10)
         .background(.ultraThickMaterial)

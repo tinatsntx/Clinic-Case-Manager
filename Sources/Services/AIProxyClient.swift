@@ -8,6 +8,7 @@ enum AIProxyClientError: LocalizedError {
     case invalidEndpoint
     case invalidImage
     case badStatus(Int)
+    case badStatusWithMessage(Int, String)
     case requestTimedOut
     case networkUnavailable
     case insecureTransportBlocked
@@ -26,6 +27,8 @@ enum AIProxyClientError: LocalizedError {
             return "Unable to prepare image for AI extraction."
         case let .badStatus(status):
             return "AI proxy returned HTTP \(status)."
+        case let .badStatusWithMessage(status, message):
+            return "AI proxy returned HTTP \(status): \(message)"
         case .requestTimedOut:
             return "AI request timed out."
         case .networkUnavailable:
@@ -82,11 +85,16 @@ private struct AIProxyResponsePayload: Decodable {
     }
 }
 
+private struct AIProxyErrorPayload: Decodable {
+    var error: String?
+}
+
 final class AIProxyClient: ObservableObject, AIExtractionService {
     static let shared = AIProxyClient()
 
     private static let endpointURLKey = "AIImportProxyEndpointURL"
     private static let fallbackEnabledKey = "AIImportFallbackEnabled"
+    private static let extractionEndpointPath = "/v1/cdl/extract-fields"
     private static let timeoutSeconds: TimeInterval = 35
     private static let maxAttempts = 3
 
@@ -108,13 +116,13 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
     }
 
     func saveSettings() {
-        endpointURL = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        endpointURL = normalizedEndpointString(from: endpointURL)
         UserDefaults.standard.set(endpointURL, forKey: Self.endpointURLKey)
         UserDefaults.standard.set(fallbackEnabled, forKey: Self.fallbackEnabledKey)
     }
 
     func endpointValidationMessage() -> String? {
-        let trimmed = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = normalizedEndpointString(from: endpointURL)
         guard !trimmed.isEmpty else { return nil }
         guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
@@ -189,7 +197,7 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
     }
 
     private func validatedEndpointURL() -> URL? {
-        let trimmed = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = normalizedEndpointString(from: endpointURL)
         guard !trimmed.isEmpty else { return nil }
         guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
@@ -200,6 +208,22 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
             return nil
         }
         return url
+    }
+
+    private func normalizedEndpointString(from rawValue: String) -> String {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+
+        guard var components = URLComponents(string: trimmed) else {
+            return trimmed
+        }
+
+        let path = components.path.trimmingCharacters(in: .whitespacesAndNewlines)
+        if path.isEmpty || path == "/" {
+            components.path = Self.extractionEndpointPath
+        }
+
+        return components.string ?? trimmed
     }
 
     private func isLocalHost(_ host: String) -> Bool {
@@ -215,6 +239,9 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
                 if shouldRetry(statusCode: status), attemptsRemaining > 1 {
                     try await pauseBeforeRetry()
                     return try await execute(request: request, attemptsRemaining: attemptsRemaining - 1)
+                }
+                if let message = parsedProxyErrorMessage(from: data) {
+                    throw AIProxyClientError.badStatusWithMessage(status, message)
                 }
                 throw AIProxyClientError.badStatus(status)
             }
@@ -266,6 +293,14 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         default:
             return .networkUnavailable
         }
+    }
+
+    private func parsedProxyErrorMessage(from data: Data) -> String? {
+        guard let payload = try? JSONDecoder().decode(AIProxyErrorPayload.self, from: data) else {
+            return nil
+        }
+        let message = (payload.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return message.isEmpty ? nil : message
     }
 
     private func mappedResult(from payload: AIProxyResponsePayload) -> AIExtractionResult {

@@ -1146,6 +1146,14 @@ struct ImportPaperworkSheet: View {
                 } else {
                     detail = "AI proxy returned HTTP \(status)."
                 }
+            case let .badStatusWithMessage(status, serverMessage):
+                if status == 404 {
+                    detail = "AI endpoint not found (HTTP 404). Verify URL ends with /v1/cdl/extract-fields."
+                } else if status == 503 {
+                    detail = "AI proxy unavailable (HTTP 503). Check Render service and OPENAI_API_KEY."
+                } else {
+                    detail = serverMessage
+                }
             case .requestTimedOut:
                 detail = "AI request timed out."
             case .networkUnavailable:

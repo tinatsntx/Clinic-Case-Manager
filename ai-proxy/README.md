@@ -12,6 +12,7 @@ This service implements the backend endpoint used by the iOS app's AI fallback i
 1. Copy env template:
    - `cp .env.example .env`
 2. Set `OPENAI_API_KEY` in `.env`.
+   - Optional: set `OPENAI_MODEL` (default is `gpt-5.2`).
 3. Start:
    - `npm start`
 

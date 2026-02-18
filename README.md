@@ -69,6 +69,7 @@ Google Sheets webhook setup guide:
 2. Copy env template and set your server-side key:
    - `cp .env.example .env`
    - set `OPENAI_API_KEY=...`
+   - optional `OPENAI_MODEL` override (default `gpt-5.2`)
 3. Start service:
    - `npm start`
 4. Verify:
@@ -82,7 +83,8 @@ Proxy CI workflow:
 
 In the iOS app:
 1. `Settings` -> `AI Import Fallback`
-2. Set `AI Proxy Endpoint URL` to your hosted endpoint (example: `https://<your-host>/v1/cdl/extract-fields`)
+2. Set `AI Proxy URL or Endpoint` to your hosted URL.
+   - Base URL is accepted (example: `https://<your-host>`), and the app will append `/v1/cdl/extract-fields`.
 3. Leave fallback toggle enabled and tap `Save`
 
 Do not place API keys in the app bundle.

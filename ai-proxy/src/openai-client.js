@@ -84,6 +84,56 @@ function parseAssistantJson(content) {
   throw new Error("Assistant response content is not parseable JSON.");
 }
 
+function sanitizeProviderMessage(message) {
+  if (typeof message !== "string") {
+    return "";
+  }
+  return message
+    .replace(/\s+/g, " ")
+    .replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\r\n]+/g, "[image_redacted]")
+    .trim()
+    .slice(0, 220);
+}
+
+function extractProviderMessage(bodyText) {
+  if (typeof bodyText !== "string" || !bodyText.trim()) {
+    return "";
+  }
+
+  try {
+    const parsed = JSON.parse(bodyText);
+    const msg = parsed?.error?.message;
+    if (typeof msg === "string" && msg.trim()) {
+      return sanitizeProviderMessage(msg);
+    }
+  } catch {
+    // Fall through to raw body text sanitization.
+  }
+
+  return sanitizeProviderMessage(bodyText);
+}
+
+function mapProviderFailureMessage({ statusCode, providerMessage, model }) {
+  const lowered = providerMessage.toLowerCase();
+
+  if (statusCode === 401 || statusCode === 403) {
+    return "AI provider authentication failed. Check OPENAI_API_KEY.";
+  }
+  if ((statusCode === 400 || statusCode === 404) && lowered.includes("model")) {
+    return `AI model '${model}' is unavailable or invalid. Update OPENAI_MODEL.`;
+  }
+  if (statusCode === 429) {
+    return "AI provider rate-limited the request. Retry shortly.";
+  }
+  if (statusCode === 400 && (lowered.includes("response_format") || lowered.includes("json_schema"))) {
+    return `AI model '${model}' does not support the configured structured output.`;
+  }
+  if (providerMessage) {
+    return `AI provider error (${statusCode}): ${providerMessage}`;
+  }
+  return `AI provider error (${statusCode}).`;
+}
+
 async function fetchWithTimeout(url, options, timeoutMs) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -173,10 +223,14 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
 
       if (!response.ok) {
         const statusCode = response.status;
-        const bodyPreview = (await response.text()).slice(0, 500);
-        const error = new HttpError(502, `OpenAI request failed with status ${statusCode}.`);
+        const providerMessage = extractProviderMessage(await response.text());
+        const error = new HttpError(502, mapProviderFailureMessage({
+          statusCode,
+          providerMessage,
+          model: config.openAIModel
+        }));
         error.providerStatusCode = statusCode;
-        error.bodyPreview = bodyPreview;
+        error.providerMessage = providerMessage;
         throw error;
       }
 
@@ -206,8 +260,14 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
 
   logger.error("openai.failure", {
     requestId,
-    message: String(lastError?.message ?? "Unknown OpenAI error")
+    message: String(lastError?.message ?? "Unknown OpenAI error"),
+    providerStatusCode: lastError?.providerStatusCode,
+    providerMessage: lastError?.providerMessage
   });
+
+  if (lastError instanceof HttpError) {
+    throw lastError;
+  }
 
   throw new HttpError(502, "AI provider request failed.");
 }

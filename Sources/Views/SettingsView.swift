@@ -62,7 +62,7 @@ struct SettingsView: View {
             }
 
             Section("AI Import Fallback") {
-                TextField("AI Proxy Endpoint URL", text: $aiProxy.endpointURL)
+                TextField("AI Proxy URL or Endpoint", text: $aiProxy.endpointURL)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                 Toggle("Enable AI fallback for Import Paperwork", isOn: $aiProxy.fallbackEnabled)
@@ -78,6 +78,10 @@ struct SettingsView: View {
                         .foregroundStyle(.orange)
                 } else if aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("Leave blank to run parser-only import.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Tip: you can paste only the Render base URL and the app will use /v1/cdl/extract-fields automatically.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

@@ -38,6 +38,7 @@ Use this checklist before shipping a release build.
 - Verify direction/status changes normalize dependent dates (e.g., `at-CDL` clears completion fields).
 - Add and delete case photos; verify audit trail updates.
 - Confirm quality issues section updates after Save.
+- Verify displayed turnaround uses workdays (weekends + U.S. federal holidays excluded).
 
 ## 6. Import Paperwork
 - Import a valid photo and verify OCR/parse fields auto-populate.
@@ -67,6 +68,7 @@ Use this checklist before shipping a release build.
 - Launch app from a cold start and verify no launch warnings in normal storage mode.
 - Navigate all tabs and verify no empty white screens or broken navigation links.
 - Confirm data persists after app restart.
+- Validate overdue counts reflect `> 7 workdays` at CDL, not raw calendar days.
 
 ## 10. Executive PDF Report
 - In `Summary`, generate each report type: `Week`, `Month`, `Quarter`, and `Year`.

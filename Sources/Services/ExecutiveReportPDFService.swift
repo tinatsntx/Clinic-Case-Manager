@@ -222,7 +222,7 @@ enum ExecutiveReportPDFService {
                     [
                         stat.caseType,
                         "\(stat.count)",
-                        String(format: "%.1f d", stat.avgDays)
+                        String(format: "%.1f wd", stat.avgDays)
                     ]
                 }
                 builder.drawTable(
@@ -282,7 +282,7 @@ enum ExecutiveReportPDFService {
 
     private static func dayString(_ value: Double?) -> String {
         guard let value else { return "-" }
-        return String(format: "%.1f d", value)
+        return String(format: "%.1f wd", value)
     }
 
     private static func percentDelta(current: Int, previous: Int) -> String {
@@ -399,7 +399,7 @@ enum ExecutiveReportPDFService {
             lines.append("No provider activity was recorded in this reporting window.")
         }
         if let avg = current.avgTurnaroundDays {
-            lines.append(String(format: "Average turnaround is %.1f days for completed cases in this period.", avg))
+            lines.append(String(format: "Average turnaround is %.1f workdays for completed cases in this period.", avg))
         }
         return lines
     }
@@ -451,12 +451,16 @@ enum ExecutiveReportPDFService {
 
     fileprivate static func isOverdue(row: CDLCaseLog, referenceDate: Date) -> Bool {
         guard row.status.lowercased() == "at-cdl", let sent = row.sentToCdlAt else { return false }
-        let elapsedDays = referenceDate.timeIntervalSince(sent) / 86400.0
-        if elapsedDays <= 7 { return false }
         if let received = row.receivedFromCdlAt, received <= referenceDate {
             return false
         }
-        return true
+        let calendar = Calendar.current
+        if let requested = row.requestedReturnDate {
+            let dueDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requested, calendar: calendar)
+            return calendar.startOfDay(for: referenceDate) > dueDay
+        }
+        let elapsedWorkdays = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: referenceDate, calendar: calendar)
+        return elapsedWorkdays > 7
     }
 
     private static func trimmedCaseLabel(for row: CDLCaseLog) -> String {
@@ -515,11 +519,12 @@ private struct Snapshot {
 
         let onTimeChecks: [Bool] = completedRows.compactMap { row in
             guard let requested = row.requestedReturnDate else { return nil }
+            let dueBusinessDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requested, calendar: Calendar.current)
             if let received = row.receivedFromCdlAt {
-                return received <= requested
+                return Calendar.current.startOfDay(for: received) <= dueBusinessDay
             }
             if let completed = row.completedAt {
-                return completed <= requested
+                return Calendar.current.startOfDay(for: completed) <= dueBusinessDay
             }
             return nil
         }

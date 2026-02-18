@@ -1,0 +1,152 @@
+import Foundation
+
+enum BusinessDayCalendar {
+    private static var holidayCache: [Int: Set<Date>] = [:]
+
+    static func isBusinessDay(_ date: Date, calendar: Calendar = .current) -> Bool {
+        if calendar.isDateInWeekend(date) {
+            return false
+        }
+        let day = calendar.startOfDay(for: date)
+        let year = calendar.component(.year, from: day)
+        let holidays = holidaysForRange(aroundYear: year, calendar: calendar)
+        return !holidays.contains(day)
+    }
+
+    // Counts elapsed business days after the start day through the end day.
+    // Same-day values are 0. Friday -> Monday returns 1.
+    static func elapsedBusinessDays(from start: Date, to end: Date, calendar: Calendar = .current) -> Int {
+        let startDay = calendar.startOfDay(for: start)
+        let endDay = calendar.startOfDay(for: end)
+        guard endDay >= startDay else { return 0 }
+        guard startDay != endDay else { return 0 }
+
+        var count = 0
+        var cursor = startDay
+        while let next = calendar.date(byAdding: .day, value: 1, to: cursor), next <= endDay {
+            if isBusinessDay(next, calendar: calendar) {
+                count += 1
+            }
+            cursor = next
+        }
+        return count
+    }
+
+    static func nextBusinessDay(onOrAfter date: Date, calendar: Calendar = .current) -> Date {
+        var cursor = calendar.startOfDay(for: date)
+        while !isBusinessDay(cursor, calendar: calendar) {
+            guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
+            cursor = next
+        }
+        return cursor
+    }
+
+    private static func holidaysForRange(aroundYear year: Int, calendar: Calendar) -> Set<Date> {
+        let years = [year - 1, year, year + 1]
+        return years.reduce(into: Set<Date>()) { result, y in
+            result.formUnion(holidays(in: y, calendar: calendar))
+        }
+    }
+
+    private static func holidays(in year: Int, calendar: Calendar) -> Set<Date> {
+        if let cached = holidayCache[year] {
+            return cached
+        }
+        var dates = Set<Date>()
+
+        func addObservedFixedHoliday(month: Int, day: Int) {
+            guard let holiday = makeDate(year: year, month: month, day: day, calendar: calendar),
+                  let observed = observedDate(for: holiday, calendar: calendar) else { return }
+            dates.insert(calendar.startOfDay(for: observed))
+        }
+
+        // Fixed-date federal holidays (with weekend observation)
+        addObservedFixedHoliday(month: 1, day: 1)   // New Year's Day
+        addObservedFixedHoliday(month: 6, day: 19)  // Juneteenth
+        addObservedFixedHoliday(month: 7, day: 4)   // Independence Day
+        addObservedFixedHoliday(month: 11, day: 11) // Veterans Day
+        addObservedFixedHoliday(month: 12, day: 25) // Christmas Day
+
+        // Monday/Thursday holidays
+        if let mlk = nthWeekday(weekday: 2, ordinal: 3, month: 1, year: year, calendar: calendar) {
+            dates.insert(calendar.startOfDay(for: mlk)) // Martin Luther King Jr. Day
+        }
+        if let presidents = nthWeekday(weekday: 2, ordinal: 3, month: 2, year: year, calendar: calendar) {
+            dates.insert(calendar.startOfDay(for: presidents)) // Washington's Birthday
+        }
+        if let memorial = lastWeekday(weekday: 2, month: 5, year: year, calendar: calendar) {
+            dates.insert(calendar.startOfDay(for: memorial)) // Memorial Day
+        }
+        if let labor = nthWeekday(weekday: 2, ordinal: 1, month: 9, year: year, calendar: calendar) {
+            dates.insert(calendar.startOfDay(for: labor)) // Labor Day
+        }
+        if let columbus = nthWeekday(weekday: 2, ordinal: 2, month: 10, year: year, calendar: calendar) {
+            dates.insert(calendar.startOfDay(for: columbus)) // Columbus Day / Indigenous Peoples' Day
+        }
+        if let thanksgiving = nthWeekday(weekday: 5, ordinal: 4, month: 11, year: year, calendar: calendar) {
+            dates.insert(calendar.startOfDay(for: thanksgiving)) // Thanksgiving
+        }
+
+        // Handle cross-year observations (e.g. Jan 1 on Saturday -> observed Dec 31 previous year)
+        if let nextNewYear = makeDate(year: year + 1, month: 1, day: 1, calendar: calendar),
+           let observed = observedDate(for: nextNewYear, calendar: calendar) {
+            dates.insert(calendar.startOfDay(for: observed))
+        }
+
+        holidayCache[year] = dates
+        return dates
+    }
+
+    private static func observedDate(for date: Date, calendar: Calendar) -> Date? {
+        let weekday = calendar.component(.weekday, from: date)
+        switch weekday {
+        case 7: // Saturday -> Friday
+            return calendar.date(byAdding: .day, value: -1, to: date)
+        case 1: // Sunday -> Monday
+            return calendar.date(byAdding: .day, value: 1, to: date)
+        default:
+            return date
+        }
+    }
+
+    private static func makeDate(year: Int, month: Int, day: Int, calendar: Calendar) -> Date? {
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = day
+        components.hour = 12
+        return calendar.date(from: components)
+    }
+
+    private static func nthWeekday(
+        weekday: Int,
+        ordinal: Int,
+        month: Int,
+        year: Int,
+        calendar: Calendar
+    ) -> Date? {
+        guard let firstOfMonth = makeDate(year: year, month: month, day: 1, calendar: calendar) else {
+            return nil
+        }
+        let firstWeekday = calendar.component(.weekday, from: firstOfMonth)
+        let delta = (weekday - firstWeekday + 7) % 7
+        let day = 1 + delta + (ordinal - 1) * 7
+        return makeDate(year: year, month: month, day: day, calendar: calendar)
+    }
+
+    private static func lastWeekday(
+        weekday: Int,
+        month: Int,
+        year: Int,
+        calendar: Calendar
+    ) -> Date? {
+        guard let firstOfMonth = makeDate(year: year, month: month, day: 1, calendar: calendar),
+              let range = calendar.range(of: .day, in: .month, for: firstOfMonth),
+              let lastDayOfMonth = makeDate(year: year, month: month, day: range.count, calendar: calendar) else {
+            return nil
+        }
+        let lastWeekday = calendar.component(.weekday, from: lastDayOfMonth)
+        let delta = (lastWeekday - weekday + 7) % 7
+        return calendar.date(byAdding: .day, value: -delta, to: lastDayOfMonth)
+    }
+}

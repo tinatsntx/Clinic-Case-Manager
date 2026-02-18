@@ -92,7 +92,7 @@ struct CDLCaseDetailView: View {
                     .buttonStyle(.borderedProminent)
                 }
                 if let t = row.turnaroundDays {
-                    Text(String(format: "Turnaround: %.1f d", t)).font(.caption).foregroundStyle(.secondary)
+                    Text(String(format: "Turnaround: %.1f workdays", t)).font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section("Privacy") {
@@ -194,7 +194,7 @@ struct CDLCaseDetailView: View {
                 }
             }
             if row.isOverdueAtCDL {
-                Section { Text("Overdue at CDL (> 7 days since sent)").foregroundStyle(.red) }
+                Section { Text("Overdue at CDL (> 7 workdays since sent)").foregroundStyle(.red) }
             }
         }
         .navigationTitle(caseTitle)

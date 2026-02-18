@@ -106,8 +106,12 @@ final class CDLCaseLog: Identifiable {
     }()
 
     var turnaroundDays: Double? {
-        if let r = receivedFromCdlAt, let s = sentToCdlAt { return r.timeIntervalSince(s) / 86400.0 }
-        if let c = completedAt, let s = sentToCdlAt { return c.timeIntervalSince(s) / 86400.0 }
+        if let r = receivedFromCdlAt, let s = sentToCdlAt {
+            return Double(BusinessDayCalendar.elapsedBusinessDays(from: s, to: r))
+        }
+        if let c = completedAt, let s = sentToCdlAt {
+            return Double(BusinessDayCalendar.elapsedBusinessDays(from: s, to: c))
+        }
         return nil
     }
 
@@ -118,12 +122,12 @@ final class CDLCaseLog: Identifiable {
         let today = calendar.startOfDay(for: .now)
 
         if let requestedReturnDate {
-            let dueDay = calendar.startOfDay(for: requestedReturnDate)
+            let dueDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requestedReturnDate, calendar: calendar)
             return today > dueDay
         }
 
         guard let sent = sentToCdlAt else { return false }
-        let daysAtCDL = Date().timeIntervalSince(sent) / 86400.0
+        let daysAtCDL = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: .now, calendar: calendar)
         return daysAtCDL > 7
     }
 }

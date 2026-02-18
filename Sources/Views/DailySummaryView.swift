@@ -77,7 +77,8 @@ struct DailySummaryView: View {
             let needsReview = items.filter { $0.needsReview }.count
             let lateReturns = items.filter { row in
                 guard let due = row.requestedReturnDate, let received = row.receivedFromCdlAt else { return false }
-                return received > due
+                let dueBusinessDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: due, calendar: Calendar.current)
+                return Calendar.current.startOfDay(for: received) > dueBusinessDay
             }.count
             let noteHighlights = items
                 .compactMap(\.notes)
@@ -196,7 +197,7 @@ struct DailySummaryView: View {
                     HStack { Text("Incoming"); Spacer(); Text("\(incoming)") }
                     HStack { Text("Outgoing"); Spacer(); Text("\(outgoing)") }
                     HStack { Text("Completed"); Spacer(); Text("\(completed)") }
-                    HStack { Text("Overdue at-CDL > 7d"); Spacer(); Text("\(overdueCount)") }
+                    HStack { Text("Overdue at-CDL > 7 workdays"); Spacer(); Text("\(overdueCount)") }
                     HStack { Text("New reworks"); Spacer(); Text("\(newReworks)") }
                 }
 
@@ -205,7 +206,7 @@ struct DailySummaryView: View {
                         Text("-").foregroundStyle(.secondary)
                     } else {
                         ForEach(avgTurnaroundByCaseType, id: \.0) { (t, avg) in
-                            HStack { Text(t); Spacer(); Text(String(format: "%.1f d", avg)) }
+                            HStack { Text(t); Spacer(); Text(String(format: "%.1f wd", avg)) }
                         }
                     }
                 }

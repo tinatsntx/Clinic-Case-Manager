@@ -13,6 +13,7 @@ This service implements the backend endpoint used by the iOS app's AI fallback i
    - `cp .env.example .env`
 2. Set `OPENAI_API_KEY` in `.env`.
    - Optional: set `OPENAI_MODEL` (default is `gpt-5.2`).
+   - Optional limits: `MAX_IMAGE_BYTES` (default 8388608) and `MAX_BODY_BYTES` (default 16777216).
 3. Start:
    - `npm start`
 

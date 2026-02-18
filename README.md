@@ -70,6 +70,7 @@ Google Sheets webhook setup guide:
    - `cp .env.example .env`
    - set `OPENAI_API_KEY=...`
    - optional `OPENAI_MODEL` override (default `gpt-5.2`)
+   - optional payload limits: `MAX_IMAGE_BYTES` (default `8388608`), `MAX_BODY_BYTES` (default `16777216`)
 3. Start service:
    - `npm start`
 4. Verify:

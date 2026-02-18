@@ -16,5 +16,5 @@ export const REQUIRED_DEFAULT_FIELDS = Object.freeze([
 
 export const MAX_FIELD_LENGTH = 160;
 export const MAX_OCR_LENGTH = 60_000;
-export const MAX_IMAGE_BYTES_DEFAULT = 3 * 1024 * 1024;
-export const MAX_BODY_BYTES_DEFAULT = 8 * 1024 * 1024;
+export const MAX_IMAGE_BYTES_DEFAULT = 8 * 1024 * 1024;
+export const MAX_BODY_BYTES_DEFAULT = 16 * 1024 * 1024;

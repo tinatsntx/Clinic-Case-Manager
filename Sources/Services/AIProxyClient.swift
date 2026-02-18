@@ -1,14 +1,16 @@
 import Combine
-import Combine
 import Foundation
 import UIKit
 
-private enum AIProxyClientError: LocalizedError {
+enum AIProxyClientError: LocalizedError {
     case disabled
     case missingEndpoint
     case invalidEndpoint
     case invalidImage
     case badStatus(Int)
+    case requestTimedOut
+    case networkUnavailable
+    case invalidResponse
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +24,12 @@ private enum AIProxyClientError: LocalizedError {
             return "Unable to prepare image for AI extraction."
         case let .badStatus(status):
             return "AI proxy returned HTTP \(status)."
+        case .requestTimedOut:
+            return "AI request timed out."
+        case .networkUnavailable:
+            return "Network unavailable for AI request."
+        case .invalidResponse:
+            return "AI proxy returned an invalid response."
         }
     }
 }
@@ -73,8 +81,8 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
 
     private static let endpointURLKey = "AIImportProxyEndpointURL"
     private static let fallbackEnabledKey = "AIImportFallbackEnabled"
-    private static let timeoutSeconds: TimeInterval = 20
-    private static let maxAttempts = 2
+    private static let timeoutSeconds: TimeInterval = 35
+    private static let maxAttempts = 3
 
     @Published var endpointURL: String
     @Published var fallbackEnabled: Bool
@@ -168,11 +176,18 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
                 }
                 throw AIProxyClientError.badStatus(status)
             }
-            return try JSONDecoder().decode(AIProxyResponsePayload.self, from: data)
+            do {
+                return try JSONDecoder().decode(AIProxyResponsePayload.self, from: data)
+            } catch {
+                throw AIProxyClientError.invalidResponse
+            }
         } catch {
             if attemptsRemaining > 1, shouldRetry(error: error) {
                 try await pauseBeforeRetry()
                 return try await execute(request: request, attemptsRemaining: attemptsRemaining - 1)
+            }
+            if let urlError = error as? URLError {
+                throw mappedTransportError(from: urlError)
             }
             throw error
         }
@@ -194,6 +209,17 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
 
     private func pauseBeforeRetry() async throws {
         try await Task.sleep(nanoseconds: 500_000_000)
+    }
+
+    private func mappedTransportError(from error: URLError) -> AIProxyClientError {
+        switch error.code {
+        case .timedOut:
+            return .requestTimedOut
+        case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            return .networkUnavailable
+        default:
+            return .networkUnavailable
+        }
     }
 
     private func mappedResult(from payload: AIProxyResponsePayload) -> AIExtractionResult {

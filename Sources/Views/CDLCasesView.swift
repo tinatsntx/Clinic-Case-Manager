@@ -973,34 +973,15 @@ struct ImportPaperworkSheet: View {
         }
     }
 
-    private func seedParserMetadataFromDraft() {
-        var metadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
-
-        func set(_ field: AIExtractionField, value: String?, confidence: Double? = nil) {
-            guard cleanString(value) != nil else { return }
-            metadata[field] = AIExtractionFieldMetadata(source: .parser, confidence: confidence)
-        }
-
-        let patientLooksValid = canonicalPatientId(cleanString(draftPatientId)) != nil
-        set(.patientID, value: draftPatientId, confidence: patientLooksValid ? 0.9 : 0.4)
-        set(.doctor, value: draftDoctor, confidence: 0.75)
-        set(.product, value: draftProduct, confidence: 0.75)
-        set(.caseType, value: draftCaseType, confidence: 0.7)
-        set(.tooth, value: draftTooth, confidence: 0.7)
-        set(.shade, value: draftShade, confidence: isStrongShade(draftShade) ? 0.85 : 0.45)
-
-        aiFieldMetadata = metadata
-    }
-
     @ViewBuilder
     private func aiBadge(_ field: AIExtractionField) -> some View {
-        if let metadata = aiFieldMetadata[field] {
+        if let metadata = aiFieldMetadata[field], metadata.source == .ai {
             HStack(spacing: 8) {
-                Text(metadata.source == .ai ? "AI" : "Parser")
+                Text("AI")
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
-                    .background((metadata.source == .ai ? Color.green : Color.gray).opacity(0.2), in: Capsule())
+                    .background(Color.green.opacity(0.2), in: Capsule())
                 if let confidence = metadata.confidence {
                     Text("Confidence \(Int((max(0.0, min(1.0, confidence))) * 100))%")
                         .font(.caption2)
@@ -1141,8 +1122,41 @@ struct ImportPaperworkSheet: View {
             }
         } catch {
             ImportTelemetryService.increment(ImportTelemetryService.aiFailed)
-            aiFailureMessage = "AI enhancement unavailable right now. You can still edit fields manually."
+            aiFailureMessage = aiFailureText(for: error)
         }
+    }
+
+    private func aiFailureText(for error: Error) -> String {
+        let detail: String
+        if let proxyError = error as? AIProxyClientError {
+            switch proxyError {
+            case .disabled:
+                detail = "AI fallback is disabled in Settings."
+            case .missingEndpoint:
+                detail = "AI proxy endpoint is not configured."
+            case .invalidEndpoint:
+                detail = "AI proxy endpoint URL is invalid."
+            case .invalidImage:
+                detail = "Image could not be prepared for AI enhancement."
+            case let .badStatus(status):
+                if status == 404 {
+                    detail = "AI endpoint not found (HTTP 404). Verify URL ends with /v1/cdl/extract-fields."
+                } else if status == 503 {
+                    detail = "AI proxy unavailable (HTTP 503). Check Render service and OPENAI_API_KEY."
+                } else {
+                    detail = "AI proxy returned HTTP \(status)."
+                }
+            case .requestTimedOut:
+                detail = "AI request timed out."
+            case .networkUnavailable:
+                detail = "No network route to AI proxy."
+            case .invalidResponse:
+                detail = "AI proxy returned an invalid response."
+            }
+        } else {
+            detail = error.localizedDescription
+        }
+        return "\(detail) You can still edit fields manually."
     }
 
     private func loadImage() async {
@@ -1170,7 +1184,6 @@ struct ImportPaperworkSheet: View {
             let parsed = CDLFreeTextParser.parse(text: text)
             parseResult = parsed
             applyDraft(from: parsed)
-            seedParserMetadataFromDraft()
             await enhanceWithAIIfNeeded(ocrText: text, image: image)
         } catch {
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")

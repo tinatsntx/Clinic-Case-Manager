@@ -1507,7 +1507,7 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func receivePhotoRequired(for row: CDLCaseLog) -> Bool {
-        !row.digitalCase
+        !(row.digitalCase ?? false)
     }
 }
 
@@ -1739,6 +1739,9 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             switch item {
             case .barcode(let barcode):
                 return barcode.payloadStringValue
+            case .text(let text):
+                _ = text
+                return nil
             @unknown default:
                 return nil
             }

@@ -408,7 +408,7 @@ struct AddCDLCaseSheet: View {
     @State private var saveAlertMessage: String?
 
     private var patientId: String { "\(lastName.uppercased()), \(firstName.prefix(1).uppercased())\(last4)" }
-    private var requiresPhotoBeforeSave: Bool { direction == "Outgoing" && !digital }
+    private var requiresPhotoBeforeSave: Bool { direction == "Incoming" || (direction == "Outgoing" && !digital) }
     private var saveDisabled: Bool {
         lastName.isEmpty
             || firstName.isEmpty
@@ -482,7 +482,7 @@ struct AddCDLCaseSheet: View {
                             .frame(maxHeight: 180)
                     }
                     if requiresPhotoBeforeSave, proofImage == nil {
-                        Text("Photo required for non-digital outgoing cases before save.")
+                        Text("Photo required for incoming cases and non-digital outgoing cases before save.")
                             .font(.caption2)
                             .foregroundStyle(.orange)
                     } else if requiresPhotoBeforeSave {
@@ -571,7 +571,7 @@ struct AddCDLCaseSheet: View {
             return
         }
         if requiresPhotoBeforeSave, proofImage == nil {
-            saveAlertMessage = "Add a case photo before saving this non-digital outgoing case."
+            saveAlertMessage = "Add a case photo before saving incoming cases and non-digital outgoing cases."
             return
         }
 
@@ -1345,7 +1345,7 @@ struct ReceiveCDLCaseSheet: View {
                             .frame(maxHeight: 180)
                     }
                     if !hasReceivePhoto {
-                        Text("Take at least one case photo before closing non-digital receives.")
+                        Text("Take at least one case photo before closing received cases.")
                             .font(.caption2)
                             .foregroundStyle(.orange)
                     }
@@ -1365,7 +1365,7 @@ struct ReceiveCDLCaseSheet: View {
                                 Text(row.patientId).font(.caption).foregroundStyle(.secondary)
                                 Text("Current status: \(row.status)").font(.caption).foregroundStyle(.secondary)
                                 if receivePhotoRequired(for: row), !hasReceivePhoto {
-                                    Text("Photo required before closing this non-digital case.")
+                                    Text("Photo required before closing this received case.")
                                         .font(.caption2)
                                         .foregroundStyle(.orange)
                                 }
@@ -1434,7 +1434,7 @@ struct ReceiveCDLCaseSheet: View {
 
     private func markReceived(row: CDLCaseLog) {
         if receivePhotoRequired(for: row), proofImage == nil {
-            receiveAlertMessage = "Take a case photo before marking this non-digital case received."
+            receiveAlertMessage = "Take a case photo before marking this case received."
             return
         }
         let before = CDLCaseSnapshot(row: row)
@@ -1506,8 +1506,8 @@ struct ReceiveCDLCaseSheet: View {
         }
     }
 
-    private func receivePhotoRequired(for row: CDLCaseLog) -> Bool {
-        !(row.digitalCase ?? false)
+    private func receivePhotoRequired(for _: CDLCaseLog) -> Bool {
+        true
     }
 }
 

@@ -408,6 +408,15 @@ struct AddCDLCaseSheet: View {
     @State private var saveAlertMessage: String?
 
     private var patientId: String { "\(lastName.uppercased()), \(firstName.prefix(1).uppercased())\(last4)" }
+    private var requiresPhotoBeforeSave: Bool { direction == "Outgoing" && !digital }
+    private var saveDisabled: Bool {
+        lastName.isEmpty
+            || firstName.isEmpty
+            || last4.count != 4
+            || provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || caseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || (requiresPhotoBeforeSave && proofImage == nil)
+    }
 
     var body: some View {
         NavigationStack {
@@ -472,6 +481,15 @@ struct AddCDLCaseSheet: View {
                             .scaledToFit()
                             .frame(maxHeight: 180)
                     }
+                    if requiresPhotoBeforeSave, proofImage == nil {
+                        Text("Photo required for non-digital outgoing cases before save.")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    } else if requiresPhotoBeforeSave {
+                        Text("Photo captured. Ready to save.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle("New CDL Case")
@@ -483,7 +501,7 @@ struct AddCDLCaseSheet: View {
                     Button("Save") {
                         saveCase()
                     }
-                    .disabled(lastName.isEmpty || firstName.isEmpty || last4.count != 4 || provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || caseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(saveDisabled)
                 }
             }
             .onChange(of: pickedProofPhoto) { _ in
@@ -513,7 +531,7 @@ struct AddCDLCaseSheet: View {
             } message: {
                 Text(cameraAlertMessage ?? "")
             }
-            .alert("Couldn’t save case", isPresented: Binding(
+            .alert("Couldn't save case", isPresented: Binding(
                 get: { saveAlertMessage != nil },
                 set: { if !$0 { saveAlertMessage = nil } }
             )) {
@@ -550,6 +568,10 @@ struct AddCDLCaseSheet: View {
         }
         guard !trimmedCaseType.isEmpty else {
             saveAlertMessage = "Case type is required."
+            return
+        }
+        if requiresPhotoBeforeSave, proofImage == nil {
+            saveAlertMessage = "Add a case photo before saving this non-digital outgoing case."
             return
         }
 
@@ -633,6 +655,7 @@ struct ImportPaperworkSheet: View {
     @State private var aiEnhancementMessage: String?
     @State private var aiFailureMessage: String?
     @State private var aiFieldMetadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
+    @State private var keepImporterOpenAfterSave: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -718,6 +741,9 @@ struct ImportPaperworkSheet: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+
+                    Toggle("Keep importer open for next case", isOn: $keepImporterOpenAfterSave)
+                        .font(.caption)
 
                     Button("Save case") {
                         saveParsedCase(result: res)
@@ -1216,8 +1242,12 @@ struct ImportPaperworkSheet: View {
 
     private func showSaveSuccess(_ message: String) {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        saveSuccessMessage = message
-        resetImportDraft()
+        if keepImporterOpenAfterSave {
+            saveSuccessMessage = message
+            resetImportDraft()
+        } else {
+            dismiss()
+        }
     }
 
     private func resetImportDraft() {
@@ -1258,6 +1288,8 @@ struct ReceiveCDLCaseSheet: View {
     @State private var cameraAlertMessage: String?
     @State private var receiveAlertMessage: String?
 
+    private var hasReceivePhoto: Bool { proofImage != nil }
+
     private var openRows: [CDLCaseLog] {
         rows.filter { $0.status.lowercased() != "completed" }
     }
@@ -1290,6 +1322,9 @@ struct ReceiveCDLCaseSheet: View {
                     } label: {
                         Label("Scan case barcode", systemImage: "barcode.viewfinder")
                     }
+                    Text("Workflow: take photo, scan top barcode, then mark received.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     DatePicker("Received at", selection: $receivedAt, displayedComponents: [.date, .hourAndMinute])
                     TextField("Optional note", text: $note, axis: .vertical)
                 }
@@ -1309,6 +1344,11 @@ struct ReceiveCDLCaseSheet: View {
                             .scaledToFit()
                             .frame(maxHeight: 180)
                     }
+                    if !hasReceivePhoto {
+                        Text("Take at least one case photo before closing non-digital receives.")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
                 }
 
                 Section("Matches") {
@@ -1324,10 +1364,16 @@ struct ReceiveCDLCaseSheet: View {
                                 Text(row.docCaseId ?? row.patientId).bold()
                                 Text(row.patientId).font(.caption).foregroundStyle(.secondary)
                                 Text("Current status: \(row.status)").font(.caption).foregroundStyle(.secondary)
+                                if receivePhotoRequired(for: row), !hasReceivePhoto {
+                                    Text("Photo required before closing this non-digital case.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.orange)
+                                }
                                 Button("Mark received + close") {
                                     markReceived(row: row)
                                 }
                                 .buttonStyle(.borderedProminent)
+                                .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
                             }
                             .padding(.vertical, 4)
                         }
@@ -1387,6 +1433,10 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func markReceived(row: CDLCaseLog) {
+        if receivePhotoRequired(for: row), proofImage == nil {
+            receiveAlertMessage = "Take a case photo before marking this non-digital case received."
+            return
+        }
         let before = CDLCaseSnapshot(row: row)
         row.direction = "Incoming"
         row.status = "completed"
@@ -1454,6 +1504,10 @@ struct ReceiveCDLCaseSheet: View {
            let image = UIImage(data: data) {
             proofImage = image
         }
+    }
+
+    private func receivePhotoRequired(for row: CDLCaseLog) -> Bool {
+        !row.digitalCase
     }
 }
 
@@ -1577,9 +1631,38 @@ private struct CaseBarcodeScannerSheet: View {
 
     var body: some View {
         NavigationStack {
-            CaseBarcodeScannerRepresentable { value in
-                onScanned(value)
-                dismiss()
+            ZStack {
+                CaseBarcodeScannerRepresentable { value in
+                    onScanned(value)
+                    dismiss()
+                }
+                VStack(spacing: 14) {
+                    Text("Aim the top case-number barcode in the frame, then tap the highlighted barcode.")
+                        .font(.caption.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+
+                    Spacer()
+
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Color.yellow, style: StrokeStyle(lineWidth: 3, dash: [10, 7]))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 120)
+                        .padding(.horizontal, 22)
+
+                    Text("Place top barcode here")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+
+                    Spacer()
+                }
+                .padding(.top, 18)
+                .padding(.bottom, 100)
+                .allowsHitTesting(false)
             }
             .ignoresSafeArea()
             .navigationTitle("Scan Case Barcode")
@@ -1605,16 +1688,15 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let recognizedTypes: Set<DataScannerViewController.RecognizedDataType> = [
-            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .upce, .ean8, .ean13, .pdf417, .qr]),
-            .text()
+            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .upce, .ean8, .ean13, .pdf417, .qr])
         ]
         let controller = DataScannerViewController(
             recognizedDataTypes: recognizedTypes,
-            qualityLevel: .balanced,
+            qualityLevel: .accurate,
             recognizesMultipleItems: true,
             isHighFrameRateTrackingEnabled: false,
             isPinchToZoomEnabled: true,
-            isGuidanceEnabled: true,
+            isGuidanceEnabled: false,
             isHighlightingEnabled: true
         )
         controller.delegate = context.coordinator
@@ -1640,14 +1722,6 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             _ = emitIfRecognized(item)
         }
 
-        func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
-            for item in addedItems {
-                if emitIfRecognized(item) {
-                    break
-                }
-            }
-        }
-
         @discardableResult
         private func emitIfRecognized(_ item: RecognizedItem) -> Bool {
             guard !didEmitValue else { return false }
@@ -1665,8 +1739,6 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             switch item {
             case .barcode(let barcode):
                 return barcode.payloadStringValue
-            case .text(let text):
-                return text.transcript
             @unknown default:
                 return nil
             }

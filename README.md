@@ -63,6 +63,10 @@ Reference backend implementation is included in `ai-proxy/`.
 Google Sheets webhook setup guide:
 - `GOOGLE_SHEETS_WEBHOOK.md`
 
+Case photo storage controls:
+- `Settings` -> `Case photo storage`
+- Choose storage mode (`On-device secure` or `Managed cache`), migrate existing case photos, and clean up unreferenced photo files.
+
 ### Backend Quickstart (Node 20+)
 
 1. `cd ai-proxy`

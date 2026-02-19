@@ -7,6 +7,10 @@ struct SettingsView: View {
     @StateObject private var sheets = SheetsService.shared
     @StateObject private var aiProxy = AIProxyClient.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
+    @State private var casePhotoStorageLocation: CasePhotoStorageLocation = ImageStorageService.shared.storageLocation
+    @State private var casePhotoStorageUsageLine: String = ""
+    @State private var casePhotoStorageMessage: String?
+    @State private var casePhotoStorageMessageIsError: Bool = false
     @State private var latestBackupURL: URL?
     @State private var isCreatingBackup: Bool = false
     @State private var showRestorePicker: Bool = false
@@ -107,6 +111,41 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Case photo storage") {
+                Picker("Storage location", selection: $casePhotoStorageLocation) {
+                    ForEach(CasePhotoStorageLocation.allCases) { location in
+                        Text(location.title).tag(location)
+                    }
+                }
+                Text(casePhotoStorageLocation.helperText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                Button("Save photo storage setting") {
+                    saveCasePhotoStorageLocation()
+                }
+
+                Button("Move existing case photos to selected location") {
+                    migrateCasePhotosToSelectedLocation()
+                }
+
+                Button("Clean up unreferenced photo files") {
+                    cleanupUnreferencedCasePhotos()
+                }
+                .foregroundStyle(.orange)
+
+                if !casePhotoStorageUsageLine.isEmpty {
+                    Text(casePhotoStorageUsageLine)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if let casePhotoStorageMessage {
+                    Text(casePhotoStorageMessage)
+                        .font(.caption)
+                        .foregroundStyle(casePhotoStorageMessageIsError ? .red : .green)
+                }
+            }
+
             Section("Data backup") {
                 Button(isCreatingBackup ? "Creating backup..." : "Create backup file") {
                     createBackup()
@@ -149,6 +188,8 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .onAppear {
             actorName = CDLCaseAuditService.actorName
+            casePhotoStorageLocation = ImageStorageService.shared.storageLocation
+            refreshCasePhotoStorageUsage()
         }
         .fileImporter(
             isPresented: $showRestorePicker,
@@ -211,6 +252,54 @@ struct SettingsView: View {
             backupMessageIsError = true
             backupMessage = "Restore failed: \(error.localizedDescription)"
         }
+    }
+
+    private func saveCasePhotoStorageLocation() {
+        ImageStorageService.shared.storageLocation = casePhotoStorageLocation
+        casePhotoStorageMessageIsError = false
+        casePhotoStorageMessage = "Photo storage now set to \(casePhotoStorageLocation.title)."
+        refreshCasePhotoStorageUsage()
+    }
+
+    private func migrateCasePhotosToSelectedLocation() {
+        let referenced = referencedCasePhotoFilenames()
+        let result = ImageStorageService.shared.migrateReferencedFiles(referenced, to: casePhotoStorageLocation)
+        if result.failed > 0 {
+            casePhotoStorageMessageIsError = true
+            casePhotoStorageMessage = "Moved \(result.moved) photos, but \(result.failed) failed."
+        } else {
+            casePhotoStorageMessageIsError = false
+            casePhotoStorageMessage = "Moved \(result.moved) case photos to \(casePhotoStorageLocation.title)."
+        }
+        refreshCasePhotoStorageUsage()
+    }
+
+    private func cleanupUnreferencedCasePhotos() {
+        let referenced = referencedCasePhotoFilenames()
+        let deleted = ImageStorageService.shared.cleanupUnreferencedFiles(referencedFilenames: referenced)
+        casePhotoStorageMessageIsError = false
+        casePhotoStorageMessage = "Deleted \(deleted) unreferenced photo file\(deleted == 1 ? "" : "s")."
+        refreshCasePhotoStorageUsage()
+    }
+
+    private func referencedCasePhotoFilenames() -> Set<String> {
+        do {
+            let cases = try modelContext.fetch(FetchDescriptor<CDLCaseLog>())
+            return Set(cases.flatMap { $0.attachments ?? [] })
+        } catch {
+            casePhotoStorageMessageIsError = true
+            casePhotoStorageMessage = "Could not read case list for photo cleanup: \(error.localizedDescription)"
+            return []
+        }
+    }
+
+    private func refreshCasePhotoStorageUsage() {
+        let bytes = ImageStorageService.shared.localStorageUsageBytes()
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.countStyle = .file
+        let human = formatter.string(fromByteCount: bytes)
+        casePhotoStorageUsageLine = "Local case photo usage: \(human)"
     }
 
     @MainActor

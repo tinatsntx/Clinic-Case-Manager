@@ -27,6 +27,7 @@ struct CDLCasesView: View {
     @State private var showAddSheet: Bool = false
     @State private var showImportSheet: Bool = false
     @State private var showReceiveSheet: Bool = false
+    @State private var receivePrefillCaseNumber: String = ""
     @State private var listAlertMessage: String?
 
     private var openCount: Int {
@@ -222,10 +223,14 @@ struct CDLCasesView: View {
                 AddCDLCaseSheet().presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showImportSheet) {
-                ImportPaperworkSheet()
+                ImportPaperworkSheet(onOpenReceiveForDuplicate: { duplicateCaseNumber in
+                    openReceiveSheet(prefillCaseNumber: duplicateCaseNumber)
+                })
             }
-            .sheet(isPresented: $showReceiveSheet) {
-                ReceiveCDLCaseSheet()
+            .sheet(isPresented: $showReceiveSheet, onDismiss: {
+                receivePrefillCaseNumber = ""
+            }) {
+                ReceiveCDLCaseSheet(initialCaseNumber: receivePrefillCaseNumber)
             }
             .alert("CDL Cases", isPresented: Binding(
                 get: { listAlertMessage != nil },
@@ -315,6 +320,17 @@ struct CDLCasesView: View {
             SheetsService.shared.autoPostIfEnabled(row: row)
         } catch {
             listAlertMessage = "Failed to mark received: \(error.localizedDescription)"
+        }
+    }
+
+    private func openReceiveSheet(prefillCaseNumber: String) {
+        let trimmed = prefillCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        receivePrefillCaseNumber = trimmed
+        showAddSheet = false
+        showImportSheet = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            showReceiveSheet = true
         }
     }
 
@@ -625,6 +641,7 @@ struct AddCDLCaseSheet: View {
 }
 
 struct ImportPaperworkSheet: View {
+    var onOpenReceiveForDuplicate: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var existingRows: [CDLCaseLog]
@@ -655,7 +672,16 @@ struct ImportPaperworkSheet: View {
     @State private var aiEnhancementMessage: String?
     @State private var aiFailureMessage: String?
     @State private var aiFieldMetadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
+    @State private var duplicateCaseNumberForReceive: String?
     @State private var keepImporterOpenAfterSave: Bool = false
+
+    private var requiresPhotoForCurrentDraft: Bool {
+        recordDirection == "Incoming" || (recordDirection == "Outgoing" && !draftDigitalCase)
+    }
+
+    private var missingRequiredPhoto: Bool {
+        requiresPhotoForCurrentDraft && uiImage == nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -674,6 +700,11 @@ struct ImportPaperworkSheet: View {
                             .resizable()
                             .scaledToFit()
                             .frame(maxHeight: 220)
+                    }
+                    if missingRequiredPhoto {
+                        Text("Photo required before save for incoming and non-digital outgoing cases.")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
                     }
                 }
 
@@ -722,6 +753,11 @@ struct ImportPaperworkSheet: View {
                             Text("Incoming (received from CDL)").tag("Incoming")
                         }
 
+                        if missingRequiredPhoto {
+                            Text("Take or choose a photo before saving this case.")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
                         let issues = currentDraftIssues()
                         if !issues.isEmpty {
                             ForEach(issues, id: \.self) { issue in
@@ -748,6 +784,7 @@ struct ImportPaperworkSheet: View {
                     Button("Save case") {
                         saveParsedCase(result: res)
                     }
+                    .disabled(missingRequiredPhoto)
                 }
             }
             .navigationTitle("Import Paperwork")
@@ -757,7 +794,7 @@ struct ImportPaperworkSheet: View {
                         Button("Save") {
                             saveParsedCase(result: result)
                         }
-                        .disabled(parsing)
+                        .disabled(parsing || missingRequiredPhoto)
                     }
                     Button(parsing ? "Parsing..." : "Parse") {
                         Task { await parse() }
@@ -793,8 +830,21 @@ struct ImportPaperworkSheet: View {
             }
             .alert("Save blocked", isPresented: Binding(
                 get: { saveAlertMessage != nil },
-                set: { if !$0 { saveAlertMessage = nil } }
+                set: {
+                    if !$0 {
+                        saveAlertMessage = nil
+                        duplicateCaseNumberForReceive = nil
+                    }
+                }
             )) {
+                if let duplicateCaseNumberForReceive,
+                   !duplicateCaseNumberForReceive.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button("Open Receive Screen") {
+                        onOpenReceiveForDuplicate?(duplicateCaseNumberForReceive)
+                        saveAlertMessage = nil
+                        duplicateCaseNumberForReceive = nil
+                    }
+                }
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(saveAlertMessage ?? "")
@@ -820,6 +870,7 @@ struct ImportPaperworkSheet: View {
 
     private func saveParsedCase(result: CDLParseResult) {
         let isOutgoing = recordDirection == "Outgoing"
+        let requiresPhotoBeforeSave = !isOutgoing || (isOutgoing && !draftDigitalCase)
         let patientId = canonicalPatientId(cleanString(draftPatientId)) ?? canonicalPatientIdFromLabel(result.label)
         let doctor = cleanString(draftDoctor) ?? "Dr"
         let caseType = cleanString(draftCaseType) ?? "Case"
@@ -830,6 +881,10 @@ struct ImportPaperworkSheet: View {
         let requestedReturn = draftRequestedReturnEnabled ? draftRequestedReturnDate : nil
 
         let normalizedPatientID = (patientId ?? "").uppercased()
+        if requiresPhotoBeforeSave, uiImage == nil {
+            saveAlertMessage = "Add a case photo before saving incoming cases and non-digital outgoing cases."
+            return
+        }
         if patientId == nil || normalizedPatientID.contains("UNKNOWN") || normalizedPatientID.hasPrefix("LAST,") || hasBlockedPatientToken(patientId) {
             saveAlertMessage = "Patient name could not be parsed. Enter Patient ID as LAST, X1234."
             return
@@ -839,6 +894,13 @@ struct ImportPaperworkSheet: View {
         if isOutgoing, let incomingCaseID {
             let duplicates = existingRows.filter { normalizedCaseKey($0.docCaseId) == incomingCaseID }
             if !duplicates.isEmpty {
+                let duplicateCaseNumber = docCaseID ?? incomingCaseID
+                if let onOpenReceiveForDuplicate {
+                    onOpenReceiveForDuplicate(duplicateCaseNumber)
+                    dismiss()
+                    return
+                }
+                duplicateCaseNumberForReceive = duplicateCaseNumber
                 saveAlertMessage = "This case number already exists. Open the existing case instead of creating a duplicate."
                 return
             }
@@ -878,6 +940,13 @@ struct ImportPaperworkSheet: View {
                 existing.tooth = tooth ?? existing.tooth
                 existing.shade = shade ?? existing.shade
                 existing.requestedReturnDate = requestedReturn ?? existing.requestedReturnDate
+                if let image = uiImage,
+                   let filename = ImageStorageService.shared.save(image: image, for: existing.id) {
+                    var attachments = existing.attachments ?? []
+                    attachments.append(filename)
+                    existing.attachments = attachments
+                    CDLCaseAuditService.log(action: "attachment", row: existing, details: "Added receive photo \(filename)")
+                }
                 _ = CDLPrivacyService.sanitizeCaseStorage(existing)
                 CDLCaseQualityService.applyReviewFlag(to: existing)
                 _ = PatientCaseLinker.ensurePatientExists(for: existing, in: modelContext)
@@ -920,13 +989,25 @@ struct ImportPaperworkSheet: View {
 
         let qualityIssues = CDLCaseQualityService.issues(for: row)
         row.needsReview = !qualityIssues.isEmpty
+        var attachmentFilename: String?
+        if let image = uiImage,
+           let filename = ImageStorageService.shared.save(image: image, for: row.id) {
+            attachmentFilename = filename
+            row.attachments = [filename]
+        }
         _ = CDLPrivacyService.sanitizeCaseStorage(row)
 
         modelContext.insert(row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         guard persistContext(or: "Failed to save imported case") else {
             modelContext.delete(row)
+            if let attachmentFilename {
+                ImageStorageService.shared.delete(filename: attachmentFilename)
+            }
             return
+        }
+        if let attachmentFilename {
+            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(attachmentFilename)")
         }
         let qualitySummary = qualityIssues.isEmpty ? "Imported new case from paperwork" : "Imported with review flags: \(qualityIssues.joined(separator: ", "))"
         CDLCaseAuditService.log(action: "import-created", row: row, details: qualitySummary)
@@ -1274,6 +1355,8 @@ struct ImportPaperworkSheet: View {
 }
 
 struct ReceiveCDLCaseSheet: View {
+    var initialCaseNumber: String = ""
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
@@ -1388,6 +1471,12 @@ struct ReceiveCDLCaseSheet: View {
             }
             .onChange(of: pickedProofPhoto) { _ in
                 Task { await loadProofPhoto() }
+            }
+            .onAppear {
+                let trimmed = initialCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+                if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !trimmed.isEmpty {
+                    caseNumber = compactCaseCode(trimmed)
+                }
             }
 #if canImport(VisionKit)
             .sheet(isPresented: $showBarcodeScanner) {
@@ -1529,7 +1618,20 @@ private func normalizedScannedCaseInput(_ raw: String) -> String {
         return compactCaseCode(match)
     }
 
-    return compactCaseCode(trimmed)
+    if let groups = firstMatchGroups(
+        in: trimmed.uppercased(),
+        pattern: #"(?i)\b([A-Z]{1,4}\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#
+    ), let match = groups.first {
+        return compactCaseCode(match)
+    }
+
+    if let groups = firstMatchGroups(
+        in: trimmed.uppercased(),
+        pattern: #"(?i)\b(\d{6,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#
+    ), let match = groups.first {
+        return compactCaseCode(match)
+    }
+    return ""
 }
 
 private func compactCaseCode(_ value: String) -> String {
@@ -1628,16 +1730,21 @@ private struct CaseBarcodeScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
     var onScanned: (String) -> Void
     var onClose: () -> Void
+    @State private var candidateValues: [String] = []
 
     var body: some View {
         NavigationStack {
             ZStack {
-                CaseBarcodeScannerRepresentable { value in
-                    onScanned(value)
-                    dismiss()
-                }
+                CaseBarcodeScannerRepresentable(
+                    onScanned: { value in
+                        handleSelection(value)
+                    },
+                    onCandidatesChanged: { values in
+                        candidateValues = values
+                    }
+                )
                 VStack(spacing: 14) {
-                    Text("Aim the top case-number barcode in the frame, then tap the highlighted barcode.")
+                    Text("Aim the top case-number barcode in the frame. It auto-selects once stable, or tap a detected barcode below.")
                         .font(.caption.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 12)
@@ -1663,6 +1770,32 @@ private struct CaseBarcodeScannerSheet: View {
                 .padding(.top, 18)
                 .padding(.bottom, 100)
                 .allowsHitTesting(false)
+                if !candidateValues.isEmpty {
+                    VStack {
+                        Spacer()
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Detected barcodes")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(candidateValues, id: \.self) { value in
+                                        Button(value) {
+                                            handleSelection(value)
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
+                                        .lineLimit(1)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 24)
+                    }
+                }
             }
             .ignoresSafeArea()
             .navigationTitle("Scan Case Barcode")
@@ -1677,26 +1810,33 @@ private struct CaseBarcodeScannerSheet: View {
             }
         }
     }
+    private func handleSelection(_ rawValue: String) {
+        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        onScanned(value)
+        dismiss()
+    }
 }
 
 private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     var onScanned: (String) -> Void
 
+    var onCandidatesChanged: ([String]) -> Void
     func makeCoordinator() -> Coordinator {
-        Coordinator(onScanned: onScanned)
+        Coordinator(onScanned: onScanned, onCandidatesChanged: onCandidatesChanged)
     }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let recognizedTypes: Set<DataScannerViewController.RecognizedDataType> = [
-            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .upce, .ean8, .ean13, .pdf417, .qr])
+            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .upce, .ean8, .ean13, .pdf417, .qr, .aztec, .dataMatrix])
         ]
         let controller = DataScannerViewController(
             recognizedDataTypes: recognizedTypes,
-            qualityLevel: .accurate,
+            qualityLevel: .balanced,
             recognizesMultipleItems: true,
-            isHighFrameRateTrackingEnabled: false,
+            isHighFrameRateTrackingEnabled: true,
             isPinchToZoomEnabled: true,
-            isGuidanceEnabled: false,
+            isGuidanceEnabled: true,
             isHighlightingEnabled: true
         )
         controller.delegate = context.coordinator
@@ -1712,29 +1852,90 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         private let onScanned: (String) -> Void
+        private let onCandidatesChanged: ([String]) -> Void
         private var didEmitValue: Bool = false
+        private var pendingAutoCandidate: String?
+        private var pendingAutoCandidateHits: Int = 0
+        private let autoSelectHitThreshold: Int = 3
 
-        init(onScanned: @escaping (String) -> Void) {
+        init(onScanned: @escaping (String) -> Void, onCandidatesChanged: @escaping ([String]) -> Void) {
             self.onScanned = onScanned
+            self.onCandidatesChanged = onCandidatesChanged
         }
 
         func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
             _ = emitIfRecognized(item)
         }
+        func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            publishCandidates(from: allItems)
+        }
+        func dataScanner(_ dataScanner: DataScannerViewController, didUpdate updatedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            publishCandidates(from: allItems)
+        }
+        func dataScanner(_ dataScanner: DataScannerViewController, didRemove removedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            publishCandidates(from: allItems)
+        }
 
         @discardableResult
         private func emitIfRecognized(_ item: RecognizedItem) -> Bool {
             guard !didEmitValue else { return false }
-            guard let value = recognizedValue(from: item)?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                !value.isEmpty else {
+            guard let rawValue = recognizedValue(from: item) else {
+                return false
+            }
+            let normalized = normalizedScannedCaseInput(rawValue)
+            guard !normalized.isEmpty else {
                 return false
             }
             didEmitValue = true
-            onScanned(value)
+            DispatchQueue.main.async {
+                self.onScanned(normalized)
+            }
             return true
         }
+        private func publishCandidates(from items: [RecognizedItem]) {
+            var seen: Set<String> = []
+            let values = items
+                .compactMap(recognizedValue(from:))
+                .map(normalizedScannedCaseInput(_:))
+                .filter { !$0.isEmpty }
+                .filter { value in
+                    if seen.contains(value) { return false }
+                    seen.insert(value)
+                    return true
+                }
+            DispatchQueue.main.async {
+                self.onCandidatesChanged(values)
+            }
+            guard !didEmitValue else { return }
+            guard let autoCandidate = preferredAutoCandidate(from: values) else {
+                pendingAutoCandidate = nil
+                pendingAutoCandidateHits = 0
+                return
+            }
+            if autoCandidate == pendingAutoCandidate {
+                pendingAutoCandidateHits += 1
+            } else {
+                pendingAutoCandidate = autoCandidate
+                pendingAutoCandidateHits = 1
+            }
+            guard pendingAutoCandidateHits >= autoSelectHitThreshold else { return }
+            didEmitValue = true
+            DispatchQueue.main.async {
+                self.onScanned(autoCandidate)
+            }
+        }
 
+        private func preferredAutoCandidate(from values: [String]) -> String? {
+            guard !values.isEmpty else { return nil }
+            if values.count == 1 {
+                return values[0]
+            }
+            let cnValues = values.filter { $0.hasPrefix("CN") }
+            if cnValues.count == 1 {
+                return cnValues[0]
+            }
+            return nil
+        }
         private func recognizedValue(from item: RecognizedItem) -> String? {
             switch item {
             case .barcode(let barcode):

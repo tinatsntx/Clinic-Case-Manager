@@ -435,126 +435,188 @@ struct AddCDLCaseSheet: View {
     }
 
     var body: some View {
+        withAddSaveAlert(
+            on: withAddCameraUnavailableAlert(
+                on: withAddCameraSheet(
+                    on: withAddDirectionSync(
+                        on: withAddPickedPhotoLoad(
+                            on: addCaseBaseView
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    private var addCaseBaseView: some View {
         NavigationStack {
-            Form {
-                Section("Basics") {
-                    Picker("Direction", selection: $direction) {
-                        Text("Incoming").tag("Incoming")
-                        Text("Outgoing").tag("Outgoing")
-                    }
-                    Picker("Status", selection: $status) {
-                        Text("at-CDL").tag("at-CDL")
-                        Text("completed").tag("completed")
-                        Text("rework").tag("rework")
-                        Text("intake").tag("intake")
-                    }
-                    TextField("Provider", text: $provider)
-                    HStack {
-                        TextField("Last name", text: $lastName)
-                            .textInputAutocapitalization(.characters)
-                            .onChange(of: lastName) { _, newValue in
-                                lastName = newValue.uppercased()
-                            }
-                        TextField("First name", text: $firstName)
-                            .textInputAutocapitalization(.characters)
-                            .onChange(of: firstName) { _, newValue in
-                                firstName = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
-                            }
-                        TextField("DoD last-4", text: $last4)
-                            .keyboardType(.numberPad)
-                            .onChange(of: last4) { _, newValue in
-                                last4 = String(newValue.filter(\.isNumber).prefix(4))
-                            }
-                    }
-                    Text("Patient ID: \(patientId)").font(.caption).foregroundStyle(.secondary)
-                }
+            addCaseForm
+        }
+        .navigationTitle("New CDL Case")
+        .toolbar { addCaseToolbar }
+    }
 
-                Section("Case") {
-                    TextField("Case type", text: $caseType)
-                    TextField("Product (optional)", text: $product)
-                    Picker("Priority", selection: $priority) {
-                        Text("routine").tag("routine")
-                        Text("rush").tag("rush")
-                    }
-                    Toggle("Digital case", isOn: $digital)
-                    TextField("Delivery mode", text: $deliveryMode)
-                    DatePicker("Requested return", selection: $requestedReturn, displayedComponents: .date)
-                    DatePicker("Sent to CDL", selection: $sentToCDL, displayedComponents: .date)
-                }
+    @ViewBuilder
+    private var addCaseForm: some View {
+        Form {
+            addBasicsSection
+            addCaseSection
+            addPhotoSection
+        }
+    }
 
-                Section("Case photos (send/receive)") {
-                    Button {
-                        presentCamera()
-                    } label: {
-                        Label("Take photo", systemImage: "camera")
+    @ViewBuilder
+    private var addBasicsSection: some View {
+        Section("Basics") {
+            Picker("Direction", selection: $direction) {
+                Text("Incoming").tag("Incoming")
+                Text("Outgoing").tag("Outgoing")
+            }
+            Picker("Status", selection: $status) {
+                Text("at-CDL").tag("at-CDL")
+                Text("completed").tag("completed")
+                Text("rework").tag("rework")
+                Text("intake").tag("intake")
+            }
+            TextField("Provider", text: $provider)
+            HStack {
+                TextField("Last name", text: $lastName)
+                    .textInputAutocapitalization(.characters)
+                    .onChange(of: lastName) { _, newValue in
+                        lastName = newValue.uppercased()
                     }
-                    PhotosPicker(selection: $pickedProofPhoto, matching: .images) {
-                        Label("Choose photo", systemImage: "photo.on.rectangle")
+                TextField("First name", text: $firstName)
+                    .textInputAutocapitalization(.characters)
+                    .onChange(of: firstName) { _, newValue in
+                        firstName = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
                     }
-                    if let image = proofImage {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 180)
+                TextField("DoD last-4", text: $last4)
+                    .keyboardType(.numberPad)
+                    .onChange(of: last4) { _, newValue in
+                        last4 = String(newValue.filter(\.isNumber).prefix(4))
                     }
-                    if requiresPhotoBeforeSave, proofImage == nil {
-                        Text("Photo required for incoming cases and non-digital outgoing cases before save.")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                    } else if requiresPhotoBeforeSave {
-                        Text("Photo captured. Ready to save.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
             }
-            .navigationTitle("New CDL Case")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        saveCase()
-                    }
-                    .disabled(saveDisabled)
-                }
+            Text("Patient ID: \(patientId)").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var addCaseSection: some View {
+        Section("Case") {
+            TextField("Case type", text: $caseType)
+            TextField("Product (optional)", text: $product)
+            Picker("Priority", selection: $priority) {
+                Text("routine").tag("routine")
+                Text("rush").tag("rush")
             }
-            .onChange(of: pickedProofPhoto) { _ in
-                Task { await loadProofPhoto() }
+            Toggle("Digital case", isOn: $digital)
+            TextField("Delivery mode", text: $deliveryMode)
+            DatePicker("Requested return", selection: $requestedReturn, displayedComponents: .date)
+            DatePicker("Sent to CDL", selection: $sentToCDL, displayedComponents: .date)
+        }
+    }
+
+    @ViewBuilder
+    private var addPhotoSection: some View {
+        Section("Case photos (send/receive)") {
+            Button {
+                presentCamera()
+            } label: {
+                Label("Take photo", systemImage: "camera")
             }
-            .onChange(of: direction) { _, newValue in
-                if newValue == "Incoming", status == "at-CDL" {
-                    status = "completed"
-                } else if newValue == "Outgoing", status == "completed" {
-                    status = "at-CDL"
-                }
+            PhotosPicker(selection: $pickedProofPhoto, matching: .images) {
+                Label("Choose photo", systemImage: "photo.on.rectangle")
             }
-            .sheet(isPresented: $showCamera) {
-                CameraImagePicker { image in
-                    showCamera = false
-                    proofImage = image
-                } onCancel: {
-                    showCamera = false
-                }
-                .ignoresSafeArea()
+            if let image = proofImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 180)
             }
-            .alert("Camera unavailable", isPresented: Binding(
-                get: { cameraAlertMessage != nil },
-                set: { if !$0 { cameraAlertMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(cameraAlertMessage ?? "")
+            if requiresPhotoBeforeSave, proofImage == nil {
+                Text("Photo required for incoming cases and non-digital outgoing cases before save.")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            } else if requiresPhotoBeforeSave {
+                Text("Photo captured. Ready to save.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
-            .alert("Couldn't save case", isPresented: Binding(
-                get: { saveAlertMessage != nil },
-                set: { if !$0 { saveAlertMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(saveAlertMessage ?? "")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var addCaseToolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Save") {
+                saveCase()
             }
+            .disabled(saveDisabled)
+        }
+    }
+
+    private var addCameraUnavailablePresented: Binding<Bool> {
+        Binding(
+            get: { cameraAlertMessage != nil },
+            set: { if !$0 { cameraAlertMessage = nil } }
+        )
+    }
+
+    private var addSaveAlertPresented: Binding<Bool> {
+        Binding(
+            get: { saveAlertMessage != nil },
+            set: { if !$0 { saveAlertMessage = nil } }
+        )
+    }
+
+    private func withAddPickedPhotoLoad<Content: View>(on content: Content) -> some View {
+        content.onChange(of: pickedProofPhoto) { _ in
+            Task { await loadProofPhoto() }
+        }
+    }
+
+    private func withAddDirectionSync<Content: View>(on content: Content) -> some View {
+        content.onChange(of: direction) { _, newValue in
+            if newValue == "Incoming", status == "at-CDL" {
+                status = "completed"
+            } else if newValue == "Outgoing", status == "completed" {
+                status = "at-CDL"
+            }
+        }
+    }
+
+    private func withAddCameraSheet<Content: View>(on content: Content) -> some View {
+        content.sheet(isPresented: $showCamera) {
+            addCaseCameraSheetView
+        }
+    }
+
+    private var addCaseCameraSheetView: some View {
+        CameraImagePicker { image in
+            showCamera = false
+            proofImage = image
+        } onCancel: {
+            showCamera = false
+        }
+        .ignoresSafeArea()
+    }
+
+    private func withAddCameraUnavailableAlert<Content: View>(on content: Content) -> some View {
+        content.alert("Camera unavailable", isPresented: addCameraUnavailablePresented) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(cameraAlertMessage ?? "")
+        }
+    }
+
+    private func withAddSaveAlert<Content: View>(on content: Content) -> some View {
+        content.alert("Couldn't save case", isPresented: addSaveAlertPresented) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveAlertMessage ?? "")
         }
     }
 
@@ -1461,130 +1523,205 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     var body: some View {
+        withReceiveUpdateAlert(
+            on: withReceiveCameraUnavailableAlert(
+                on: withReceiveCameraSheet(
+                    on: withReceiveBarcodeScannerSheet(
+                        on: withInitialCaseNumberFill(
+                            on: withReceivePickedPhotoLoad(
+                                on: receiveBaseView
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    private var receiveBaseView: some View {
         NavigationStack {
-            Form {
-                Section("Lookup") {
-                    TextField("Case # (e.g. CN870254-1)", text: $caseNumber)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                    Button {
-                        presentBarcodeScanner()
-                    } label: {
-                        Label("Scan case barcode", systemImage: "barcode.viewfinder")
-                    }
-                    Text("Workflow: take photo, scan top barcode, then mark received.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    DatePicker("Received at", selection: $receivedAt, displayedComponents: [.date, .hourAndMinute])
-                    TextField("Optional note", text: $note, axis: .vertical)
-                }
+            receiveForm
+        }
+        .navigationTitle("Receive CDL Case")
+        .toolbar { receiveToolbar }
+    }
 
-                Section("Case photos (send/receive)") {
-                    Button {
-                        presentCamera()
-                    } label: {
-                        Label("Take photo", systemImage: "camera")
-                    }
-                    PhotosPicker(selection: $pickedProofPhoto, matching: .images) {
-                        Label("Choose photo", systemImage: "photo.on.rectangle")
-                    }
-                    if let image = proofImage {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 180)
-                    }
-                    if !hasReceivePhoto {
-                        Text("Take at least one case photo before closing received cases.")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                    }
-                }
+    @ViewBuilder
+    private var receiveForm: some View {
+        Form {
+            receiveLookupSection
+            receivePhotoSection
+            receiveMatchesSection
+        }
+    }
 
-                Section("Matches") {
-                    if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("Enter a case number to find and mark received.")
-                            .foregroundStyle(.secondary)
-                    } else if matches.isEmpty {
-                        Text("No open matching case found.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(matches) { row in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(row.docCaseId ?? row.patientId).bold()
-                                Text(row.patientId).font(.caption).foregroundStyle(.secondary)
-                                Text("Current status: \(row.status)").font(.caption).foregroundStyle(.secondary)
-                                if receivePhotoRequired(for: row), !hasReceivePhoto {
-                                    Text("Photo required before closing this received case.")
-                                        .font(.caption2)
-                                        .foregroundStyle(.orange)
-                                }
-                                Button("Mark received + close") {
-                                    markReceived(row: row)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
-                            }
-                            .padding(.vertical, 4)
+    @ViewBuilder
+    private var receiveLookupSection: some View {
+        Section("Lookup") {
+            TextField("Case # (e.g. CN870254-1)", text: $caseNumber)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            Button {
+                presentBarcodeScanner()
+            } label: {
+                Label("Scan case barcode", systemImage: "barcode.viewfinder")
+            }
+            Text("Workflow: take photo, scan top barcode, then mark received.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            DatePicker("Received at", selection: $receivedAt, displayedComponents: [.date, .hourAndMinute])
+            TextField("Optional note", text: $note, axis: .vertical)
+        }
+    }
+
+    @ViewBuilder
+    private var receivePhotoSection: some View {
+        Section("Case photos (send/receive)") {
+            Button {
+                presentCamera()
+            } label: {
+                Label("Take photo", systemImage: "camera")
+            }
+            PhotosPicker(selection: $pickedProofPhoto, matching: .images) {
+                Label("Choose photo", systemImage: "photo.on.rectangle")
+            }
+            if let image = proofImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 180)
+            }
+            if !hasReceivePhoto {
+                Text("Take at least one case photo before closing received cases.")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var receiveMatchesSection: some View {
+        Section("Matches") {
+            if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("Enter a case number to find and mark received.")
+                    .foregroundStyle(.secondary)
+            } else if matches.isEmpty {
+                Text("No open matching case found.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(matches) { row in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(row.docCaseId ?? row.patientId).bold()
+                        Text(row.patientId).font(.caption).foregroundStyle(.secondary)
+                        Text("Current status: \(row.status)").font(.caption).foregroundStyle(.secondary)
+                        if receivePhotoRequired(for: row), !hasReceivePhoto {
+                            Text("Photo required before closing this received case.")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
                         }
+                        Button("Mark received + close") {
+                            markReceived(row: row)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
                     }
+                    .padding(.vertical, 4)
                 }
             }
-            .navigationTitle("Receive CDL Case")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var receiveToolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button("Close") { dismiss() }
+        }
+    }
+
+    private var receiveCameraUnavailablePresented: Binding<Bool> {
+        Binding(
+            get: { cameraAlertMessage != nil },
+            set: { if !$0 { cameraAlertMessage = nil } }
+        )
+    }
+
+    private var receiveUpdatePresented: Binding<Bool> {
+        Binding(
+            get: { receiveAlertMessage != nil },
+            set: { if !$0 { receiveAlertMessage = nil } }
+        )
+    }
+
+    private func withReceivePickedPhotoLoad<Content: View>(on content: Content) -> some View {
+        content.onChange(of: pickedProofPhoto) { _ in
+            Task { await loadProofPhoto() }
+        }
+    }
+
+    private func withInitialCaseNumberFill<Content: View>(on content: Content) -> some View {
+        content.onAppear {
+            let trimmed = initialCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !trimmed.isEmpty {
+                caseNumber = compactCaseCode(trimmed)
             }
-            .onChange(of: pickedProofPhoto) { _ in
-                Task { await loadProofPhoto() }
-            }
-            .onAppear {
-                let trimmed = initialCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-                if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !trimmed.isEmpty {
-                    caseNumber = compactCaseCode(trimmed)
-                }
-            }
+        }
+    }
+
+    private func withReceiveBarcodeScannerSheet<Content: View>(on content: Content) -> some View {
 #if canImport(VisionKit)
-            .sheet(isPresented: $showBarcodeScanner) {
-                CaseBarcodeScannerSheet { scannedValue in
-                    let normalized = normalizedScannedCaseInput(scannedValue)
-                    if normalized.isEmpty {
-                        receiveAlertMessage = "Scanned value did not look like a case number. Try again."
-                    } else {
-                        caseNumber = normalized
-                    }
-                    showBarcodeScanner = false
-                } onClose: {
-                    showBarcodeScanner = false
-                }
-            }
+        content.sheet(isPresented: $showBarcodeScanner) {
+            receiveBarcodeScannerSheetView
+        }
+#else
+        content
 #endif
-            .sheet(isPresented: $showCamera) {
-                CameraImagePicker { image in
-                    showCamera = false
-                    proofImage = image
-                } onCancel: {
-                    showCamera = false
-                }
-                .ignoresSafeArea()
+    }
+
+#if canImport(VisionKit)
+    private var receiveBarcodeScannerSheetView: some View {
+        CaseBarcodeScannerSheet { scannedValue in
+            let normalized = normalizedScannedCaseInput(scannedValue)
+            if normalized.isEmpty {
+                receiveAlertMessage = "Scanned value did not look like a case number. Try again."
+            } else {
+                caseNumber = normalized
             }
-            .alert("Camera unavailable", isPresented: Binding(
-                get: { cameraAlertMessage != nil },
-                set: { if !$0 { cameraAlertMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(cameraAlertMessage ?? "")
-            }
-            .alert("Receive update", isPresented: Binding(
-                get: { receiveAlertMessage != nil },
-                set: { if !$0 { receiveAlertMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(receiveAlertMessage ?? "")
-            }
+            showBarcodeScanner = false
+        } onClose: {
+            showBarcodeScanner = false
+        }
+    }
+#endif
+
+    private func withReceiveCameraSheet<Content: View>(on content: Content) -> some View {
+        content.sheet(isPresented: $showCamera) {
+            receiveCameraSheetView
+        }
+    }
+
+    private var receiveCameraSheetView: some View {
+        CameraImagePicker { image in
+            showCamera = false
+            proofImage = image
+        } onCancel: {
+            showCamera = false
+        }
+        .ignoresSafeArea()
+    }
+
+    private func withReceiveCameraUnavailableAlert<Content: View>(on content: Content) -> some View {
+        content.alert("Camera unavailable", isPresented: receiveCameraUnavailablePresented) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(cameraAlertMessage ?? "")
+        }
+    }
+
+    private func withReceiveUpdateAlert<Content: View>(on content: Content) -> some View {
+        content.alert("Receive update", isPresented: receiveUpdatePresented) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(receiveAlertMessage ?? "")
         }
     }
 

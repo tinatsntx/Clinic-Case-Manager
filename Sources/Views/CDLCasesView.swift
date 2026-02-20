@@ -573,7 +573,7 @@ struct AddCDLCaseSheet: View {
     }
 
     private func withAddPickedPhotoLoad<Content: View>(on content: Content) -> some View {
-        content.onChange(of: pickedProofPhoto) { _ in
+        content.onChange(of: pickedProofPhoto) { _, _ in
             Task { await loadProofPhoto() }
         }
     }
@@ -794,7 +794,7 @@ struct ImportPaperworkSheet: View {
     }
 
     private func withPickedImageHandler<Content: View>(on content: Content) -> some View {
-        content.onChange(of: picked) { _ in
+        content.onChange(of: picked) { _, _ in
             Task { await loadImage() }
         }
     }
@@ -833,7 +833,7 @@ struct ImportPaperworkSheet: View {
                 Button("Open Receive Screen") {
                     onOpenReceiveForDuplicate?(duplicateCaseNumberForReceive)
                     saveAlertMessage = nil
-                    duplicateCaseNumberForReceive = nil
+                    self.duplicateCaseNumberForReceive = nil
                 }
             }
             Button("OK", role: .cancel) {}
@@ -1653,7 +1653,7 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func withReceivePickedPhotoLoad<Content: View>(on content: Content) -> some View {
-        content.onChange(of: pickedProofPhoto) { _ in
+        content.onChange(of: pickedProofPhoto) { _, _ in
             Task { await loadProofPhoto() }
         }
     }

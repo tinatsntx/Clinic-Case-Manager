@@ -685,178 +685,200 @@ struct ImportPaperworkSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Photo") {
-                    Button {
-                        presentCamera()
-                    } label: {
-                        Label("Take photo", systemImage: "camera")
-                    }
-                    PhotosPicker(selection: $picked, matching: .images) {
-                        Label("Choose photo", systemImage: "photo.on.rectangle")
-                    }
-                    if let img = uiImage {
-                        Image(uiImage: img)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 220)
-                    }
-                    if missingRequiredPhoto {
-                        Text("Photo required before save for incoming and non-digital outgoing cases.")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                    }
+            importerForm
+        }
+        .navigationTitle("Import Paperwork")
+        .toolbar { importerToolbar }
+        .onChange(of: picked) { _ in
+            Task { await loadImage() }
+        }
+        .sheet(isPresented: $showCamera) {
+            CameraImagePicker { image in
+                showCamera = false
+                uiImage = image
+                parseResult = nil
+                ocrText = ""
+                Task { await parse() }
+            } onCancel: {
+                showCamera = false
+            }
+            .ignoresSafeArea()
+        }
+        .alert("Camera unavailable", isPresented: Binding(
+            get: { cameraAlertMessage != nil },
+            set: { if !$0 { cameraAlertMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(cameraAlertMessage ?? "")
+        }
+        .alert("Save blocked", isPresented: Binding(
+            get: { saveAlertMessage != nil },
+            set: {
+                if !$0 {
+                    saveAlertMessage = nil
+                    duplicateCaseNumberForReceive = nil
                 }
+            }
+        )) {
+            if let duplicateCaseNumberForReceive,
+               !duplicateCaseNumberForReceive.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button("Open Receive Screen") {
+                    onOpenReceiveForDuplicate?(duplicateCaseNumberForReceive)
+                    saveAlertMessage = nil
+                    duplicateCaseNumberForReceive = nil
+                }
+            }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveAlertMessage ?? "")
+        }
+        .alert("Saved", isPresented: Binding(
+            get: { saveSuccessMessage != nil },
+            set: { if !$0 { saveSuccessMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveSuccessMessage ?? "")
+        }
+    }
 
-                if let res = parseResult {
-                    Section("Parsed") {
-                        if aiEnhancing {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                Text("AI enhancing missing fields...")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        if let aiEnhancementMessage {
-                            Text(aiEnhancementMessage)
-                                .font(.caption)
-                                .foregroundStyle(.green)
-                        }
-                        if let aiFailureMessage {
-                            Text(aiFailureMessage)
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
+    @ViewBuilder
+    private var importerForm: some View {
+        Form {
+            photoSection
 
-                        TextField("Patient ID", text: $draftPatientId)
-                        aiBadge(.patientID)
-                        TextField("Case #", text: $draftDocCaseId)
-                            .textInputAutocapitalization(.characters)
-                        TextField("Doctor", text: $draftDoctor)
-                        aiBadge(.doctor)
-                        TextField("Product", text: $draftProduct)
-                        aiBadge(.product)
-                        TextField("Case type", text: $draftCaseType)
-                        aiBadge(.caseType)
-                        TextField("Tooth", text: $draftTooth)
-                        aiBadge(.tooth)
-                        TextField("Shade", text: $draftShade)
-                        aiBadge(.shade)
-                        Toggle("Digital", isOn: $draftDigitalCase)
-                        Toggle("Has requested return date", isOn: $draftRequestedReturnEnabled)
-                        if draftRequestedReturnEnabled {
-                            DatePicker("Return", selection: $draftRequestedReturnDate, displayedComponents: .date)
-                        }
-                        Picker("Record as", selection: $recordDirection) {
-                            Text("Outgoing (sent to CDL)").tag("Outgoing")
-                            Text("Incoming (received from CDL)").tag("Incoming")
-                        }
+            if let res = parseResult {
+                parsedSection(for: res)
+                ocrPreviewSection(for: res)
 
-                        if missingRequiredPhoto {
-                            Text("Take or choose a photo before saving this case.")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
-                        let issues = currentDraftIssues()
-                        if !issues.isEmpty {
-                            ForEach(issues, id: \.self) { issue in
-                                Text(issue).foregroundStyle(.orange).font(.caption)
-                            }
-                        }
-                        if let warning = res.warning {
-                            Text(warning).foregroundStyle(.orange).font(.caption)
-                        }
-                    }
+                Toggle("Keep importer open for next case", isOn: $keepImporterOpenAfterSave)
+                    .font(.caption)
 
-                    Section("OCR text preview") {
-                        TextEditor(text: .constant(ocrText.isEmpty ? (res.ocrTextRaw ?? "") : ocrText))
-                            .font(.caption.monospaced())
-                            .frame(minHeight: 140)
-                        Text("Privacy: RX photo and full OCR text are not stored after save.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                Button("Save case") {
+                    saveParsedCase(result: res)
+                }
+                .disabled(missingRequiredPhoto)
+            }
+        }
+    }
 
-                    Toggle("Keep importer open for next case", isOn: $keepImporterOpenAfterSave)
+    @ViewBuilder
+    private var photoSection: some View {
+        Section("Photo") {
+            Button {
+                presentCamera()
+            } label: {
+                Label("Take photo", systemImage: "camera")
+            }
+            PhotosPicker(selection: $picked, matching: .images) {
+                Label("Choose photo", systemImage: "photo.on.rectangle")
+            }
+            if let img = uiImage {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 220)
+            }
+            if missingRequiredPhoto {
+                Text("Photo required before save for incoming and non-digital outgoing cases.")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func parsedSection(for result: CDLParseResult) -> some View {
+        Section("Parsed") {
+            if aiEnhancing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("AI enhancing missing fields...")
                         .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let aiEnhancementMessage {
+                Text(aiEnhancementMessage)
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            }
+            if let aiFailureMessage {
+                Text(aiFailureMessage)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
 
-                    Button("Save case") {
-                        saveParsedCase(result: res)
-                    }
-                    .disabled(missingRequiredPhoto)
+            TextField("Patient ID", text: $draftPatientId)
+            aiBadge(.patientID)
+            TextField("Case #", text: $draftDocCaseId)
+                .textInputAutocapitalization(.characters)
+            TextField("Doctor", text: $draftDoctor)
+            aiBadge(.doctor)
+            TextField("Product", text: $draftProduct)
+            aiBadge(.product)
+            TextField("Case type", text: $draftCaseType)
+            aiBadge(.caseType)
+            TextField("Tooth", text: $draftTooth)
+            aiBadge(.tooth)
+            TextField("Shade", text: $draftShade)
+            aiBadge(.shade)
+            Toggle("Digital", isOn: $draftDigitalCase)
+            Toggle("Has requested return date", isOn: $draftRequestedReturnEnabled)
+            if draftRequestedReturnEnabled {
+                DatePicker("Return", selection: $draftRequestedReturnDate, displayedComponents: .date)
+            }
+            Picker("Record as", selection: $recordDirection) {
+                Text("Outgoing (sent to CDL)").tag("Outgoing")
+                Text("Incoming (received from CDL)").tag("Incoming")
+            }
+
+            if missingRequiredPhoto {
+                Text("Take or choose a photo before saving this case.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            let issues = currentDraftIssues()
+            if !issues.isEmpty {
+                ForEach(issues, id: \.self) { issue in
+                    Text(issue).foregroundStyle(.orange).font(.caption)
                 }
             }
-            .navigationTitle("Import Paperwork")
-            .toolbar {
-                ToolbarItemGroup(placement: .confirmationAction) {
-                    if let result = parseResult {
-                        Button("Save") {
-                            saveParsedCase(result: result)
-                        }
-                        .disabled(parsing || missingRequiredPhoto)
-                    }
-                    Button(parsing ? "Parsing..." : "Parse") {
-                        Task { await parse() }
-                    }
-                    .disabled(uiImage == nil || parsing)
+            if let warning = result.warning {
+                Text(warning).foregroundStyle(.orange).font(.caption)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func ocrPreviewSection(for result: CDLParseResult) -> some View {
+        Section("OCR text preview") {
+            TextEditor(text: .constant(ocrText.isEmpty ? (result.ocrTextRaw ?? "") : ocrText))
+                .font(.caption.monospaced())
+                .frame(minHeight: 140)
+            Text("Privacy: RX photo and full OCR text are not stored after save.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var importerToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .confirmationAction) {
+            if let result = parseResult {
+                Button("Save") {
+                    saveParsedCase(result: result)
                 }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
+                .disabled(parsing || missingRequiredPhoto)
             }
-            .onChange(of: picked) { _ in
-                Task { await loadImage() }
+            Button(parsing ? "Parsing..." : "Parse") {
+                Task { await parse() }
             }
-            .sheet(isPresented: $showCamera) {
-                CameraImagePicker { image in
-                    showCamera = false
-                    uiImage = image
-                    parseResult = nil
-                    ocrText = ""
-                    Task { await parse() }
-                } onCancel: {
-                    showCamera = false
-                }
-                .ignoresSafeArea()
-            }
-            .alert("Camera unavailable", isPresented: Binding(
-                get: { cameraAlertMessage != nil },
-                set: { if !$0 { cameraAlertMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(cameraAlertMessage ?? "")
-            }
-            .alert("Save blocked", isPresented: Binding(
-                get: { saveAlertMessage != nil },
-                set: {
-                    if !$0 {
-                        saveAlertMessage = nil
-                        duplicateCaseNumberForReceive = nil
-                    }
-                }
-            )) {
-                if let duplicateCaseNumberForReceive,
-                   !duplicateCaseNumberForReceive.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button("Open Receive Screen") {
-                        onOpenReceiveForDuplicate?(duplicateCaseNumberForReceive)
-                        saveAlertMessage = nil
-                        duplicateCaseNumberForReceive = nil
-                    }
-                }
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(saveAlertMessage ?? "")
-            }
-            .alert("Saved", isPresented: Binding(
-                get: { saveSuccessMessage != nil },
-                set: { if !$0 { saveSuccessMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(saveSuccessMessage ?? "")
-            }
+            .disabled(uiImage == nil || parsing)
+        }
+        ToolbarItem(placement: .cancellationAction) {
+            Button("Close") { dismiss() }
         }
     }
 

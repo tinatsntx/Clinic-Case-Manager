@@ -684,35 +684,36 @@ struct ImportPaperworkSheet: View {
     }
 
     var body: some View {
+        withSavedAlert(
+            on: withSaveBlockedAlert(
+                on: withCameraUnavailableAlert(
+                    on: withCameraSheet(
+                        on: withPickedImageHandler(
+                            on: baseImporterView
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    private var baseImporterView: some View {
         NavigationStack {
             importerForm
         }
         .navigationTitle("Import Paperwork")
         .toolbar { importerToolbar }
-        .onChange(of: picked) { _ in
-            Task { await loadImage() }
-        }
-        .sheet(isPresented: $showCamera) {
-            CameraImagePicker { image in
-                showCamera = false
-                uiImage = image
-                parseResult = nil
-                ocrText = ""
-                Task { await parse() }
-            } onCancel: {
-                showCamera = false
-            }
-            .ignoresSafeArea()
-        }
-        .alert("Camera unavailable", isPresented: Binding(
+    }
+
+    private var cameraUnavailablePresented: Binding<Bool> {
+        Binding(
             get: { cameraAlertMessage != nil },
             set: { if !$0 { cameraAlertMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(cameraAlertMessage ?? "")
-        }
-        .alert("Save blocked", isPresented: Binding(
+        )
+    }
+
+    private var saveBlockedPresented: Binding<Bool> {
+        Binding(
             get: { saveAlertMessage != nil },
             set: {
                 if !$0 {
@@ -720,7 +721,51 @@ struct ImportPaperworkSheet: View {
                     duplicateCaseNumberForReceive = nil
                 }
             }
-        )) {
+        )
+    }
+
+    private var saveSuccessPresented: Binding<Bool> {
+        Binding(
+            get: { saveSuccessMessage != nil },
+            set: { if !$0 { saveSuccessMessage = nil } }
+        )
+    }
+
+    private func withPickedImageHandler<Content: View>(on content: Content) -> some View {
+        content.onChange(of: picked) { _ in
+            Task { await loadImage() }
+        }
+    }
+
+    private func withCameraSheet<Content: View>(on content: Content) -> some View {
+        content.sheet(isPresented: $showCamera) {
+            cameraSheetView
+        }
+    }
+
+    private var cameraSheetView: some View {
+        CameraImagePicker { image in
+            showCamera = false
+            uiImage = image
+            parseResult = nil
+            ocrText = ""
+            Task { await parse() }
+        } onCancel: {
+            showCamera = false
+        }
+        .ignoresSafeArea()
+    }
+
+    private func withCameraUnavailableAlert<Content: View>(on content: Content) -> some View {
+        content.alert("Camera unavailable", isPresented: cameraUnavailablePresented) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(cameraAlertMessage ?? "")
+        }
+    }
+
+    private func withSaveBlockedAlert<Content: View>(on content: Content) -> some View {
+        content.alert("Save blocked", isPresented: saveBlockedPresented) {
             if let duplicateCaseNumberForReceive,
                !duplicateCaseNumberForReceive.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button("Open Receive Screen") {
@@ -733,10 +778,10 @@ struct ImportPaperworkSheet: View {
         } message: {
             Text(saveAlertMessage ?? "")
         }
-        .alert("Saved", isPresented: Binding(
-            get: { saveSuccessMessage != nil },
-            set: { if !$0 { saveSuccessMessage = nil } }
-        )) {
+    }
+
+    private func withSavedAlert<Content: View>(on content: Content) -> some View {
+        content.alert("Saved", isPresented: saveSuccessPresented) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(saveSuccessMessage ?? "")

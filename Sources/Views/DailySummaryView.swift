@@ -10,8 +10,10 @@ struct DailySummaryView: View {
     @State private var reportPeriod: ExecutiveReportPeriod = .week
     @State private var reportAnchorDate: Date = Date()
     @State private var reportURL: URL?
+    @State private var dailyLabReportURL: URL?
     @State private var reportErrorMessage: String?
     @State private var exportingReport: Bool = false
+    @State private var exportingDailyLabReport: Bool = false
 
     private var executiveBriefText: String {
         ExecutiveReportPDFService.executiveBrief(
@@ -192,6 +194,30 @@ struct DailySummaryView: View {
                     }
                 }
 
+                Section("Daily lab printout") {
+                    DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
+                    Text("Print and keep this report in the lab so doctors and assistants can quickly check case status.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    Button(exportingDailyLabReport ? "Generating Daily Lab PDF..." : "Generate Daily Lab PDF") {
+                        generateDailyLabReportPDF()
+                    }
+                    .disabled(exportingDailyLabReport)
+
+                    if let dailyLabReportURL {
+                        ShareLink(item: dailyLabReportURL) {
+                            Label("Share / Print Daily Lab Report", systemImage: "printer.fill")
+                        }
+                        Button("Open Print Dialog") {
+                            printDailyLabReport()
+                        }
+                        Text(dailyLabReportURL.lastPathComponent)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("Daily snapshot") {
                     DatePicker("Date", selection: $selectedDay, displayedComponents: .date)
                     HStack { Text("Incoming"); Spacer(); Text("\(incoming)") }
@@ -285,6 +311,36 @@ No case activity recorded this week.
         } catch {
             reportErrorMessage = "Could not generate report: \(error.localizedDescription)"
         }
+    }
+
+    private func generateDailyLabReportPDF() {
+        exportingDailyLabReport = true
+        defer { exportingDailyLabReport = false }
+
+        do {
+            let url = try DailyLabReportPDFService.export(rows: rows, day: selectedDay)
+            if let previous = dailyLabReportURL {
+                try? FileManager.default.removeItem(at: previous)
+            }
+            dailyLabReportURL = url
+        } catch {
+            reportErrorMessage = "Could not generate daily lab report: \(error.localizedDescription)"
+        }
+    }
+
+    private func printDailyLabReport() {
+        guard let dailyLabReportURL else { return }
+        guard UIPrintInteractionController.isPrintingAvailable else {
+            reportErrorMessage = "Printing is not available on this device."
+            return
+        }
+        let printController = UIPrintInteractionController.shared
+        let printInfo = UIPrintInfo.printInfo()
+        printInfo.outputType = .general
+        printInfo.jobName = "Daily Lab Status \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
+        printController.printInfo = printInfo
+        printController.printingItem = dailyLabReportURL
+        printController.present(animated: true, completionHandler: nil)
     }
 
     private func shiftReportAnchor(by step: Int) {

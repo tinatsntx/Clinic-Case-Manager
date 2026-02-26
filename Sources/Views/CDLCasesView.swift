@@ -737,6 +737,11 @@ struct ImportPaperworkSheet: View {
     @State private var duplicateCaseNumberForReceive: String?
     @State private var keepImporterOpenAfterSave: Bool = false
 
+    private struct RedoDetection {
+        let isRedo: Bool
+        let reasons: [String]
+    }
+
     private var requiresPhotoForCurrentDraft: Bool {
         recordDirection == "Incoming" || (recordDirection == "Outgoing" && !draftDigitalCase)
     }
@@ -1093,9 +1098,19 @@ struct ImportPaperworkSheet: View {
             return
         }
 
+        let redoDetection = detectRedo(
+            result: result,
+            isOutgoing: isOutgoing,
+            patientId: patientId,
+            doctor: doctor,
+            caseType: caseType,
+            product: product,
+            docCaseID: docCaseID
+        )
+
         let row = CDLCaseLog(
             direction: isOutgoing ? "Outgoing" : "Incoming",
-            status: isOutgoing ? "at-CDL" : "completed",
+            status: isOutgoing ? (redoDetection.isRedo ? "rework" : "at-CDL") : "completed",
             provider: doctor,
             patientId: patientId ?? "UNKNOWN",
             caseType: caseType,
@@ -1138,10 +1153,23 @@ struct ImportPaperworkSheet: View {
         if let attachmentFilename {
             CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(attachmentFilename)")
         }
-        let qualitySummary = qualityIssues.isEmpty ? "Imported new case from paperwork" : "Imported with review flags: \(qualityIssues.joined(separator: ", "))"
-        CDLCaseAuditService.log(action: "import-created", row: row, details: qualitySummary)
+        var auditDetails = qualityIssues.isEmpty
+            ? "Imported new case from paperwork"
+            : "Imported with review flags: \(qualityIssues.joined(separator: ", "))"
+        if redoDetection.isRedo {
+            let reasonText = redoDetection.reasons.joined(separator: "; ")
+            auditDetails += " | Auto-tagged as rework"
+            if !reasonText.isEmpty {
+                auditDetails += " (\(reasonText))"
+            }
+        }
+        CDLCaseAuditService.log(action: "import-created", row: row, details: auditDetails)
         SheetsService.shared.autoPostIfEnabled(row: row)
-        showSaveSuccess("Saved new case.")
+        if redoDetection.isRedo {
+            showSaveSuccess("Saved new case and auto-tagged as rework.")
+        } else {
+            showSaveSuccess("Saved new case.")
+        }
     }
 
     private func cleanString(_ value: String?) -> String? {
@@ -1174,6 +1202,112 @@ struct ImportPaperworkSheet: View {
             return nil
         }
         return "\(last)|\(digits)"
+    }
+
+    private func detectRedo(
+        result: CDLParseResult,
+        isOutgoing: Bool,
+        patientId: String?,
+        doctor: String?,
+        caseType: String?,
+        product: String?,
+        docCaseID: String?
+    ) -> RedoDetection {
+        guard isOutgoing else {
+            return RedoDetection(isRedo: false, reasons: [])
+        }
+
+        let hasKeywordSignal = containsRedoKeyword(in: result)
+        guard hasKeywordSignal else {
+            return RedoDetection(isRedo: false, reasons: [])
+        }
+
+        var reasons: [String] = []
+        reasons.append("redo/remake keyword detected in RX text")
+
+        if let previousCase = recentSimilarCompletedCase(
+            patientId: patientId,
+            doctor: doctor,
+            caseType: caseType,
+            product: product,
+            excludingCaseID: docCaseID
+        ) {
+            let reference = cleanString(previousCase.docCaseId) ?? previousCase.patientId
+            reasons.append("recent completed similar case found (\(reference))")
+        }
+
+        return RedoDetection(isRedo: true, reasons: reasons)
+    }
+
+    private func containsRedoKeyword(in result: CDLParseResult) -> Bool {
+        let candidates = [
+            result.ocrTextRaw,
+            result.rxInstructionsRaw,
+            result.chartingNotesRaw,
+            draftCaseType,
+            draftProduct
+        ]
+        let pattern = #"(?i)\b(?:redo|re[-\s]?do|redone|remake|re[-\s]?make|rework|re[-\s]?work)\b"#
+        return candidates.contains { value in
+            guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            return firstMatchGroups(in: value, pattern: pattern) != nil
+        }
+    }
+
+    private func recentSimilarCompletedCase(
+        patientId: String?,
+        doctor: String?,
+        caseType: String?,
+        product: String?,
+        excludingCaseID: String?
+    ) -> CDLCaseLog? {
+        guard let patientKey = normalizedPatientKey(patientId) else { return nil }
+        let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: .now) ?? .distantPast
+        let targetDoctor = normalizedSimilarityToken(doctor)
+        let targetCaseType = normalizedSimilarityToken(caseType)
+        let targetProduct = normalizedSimilarityToken(product)
+        let excludedCaseID = normalizedCaseKey(excludingCaseID)
+
+        for row in existingRows {
+            guard normalizedPatientKey(row.patientId) == patientKey else { continue }
+            guard row.direction.lowercased() == "incoming" || row.status.lowercased() == "completed" else { continue }
+            let closedAt = row.receivedFromCdlAt ?? row.completedAt ?? row.updatedAt
+            guard closedAt >= cutoff else { continue }
+
+            if let excludedCaseID,
+               let rowCaseID = normalizedCaseKey(row.docCaseId),
+               rowCaseID == excludedCaseID {
+                continue
+            }
+
+            if let targetDoctor,
+               let rowDoctor = normalizedSimilarityToken(row.provider),
+               rowDoctor != targetDoctor {
+                continue
+            }
+
+            let rowCaseType = normalizedSimilarityToken(row.caseType)
+            let rowProduct = normalizedSimilarityToken(row.product)
+            let caseTypeMatches = targetCaseType != nil && rowCaseType == targetCaseType
+            let productMatches = targetProduct != nil && rowProduct == targetProduct
+            if caseTypeMatches || productMatches {
+                return row
+            }
+        }
+        return nil
+    }
+
+    private func normalizedSimilarityToken(_ value: String?) -> String? {
+        guard let value = cleanString(value) else { return nil }
+        let normalized = value
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .joined()
+        guard !normalized.isEmpty else { return nil }
+        let ignored: Set<String> = [
+            "case", "cc", "na", "n", "unknown", "dr", "doctor", "provider", "routine"
+        ]
+        return ignored.contains(normalized) ? nil : normalized
     }
 
     private func currentDraftIssues() -> [String] {

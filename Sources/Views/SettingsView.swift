@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
@@ -6,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @StateObject private var sheets = SheetsService.shared
     @StateObject private var aiProxy = AIProxyClient.shared
+    @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
     @State private var casePhotoStorageLocation: CasePhotoStorageLocation = ImageStorageService.shared.storageLocation
     @State private var casePhotoStorageUsageLine: String = ""
@@ -44,6 +46,16 @@ struct SettingsView: View {
 
     private var aiValidationMessage: String? {
         aiProxy.endpointValidationMessage()
+    }
+
+    private var dailyLabRecipientValidationMessage: String? {
+        let trimmed = dailyLabDelivery.recipientEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let pattern = #"^[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}$"#
+        let range = NSRange(location: 0, length: trimmed.utf16.count)
+        let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+        let isValid = regex?.firstMatch(in: trimmed, options: [], range: range) != nil
+        return isValid ? nil : "Enter a valid email address for daily report delivery."
     }
 
     var body: some View {
@@ -109,6 +121,23 @@ struct SettingsView: View {
                 Text("Used for case change history entries.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Daily lab report email") {
+                TextField("Recipient email", text: $dailyLabDelivery.recipientEmail)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                Button("Save") { dailyLabDelivery.saveSettings() }
+
+                if let dailyLabRecipientValidationMessage {
+                    Text(dailyLabRecipientValidationMessage)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Used by Summary -> Daily lab printout to auto-attach the report to email.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Case photo storage") {

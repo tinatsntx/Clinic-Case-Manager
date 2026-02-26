@@ -79,7 +79,8 @@ enum DailyLabReportPDFService {
     }
 
     private static func stillOutLines(_ rows: [CDLCaseLog], asOf: Date) -> [String] {
-        let widths = [14, 14, 14, 10, 10, 8, 11]
+        // Keep line width conservative so printers with tight non-printable margins do not clip the right edge.
+        let widths = [11, 12, 12, 10, 10, 7, 8]
         var lines: [String] = []
         lines.append("STILL OUT AT CDL (as of \(timeLabel(asOf)))")
         lines.append(tableLine(["Case #", "Patient", "Doctor", "Sent", "Due", "DaysOut", "Status"], widths: widths))
@@ -105,7 +106,7 @@ enum DailyLabReportPDFService {
     }
 
     private static func returnedTodayLines(_ rows: [CDLCaseLog]) -> [String] {
-        let widths = [14, 14, 14, 10, 10, 10]
+        let widths = [11, 12, 12, 10, 10, 9]
         var lines: [String] = []
         lines.append("RETURNED TODAY")
         lines.append(tableLine(["Case #", "Patient", "Doctor", "Returned", "Sent", "Status"], widths: widths))
@@ -130,7 +131,7 @@ enum DailyLabReportPDFService {
     }
 
     private static func sentTodayLines(_ rows: [CDLCaseLog]) -> [String] {
-        let widths = [14, 14, 14, 10, 10, 10]
+        let widths = [11, 12, 12, 10, 10, 9]
         var lines: [String] = []
         lines.append("SENT TO CDL TODAY")
         lines.append(tableLine(["Case #", "Patient", "Doctor", "Sent", "Due", "Delivery"], widths: widths))
@@ -161,10 +162,10 @@ enum DailyLabReportPDFService {
         context: UIGraphicsPDFRendererContext,
         pageRect: CGRect
     ) {
-        let margin: CGFloat = 36
+        let margin: CGFloat = 48
         let titleFont = UIFont.systemFont(ofSize: 20, weight: .bold)
         let subtitleFont = UIFont.systemFont(ofSize: 12, weight: .regular)
-        let bodyFont = UIFont.monospacedSystemFont(ofSize: 9.5, weight: .regular)
+        let bodyFont = UIFont.monospacedSystemFont(ofSize: 9.0, weight: .regular)
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: titleFont,
             .foregroundColor: UIColor.black

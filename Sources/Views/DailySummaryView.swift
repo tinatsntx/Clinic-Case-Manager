@@ -1,10 +1,13 @@
+import Foundation
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 import UIKit
+import MessageUI
 
 struct DailySummaryView: View {
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
+    @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
     @State private var weekAnchor: Date = Date()
     @State private var reportPeriod: ExecutiveReportPeriod = .week
@@ -14,6 +17,9 @@ struct DailySummaryView: View {
     @State private var reportErrorMessage: String?
     @State private var exportingReport: Bool = false
     @State private var exportingDailyLabReport: Bool = false
+    @State private var showDailyLabMailComposer: Bool = false
+    @State private var dailyLabMailAttachmentURL: URL?
+    @State private var dailyLabMailRecipient: String = DailyLabReportDeliveryService.defaultRecipientEmail
 
     private var executiveBriefText: String {
         ExecutiveReportPDFService.executiveBrief(
@@ -196,12 +202,15 @@ struct DailySummaryView: View {
 
                 Section("Daily lab printout") {
                     DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Print and keep this report in the lab so doctors and assistants can quickly check case status.")
+                    Text("Generate report, auto-attach to email, and keep a printed copy in the lab.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text("Recipient: \(dailyLabDelivery.resolvedRecipientEmail())")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    Button(exportingDailyLabReport ? "Generating Daily Lab PDF..." : "Generate Daily Lab PDF") {
-                        generateDailyLabReportPDF()
+                    Button(exportingDailyLabReport ? "Generating Daily Lab PDF..." : "Generate + Email Daily Lab Report") {
+                        generateAndEmailDailyLabReport()
                     }
                     .disabled(exportingDailyLabReport)
 
@@ -245,6 +254,23 @@ struct DailySummaryView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(reportErrorMessage ?? "")
+            }
+            .sheet(isPresented: $showDailyLabMailComposer, onDismiss: {
+                dailyLabMailAttachmentURL = nil
+            }) {
+                if let dailyLabMailAttachmentURL {
+                    DailyLabReportMailComposeView(
+                        recipient: dailyLabMailRecipient,
+                        reportDate: selectedDay,
+                        attachmentURL: dailyLabMailAttachmentURL
+                    ) { _, error in
+                        if let error {
+                            reportErrorMessage = "Could not open mail composer: \(error.localizedDescription)"
+                        }
+                    }
+                } else {
+                    Text("Unable to load daily report email composer.")
+                }
             }
         }
     }
@@ -328,6 +354,35 @@ No case activity recorded this week.
         }
     }
 
+    private func generateAndEmailDailyLabReport() {
+        generateDailyLabReportPDF()
+        guard let dailyLabReportURL else { return }
+        presentDailyLabReportEmailComposer(for: dailyLabReportURL)
+    }
+
+    private func presentDailyLabReportEmailComposer(for url: URL) {
+        let recipient = dailyLabDelivery.resolvedRecipientEmail()
+        guard isLikelyEmail(recipient) else {
+            reportErrorMessage = "Daily report recipient email is invalid. Update it in Settings."
+            return
+        }
+        guard MFMailComposeViewController.canSendMail() else {
+            reportErrorMessage = "Mail is not configured on this device. Use Share / Print Daily Lab Report instead."
+            return
+        }
+        dailyLabMailRecipient = recipient
+        dailyLabMailAttachmentURL = url
+        showDailyLabMailComposer = true
+    }
+
+    private func isLikelyEmail(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pattern = #"^[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}$"#
+        let range = NSRange(location: 0, length: trimmed.utf16.count)
+        let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+        return regex?.firstMatch(in: trimmed, options: [], range: range) != nil
+    }
+
     private func printDailyLabReport() {
         guard let dailyLabReportURL else { return }
         guard UIPrintInteractionController.isPrintingAvailable else {
@@ -373,4 +428,49 @@ private struct DoctorWeeklyStat: Identifiable {
     let needsReview: Int
     let lateReturns: Int
     let notes: [String]
+}
+
+private struct DailyLabReportMailComposeView: UIViewControllerRepresentable {
+    let recipient: String
+    let reportDate: Date
+    let attachmentURL: URL
+    let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let controller = MFMailComposeViewController()
+        controller.mailComposeDelegate = context.coordinator
+        controller.setToRecipients([recipient])
+        controller.setSubject("Daily Lab Status Report - \(reportDate.formatted(date: .abbreviated, time: .omitted))")
+        controller.setMessageBody(
+            "Attached is the daily lab status report generated from Clinic Case Manager.",
+            isHTML: false
+        )
+        if let data = try? Data(contentsOf: attachmentURL) {
+            controller.addAttachmentData(data, mimeType: "application/pdf", fileName: attachmentURL.lastPathComponent)
+        }
+        return controller
+    }
+
+    func updateUIViewController(_: MFMailComposeViewController, context _: Context) {}
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        private let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+        init(onFinish: @escaping (_ result: MFMailComposeResult, _ error: Error?) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        func mailComposeController(
+            _ controller: MFMailComposeViewController,
+            didFinishWith result: MFMailComposeResult,
+            error: Error?
+        ) {
+            onFinish(result, error)
+            controller.dismiss(animated: true)
+        }
+    }
 }

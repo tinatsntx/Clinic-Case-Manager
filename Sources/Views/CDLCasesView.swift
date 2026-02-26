@@ -1814,7 +1814,7 @@ struct ReceiveCDLCaseSheet: View {
 #if canImport(VisionKit)
     private var receiveBarcodeScannerSheetView: some View {
         CaseBarcodeScannerSheet { scannedValue in
-            let normalized = normalizedScannedCaseInput(scannedValue)
+            let normalized = normalizedScannedCaseInput(scannedValue, allowNumericFallback: false)
             if normalized.isEmpty {
                 receiveAlertMessage = "Scanned value did not look like a case number. Try again."
             } else {
@@ -1938,38 +1938,38 @@ struct ReceiveCDLCaseSheet: View {
     }
 }
 
-private func normalizedScannedCaseInput(_ raw: String) -> String {
+private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Bool = true) -> String {
+    scannedCaseCandidate(from: raw, allowNumericFallback: allowNumericFallback)?.value ?? ""
+}
+
+private func scannedCaseCandidate(from raw: String, allowNumericFallback: Bool = true) -> (value: String, priority: Int)? {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return "" }
+    guard !trimmed.isEmpty else { return nil }
+    let upper = trimmed.uppercased()
 
-    if let groups = firstMatchGroups(
-        in: trimmed.uppercased(),
-        pattern: #"(?i)\b(CN\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#
-    ), let match = groups.first {
-        return compactCaseCode(match)
+    let prioritizedPatterns: [(pattern: String, priority: Int)] = [
+        (#"(?i)\b(CN\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 400),
+        (#"(?i)\b(DOC\s*[A-Z0-9]{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 350),
+        (#"(?i)\b([A-Z]{2,4}\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 250)
+    ]
+
+    for entry in prioritizedPatterns {
+        if let groups = firstMatchGroups(in: upper, pattern: entry.pattern), let match = groups.first {
+            let compacted = compactCaseCode(match)
+            let hyphenBonus = compacted.contains("-") ? 15 : 0
+            return (value: compacted, priority: entry.priority + hyphenBonus)
+        }
     }
 
-    if let groups = firstMatchGroups(
-        in: trimmed.uppercased(),
-        pattern: #"(?i)\b(DOC\s*[A-Z0-9]{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#
-    ), let match = groups.first {
-        return compactCaseCode(match)
-    }
-
-    if let groups = firstMatchGroups(
-        in: trimmed.uppercased(),
-        pattern: #"(?i)\b([A-Z]{1,4}\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#
-    ), let match = groups.first {
-        return compactCaseCode(match)
-    }
-
-    if let groups = firstMatchGroups(
-        in: trimmed.uppercased(),
+    if allowNumericFallback,
+       let groups = firstMatchGroups(
+        in: upper,
         pattern: #"(?i)\b(\d{6,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#
-    ), let match = groups.first {
-        return compactCaseCode(match)
+       ),
+       let match = groups.first {
+        return (value: compactCaseCode(match), priority: 100)
     }
-    return ""
+    return nil
 }
 
 private func compactCaseCode(_ value: String) -> String {
@@ -2166,13 +2166,13 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let recognizedTypes: Set<DataScannerViewController.RecognizedDataType> = [
-            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .upce, .ean8, .ean13, .pdf417, .qr])
+            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .pdf417])
         ]
         let controller = DataScannerViewController(
             recognizedDataTypes: recognizedTypes,
-            qualityLevel: .balanced,
+            qualityLevel: .accurate,
             recognizesMultipleItems: true,
-            isHighFrameRateTrackingEnabled: true,
+            isHighFrameRateTrackingEnabled: false,
             isPinchToZoomEnabled: true,
             isGuidanceEnabled: true,
             isHighlightingEnabled: true
@@ -2189,6 +2189,11 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        private struct Candidate {
+            let value: String
+            let priority: Int
+        }
+
         private let onScanned: (String) -> Void
         private let onCandidatesChanged: ([String]) -> Void
         private var didEmitValue: Bool = false
@@ -2220,7 +2225,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             guard let rawValue = recognizedValue(from: item) else {
                 return false
             }
-            let normalized = normalizedScannedCaseInput(rawValue)
+            let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: false)
             guard !normalized.isEmpty else {
                 return false
             }
@@ -2231,21 +2236,31 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             return true
         }
         private func publishCandidates(from items: [RecognizedItem]) {
-            var seen: Set<String> = []
-            let values = items
-                .compactMap(recognizedValue(from:))
-                .map(normalizedScannedCaseInput(_:))
-                .filter { !$0.isEmpty }
-                .filter { value in
-                    if seen.contains(value) { return false }
-                    seen.insert(value)
-                    return true
+            var bestPriorityByValue: [String: Int] = [:]
+            for item in items {
+                guard let raw = recognizedValue(from: item),
+                      let candidate = scannedCaseCandidate(from: raw, allowNumericFallback: false) else {
+                    continue
                 }
+                let existing = bestPriorityByValue[candidate.value] ?? Int.min
+                if candidate.priority > existing {
+                    bestPriorityByValue[candidate.value] = candidate.priority
+                }
+            }
+            let candidates = bestPriorityByValue
+                .map { Candidate(value: $0.key, priority: $0.value) }
+                .sorted { lhs, rhs in
+                    if lhs.priority == rhs.priority {
+                        return lhs.value < rhs.value
+                    }
+                    return lhs.priority > rhs.priority
+                }
+            let values = candidates.map(\.value)
             DispatchQueue.main.async {
                 self.onCandidatesChanged(values)
             }
             guard !didEmitValue else { return }
-            guard let autoCandidate = preferredAutoCandidate(from: values) else {
+            guard let autoCandidate = preferredAutoCandidate(from: candidates) else {
                 pendingAutoCandidate = nil
                 pendingAutoCandidateHits = 0
                 return
@@ -2263,14 +2278,14 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             }
         }
 
-        private func preferredAutoCandidate(from values: [String]) -> String? {
-            guard !values.isEmpty else { return nil }
-            if values.count == 1 {
-                return values[0]
+        private func preferredAutoCandidate(from candidates: [Candidate]) -> String? {
+            guard !candidates.isEmpty else { return nil }
+            if candidates.count == 1 {
+                return candidates[0].value
             }
-            let cnValues = values.filter { $0.hasPrefix("CN") }
+            let cnValues = candidates.filter { $0.value.hasPrefix("CN") }
             if cnValues.count == 1 {
-                return cnValues[0]
+                return cnValues[0].value
             }
             return nil
         }

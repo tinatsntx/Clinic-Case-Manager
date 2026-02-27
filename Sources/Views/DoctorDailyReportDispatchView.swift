@@ -246,7 +246,9 @@ struct DoctorDailyReportDispatchView: View {
         }
 
         activeDraft = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            guard activeDraft == nil else { return }
+            guard !pendingQueue.isEmpty else { return }
             activeDraft = pendingQueue.removeFirst()
         }
     }

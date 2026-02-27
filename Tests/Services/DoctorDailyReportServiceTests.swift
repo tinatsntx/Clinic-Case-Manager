@@ -187,6 +187,35 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         )
     }
 
+    func testSendableSnapshotsDedupesDuplicateDoctorContactsByName() {
+        let reportDate = Date(timeIntervalSince1970: 1_771_968_800)
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let drA = DoctorContact(name: "Dr BV", emailTo: "a@example.com", preferredTimezone: "America/Chicago")
+        let drADuplicate = DoctorContact(name: "DR   BV", emailTo: "a@example.com", preferredTimezone: "America/Chicago")
+        let caseForA = CDLCaseLog(
+            date: makeDate(year: 2026, month: 2, day: 27, hour: 9, minute: 0, timeZone: timeZone),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr BV",
+            patientId: "REDACTED",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 2, day: 25, hour: 10, minute: 0, timeZone: timeZone),
+            requestedReturnDate: makeDate(year: 2026, month: 3, day: 1, hour: 0, minute: 0, timeZone: timeZone),
+            docCaseId: "CN900001-1"
+        )
+
+        let snapshots = DoctorDailyReportService.buildSendableSnapshots(
+            doctors: [drA, drADuplicate],
+            cases: [caseForA],
+            logs: [],
+            reportDate: reportDate,
+            resendOverride: false
+        )
+
+        XCTAssertEqual(snapshots.count, 1)
+        XCTAssertEqual(DoctorDailyReportService.normalizedDoctorName(snapshots[0].doctor.name), "DR BV")
+    }
+
     private func makeDate(
         year: Int,
         month: Int,

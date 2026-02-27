@@ -94,11 +94,34 @@ enum DoctorDailyReportService {
         reportDate: Date,
         resendOverride: Bool
     ) -> [DoctorDailyReportSnapshot] {
-        doctors
+        let snapshots = doctors
             .filter { shouldSend(doctor: $0, reportDate: reportDate, logs: logs, resendOverride: resendOverride) }
             .map { buildSnapshot(doctor: $0, cases: cases, reportDate: reportDate) }
             .filter(\.hasAnyCases)
+        return dedupeByDoctorIdentity(snapshots)
             .sorted { $0.doctor.name < $1.doctor.name }
+    }
+
+    private static func dedupeByDoctorIdentity(_ snapshots: [DoctorDailyReportSnapshot]) -> [DoctorDailyReportSnapshot] {
+        let grouped = Dictionary(grouping: snapshots) { snapshot in
+            normalizedDoctorName(snapshot.doctor.name)
+        }
+
+        return grouped.values.compactMap { group in
+            group.max { lhs, rhs in
+                let lhsScore = (
+                    lhs.toRecipients.count,
+                    lhs.ccRecipients.count,
+                    lhs.doctor.updatedAt.timeIntervalSinceReferenceDate
+                )
+                let rhsScore = (
+                    rhs.toRecipients.count,
+                    rhs.ccRecipients.count,
+                    rhs.doctor.updatedAt.timeIntervalSinceReferenceDate
+                )
+                return lhsScore < rhsScore
+            }
+        }
     }
 
     static func buildSnapshot(

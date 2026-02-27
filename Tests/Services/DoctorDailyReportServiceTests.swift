@@ -116,6 +116,35 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertEqual(snapshot.receivedToday.map(\.caseNumber), ["CN222222-1"])
     }
 
+    func testReportIncludesPatientInfoInRowsAndEmailBody() {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 2, day: 27, hour: 12, minute: 0, timeZone: timeZone)
+        let doctor = DoctorContact(name: "Dr Patient", emailTo: "patient@example.com", preferredTimezone: "America/Chicago")
+
+        let row = CDLCaseLog(
+            date: reportDate,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Patient",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 2, day: 25, hour: 9, minute: 0, timeZone: timeZone),
+            requestedReturnDate: makeDate(year: 2026, month: 2, day: 26, hour: 0, minute: 0, timeZone: timeZone),
+            docCaseId: "CN555000-1"
+        )
+
+        let snapshot = DoctorDailyReportService.buildSnapshot(
+            doctor: doctor,
+            cases: [row],
+            reportDate: reportDate
+        )
+
+        XCTAssertEqual(snapshot.atCDL.first?.patientInfo, "SMITH, J1234")
+        XCTAssertTrue(snapshot.htmlBody.contains("Patient"))
+        XCTAssertTrue(snapshot.htmlBody.contains("SMITH, J1234"))
+        XCTAssertTrue(snapshot.htmlBody.contains("CDL Daily Doctor Report"))
+    }
+
     func testGatingSkipsAlreadySentUnlessOverride() {
         let reportDate = Date(timeIntervalSince1970: 1_771_968_800) // 2026-02-27
         let doctor = DoctorContact(name: "Dr Gate", emailTo: "gate@example.com")

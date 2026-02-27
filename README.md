@@ -125,10 +125,12 @@ Configuration:
 
 Send flow:
 - When receiving ends, app prompts: `Send Daily Doctor Reports`.
+- You can also open doctor reports from `Summary` -> `Daily doctor reports`.
 - Reports are generated per doctor (America/Chicago day boundary):
   - Received Today
   - Currently at CDL
   - Late Cases
+- Each section includes patient info (`patientId`/label), case #, status, sent/due/received dates, and late workday indicator.
 - Dispatch uses iOS Mail compose drafts; Mail must be configured on-device.
 - Duplicate guard uses `DoctorDailyReportLog`; already-sent doctors are skipped unless `Resend even if already sent today` is enabled.
 - Audit logs are stored with `sent` / `failed` status and error text.

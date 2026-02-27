@@ -8,11 +8,15 @@ import MessageUI
 struct DailySummaryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
+    @AppStorage("ExecutiveReportPeriodRawValue") private var storedExecutiveReportPeriodRawValue: String = ExecutiveReportPeriod.week.rawValue
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
     @State private var weekAnchor: Date = Date()
     @State private var reportPeriod: ExecutiveReportPeriod = .week
     @State private var reportAnchorDate: Date = Date()
+    @State private var didLoadStoredExecutivePeriod: Bool = false
+    @State private var generatedExecutivePeriod: ExecutiveReportPeriod?
+    @State private var generatedExecutiveAnchorDate: Date?
     @State private var reportURL: URL?
     @State private var dailyLabReportURL: URL?
     @State private var reportErrorMessage: String?
@@ -30,6 +34,13 @@ struct DailySummaryView: View {
             period: reportPeriod,
             anchorDate: reportAnchorDate
         )
+    }
+
+    private var hasCurrentExecutiveReport: Bool {
+        guard reportURL != nil else { return false }
+        guard let generatedExecutivePeriod, let generatedExecutiveAnchorDate else { return false }
+        guard generatedExecutivePeriod == reportPeriod else { return false }
+        return Calendar.current.isDate(generatedExecutiveAnchorDate, inSameDayAs: reportAnchorDate)
     }
 
     private var day: Date {
@@ -146,16 +157,20 @@ struct DailySummaryView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Button(exportingReport ? "Generating PDF..." : "Generate Executive PDF") {
+                    Button(exportingReport ? "Generating PDF..." : "Generate \(reportPeriod.rawValue) Executive PDF") {
                         generateExecutiveReportPDF()
                     }
                     .disabled(exportingReport)
 
-                    if let reportURL {
+                    if hasCurrentExecutiveReport, let reportURL {
                         ShareLink(item: reportURL) {
                             Label("Share latest report", systemImage: "square.and.arrow.up")
                         }
                         Text(reportURL.lastPathComponent)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    } else if reportURL != nil {
+                        Text("Period/date changed. Generate again to save/share the \(reportPeriod.rawValue.lowercased()) report.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -301,6 +316,14 @@ struct DailySummaryView: View {
                     dismissWhenFinished: doctorReportAutoStart
                 )
             }
+            .onAppear {
+                guard !didLoadStoredExecutivePeriod else { return }
+                didLoadStoredExecutivePeriod = true
+                reportPeriod = ExecutiveReportPeriod(rawValue: storedExecutiveReportPeriodRawValue) ?? .week
+            }
+            .onChange(of: reportPeriod) { _, newValue in
+                storedExecutiveReportPeriodRawValue = newValue.rawValue
+            }
         }
     }
 
@@ -363,6 +386,8 @@ No case activity recorded this week.
                 try? FileManager.default.removeItem(at: previous)
             }
             reportURL = url
+            generatedExecutivePeriod = reportPeriod
+            generatedExecutiveAnchorDate = Calendar.current.startOfDay(for: reportAnchorDate)
         } catch {
             reportErrorMessage = "Could not generate report: \(error.localizedDescription)"
         }

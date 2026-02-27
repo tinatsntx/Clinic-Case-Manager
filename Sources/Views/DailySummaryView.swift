@@ -6,6 +6,7 @@ import UIKit
 import MessageUI
 
 struct DailySummaryView: View {
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
@@ -20,6 +21,7 @@ struct DailySummaryView: View {
     @State private var showDailyLabMailComposer: Bool = false
     @State private var dailyLabMailAttachmentURL: URL?
     @State private var dailyLabMailRecipient: String = DailyLabReportDeliveryService.defaultRecipientEmail
+    @State private var showDoctorReportDispatch: Bool = false
 
     private var executiveBriefText: String {
         ExecutiveReportPDFService.executiveBrief(
@@ -227,6 +229,17 @@ struct DailySummaryView: View {
                     }
                 }
 
+                Section("Daily doctor reports") {
+                    DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
+                    Text("Send each doctor their received-today, currently-at-CDL, and late case list.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Button("Open Daily Doctor Reports") {
+                        _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
+                        showDoctorReportDispatch = true
+                    }
+                }
+
                 Section("Daily snapshot") {
                     DatePicker("Date", selection: $selectedDay, displayedComponents: .date)
                     HStack { Text("Incoming"); Spacer(); Text("\(incoming)") }
@@ -271,6 +284,9 @@ struct DailySummaryView: View {
                 } else {
                     Text("Unable to load daily report email composer.")
                 }
+            }
+            .sheet(isPresented: $showDoctorReportDispatch) {
+                DoctorDailyReportDispatchView(reportDate: selectedDay)
             }
         }
     }

@@ -114,13 +114,14 @@ Tuning knobs live in `ReceiveScanCaptureConfig`:
 
 ## Doctor Daily Reports
 
-After a receiving session in `CDL Cases`, tap `Finish Receiving` and optionally send per-doctor daily reports.
+Doctor reports are available from `Summary` -> `Daily doctor reports`, and also prompted after `CDL Cases` -> `Finish Receiving`.
 
 Configuration:
 1. `Settings` -> `Doctor contacts`
 2. Doctors are auto-created from existing case `provider` values (including at app launch and before report dispatch).
 3. Set `Email To` (comma-separated allowed), optional `Email CC`, and `Send daily report` toggle.
 4. `Settings` -> `Doctor daily report delivery` -> set preferred From address.
+5. `Settings` -> `Doctor duplicate review (AI-assisted)` lets you merge likely duplicate provider entries.
 
 Send flow:
 - When receiving ends, app prompts: `Send Daily Doctor Reports`.

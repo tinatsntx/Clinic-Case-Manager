@@ -75,6 +75,10 @@ struct SettingsView: View {
         }
     }
 
+    private var duplicateDoctorSuggestions: [DoctorDuplicateSuggestion] {
+        DoctorContactDedupeService.suggestions(from: doctorContacts)
+    }
+
     var body: some View {
         Form {
             Section("Google Sheets Webhook") {
@@ -226,6 +230,30 @@ struct SettingsView: View {
                     Text(doctorContactMessage)
                         .font(.caption2)
                         .foregroundStyle(doctorContactMessageIsError ? .orange : .green)
+                }
+            }
+
+            Section("Doctor duplicate review (AI-assisted)") {
+                if duplicateDoctorSuggestions.isEmpty {
+                    Text("No likely duplicate doctor contacts found.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(duplicateDoctorSuggestions) { suggestion in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("\(suggestion.primary.name)  <>  \(suggestion.duplicate.name)")
+                                .font(.caption.weight(.semibold))
+                            Text("Confidence: \(Int((min(max(suggestion.confidence, 0), 1)) * 100))%")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Button("Merge into \(suggestion.primary.name)") {
+                                mergeDoctorContacts(primary: suggestion.primary, duplicate: suggestion.duplicate)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(.vertical, 4)
+                    }
                 }
             }
 
@@ -442,6 +470,17 @@ struct SettingsView: View {
         } catch {
             doctorContactMessageIsError = true
             doctorContactMessage = "Could not delete doctor contact: \(error.localizedDescription)"
+        }
+    }
+
+    private func mergeDoctorContacts(primary: DoctorContact, duplicate: DoctorContact) {
+        do {
+            try DoctorContactDedupeService.merge(primary: primary, duplicate: duplicate, in: modelContext)
+            doctorContactMessageIsError = false
+            doctorContactMessage = "Merged duplicate doctor contacts."
+        } catch {
+            doctorContactMessageIsError = true
+            doctorContactMessage = "Could not merge doctor contacts: \(error.localizedDescription)"
         }
     }
 

@@ -6,13 +6,15 @@ struct AgentView: View {
     @State private var input: String = ""
     @State private var isSending: Bool = false
     @State private var messages: [ChatMessage] = [
-        .assistant("Hi! I can create tasks, notes, and appointments. Try one of the quick prompts below.")
+        .assistant("Hi! I can search cases/tasks/patients/doctors and create tasks, notes, and appointments. Try one of the quick prompts below.")
     ]
 
     @ObservedObject var agent: RuleBasedAgentService
     @Query private var allPatients: [Patient]
 
     private let quickPrompts: [String] = [
+        "search case CN870254-1",
+        "find doctor PHU TRAN",
         "follow up with DOE J 1234 in 3 days about lab results",
         "create task call DOE J 1234 tomorrow",
         "add note for DOE J 1234: discussed benefits application",

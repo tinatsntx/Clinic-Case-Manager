@@ -32,6 +32,7 @@ struct CDLCasesView: View {
     @State private var promptDailyDoctorReports: Bool = false
     @State private var showDoctorReportDispatch: Bool = false
     @State private var listAlertMessage: String?
+    @FocusState private var searchFieldFocused: Bool
 
     private var openCount: Int {
         rows.filter { $0.status.lowercased() != "completed" }.count
@@ -103,6 +104,11 @@ struct CDLCasesView: View {
                         }
 
                         TextField("Search cases...", text: $search)
+                            .focused($searchFieldFocused)
+                            .submitLabel(.search)
+                            .onSubmit {
+                                searchFieldFocused = false
+                            }
                     }
                 }
 
@@ -202,6 +208,12 @@ struct CDLCasesView: View {
                     Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
                     Button { showAddSheet = true } label: { Image(systemName: "plus") }
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        searchFieldFocused = false
+                    }
+                }
             }
             .onAppear {
                 _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
@@ -268,6 +280,12 @@ struct CDLCasesView: View {
             } message: {
                 Text(listAlertMessage ?? "")
             }
+            .scrollDismissesKeyboard(.interactively)
+            .simultaneousGesture(TapGesture().onEnded {
+                if searchFieldFocused {
+                    searchFieldFocused = false
+                }
+            })
         }
     }
 

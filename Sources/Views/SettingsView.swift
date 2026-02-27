@@ -5,9 +5,11 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @StateObject private var sheets = SheetsService.shared
     @StateObject private var aiProxy = AIProxyClient.shared
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
+    @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
     @State private var casePhotoStorageLocation: CasePhotoStorageLocation = ImageStorageService.shared.storageLocation
     @State private var casePhotoStorageUsageLine: String = ""
@@ -23,6 +25,11 @@ struct SettingsView: View {
     @State private var aiConnectionMessage: String?
     @State private var aiConnectionIsError: Bool = false
     @State private var aiConnectionTesting: Bool = false
+    @State private var selectedDoctorForEdit: DoctorContact?
+    @State private var showDoctorEditor: Bool = false
+    @State private var doctorContactMessage: String?
+    @State private var doctorContactMessageIsError: Bool = false
+    @State private var doctorContactSearch: String = ""
 
     private var appVersionLine: String {
         let shortVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
@@ -56,6 +63,16 @@ struct SettingsView: View {
         let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
         let isValid = regex?.firstMatch(in: trimmed, options: [], range: range) != nil
         return isValid ? nil : "Enter a valid email address for daily report delivery."
+    }
+
+    private var filteredDoctorContacts: [DoctorContact] {
+        let q = doctorContactSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return doctorContacts }
+        return doctorContacts.filter { doctor in
+            doctor.name.lowercased().contains(q)
+                || doctor.emailTo.lowercased().contains(q)
+                || (doctor.emailCC ?? "").lowercased().contains(q)
+        }
     }
 
     var body: some View {
@@ -140,6 +157,78 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Doctor daily report delivery") {
+                TextField("Preferred From address", text: $doctorReportDelivery.fromAddress)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                Button("Save") { doctorReportDelivery.saveSettings() }
+
+                Text("Used as preferred sender in doctor report mail compose drafts.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Doctor contacts") {
+                TextField("Search doctor contacts", text: $doctorContactSearch)
+                    .textInputAutocapitalization(.never)
+
+                if filteredDoctorContacts.isEmpty {
+                    Text(doctorContacts.isEmpty ? "No doctor contacts yet. Add each doctor and their report emails." : "No doctor contacts match your search.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(filteredDoctorContacts) { doctor in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(doctor.name).bold()
+                                Spacer()
+                                if !doctor.sendDailyReport {
+                                    Text("Paused")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Color.secondary.opacity(0.2), in: Capsule())
+                                }
+                            }
+                            Text("To: \(doctor.emailTo)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            if let emailCC = doctor.emailCC, !emailCC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("CC: \(emailCC)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            HStack(spacing: 10) {
+                                Button("Edit") {
+                                    selectedDoctorForEdit = doctor
+                                    showDoctorEditor = true
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+
+                                Button("Delete", role: .destructive) {
+                                    deleteDoctorContact(doctor)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
+                Button("Add doctor contact") {
+                    selectedDoctorForEdit = nil
+                    showDoctorEditor = true
+                }
+
+                if let doctorContactMessage {
+                    Text(doctorContactMessage)
+                        .font(.caption2)
+                        .foregroundStyle(doctorContactMessageIsError ? .orange : .green)
+                }
+            }
+
             Section("Case photo storage") {
                 Picker("Storage location", selection: $casePhotoStorageLocation) {
                     ForEach(CasePhotoStorageLocation.allCases) { location in
@@ -219,6 +308,14 @@ struct SettingsView: View {
             actorName = CDLCaseAuditService.actorName
             casePhotoStorageLocation = ImageStorageService.shared.storageLocation
             refreshCasePhotoStorageUsage()
+        }
+        .sheet(isPresented: $showDoctorEditor, onDismiss: {
+            selectedDoctorForEdit = nil
+        }) {
+            DoctorContactEditorSheet(doctor: selectedDoctorForEdit) {
+                doctorContactMessageIsError = false
+                doctorContactMessage = "Doctor contact saved."
+            }
         }
         .fileImporter(
             isPresented: $showRestorePicker,
@@ -329,6 +426,18 @@ struct SettingsView: View {
         formatter.countStyle = .file
         let human = formatter.string(fromByteCount: bytes)
         casePhotoStorageUsageLine = "Local case photo usage: \(human)"
+    }
+
+    private func deleteDoctorContact(_ doctor: DoctorContact) {
+        modelContext.delete(doctor)
+        do {
+            try modelContext.save()
+            doctorContactMessageIsError = false
+            doctorContactMessage = "Doctor contact deleted."
+        } catch {
+            doctorContactMessageIsError = true
+            doctorContactMessage = "Could not delete doctor contact: \(error.localizedDescription)"
+        }
     }
 
     @MainActor

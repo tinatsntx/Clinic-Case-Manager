@@ -1,0 +1,305 @@
+import Foundation
+import MessageUI
+import SwiftData
+import SwiftUI
+
+private struct DoctorDailyReportDraft: Identifiable {
+    let snapshot: DoctorDailyReportSnapshot
+    let reportDate: Date
+
+    var id: UUID { snapshot.id }
+}
+
+struct DoctorDailyReportDispatchView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctors: [DoctorContact]
+    @Query(sort: [SortDescriptor(\DoctorDailyReportLog.sentAt, order: .reverse)]) private var logs: [DoctorDailyReportLog]
+
+    @StateObject private var deliverySettings = DoctorReportDeliverySettingsService.shared
+    @State private var resendAnyway: Bool = false
+    @State private var activeDraft: DoctorDailyReportDraft?
+    @State private var pendingQueue: [DoctorDailyReportDraft] = []
+    @State private var previewDraft: DoctorDailyReportDraft?
+    @State private var dispatchMessage: String?
+    @State private var dispatchMessageIsError: Bool = false
+    @State private var sentCount: Int = 0
+    @State private var failedCount: Int = 0
+
+    let reportDate: Date
+
+    private var allDrafts: [DoctorDailyReportDraft] {
+        doctors
+            .filter { $0.sendDailyReport }
+            .compactMap { doctor in
+                let snapshot = DoctorDailyReportService.buildSnapshot(
+                    doctor: doctor,
+                    cases: rows,
+                    reportDate: reportDate
+                )
+                guard snapshot.hasAnyCases else { return nil }
+                return DoctorDailyReportDraft(snapshot: snapshot, reportDate: snapshot.reportDate)
+            }
+            .sorted { $0.snapshot.doctor.name < $1.snapshot.doctor.name }
+    }
+
+    private var sendableDrafts: [DoctorDailyReportDraft] {
+        DoctorDailyReportService.buildSendableSnapshots(
+            doctors: doctors,
+            cases: rows,
+            logs: logs,
+            reportDate: reportDate,
+            resendOverride: resendAnyway
+        )
+        .map { snapshot in
+            DoctorDailyReportDraft(snapshot: snapshot, reportDate: snapshot.reportDate)
+        }
+    }
+
+    private var reportDateLabel: String {
+        DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Dispatch") {
+                    Toggle("Resend even if already sent today", isOn: $resendAnyway)
+
+                    Text("Report date (America/Chicago): \(reportDateLabel)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    if let dispatchMessage {
+                        Text(dispatchMessage)
+                            .font(.caption)
+                            .foregroundStyle(dispatchMessageIsError ? .orange : .green)
+                    }
+
+                    Button("Send Daily Doctor Reports") {
+                        startDispatch()
+                    }
+                    .disabled(sendableDrafts.isEmpty)
+                }
+
+                Section("Doctors") {
+                    if allDrafts.isEmpty {
+                        Text("No doctor reports to send for this day.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(allDrafts) { draft in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(draft.snapshot.doctor.name).bold()
+                                    Spacer()
+                                    if DoctorDailyReportService.alreadySent(
+                                        doctor: draft.snapshot.doctor,
+                                        reportDate: draft.reportDate,
+                                        logs: logs
+                                    ) {
+                                        Text("Already sent")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.green.opacity(0.15), in: Capsule())
+                                    }
+                                }
+
+                                Text("To: \(draft.snapshot.doctor.emailTo)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+
+                                Text("Received today \(draft.snapshot.receivedToday.count) | At CDL \(draft.snapshot.atCDL.count) | Late \(draft.snapshot.lateCases.count)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+
+                                Button("Preview email") {
+                                    previewDraft = draft
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Daily Doctor Reports")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") {
+                        dismiss()
+                    }
+                }
+            }
+            .sheet(item: $activeDraft) { draft in
+                DoctorDailyReportMailComposeView(
+                    draft: draft,
+                    preferredFromAddress: deliverySettings.resolvedFromAddress()
+                ) { result, error in
+                    handleComposerResult(result: result, error: error, draft: draft)
+                }
+            }
+            .sheet(item: $previewDraft) { draft in
+                DoctorDailyReportPreviewSheet(snapshot: draft.snapshot)
+            }
+        }
+    }
+
+    private func startDispatch() {
+        dispatchMessage = nil
+        dispatchMessageIsError = false
+        sentCount = 0
+        failedCount = 0
+
+        guard MFMailComposeViewController.canSendMail() else {
+            dispatchMessageIsError = true
+            dispatchMessage = "Mail is not configured on this device."
+            return
+        }
+
+        let drafts = sendableDrafts
+        guard !drafts.isEmpty else {
+            dispatchMessageIsError = true
+            dispatchMessage = "No eligible reports to send. Check doctor contacts and resend toggle."
+            return
+        }
+
+        pendingQueue = drafts
+        activeDraft = pendingQueue.removeFirst()
+    }
+
+    private func handleComposerResult(
+        result: MFMailComposeResult,
+        error: Error?,
+        draft: DoctorDailyReportDraft
+    ) {
+        let status: String
+        let errorMessage: String?
+        switch result {
+        case .sent:
+            status = "sent"
+            errorMessage = nil
+            sentCount += 1
+        case .saved:
+            status = "failed"
+            errorMessage = "Mail draft saved but not sent."
+            failedCount += 1
+        case .cancelled:
+            status = "failed"
+            errorMessage = "Mail send canceled."
+            failedCount += 1
+        case .failed:
+            status = "failed"
+            errorMessage = error?.localizedDescription ?? "Mail send failed."
+            failedCount += 1
+        @unknown default:
+            status = "failed"
+            errorMessage = "Unknown mail composer result."
+            failedCount += 1
+        }
+
+        let sentTo = draft.snapshot.toRecipients.joined(separator: ",")
+        let log = DoctorDailyReportLog(
+            doctorID: draft.snapshot.doctor.id,
+            doctorName: draft.snapshot.doctor.name,
+            reportDate: draft.reportDate,
+            sentAt: .now,
+            sentTo: sentTo,
+            status: status,
+            errorMessage: errorMessage
+        )
+        modelContext.insert(log)
+        do {
+            try modelContext.save()
+        } catch {
+            dispatchMessageIsError = true
+            dispatchMessage = "Could not save report log: \(error.localizedDescription)"
+        }
+
+        if pendingQueue.isEmpty {
+            if failedCount == 0 {
+                dispatchMessageIsError = false
+                dispatchMessage = "Daily doctor report dispatch finished. Sent \(sentCount) report\(sentCount == 1 ? "" : "s")."
+            } else {
+                dispatchMessageIsError = true
+                dispatchMessage = "Dispatch finished: sent \(sentCount), failed \(failedCount). Check report logs."
+            }
+            activeDraft = nil
+            return
+        }
+
+        activeDraft = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            activeDraft = pendingQueue.removeFirst()
+        }
+    }
+}
+
+private struct DoctorDailyReportPreviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let snapshot: DoctorDailyReportSnapshot
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(snapshot.textBody)
+                    .font(.caption.monospaced())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .navigationTitle("Preview")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct DoctorDailyReportMailComposeView: UIViewControllerRepresentable {
+    let draft: DoctorDailyReportDraft
+    let preferredFromAddress: String
+    let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let controller = MFMailComposeViewController()
+        controller.mailComposeDelegate = context.coordinator
+        controller.setToRecipients(draft.snapshot.toRecipients)
+        if !draft.snapshot.ccRecipients.isEmpty {
+            controller.setCcRecipients(draft.snapshot.ccRecipients)
+        }
+        if DoctorDailyReportService.isLikelyEmail(preferredFromAddress) {
+            controller.setPreferredSendingEmailAddress(preferredFromAddress)
+        }
+        controller.setSubject(draft.snapshot.subject)
+        controller.setMessageBody(draft.snapshot.htmlBody, isHTML: true)
+        return controller
+    }
+
+    func updateUIViewController(_: MFMailComposeViewController, context _: Context) {}
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        private let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+        init(onFinish: @escaping (_ result: MFMailComposeResult, _ error: Error?) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        func mailComposeController(
+            _ controller: MFMailComposeViewController,
+            didFinishWith result: MFMailComposeResult,
+            error: Error?
+        ) {
+            onFinish(result, error)
+            controller.dismiss(animated: true)
+        }
+    }
+}

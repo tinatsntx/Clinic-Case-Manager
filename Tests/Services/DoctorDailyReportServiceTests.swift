@@ -1,0 +1,181 @@
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class DoctorDailyReportServiceTests: XCTestCase {
+    func testBuildSnapshotClassifiesReceivedAtCDLAndLateWithoutDuplicates() {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 2, day: 27, hour: 10, minute: 0, timeZone: timeZone)
+        let doctor = DoctorContact(name: "Dr BV", emailTo: "bv@example.com", preferredTimezone: "America/Chicago")
+
+        let duplicateID = UUID()
+        let received = CDLCaseLog(
+            id: duplicateID,
+            date: reportDate,
+            direction: "Incoming",
+            status: "completed",
+            provider: "Dr BV",
+            patientId: "REDACTED",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 2, day: 25, hour: 9, minute: 0, timeZone: timeZone),
+            receivedFromCdlAt: makeDate(year: 2026, month: 2, day: 27, hour: 8, minute: 0, timeZone: timeZone),
+            requestedReturnDate: makeDate(year: 2026, month: 2, day: 28, hour: 0, minute: 0, timeZone: timeZone),
+            docCaseId: "CN100001-1"
+        )
+        // Same UUID to validate dedupe logic.
+        let receivedDuplicate = CDLCaseLog(
+            id: duplicateID,
+            date: reportDate,
+            direction: "Incoming",
+            status: "completed",
+            provider: "Dr BV",
+            patientId: "REDACTED",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 2, day: 25, hour: 9, minute: 0, timeZone: timeZone),
+            receivedFromCdlAt: makeDate(year: 2026, month: 2, day: 27, hour: 8, minute: 0, timeZone: timeZone),
+            requestedReturnDate: makeDate(year: 2026, month: 2, day: 28, hour: 0, minute: 0, timeZone: timeZone),
+            docCaseId: "CN100001-1"
+        )
+        let atCDL = CDLCaseLog(
+            date: reportDate,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr BV",
+            patientId: "REDACTED",
+            caseType: "Bridge",
+            sentToCdlAt: makeDate(year: 2026, month: 2, day: 26, hour: 12, minute: 0, timeZone: timeZone),
+            requestedReturnDate: makeDate(year: 2026, month: 3, day: 2, hour: 0, minute: 0, timeZone: timeZone),
+            docCaseId: "CN200002-1"
+        )
+        let late = CDLCaseLog(
+            date: reportDate,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr BV",
+            patientId: "REDACTED",
+            caseType: "Denture",
+            sentToCdlAt: makeDate(year: 2026, month: 2, day: 10, hour: 12, minute: 0, timeZone: timeZone),
+            requestedReturnDate: makeDate(year: 2026, month: 2, day: 20, hour: 0, minute: 0, timeZone: timeZone),
+            docCaseId: "CN300003-1"
+        )
+        let otherDoctor = CDLCaseLog(
+            date: reportDate,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Other",
+            patientId: "REDACTED",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 2, day: 26, hour: 12, minute: 0, timeZone: timeZone),
+            requestedReturnDate: makeDate(year: 2026, month: 3, day: 1, hour: 0, minute: 0, timeZone: timeZone),
+            docCaseId: "CN900009-1"
+        )
+
+        let snapshot = DoctorDailyReportService.buildSnapshot(
+            doctor: doctor,
+            cases: [received, receivedDuplicate, atCDL, late, otherDoctor],
+            reportDate: reportDate
+        )
+
+        XCTAssertEqual(snapshot.receivedToday.count, 1)
+        XCTAssertEqual(snapshot.atCDL.count, 2)
+        XCTAssertEqual(snapshot.lateCases.count, 1)
+        XCTAssertEqual(Set(snapshot.atCDL.map(\.caseNumber)).count, snapshot.atCDL.count)
+    }
+
+    func testBuildSnapshotUsesChicagoDayBoundaries() {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 2, day: 27, hour: 12, minute: 0, timeZone: timeZone)
+        let doctor = DoctorContact(name: "Dr TZ", emailTo: "tz@example.com", preferredTimezone: "America/Chicago")
+
+        let justBeforeDay = CDLCaseLog(
+            date: reportDate,
+            direction: "Incoming",
+            status: "completed",
+            provider: "Dr TZ",
+            patientId: "REDACTED",
+            caseType: "Crown",
+            receivedFromCdlAt: makeDate(year: 2026, month: 2, day: 26, hour: 23, minute: 59, timeZone: timeZone),
+            docCaseId: "CN111111-1"
+        )
+        let inDay = CDLCaseLog(
+            date: reportDate,
+            direction: "Incoming",
+            status: "completed",
+            provider: "Dr TZ",
+            patientId: "REDACTED",
+            caseType: "Crown",
+            receivedFromCdlAt: makeDate(year: 2026, month: 2, day: 27, hour: 0, minute: 1, timeZone: timeZone),
+            docCaseId: "CN222222-1"
+        )
+
+        let snapshot = DoctorDailyReportService.buildSnapshot(
+            doctor: doctor,
+            cases: [justBeforeDay, inDay],
+            reportDate: reportDate
+        )
+
+        XCTAssertEqual(snapshot.receivedToday.map(\.caseNumber), ["CN222222-1"])
+    }
+
+    func testGatingSkipsAlreadySentUnlessOverride() {
+        let reportDate = Date(timeIntervalSince1970: 1_771_968_800) // 2026-02-27
+        let doctor = DoctorContact(name: "Dr Gate", emailTo: "gate@example.com")
+        let sentLog = DoctorDailyReportLog(
+            doctorID: doctor.id,
+            doctorName: doctor.name,
+            reportDate: reportDate,
+            sentTo: doctor.emailTo,
+            status: "sent"
+        )
+
+        XCTAssertFalse(
+            DoctorDailyReportService.shouldSend(
+                doctor: doctor,
+                reportDate: reportDate,
+                logs: [sentLog],
+                resendOverride: false
+            )
+        )
+        XCTAssertTrue(
+            DoctorDailyReportService.shouldSend(
+                doctor: doctor,
+                reportDate: reportDate,
+                logs: [sentLog],
+                resendOverride: true
+            )
+        )
+    }
+
+    func testGatingRespectsDoctorToggle() {
+        let reportDate = Date(timeIntervalSince1970: 1_771_968_800)
+        let doctor = DoctorContact(name: "Dr Off", emailTo: "off@example.com", sendDailyReport: false)
+        XCTAssertFalse(
+            DoctorDailyReportService.shouldSend(
+                doctor: doctor,
+                reportDate: reportDate,
+                logs: [],
+                resendOverride: true
+            )
+        )
+    }
+
+    private func makeDate(
+        year: Int,
+        month: Int,
+        day: Int,
+        hour: Int,
+        minute: Int,
+        timeZone: TimeZone
+    ) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let components = DateComponents(
+            timeZone: timeZone,
+            year: year,
+            month: month,
+            day: day,
+            hour: hour,
+            minute: minute
+        )
+        return calendar.date(from: components)!
+    }
+}

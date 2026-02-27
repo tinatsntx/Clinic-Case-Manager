@@ -28,6 +28,9 @@ struct CDLCasesView: View {
     @State private var showImportSheet: Bool = false
     @State private var showReceiveSheet: Bool = false
     @State private var receivePrefillCaseNumber: String = ""
+    @State private var receivedCountInSession: Int = 0
+    @State private var promptDailyDoctorReports: Bool = false
+    @State private var showDoctorReportDispatch: Bool = false
     @State private var listAlertMessage: String?
 
     private var openCount: Int {
@@ -229,8 +232,32 @@ struct CDLCasesView: View {
             }
             .sheet(isPresented: $showReceiveSheet, onDismiss: {
                 receivePrefillCaseNumber = ""
+                if receivedCountInSession > 0 {
+                    promptDailyDoctorReports = true
+                }
             }) {
-                ReceiveCDLCaseSheet(initialCaseNumber: receivePrefillCaseNumber)
+                ReceiveCDLCaseSheet(initialCaseNumber: receivePrefillCaseNumber) { receivedCount in
+                    receivedCountInSession = receivedCount
+                }
+            }
+            .sheet(isPresented: $showDoctorReportDispatch, onDismiss: {
+                receivedCountInSession = 0
+            }) {
+                DoctorDailyReportDispatchView(reportDate: Date())
+            }
+            .confirmationDialog(
+                "Send Daily Doctor Reports?",
+                isPresented: $promptDailyDoctorReports,
+                titleVisibility: .visible
+            ) {
+                Button("Send Daily Doctor Reports") {
+                    showDoctorReportDispatch = true
+                }
+                Button("Not now", role: .cancel) {
+                    receivedCountInSession = 0
+                }
+            } message: {
+                Text("You received \(receivedCountInSession) case\(receivedCountInSession == 1 ? "" : "s") this session. Send doctor updates for today now?")
             }
             .alert("CDL Cases", isPresented: Binding(
                 get: { listAlertMessage != nil },
@@ -1624,6 +1651,7 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     var initialCaseNumber: String = ""
+    var onFinishReceiving: (_ receivedCount: Int) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -1642,6 +1670,7 @@ struct ReceiveCDLCaseSheet: View {
     @State private var keyboardScanCapture = ReceiveKeyboardScanCapture()
     @State private var pendingKeyboardFinalizeTask: Task<Void, Never>?
     @State private var suppressedCaseNumberValue: String?
+    @State private var receivedCountInSession: Int = 0
     @FocusState private var focusedField: ReceiveFocusField?
 
     private var hasReceivePhoto: Bool { proofImage != nil }
@@ -1730,6 +1759,11 @@ struct ReceiveCDLCaseSheet: View {
             Text("Workflow: take photo, scan top barcode, then mark received.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+            if receivedCountInSession > 0 {
+                Text("Received this session: \(receivedCountInSession)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
             if scanDebugEnabled, let scanDebugLine {
                 Text(scanDebugLine)
                     .font(.caption2)
@@ -1790,7 +1824,7 @@ struct ReceiveCDLCaseSheet: View {
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                         }
-                        Button("Mark received + close") {
+                        Button("Mark received") {
                             markReceived(row: row)
                         }
                         .buttonStyle(.borderedProminent)
@@ -1805,7 +1839,12 @@ struct ReceiveCDLCaseSheet: View {
     @ToolbarContentBuilder
     private var receiveToolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Close") { dismiss() }
+            Button("Close") { finishReceiving() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Finish Receiving") {
+                finishReceiving()
+            }
         }
     }
 
@@ -2044,6 +2083,18 @@ struct ReceiveCDLCaseSheet: View {
         CDLCaseAuditService.log(action: "received", row: row, details: summary.isEmpty ? "Marked as received from CDL and closed" : summary)
         SheetsService.shared.autoPostIfEnabled(row: row)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        receivedCountInSession += 1
+        caseNumber = ""
+        note = ""
+        pickedProofPhoto = nil
+        proofImage = nil
+        receivedAt = .now
+        receiveAlertMessage = "Case marked received. Continue scanning or tap Finish Receiving."
+        focusedField = .caseNumber
+    }
+
+    private func finishReceiving() {
+        onFinishReceiving(receivedCountInSession)
         dismiss()
     }
 

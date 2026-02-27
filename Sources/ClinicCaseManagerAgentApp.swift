@@ -23,7 +23,9 @@ private enum AppContainerBootstrap {
                 TaskItem.self,
                 CaseNote.self,
                 Appointment.self,
-                CDLCaseLog.self
+                CDLCaseLog.self,
+                DoctorContact.self,
+                DoctorDailyReportLog.self
             )
             return (container, nil)
         } catch {
@@ -36,6 +38,8 @@ private enum AppContainerBootstrap {
                     CaseNote.self,
                     Appointment.self,
                     CDLCaseLog.self,
+                    DoctorContact.self,
+                    DoctorDailyReportLog.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
                 let warning = "Data store failed to load. Running in temporary memory mode for this launch."

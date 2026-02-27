@@ -112,6 +112,29 @@ Tuning knobs live in `ReceiveScanCaptureConfig`:
 - `minimumLength`
 - `duplicateWindow`
 
+## Doctor Daily Reports
+
+After a receiving session in `CDL Cases`, tap `Finish Receiving` and optionally send per-doctor daily reports.
+
+Configuration:
+1. `Settings` -> `Doctor contacts`
+2. Add each doctor name exactly as it appears in case `provider`.
+3. Set `Email To` (comma-separated allowed), optional `Email CC`, and `Send daily report` toggle.
+4. `Settings` -> `Doctor daily report delivery` -> set preferred From address.
+
+Send flow:
+- When receiving ends, app prompts: `Send Daily Doctor Reports`.
+- Reports are generated per doctor (America/Chicago day boundary):
+  - Received Today
+  - Currently at CDL
+  - Late Cases
+- Dispatch uses iOS Mail compose drafts; Mail must be configured on-device.
+- Duplicate guard uses `DoctorDailyReportLog`; already-sent doctors are skipped unless `Resend even if already sent today` is enabled.
+- Audit logs are stored with `sent` / `failed` status and error text.
+
+Privacy:
+- Doctor report emails include case identifier, status, and dates only (no patient identifiers).
+
 ## Release Smoke Checklist
 
 1. Regenerate project from `project.yml` (`xcodegen generate --spec project.yml`).

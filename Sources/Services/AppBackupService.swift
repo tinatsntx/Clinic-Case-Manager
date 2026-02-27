@@ -25,6 +25,8 @@ enum AppBackupService {
         let notes = try context.fetch(FetchDescriptor<CaseNote>())
         let appointments = try context.fetch(FetchDescriptor<Appointment>())
         let cdlCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        let doctorContacts = try context.fetch(FetchDescriptor<DoctorContact>())
+        let doctorReportLogs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
 
         let imageFilenames = Set(cdlCases.flatMap { $0.attachments ?? [] })
         let images = imageFilenames.sorted().compactMap { filename -> BackupPayload.ImageBlob? in
@@ -41,6 +43,8 @@ enum AppBackupService {
             notes: notes.map(BackupPayload.NoteRecord.init),
             appointments: appointments.map(BackupPayload.AppointmentRecord.init),
             cdlCases: cdlCases.map(BackupPayload.CDLCaseRecord.init),
+            doctorContacts: doctorContacts.map(BackupPayload.DoctorContactRecord.init),
+            doctorReportLogs: doctorReportLogs.map(BackupPayload.DoctorReportLogRecord.init),
             images: images
         )
 
@@ -93,6 +97,12 @@ enum AppBackupService {
         let existingCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
         for row in existingCases { context.delete(row) }
 
+        let existingDoctorContacts = try context.fetch(FetchDescriptor<DoctorContact>())
+        for row in existingDoctorContacts { context.delete(row) }
+
+        let existingDoctorReportLogs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
+        for row in existingDoctorReportLogs { context.delete(row) }
+
         for record in payload.patients {
             context.insert(record.model())
         }
@@ -109,6 +119,12 @@ enum AppBackupService {
             context.insert(record.model())
         }
         for record in payload.cdlCases {
+            context.insert(record.model())
+        }
+        for record in payload.doctorContacts ?? [] {
+            context.insert(record.model())
+        }
+        for record in payload.doctorReportLogs ?? [] {
             context.insert(record.model())
         }
         for image in payload.images {
@@ -383,6 +399,79 @@ private struct BackupPayload: Codable {
         }
     }
 
+    struct DoctorContactRecord: Codable {
+        var id: UUID
+        var name: String
+        var emailTo: String
+        var emailCC: String?
+        var phone: String?
+        var sendDailyReport: Bool
+        var preferredTimezone: String?
+        var createdAt: Date
+        var updatedAt: Date
+
+        init(_ model: DoctorContact) {
+            id = model.id
+            name = model.name
+            emailTo = model.emailTo
+            emailCC = model.emailCC
+            phone = model.phone
+            sendDailyReport = model.sendDailyReport
+            preferredTimezone = model.preferredTimezone
+            createdAt = model.createdAt
+            updatedAt = model.updatedAt
+        }
+
+        func model() -> DoctorContact {
+            DoctorContact(
+                id: id,
+                name: name,
+                emailTo: emailTo,
+                emailCC: emailCC,
+                phone: phone,
+                sendDailyReport: sendDailyReport,
+                preferredTimezone: preferredTimezone,
+                createdAt: createdAt,
+                updatedAt: updatedAt
+            )
+        }
+    }
+
+    struct DoctorReportLogRecord: Codable {
+        var id: UUID
+        var doctorID: UUID
+        var doctorName: String
+        var reportDate: Date
+        var sentAt: Date
+        var sentTo: String
+        var status: String
+        var errorMessage: String?
+
+        init(_ model: DoctorDailyReportLog) {
+            id = model.id
+            doctorID = model.doctorID
+            doctorName = model.doctorName
+            reportDate = model.reportDate
+            sentAt = model.sentAt
+            sentTo = model.sentTo
+            status = model.status
+            errorMessage = model.errorMessage
+        }
+
+        func model() -> DoctorDailyReportLog {
+            DoctorDailyReportLog(
+                id: id,
+                doctorID: doctorID,
+                doctorName: doctorName,
+                reportDate: reportDate,
+                sentAt: sentAt,
+                sentTo: sentTo,
+                status: status,
+                errorMessage: errorMessage
+            )
+        }
+    }
+
     struct ImageBlob: Codable {
         var filename: String
         var data: Data
@@ -396,5 +485,7 @@ private struct BackupPayload: Codable {
     var notes: [NoteRecord]
     var appointments: [AppointmentRecord]
     var cdlCases: [CDLCaseRecord]
+    var doctorContacts: [DoctorContactRecord]?
+    var doctorReportLogs: [DoctorReportLogRecord]?
     var images: [ImageBlob]
 }

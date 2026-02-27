@@ -392,8 +392,9 @@ enum DoctorDailyReportService {
         <html>
           <head>
             <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
             <style>
-              body { margin: 0; padding: 0; background: #eef2ff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #111827; }
+              body { margin: 0; padding: 0; background: #eef2ff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #111827; line-height: 1.45; }
               .container { max-width: 980px; margin: 0 auto; padding: 20px; }
               .header { background: #111827; color: #ffffff; border-radius: 12px; padding: 20px; }
               .header h1 { margin: 0 0 8px 0; font-size: 24px; }
@@ -412,6 +413,33 @@ enum DoctorDailyReportService {
               .badge-late { background: #fee2e2; color: #991b1b; }
               .badge-ok { background: #e5e7eb; color: #374151; }
               .footer { margin-top: 16px; font-size: 12px; color: #4b5563; }
+              @media (max-width: 720px) {
+                body { background: #f8fafc; }
+                .container { padding: 10px; }
+                .header { border-radius: 10px; padding: 14px; }
+                .header h1 { font-size: 20px; }
+                .header p { font-size: 13px; }
+                .summary, .summary tbody, .summary tr, .summary td { display: block; width: 100%; }
+                .summary td { margin-top: 8px; box-sizing: border-box; }
+                .summary .value { font-size: 24px; }
+                .panel { padding: 12px; border-radius: 10px; }
+                table.data { border-collapse: separate; border-spacing: 0; }
+                table.data thead { display: none; }
+                table.data, table.data tbody, table.data tr, table.data td { display: block; width: 100%; box-sizing: border-box; }
+                table.data tr { border: 1px solid #e5e7eb; border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+                table.data td { border: 0; border-bottom: 1px solid #f1f5f9; padding: 8px 10px; }
+                table.data td:last-child { border-bottom: 0; }
+                table.data td::before {
+                  content: attr(data-label);
+                  display: block;
+                  margin-bottom: 2px;
+                  font-size: 11px;
+                  font-weight: 600;
+                  letter-spacing: .04em;
+                  text-transform: uppercase;
+                  color: #64748b;
+                }
+              }
             </style>
           </head>
           <body>
@@ -466,13 +494,13 @@ enum DoctorDailyReportService {
                 : "<span class=\"badge badge-ok\">On time</span>"
             return """
             <tr style="background: \(background);">
-              <td>\(htmlEscaped(item.caseNumber))</td>
-              <td>\(htmlEscaped(item.patientInfo))</td>
-              <td>\(htmlEscaped(item.status))</td>
-              <td>\(htmlEscaped(dayLabel(item.sentAt, timeZone: timeZone)))</td>
-              <td>\(htmlEscaped(dayLabel(item.dueAt, timeZone: timeZone)))</td>
-              <td>\(htmlEscaped(dayLabel(item.receivedAt, timeZone: timeZone)))</td>
-              <td>\(lateBadge)</td>
+              <td data-label="Case #">\(htmlEscaped(item.caseNumber))</td>
+              <td data-label="Patient">\(htmlEscaped(item.patientInfo))</td>
+              <td data-label="Status">\(htmlEscaped(item.status))</td>
+              <td data-label="Sent">\(htmlEscaped(dayLabel(item.sentAt, timeZone: timeZone)))</td>
+              <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: timeZone)))</td>
+              <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: timeZone)))</td>
+              <td data-label="Late">\(lateBadge)</td>
             </tr>
             """
         }

@@ -155,7 +155,7 @@ struct SettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 } else {
-                    Text("Used by Summary -> Daily lab printout to auto-attach the report to email.")
+                    Text("Used by Reports -> Daily lab printout to auto-attach the report to email.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

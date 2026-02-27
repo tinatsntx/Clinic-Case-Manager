@@ -143,6 +143,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertTrue(snapshot.htmlBody.contains("Patient"))
         XCTAssertTrue(snapshot.htmlBody.contains("SMITH, J1234"))
         XCTAssertTrue(snapshot.htmlBody.contains("CDL Daily Doctor Report"))
+        XCTAssertTrue(snapshot.htmlBody.contains("data-label=\"Patient\""))
+        XCTAssertTrue(snapshot.htmlBody.contains("@media (max-width: 720px)"))
     }
 
     func testGatingSkipsAlreadySentUnlessOverride() {

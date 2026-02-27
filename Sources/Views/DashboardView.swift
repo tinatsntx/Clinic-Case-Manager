@@ -110,7 +110,7 @@ struct DashboardView: View {
                     Button("Open Patients") { selectedTab = .patients }
                     Button("Open CDL Cases") { selectedTab = .cdlCases }
                     Button("Open Tasks") { selectedTab = .tasks }
-                    Button("Open Summary") { selectedTab = .summary }
+                    Button("Open Reports") { selectedTab = .summary }
                     Button("Open Agent") { selectedTab = .agent }
                 }
 
@@ -119,7 +119,7 @@ struct DashboardView: View {
                         selectedTab = .summary
                     } label: {
                         VStack(alignment: .leading, spacing: 8) {
-                            Label("Executive Summary and PDF", systemImage: "doc.richtext.fill")
+                            Label("Executive Reports and PDF", systemImage: "doc.richtext.fill")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.indigo)
                             Text("Generate polished Week / Month / Quarter / Year reports and copy a leadership-ready brief.")

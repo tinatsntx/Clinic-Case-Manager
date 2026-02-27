@@ -22,6 +22,7 @@ struct DailySummaryView: View {
     @State private var dailyLabMailAttachmentURL: URL?
     @State private var dailyLabMailRecipient: String = DailyLabReportDeliveryService.defaultRecipientEmail
     @State private var showDoctorReportDispatch: Bool = false
+    @State private var doctorReportAutoStart: Bool = false
 
     private var executiveBriefText: String {
         ExecutiveReportPDFService.executiveBrief(
@@ -231,11 +232,17 @@ struct DailySummaryView: View {
 
                 Section("Daily doctor reports") {
                     DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Send each doctor their received-today, currently-at-CDL, and late case list.")
+                    Text("Send each doctor only their own received-today, currently-at-CDL, and late case list.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    Button("Open Daily Doctor Reports") {
+                    Button("Send Remaining Daily Doctor Reports") {
                         _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
+                        doctorReportAutoStart = true
+                        showDoctorReportDispatch = true
+                    }
+                    Button("Review / Preview Daily Doctor Reports") {
+                        _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
+                        doctorReportAutoStart = false
                         showDoctorReportDispatch = true
                     }
                 }
@@ -259,7 +266,7 @@ struct DailySummaryView: View {
                     }
                 }
             }
-            .navigationTitle("Summary")
+            .navigationTitle("Reports")
             .alert("PDF export failed", isPresented: Binding(
                 get: { reportErrorMessage != nil },
                 set: { if !$0 { reportErrorMessage = nil } }
@@ -285,8 +292,14 @@ struct DailySummaryView: View {
                     Text("Unable to load daily report email composer.")
                 }
             }
-            .sheet(isPresented: $showDoctorReportDispatch) {
-                DoctorDailyReportDispatchView(reportDate: selectedDay)
+            .sheet(isPresented: $showDoctorReportDispatch, onDismiss: {
+                doctorReportAutoStart = false
+            }) {
+                DoctorDailyReportDispatchView(
+                    reportDate: selectedDay,
+                    autoStartOnAppear: doctorReportAutoStart,
+                    dismissWhenFinished: doctorReportAutoStart
+                )
             }
         }
     }

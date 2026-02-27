@@ -28,8 +28,17 @@ struct DoctorDailyReportDispatchView: View {
     @State private var dispatchMessageIsError: Bool = false
     @State private var sentCount: Int = 0
     @State private var failedCount: Int = 0
+    @State private var didAutoStart: Bool = false
 
     let reportDate: Date
+    let autoStartOnAppear: Bool
+    let dismissWhenFinished: Bool
+
+    init(reportDate: Date, autoStartOnAppear: Bool = false, dismissWhenFinished: Bool = false) {
+        self.reportDate = reportDate
+        self.autoStartOnAppear = autoStartOnAppear
+        self.dismissWhenFinished = dismissWhenFinished
+    }
 
     private var allDrafts: [DoctorDailyReportDraft] {
         doctors
@@ -63,6 +72,10 @@ struct DoctorDailyReportDispatchView: View {
         DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone)
     }
 
+    private var remainingCount: Int {
+        sendableDrafts.count
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -79,7 +92,13 @@ struct DoctorDailyReportDispatchView: View {
                             .foregroundStyle(dispatchMessageIsError ? .orange : .green)
                     }
 
-                    Button("Send Daily Doctor Reports") {
+                    Text(remainingCount == 0
+                        ? "No remaining doctor reports to send for this date."
+                        : "\(remainingCount) doctor report\(remainingCount == 1 ? "" : "s") remaining.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    Button("Send Remaining Daily Doctor Reports") {
                         startDispatch()
                     }
                     .disabled(sendableDrafts.isEmpty)
@@ -157,6 +176,12 @@ struct DoctorDailyReportDispatchView: View {
                 if created > 0 {
                     dispatchMessageIsError = false
                     dispatchMessage = "Added \(created) doctor contact\(created == 1 ? "" : "s") from case history."
+                }
+                if autoStartOnAppear, !didAutoStart {
+                    didAutoStart = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        startDispatch()
+                    }
                 }
             }
         }
@@ -237,6 +262,11 @@ struct DoctorDailyReportDispatchView: View {
             if failedCount == 0 {
                 dispatchMessageIsError = false
                 dispatchMessage = "Daily doctor report dispatch finished. Sent \(sentCount) report\(sentCount == 1 ? "" : "s")."
+                if dismissWhenFinished {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        dismiss()
+                    }
+                }
             } else {
                 dispatchMessageIsError = true
                 dispatchMessage = "Dispatch finished: sent \(sentCount), failed \(failedCount). Check report logs."

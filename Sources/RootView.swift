@@ -42,7 +42,7 @@ struct RootView: View {
                 .tag(RootTab.cdlCases)
 
             DailySummaryView()
-                .tabItem { Label("Summary", systemImage: "calendar") }
+                .tabItem { Label("Reports", systemImage: "calendar") }
                 .tag(RootTab.summary)
 
             AgentView(agent: agent)

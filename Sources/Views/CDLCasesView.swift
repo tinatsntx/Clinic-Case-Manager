@@ -31,6 +31,7 @@ struct CDLCasesView: View {
     @State private var receivedCountInSession: Int = 0
     @State private var promptDailyDoctorReports: Bool = false
     @State private var showDoctorReportDispatch: Bool = false
+    @State private var doctorReportAutoStart: Bool = false
     @State private var listAlertMessage: String?
     @FocusState private var searchFieldFocused: Bool
 
@@ -253,9 +254,14 @@ struct CDLCasesView: View {
                 }
             }
             .sheet(isPresented: $showDoctorReportDispatch, onDismiss: {
+                doctorReportAutoStart = false
                 receivedCountInSession = 0
             }) {
-                DoctorDailyReportDispatchView(reportDate: Date())
+                DoctorDailyReportDispatchView(
+                    reportDate: Date(),
+                    autoStartOnAppear: doctorReportAutoStart,
+                    dismissWhenFinished: doctorReportAutoStart
+                )
             }
             .confirmationDialog(
                 "Send Daily Doctor Reports?",
@@ -264,6 +270,7 @@ struct CDLCasesView: View {
             ) {
                 Button("Send Daily Doctor Reports") {
                     _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
+                    doctorReportAutoStart = true
                     showDoctorReportDispatch = true
                 }
                 Button("Not now", role: .cancel) {

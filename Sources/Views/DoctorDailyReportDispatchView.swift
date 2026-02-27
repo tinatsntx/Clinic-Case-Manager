@@ -2,6 +2,7 @@ import Foundation
 import MessageUI
 import SwiftData
 import SwiftUI
+import WebKit
 
 private struct DoctorDailyReportDraft: Identifiable {
     let snapshot: DoctorDailyReportSnapshot
@@ -257,12 +258,7 @@ private struct DoctorDailyReportPreviewSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                Text(snapshot.textBody)
-                    .font(.caption.monospaced())
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-            }
+            DoctorDailyReportHTMLPreview(html: snapshot.htmlBody)
             .navigationTitle("Preview")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -270,6 +266,22 @@ private struct DoctorDailyReportPreviewSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct DoctorDailyReportHTMLPreview: UIViewRepresentable {
+    let html: String
+
+    func makeUIView(context _: Context) -> WKWebView {
+        let webView = WKWebView(frame: .zero)
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context _: Context) {
+        webView.loadHTMLString(html, baseURL: nil)
     }
 }
 

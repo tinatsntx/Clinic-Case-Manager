@@ -76,9 +76,10 @@ struct DoctorContactEditorSheet: View {
             validationMessage = "Doctor name is required."
             return
         }
+        let trimmedTo = emailTo.trimmingCharacters(in: .whitespacesAndNewlines)
         let toList = DoctorDailyReportService.parseEmailList(emailTo)
-        guard !toList.isEmpty else {
-            validationMessage = "Enter at least one valid recipient email in Email To."
+        if !trimmedTo.isEmpty, toList.isEmpty {
+            validationMessage = "Email To must contain valid email addresses separated by commas."
             return
         }
 
@@ -91,7 +92,7 @@ struct DoctorContactEditorSheet: View {
 
         if let doctor {
             doctor.name = trimmedName
-            doctor.emailTo = toList.joined(separator: ",")
+            doctor.emailTo = trimmedTo.isEmpty ? "" : toList.joined(separator: ",")
             doctor.emailCC = normalizedCC.isEmpty ? nil : normalizedCC
             doctor.phone = phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : phone.trimmingCharacters(in: .whitespacesAndNewlines)
             doctor.sendDailyReport = sendDailyReport
@@ -100,7 +101,7 @@ struct DoctorContactEditorSheet: View {
         } else {
             let created = DoctorContact(
                 name: trimmedName,
-                emailTo: toList.joined(separator: ","),
+                emailTo: trimmedTo.isEmpty ? "" : toList.joined(separator: ","),
                 emailCC: normalizedCC.isEmpty ? nil : normalizedCC,
                 phone: phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : phone.trimmingCharacters(in: .whitespacesAndNewlines),
                 sendDailyReport: sendDailyReport,

@@ -251,6 +251,7 @@ struct CDLCasesView: View {
                 titleVisibility: .visible
             ) {
                 Button("Send Daily Doctor Reports") {
+                    _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
                     showDoctorReportDispatch = true
                 }
                 Button("Not now", role: .cancel) {

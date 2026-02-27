@@ -118,7 +118,7 @@ After a receiving session in `CDL Cases`, tap `Finish Receiving` and optionally 
 
 Configuration:
 1. `Settings` -> `Doctor contacts`
-2. Add each doctor name exactly as it appears in case `provider`.
+2. Doctors are auto-created from existing case `provider` values (including at app launch and before report dispatch).
 3. Set `Email To` (comma-separated allowed), optional `Email CC`, and `Send daily report` toggle.
 4. `Settings` -> `Doctor daily report delivery` -> set preferred From address.
 

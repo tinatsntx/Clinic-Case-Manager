@@ -190,7 +190,7 @@ struct SettingsView: View {
                                         .background(Color.secondary.opacity(0.2), in: Capsule())
                                 }
                             }
-                            Text("To: \(doctor.emailTo)")
+                            Text("To: \(doctor.emailTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Not set" : doctor.emailTo)")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                             if let emailCC = doctor.emailCC, !emailCC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -308,6 +308,11 @@ struct SettingsView: View {
             actorName = CDLCaseAuditService.actorName
             casePhotoStorageLocation = ImageStorageService.shared.storageLocation
             refreshCasePhotoStorageUsage()
+            let created = DoctorContactSyncService.backfillFromCases(in: modelContext)
+            if created > 0 {
+                doctorContactMessageIsError = false
+                doctorContactMessage = "Added \(created) doctor contact\(created == 1 ? "" : "s") from existing cases. Add emails to enable delivery."
+            }
         }
         .sheet(isPresented: $showDoctorEditor, onDismiss: {
             selectedDoctorForEdit = nil

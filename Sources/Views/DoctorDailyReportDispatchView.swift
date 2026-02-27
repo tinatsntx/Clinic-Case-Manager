@@ -107,13 +107,19 @@ struct DoctorDailyReportDispatchView: View {
                                     }
                                 }
 
-                                Text("To: \(draft.snapshot.doctor.emailTo)")
+                                Text("To: \(draft.snapshot.doctor.emailTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Not set" : draft.snapshot.doctor.emailTo)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
 
                                 Text("Received today \(draft.snapshot.receivedToday.count) | At CDL \(draft.snapshot.atCDL.count) | Late \(draft.snapshot.lateCases.count)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
+
+                                if draft.snapshot.toRecipients.isEmpty {
+                                    Text("Set doctor email in Settings -> Doctor contacts before sending.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.orange)
+                                }
 
                                 Button("Preview email") {
                                     previewDraft = draft
@@ -144,6 +150,13 @@ struct DoctorDailyReportDispatchView: View {
             }
             .sheet(item: $previewDraft) { draft in
                 DoctorDailyReportPreviewSheet(snapshot: draft.snapshot)
+            }
+            .onAppear {
+                let created = DoctorContactSyncService.backfillFromCases(in: modelContext)
+                if created > 0 {
+                    dispatchMessageIsError = false
+                    dispatchMessage = "Added \(created) doctor contact\(created == 1 ? "" : "s") from case history."
+                }
             }
         }
     }

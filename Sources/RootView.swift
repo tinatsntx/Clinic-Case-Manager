@@ -57,6 +57,7 @@ struct RootView: View {
             Seed.ensureSampleDataIfNeeded(in: modelContext)
             Seed.scrubPatientsIfNeeded(in: modelContext)
             _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
+            _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
             _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
             FileProtection.apply()
         }

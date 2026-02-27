@@ -1618,6 +1618,11 @@ struct ImportPaperworkSheet: View {
 }
 
 struct ReceiveCDLCaseSheet: View {
+    private enum ReceiveFocusField: Hashable {
+        case caseNumber
+        case note
+    }
+
     var initialCaseNumber: String = ""
 
     @Environment(\.dismiss) private var dismiss
@@ -1633,8 +1638,14 @@ struct ReceiveCDLCaseSheet: View {
     @State private var showBarcodeScanner: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var receiveAlertMessage: String?
+    @State private var scanDebugLine: String?
+    @State private var keyboardScanCapture = ReceiveKeyboardScanCapture()
+    @State private var pendingKeyboardFinalizeTask: Task<Void, Never>?
+    @State private var suppressedCaseNumberValue: String?
+    @FocusState private var focusedField: ReceiveFocusField?
 
     private var hasReceivePhoto: Bool { proofImage != nil }
+    private var scanDebugEnabled: Bool { UserDefaults.standard.bool(forKey: "debug.receiveBarcodeCapture") }
 
     private var openRows: [CDLCaseLog] {
         rows.filter { $0.status.lowercased() != "completed" }
@@ -1678,6 +1689,10 @@ struct ReceiveCDLCaseSheet: View {
         }
         .navigationTitle("Receive CDL Case")
         .toolbar { receiveToolbar }
+        .onDisappear {
+            pendingKeyboardFinalizeTask?.cancel()
+            pendingKeyboardFinalizeTask = nil
+        }
     }
 
     @ViewBuilder
@@ -1695,6 +1710,18 @@ struct ReceiveCDLCaseSheet: View {
             TextField("Case # (e.g. CN870254-1)", text: $caseNumber)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
+                .submitLabel(.done)
+                .focused($focusedField, equals: .caseNumber)
+                .onSubmit {
+                    handleCaseNumberSubmit()
+                }
+                .onChange(of: caseNumber) { oldValue, newValue in
+                    if let suppressedCaseNumberValue, suppressedCaseNumberValue == newValue {
+                        self.suppressedCaseNumberValue = nil
+                        return
+                    }
+                    handleCaseNumberTextChange(oldValue: oldValue, newValue: newValue)
+                }
             Button {
                 presentBarcodeScanner()
             } label: {
@@ -1703,8 +1730,15 @@ struct ReceiveCDLCaseSheet: View {
             Text("Workflow: take photo, scan top barcode, then mark received.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+            if scanDebugEnabled, let scanDebugLine {
+                Text(scanDebugLine)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
             DatePicker("Received at", selection: $receivedAt, displayedComponents: [.date, .hourAndMinute])
             TextField("Optional note", text: $note, axis: .vertical)
+                .focused($focusedField, equals: .note)
         }
     }
 
@@ -1739,6 +1773,9 @@ struct ReceiveCDLCaseSheet: View {
             if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Enter a case number to find and mark received.")
                     .foregroundStyle(.secondary)
+            } else if !completedExactMatches(for: caseNumber).isEmpty {
+                Text("Case already received.")
+                    .foregroundStyle(.orange)
             } else if matches.isEmpty {
                 Text("No open matching case found.")
                     .foregroundStyle(.secondary)
@@ -1798,6 +1835,8 @@ struct ReceiveCDLCaseSheet: View {
             if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !trimmed.isEmpty {
                 caseNumber = compactCaseCode(trimmed)
             }
+            keyboardScanCapture.reset()
+            focusedField = .caseNumber
         }
     }
 
@@ -1814,12 +1853,7 @@ struct ReceiveCDLCaseSheet: View {
 #if canImport(VisionKit)
     private var receiveBarcodeScannerSheetView: some View {
         CaseBarcodeScannerSheet { scannedValue in
-            let normalized = normalizedScannedCaseInput(scannedValue, allowNumericFallback: false)
-            if normalized.isEmpty {
-                receiveAlertMessage = "Scanned value did not look like a case number. Try again."
-            } else {
-                caseNumber = normalized
-            }
+            handleRecognizedScan(rawValue: scannedValue, source: "camera")
             showBarcodeScanner = false
         } onClose: {
             showBarcodeScanner = false
@@ -1856,6 +1890,114 @@ struct ReceiveCDLCaseSheet: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(receiveAlertMessage ?? "")
+        }
+    }
+
+    private func handleCaseNumberTextChange(oldValue: String, newValue: String) {
+        let event = keyboardScanCapture.handleTextChange(previous: oldValue, current: newValue, now: Date().timeIntervalSinceReferenceDate)
+        handleKeyboardCaptureEvent(event)
+        if case .pending = event {
+            scheduleKeyboardFinalize()
+        } else {
+            pendingKeyboardFinalizeTask?.cancel()
+            pendingKeyboardFinalizeTask = nil
+        }
+    }
+
+    private func handleCaseNumberSubmit() {
+        pendingKeyboardFinalizeTask?.cancel()
+        pendingKeyboardFinalizeTask = nil
+        let event = keyboardScanCapture.handleSubmit(current: caseNumber, now: Date().timeIntervalSinceReferenceDate)
+        handleKeyboardCaptureEvent(event)
+    }
+
+    private func scheduleKeyboardFinalize() {
+        pendingKeyboardFinalizeTask?.cancel()
+        let delayNanos = UInt64((keyboardScanCapture.config.idleFinalizeThreshold + 0.02) * 1_000_000_000)
+        pendingKeyboardFinalizeTask = Task {
+            try? await Task.sleep(nanoseconds: delayNanos)
+            await MainActor.run {
+                let event = keyboardScanCapture.finalizeAfterIdle(current: caseNumber, now: Date().timeIntervalSinceReferenceDate)
+                handleKeyboardCaptureEvent(event)
+            }
+        }
+    }
+
+    private func handleKeyboardCaptureEvent(_ event: ReceiveScanCaptureEvent) {
+        switch event {
+        case .none, .pending:
+            return
+        case let .recognized(value, diagnostics):
+            logScanDiagnostics("recognized", diagnostics: diagnostics)
+            handleRecognizedScan(rawValue: value, source: "keyboard-\(diagnostics.reason)")
+        case let .duplicate(_, diagnostics):
+            logScanDiagnostics("duplicate-ignored", diagnostics: diagnostics)
+        case let .unknownBarcode(diagnostics):
+            logScanDiagnostics("unknown-barcode", diagnostics: diagnostics)
+            receiveAlertMessage = "Unknown barcode. Scan again or type the case number manually."
+            focusedField = .caseNumber
+        }
+    }
+
+    private func logScanDiagnostics(_ event: String, diagnostics: ReceiveScanDiagnostics) {
+        guard scanDebugEnabled else { return }
+        let average = diagnostics.avgInterKeyMs.map { "\($0)ms" } ?? "n/a"
+        let line = "scan=\(event) reason=\(diagnostics.reason) len=\(diagnostics.length) avg=\(average)"
+        scanDebugLine = line
+        print("[ReceiveScan] \(line)")
+    }
+
+    private func handleRecognizedScan(rawValue: String, source: String) {
+        pendingKeyboardFinalizeTask?.cancel()
+        pendingKeyboardFinalizeTask = nil
+        keyboardScanCapture.reset()
+        let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: true)
+        guard !normalized.isEmpty else {
+            receiveAlertMessage = "Unknown barcode. Scan again or type the case number manually."
+            focusedField = .caseNumber
+            return
+        }
+        suppressedCaseNumberValue = normalized
+        caseNumber = normalized
+        focusedField = .caseNumber
+        let openExact = openExactMatches(for: normalized)
+        if openExact.isEmpty {
+            if !completedExactMatches(for: normalized).isEmpty {
+                receiveAlertMessage = "Case already received."
+            } else {
+                receiveAlertMessage = "Unknown barcode. No open case found for \(normalized)."
+            }
+            return
+        }
+        if openExact.count > 1 {
+            receiveAlertMessage = "Multiple open cases matched \(normalized). Select a row below."
+            return
+        }
+        guard let row = openExact.first else { return }
+        if receivePhotoRequired(for: row), !hasReceivePhoto {
+            receiveAlertMessage = "Case found (\(normalized)). Add a receive photo, then mark received."
+            return
+        }
+        if scanDebugEnabled {
+            print("[ReceiveScan] source=\(source) auto-mark-received")
+        }
+        markReceived(row: row)
+    }
+
+    private func openExactMatches(for value: String) -> [CDLCaseLog] {
+        guard let key = normalizedCaseKey(value), !key.isEmpty else { return [] }
+        return openRows.filter { row in
+            guard let rowKey = normalizedCaseKey(row.docCaseId), !rowKey.isEmpty else { return false }
+            return rowKey == key
+        }
+    }
+
+    private func completedExactMatches(for value: String) -> [CDLCaseLog] {
+        guard let key = normalizedCaseKey(value), !key.isEmpty else { return [] }
+        return rows.filter { row in
+            guard row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "completed" else { return false }
+            guard let rowKey = normalizedCaseKey(row.docCaseId), !rowKey.isEmpty else { return false }
+            return rowKey == key
         }
     }
 
@@ -1939,46 +2081,18 @@ struct ReceiveCDLCaseSheet: View {
 }
 
 private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Bool = true) -> String {
-    scannedCaseCandidate(from: raw, allowNumericFallback: allowNumericFallback)?.value ?? ""
+    ReceiveBarcodeNormalizer.normalizedScannedInput(raw, allowNumericFallback: allowNumericFallback)
 }
 
 private func scannedCaseCandidate(from raw: String, allowNumericFallback: Bool = true) -> (value: String, priority: Int)? {
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
-    let upper = trimmed.uppercased()
-
-    let prioritizedPatterns: [(pattern: String, priority: Int)] = [
-        (#"(?i)\b(CN\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 400),
-        (#"(?i)\b(DOC\s*[A-Z0-9]{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 350),
-        (#"(?i)\b([A-Z]{2,4}\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 250)
-    ]
-
-    for entry in prioritizedPatterns {
-        if let groups = firstMatchGroups(in: upper, pattern: entry.pattern), let match = groups.first {
-            let compacted = compactCaseCode(match)
-            let hyphenBonus = compacted.contains("-") ? 15 : 0
-            return (value: compacted, priority: entry.priority + hyphenBonus)
-        }
+    guard let candidate = ReceiveBarcodeNormalizer.candidate(from: raw, allowNumericFallback: allowNumericFallback) else {
+        return nil
     }
-
-    if allowNumericFallback,
-       let groups = firstMatchGroups(
-        in: upper,
-        pattern: #"(?i)\b(\d{6,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#
-       ),
-       let match = groups.first {
-        return (value: compactCaseCode(match), priority: 100)
-    }
-    return nil
+    return (value: candidate.value, priority: candidate.priority)
 }
 
 private func compactCaseCode(_ value: String) -> String {
-    let upper = value.uppercased()
-    let compacted = upper
-        .replacingOccurrences(of: #"\s*-\s*"#, with: "-", options: .regularExpression)
-        .replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    return compacted
+    ReceiveBarcodeNormalizer.compactCaseCode(value)
 }
 
 private func normalizedCaseKey(_ value: String?) -> String? {
@@ -2225,7 +2339,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             guard let rawValue = recognizedValue(from: item) else {
                 return false
             }
-            let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: false)
+            let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: true)
             guard !normalized.isEmpty else {
                 return false
             }
@@ -2239,7 +2353,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             var bestPriorityByValue: [String: Int] = [:]
             for item in items {
                 guard let raw = recognizedValue(from: item),
-                      let candidate = scannedCaseCandidate(from: raw, allowNumericFallback: false) else {
+                      let candidate = scannedCaseCandidate(from: raw, allowNumericFallback: true) else {
                     continue
                 }
                 let existing = bestPriorityByValue[candidate.value] ?? Int.min

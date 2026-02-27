@@ -1,0 +1,74 @@
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class ReceiveBarcodeScanServiceTests: XCTestCase {
+    func testNormalizerCompactsCaseCode() {
+        let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput(" cn 870254 - 1 ")
+        XCTAssertEqual(normalized, "CN870254-1")
+    }
+
+    func testNormalizerStripsAIMPrefixAndControlCharacters() {
+        let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput("]C1CN870254-1\r\n")
+        XCTAssertEqual(normalized, "CN870254-1")
+    }
+
+    func testNormalizerNumericFallbackCanBeDisabled() {
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("8702541", allowNumericFallback: true), "8702541")
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("8702541", allowNumericFallback: false), "")
+    }
+
+    func testTimingHeuristicRecognizesRapidBurst() {
+        var engine = ReceiveKeyboardScanCapture()
+        var now: TimeInterval = 10
+        var previous = ""
+        var current = ""
+
+        for character in "CN870254-1" {
+            current.append(character)
+            let event = engine.handleTextChange(previous: previous, current: current, now: now)
+            XCTAssertEqual(event, .pending)
+            previous = current
+            now += 0.012
+        }
+
+        let final = engine.finalizeAfterIdle(current: current, now: now + 0.25)
+        guard case let .recognized(value, diagnostics) = final else {
+            XCTFail("Expected scan recognition, got \(final)")
+            return
+        }
+        XCTAssertEqual(value, "CN870254-1")
+        XCTAssertEqual(diagnostics.reason, "timing")
+    }
+
+    func testTimingHeuristicDoesNotTreatManualTypingAsScan() {
+        var engine = ReceiveKeyboardScanCapture()
+        var now: TimeInterval = 100
+        var previous = ""
+        var current = ""
+
+        for character in "CN870254-1" {
+            current.append(character)
+            _ = engine.handleTextChange(previous: previous, current: current, now: now)
+            previous = current
+            now += 0.35
+        }
+
+        let final = engine.finalizeAfterIdle(current: current, now: now + 0.4)
+        XCTAssertEqual(final, .none)
+    }
+
+    func testDuplicateSuppressionIgnoresImmediateRepeat() {
+        var engine = ReceiveKeyboardScanCapture()
+        let first = engine.handleSubmit(current: "CN870254-1", now: 200)
+        let duplicate = engine.handleSubmit(current: "CN870254-1", now: 200.4)
+
+        guard case .recognized = first else {
+            XCTFail("First scan should be recognized")
+            return
+        }
+        guard case .duplicate = duplicate else {
+            XCTFail("Second scan should be suppressed as duplicate")
+            return
+        }
+    }
+}

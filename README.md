@@ -18,7 +18,10 @@ Bootstrap/build:
 Checks:
 - Lint: no standalone linter is configured in this repo currently.
 - Typecheck: covered by `xcodebuild ... build`.
-- Tests: no XCTest target is committed yet; run manual validation from `QA_CHECKLIST.md`.
+- Tests:
+  - `xcodegen generate --spec project.yml`
+  - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgentTests -destination "platform=iOS Simulator,name=iPhone 16" test`
+  - Also run manual validation from `QA_CHECKLIST.md`.
 
 ## Run on macOS (Xcode)
 
@@ -93,6 +96,21 @@ In the iOS app:
 3. Leave fallback toggle enabled and tap `Save`
 
 Do not place API keys in the app bundle.
+
+## Receive Barcode Scan Detection (Keyboard-Wedge)
+
+`ReceiveCDLCaseSheet` uses `ReceiveKeyboardScanCapture` (`Sources/Services/ReceiveBarcodeScanService.swift`) to detect fast scanner input while preserving manual typing.
+
+- Submit-suffix mode: scans ending with Enter/Tab are accepted immediately.
+- Timing mode: rapid keystroke bursts are accepted after a short idle window.
+- Duplicate guard: same barcode is ignored briefly to prevent Enter+suffix double-processing.
+- Dev diagnostics toggle: set `UserDefaults` key `debug.receiveBarcodeCapture = true` to print scan classification metadata (no patient identifiers).
+
+Tuning knobs live in `ReceiveScanCaptureConfig`:
+- `rapidInterKeyThreshold`
+- `idleFinalizeThreshold`
+- `minimumLength`
+- `duplicateWindow`
 
 ## Release Smoke Checklist
 

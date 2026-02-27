@@ -32,3 +32,15 @@ targets:
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""
+
+  ClinicCaseManagerAgentTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: 17.0
+    sources:
+      - path: Tests
+    dependencies:
+      - target: ClinicCaseManagerAgent
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES

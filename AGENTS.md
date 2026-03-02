@@ -4,6 +4,7 @@
 - iOS app source lives in `Sources/` and `Supporting/`.
 - Build configuration is defined in `project.yml` (XcodeGen).
 - CI workflow: `.github/workflows/build-ios-ipa.yml`.
+- AI proxy CI workflow: `.github/workflows/ai-proxy-ci.yml`.
 
 ## Prerequisites
 - macOS with Xcode 15+ (iOS 17 SDK).
@@ -33,7 +34,9 @@
 - Typecheck:
   - Use `xcodebuild ... build` (Swift compile/typecheck gate).
 - Tests:
-  - No XCTest target is currently committed. Use manual QA in `QA_CHECKLIST.md`.
+  - `xcodegen generate --spec project.yml`
+  - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgentTests -destination "platform=iOS Simulator,name=iPhone 16" test`
+  - Also run manual QA in `QA_CHECKLIST.md`.
 - Build (CI-equivalent local flow on macOS):
   - `xcodegen generate --spec project.yml`
   - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgent -configuration Release -sdk iphoneos -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive`

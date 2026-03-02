@@ -201,9 +201,6 @@ struct CDLCasesView: View {
             }
             .navigationTitle("CDL Cases")
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    EditButton()
-                }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
                     Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
@@ -287,12 +284,7 @@ struct CDLCasesView: View {
             } message: {
                 Text(listAlertMessage ?? "")
             }
-            .scrollDismissesKeyboard(.interactively)
-            .simultaneousGesture(TapGesture().onEnded {
-                if searchFieldFocused {
-                    searchFieldFocused = false
-                }
-            })
+            .scrollDismissesKeyboard(.immediately)
         }
     }
 

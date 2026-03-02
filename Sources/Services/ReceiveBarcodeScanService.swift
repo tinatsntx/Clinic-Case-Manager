@@ -5,6 +5,45 @@ struct ReceiveBarcodeCandidate: Equatable {
     let priority: Int
 }
 
+enum ReceiveCameraScanSelector {
+    static func rankedCandidates(from rawValues: [String]) -> [ReceiveBarcodeCandidate] {
+        var bestPriorityByValue: [String: Int] = [:]
+        for raw in rawValues {
+            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: raw, allowNumericFallback: false) else {
+                continue
+            }
+            let existing = bestPriorityByValue[candidate.value] ?? Int.min
+            if candidate.priority > existing {
+                bestPriorityByValue[candidate.value] = candidate.priority
+            }
+        }
+
+        return bestPriorityByValue
+            .map { ReceiveBarcodeCandidate(value: $0.key, priority: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.priority == rhs.priority {
+                    return lhs.value < rhs.value
+                }
+                return lhs.priority > rhs.priority
+            }
+    }
+
+    static func preferredAutoCandidate(from ranked: [ReceiveBarcodeCandidate]) -> String? {
+        guard let best = ranked.first else { return nil }
+        guard ranked.count > 1 else { return best.value }
+
+        let second = ranked[1]
+        // Auto-select only when confidence is meaningfully higher than the next candidate.
+        if best.priority >= 350, best.priority > second.priority {
+            return best.value
+        }
+        if best.priority - second.priority >= 120 {
+            return best.value
+        }
+        return nil
+    }
+}
+
 enum ReceiveBarcodeNormalizer {
     static func normalizedScannedInput(_ raw: String, allowNumericFallback: Bool = true) -> String {
         candidate(from: raw, allowNumericFallback: allowNumericFallback)?.value ?? ""

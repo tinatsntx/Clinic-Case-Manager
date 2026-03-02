@@ -1910,7 +1910,7 @@ struct ReceiveCDLCaseSheet: View {
 #if canImport(VisionKit)
     private var receiveBarcodeScannerSheetView: some View {
         CaseBarcodeScannerSheet { scannedValue in
-            handleRecognizedScan(rawValue: scannedValue, source: "camera")
+            handleRecognizedScan(rawValue: scannedValue, source: "camera", allowNumericFallback: false)
             showBarcodeScanner = false
         } onClose: {
             showBarcodeScanner = false
@@ -2004,11 +2004,11 @@ struct ReceiveCDLCaseSheet: View {
         print("[ReceiveScan] \(line)")
     }
 
-    private func handleRecognizedScan(rawValue: String, source: String) {
+    private func handleRecognizedScan(rawValue: String, source: String, allowNumericFallback: Bool = true) {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         keyboardScanCapture.reset()
-        let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: true)
+        let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: allowNumericFallback)
         guard !normalized.isEmpty else {
             receiveAlertMessage = "Unknown barcode. Scan again or type the case number manually."
             focusedField = .caseNumber
@@ -2153,13 +2153,6 @@ private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Boo
     ReceiveBarcodeNormalizer.normalizedScannedInput(raw, allowNumericFallback: allowNumericFallback)
 }
 
-private func scannedCaseCandidate(from raw: String, allowNumericFallback: Bool = true) -> (value: String, priority: Int)? {
-    guard let candidate = ReceiveBarcodeNormalizer.candidate(from: raw, allowNumericFallback: allowNumericFallback) else {
-        return nil
-    }
-    return (value: candidate.value, priority: candidate.priority)
-}
-
 private func compactCaseCode(_ value: String) -> String {
     ReceiveBarcodeNormalizer.compactCaseCode(value)
 }
@@ -2265,7 +2258,7 @@ private struct CaseBarcodeScannerSheet: View {
                     }
                 )
                 VStack(spacing: 14) {
-                    Text("Aim the top case-number barcode in the frame. It auto-selects once stable, or tap a detected barcode below.")
+                    Text("Aim the top case-number barcode in the frame. It auto-selects quickly when unambiguous, or tap below.")
                         .font(.caption.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 12)
@@ -2353,13 +2346,14 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         ]
         let controller = DataScannerViewController(
             recognizedDataTypes: recognizedTypes,
-            qualityLevel: .accurate,
+            qualityLevel: .balanced,
             recognizesMultipleItems: true,
-            isHighFrameRateTrackingEnabled: false,
+            isHighFrameRateTrackingEnabled: true,
             isPinchToZoomEnabled: true,
             isGuidanceEnabled: true,
             isHighlightingEnabled: true
         )
+        controller.regionOfInterest = CGRect(x: 0.08, y: 0.18, width: 0.84, height: 0.28)
         controller.delegate = context.coordinator
         try? controller.startScanning()
         return controller
@@ -2372,17 +2366,12 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        private struct Candidate {
-            let value: String
-            let priority: Int
-        }
-
         private let onScanned: (String) -> Void
         private let onCandidatesChanged: ([String]) -> Void
         private var didEmitValue: Bool = false
         private var pendingAutoCandidate: String?
         private var pendingAutoCandidateHits: Int = 0
-        private let autoSelectHitThreshold: Int = 3
+        private let autoSelectHitThreshold: Int = 2
 
         init(onScanned: @escaping (String) -> Void, onCandidatesChanged: @escaping ([String]) -> Void) {
             self.onScanned = onScanned
@@ -2408,42 +2397,25 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             guard let rawValue = recognizedValue(from: item) else {
                 return false
             }
-            let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: true)
-            guard !normalized.isEmpty else {
+            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: rawValue, allowNumericFallback: false),
+                  !candidate.value.isEmpty else {
                 return false
             }
             didEmitValue = true
             DispatchQueue.main.async {
-                self.onScanned(normalized)
+                self.onScanned(candidate.value)
             }
             return true
         }
         private func publishCandidates(from items: [RecognizedItem]) {
-            var bestPriorityByValue: [String: Int] = [:]
-            for item in items {
-                guard let raw = recognizedValue(from: item),
-                      let candidate = scannedCaseCandidate(from: raw, allowNumericFallback: true) else {
-                    continue
-                }
-                let existing = bestPriorityByValue[candidate.value] ?? Int.min
-                if candidate.priority > existing {
-                    bestPriorityByValue[candidate.value] = candidate.priority
-                }
-            }
-            let candidates = bestPriorityByValue
-                .map { Candidate(value: $0.key, priority: $0.value) }
-                .sorted { lhs, rhs in
-                    if lhs.priority == rhs.priority {
-                        return lhs.value < rhs.value
-                    }
-                    return lhs.priority > rhs.priority
-                }
+            let rawValues = items.compactMap(recognizedValue(from:))
+            let candidates = ReceiveCameraScanSelector.rankedCandidates(from: rawValues)
             let values = candidates.map(\.value)
             DispatchQueue.main.async {
                 self.onCandidatesChanged(values)
             }
             guard !didEmitValue else { return }
-            guard let autoCandidate = preferredAutoCandidate(from: candidates) else {
+            guard let autoCandidate = ReceiveCameraScanSelector.preferredAutoCandidate(from: candidates) else {
                 pendingAutoCandidate = nil
                 pendingAutoCandidateHits = 0
                 return
@@ -2459,18 +2431,6 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             DispatchQueue.main.async {
                 self.onScanned(autoCandidate)
             }
-        }
-
-        private func preferredAutoCandidate(from candidates: [Candidate]) -> String? {
-            guard !candidates.isEmpty else { return nil }
-            if candidates.count == 1 {
-                return candidates[0].value
-            }
-            let cnValues = candidates.filter { $0.value.hasPrefix("CN") }
-            if cnValues.count == 1 {
-                return cnValues[0].value
-            }
-            return nil
         }
         private func recognizedValue(from item: RecognizedItem) -> String? {
             switch item {

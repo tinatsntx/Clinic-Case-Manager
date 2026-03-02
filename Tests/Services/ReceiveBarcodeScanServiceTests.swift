@@ -71,4 +71,24 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
             return
         }
     }
+
+    func testCameraSelectorIgnoresNumericOnlyFallbackValues() {
+        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890", "CN870254-1"])
+        XCTAssertEqual(ranked.map(\.value), ["CN870254-1"])
+    }
+
+    func testCameraSelectorAutoSelectsWhenSingleCandidate() {
+        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["CN870254-1"])
+        XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "CN870254-1")
+    }
+
+    func testCameraSelectorDoesNotAutoSelectAmbiguousTopCandidates() {
+        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["CN870254-1", "CN870255-1"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked))
+    }
+
+    func testCameraSelectorAutoSelectsWhenTopCandidateClearlyHigherPriority() {
+        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["CN870254-1", "AB123456"])
+        XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "CN870254-1")
+    }
 }

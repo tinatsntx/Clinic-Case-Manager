@@ -72,9 +72,14 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         }
     }
 
-    func testCameraSelectorIgnoresNumericOnlyFallbackValues() {
+    func testCameraSelectorKeepsNumericFallbackValuesForManualSelection() {
         let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890", "CN870254-1"])
-        XCTAssertEqual(ranked.map(\.value), ["CN870254-1"])
+        XCTAssertEqual(ranked.map(\.value), ["CN870254-1", "1234567890"])
+    }
+
+    func testCameraSelectorAutoSelectsSingleNumericCandidate() {
+        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890"])
+        XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "1234567890")
     }
 
     func testCameraSelectorAutoSelectsWhenSingleCandidate() {

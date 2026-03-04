@@ -1910,7 +1910,7 @@ struct ReceiveCDLCaseSheet: View {
 #if canImport(VisionKit)
     private var receiveBarcodeScannerSheetView: some View {
         CaseBarcodeScannerSheet { scannedValue in
-            handleRecognizedScan(rawValue: scannedValue, source: "camera", allowNumericFallback: false)
+            handleRecognizedScan(rawValue: scannedValue, source: "camera")
             showBarcodeScanner = false
         } onClose: {
             showBarcodeScanner = false
@@ -2342,7 +2342,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let recognizedTypes: Set<DataScannerViewController.RecognizedDataType> = [
-            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .pdf417])
+            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .upce, .ean8, .ean13, .pdf417, .qr])
         ]
         let controller = DataScannerViewController(
             recognizedDataTypes: recognizedTypes,
@@ -2353,16 +2353,18 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             isGuidanceEnabled: true,
             isHighlightingEnabled: true
         )
-        controller.regionOfInterest = CGRect(x: 0.08, y: 0.18, width: 0.84, height: 0.28)
         controller.delegate = context.coordinator
-        try? controller.startScanning()
+        context.coordinator.startScanningIfNeeded(controller)
         return controller
     }
 
-    func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {
+        context.coordinator.startScanningIfNeeded(uiViewController)
+    }
 
     static func dismantleUIViewController(_ uiViewController: DataScannerViewController, coordinator: Coordinator) {
         uiViewController.stopScanning()
+        coordinator.resetScanningState()
     }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
@@ -2372,12 +2374,32 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         private var pendingAutoCandidate: String?
         private var pendingAutoCandidateHits: Int = 0
         private let autoSelectHitThreshold: Int = 2
+        private var hasStartedScanning: Bool = false
+        private var startAttemptInFlight: Bool = false
 
         init(onScanned: @escaping (String) -> Void, onCandidatesChanged: @escaping ([String]) -> Void) {
             self.onScanned = onScanned
             self.onCandidatesChanged = onCandidatesChanged
         }
 
+        func startScanningIfNeeded(_ dataScanner: DataScannerViewController) {
+            guard !hasStartedScanning, !startAttemptInFlight else { return }
+            startAttemptInFlight = true
+            DispatchQueue.main.async {
+                do {
+                    try dataScanner.startScanning()
+                    self.hasStartedScanning = true
+                } catch {
+                    print("[ReceiveScan] scanner-start-failed: \(error.localizedDescription)")
+                }
+                self.startAttemptInFlight = false
+            }
+        }
+
+        func resetScanningState() {
+            hasStartedScanning = false
+            startAttemptInFlight = false
+        }
         func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
             _ = emitIfRecognized(item)
         }
@@ -2397,7 +2419,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             guard let rawValue = recognizedValue(from: item) else {
                 return false
             }
-            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: rawValue, allowNumericFallback: false),
+            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: rawValue, allowNumericFallback: true),
                   !candidate.value.isEmpty else {
                 return false
             }
@@ -2488,3 +2510,4 @@ struct CameraImagePicker: UIViewControllerRepresentable {
         }
     }
 }
+

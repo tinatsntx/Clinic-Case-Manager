@@ -9,7 +9,8 @@ enum ReceiveCameraScanSelector {
     static func rankedCandidates(from rawValues: [String]) -> [ReceiveBarcodeCandidate] {
         var bestPriorityByValue: [String: Int] = [:]
         for raw in rawValues {
-            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: raw, allowNumericFallback: false) else {
+            // Keep numeric fallback candidates available for manual selection.
+            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: raw, allowNumericFallback: true) else {
                 continue
             }
             let existing = bestPriorityByValue[candidate.value] ?? Int.min

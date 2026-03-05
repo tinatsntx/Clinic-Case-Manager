@@ -754,8 +754,9 @@ struct ImportPaperworkSheet: View {
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var existingRows: [CDLCaseLog]
     @StateObject private var aiProxy = AIProxyClient.shared
 
-    @State private var picked: PhotosPickerItem?
+    @State private var pickedItems: [PhotosPickerItem] = []
     @State private var uiImage: UIImage?
+    @State private var supplementalImages: [UIImage] = []
     @State private var parsing: Bool = false
     @State private var parseResult: CDLParseResult?
     @State private var ocrText: String = ""
@@ -844,8 +845,8 @@ struct ImportPaperworkSheet: View {
     }
 
     private func withPickedImageHandler<Content: View>(on content: Content) -> some View {
-        content.onChange(of: picked) { _, _ in
-            Task { await loadImage() }
+        content.onChange(of: pickedItems) { _, _ in
+            Task { await loadSelectedImages() }
         }
     }
 
@@ -859,6 +860,8 @@ struct ImportPaperworkSheet: View {
         CameraImagePicker { image in
             showCamera = false
             uiImage = image
+            supplementalImages = []
+            pickedItems = []
             parseResult = nil
             ocrText = ""
             Task { await parse() }
@@ -928,14 +931,22 @@ struct ImportPaperworkSheet: View {
             } label: {
                 Label("Take photo", systemImage: "camera")
             }
-            PhotosPicker(selection: $picked, matching: .images) {
-                Label("Choose photo", systemImage: "photo.on.rectangle")
+            PhotosPicker(selection: $pickedItems, maxSelectionCount: 6, matching: .images) {
+                Label("Choose photo(s)", systemImage: "photo.on.rectangle")
             }
+            Text("Tip: select all RX pages for one case before parsing so OCR/AI can use the full paperwork.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             if let img = uiImage {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
                     .frame(maxHeight: 220)
+            }
+            if !supplementalImages.isEmpty {
+                Text("Additional pages selected: \(supplementalImages.count)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             if missingRequiredPhoto {
                 Text("Photo required before save for incoming and non-digital outgoing cases.")
@@ -1119,12 +1130,14 @@ struct ImportPaperworkSheet: View {
                 existing.tooth = tooth ?? existing.tooth
                 existing.shade = shade ?? existing.shade
                 existing.requestedReturnDate = requestedReturn ?? existing.requestedReturnDate
-                if let image = uiImage,
-                   let filename = ImageStorageService.shared.save(image: image, for: existing.id) {
+                let savedFilenames = saveImportAttachments(for: existing.id)
+                if !savedFilenames.isEmpty {
                     var attachments = existing.attachments ?? []
-                    attachments.append(filename)
+                    attachments.append(contentsOf: savedFilenames)
                     existing.attachments = attachments
-                    CDLCaseAuditService.log(action: "attachment", row: existing, details: "Added receive photo \(filename)")
+                    for filename in savedFilenames {
+                        CDLCaseAuditService.log(action: "attachment", row: existing, details: "Added receive photo \(filename)")
+                    }
                 }
                 _ = CDLPrivacyService.sanitizeCaseStorage(existing)
                 CDLCaseQualityService.applyReviewFlag(to: existing)
@@ -1178,11 +1191,9 @@ struct ImportPaperworkSheet: View {
 
         let qualityIssues = CDLCaseQualityService.issues(for: row)
         row.needsReview = !qualityIssues.isEmpty
-        var attachmentFilename: String?
-        if let image = uiImage,
-           let filename = ImageStorageService.shared.save(image: image, for: row.id) {
-            attachmentFilename = filename
-            row.attachments = [filename]
+        let savedFilenames = saveImportAttachments(for: row.id)
+        if !savedFilenames.isEmpty {
+            row.attachments = savedFilenames
         }
         _ = CDLPrivacyService.sanitizeCaseStorage(row)
 
@@ -1190,13 +1201,17 @@ struct ImportPaperworkSheet: View {
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         guard persistContext(or: "Failed to save imported case") else {
             modelContext.delete(row)
-            if let attachmentFilename {
-                ImageStorageService.shared.delete(filename: attachmentFilename)
+            if !savedFilenames.isEmpty {
+                for filename in savedFilenames {
+                    ImageStorageService.shared.delete(filename: filename)
+                }
             }
             return
         }
-        if let attachmentFilename {
-            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(attachmentFilename)")
+        if !savedFilenames.isEmpty {
+            for filename in savedFilenames {
+                CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
+            }
         }
         var auditDetails = qualityIssues.isEmpty
             ? "Imported new case from paperwork"
@@ -1586,19 +1601,26 @@ struct ImportPaperworkSheet: View {
         return "\(detail) You can still edit fields manually."
     }
 
-    private func loadImage() async {
-        guard let picked else { return }
-        if let data = try? await picked.loadTransferable(type: Data.self),
-           let image = UIImage(data: data) {
-            uiImage = image
-            parseResult = nil
-            ocrText = ""
-            await parse()
+    private func loadSelectedImages() async {
+        guard !pickedItems.isEmpty else { return }
+        var images: [UIImage] = []
+        for item in pickedItems {
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let image = UIImage(data: data) {
+                images.append(image)
+            }
         }
+        guard !images.isEmpty else { return }
+        uiImage = images.first
+        supplementalImages = Array(images.dropFirst())
+        parseResult = nil
+        ocrText = ""
+        await parse()
     }
 
     private func parse() async {
-        guard let image = uiImage else { return }
+        let images = allImportImages()
+        guard !images.isEmpty else { return }
         parsing = true
         defer { parsing = false }
         aiEnhancing = false
@@ -1606,14 +1628,72 @@ struct ImportPaperworkSheet: View {
         aiFailureMessage = nil
         aiFieldMetadata = [:]
         do {
-            let text = try await OcrParser.recognizeText(in: image)
+            var ocrPages: [String] = []
+            for image in images {
+                let pageText = try await OcrParser.recognizeText(in: image)
+                let trimmed = pageText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    ocrPages.append(trimmed)
+                }
+            }
+            let text = ocrPages.joined(separator: "\n\n--- PAGE BREAK ---\n\n")
             ocrText = text
             let parsed = CDLFreeTextParser.parse(text: text)
             parseResult = parsed
             applyDraft(from: parsed)
-            await enhanceWithAIIfNeeded(ocrText: text, image: image)
+            if let aiImage = aiReferenceImage() {
+                await enhanceWithAIIfNeeded(ocrText: text, image: aiImage)
+            }
         } catch {
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func allImportImages() -> [UIImage] {
+        var images: [UIImage] = []
+        if let uiImage {
+            images.append(uiImage)
+        }
+        images.append(contentsOf: supplementalImages)
+        return images
+    }
+
+    private func saveImportAttachments(for rowID: UUID) -> [String] {
+        allImportImages().compactMap { image in
+            ImageStorageService.shared.save(image: image, for: rowID)
+        }
+    }
+
+    private func aiReferenceImage() -> UIImage? {
+        let images = allImportImages()
+        guard !images.isEmpty else { return nil }
+        if images.count == 1 {
+            return images[0]
+        }
+        return stackedImage(images)
+    }
+
+    private func stackedImage(_ images: [UIImage]) -> UIImage? {
+        guard !images.isEmpty else { return nil }
+        let maxWidth = images.map { $0.size.width }.max() ?? 0
+        guard maxWidth > 0 else { return nil }
+
+        let scaledHeights = images.map { image in
+            maxWidth * (image.size.height / max(image.size.width, 1))
+        }
+        let totalHeight = scaledHeights.reduce(0, +)
+        guard totalHeight > 0 else { return nil }
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = images.first?.scale ?? UIScreen.main.scale
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: maxWidth, height: totalHeight), format: format)
+        return renderer.image { _ in
+            var y: CGFloat = 0
+            for (index, image) in images.enumerated() {
+                let height = scaledHeights[index]
+                image.draw(in: CGRect(x: 0, y: y, width: maxWidth, height: height))
+                y += height
+            }
         }
     }
 
@@ -1640,8 +1720,9 @@ struct ImportPaperworkSheet: View {
     }
 
     private func resetImportDraft() {
-        picked = nil
+        pickedItems = []
         uiImage = nil
+        supplementalImages = []
         parseResult = nil
         ocrText = ""
         draftPatientId = ""

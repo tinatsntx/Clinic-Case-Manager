@@ -314,6 +314,7 @@ private struct BackupPayload: Codable {
         var label: String?
         var digitalCase: Bool?
         var deliveryMode: String?
+        var labName: String?
         var docCaseId: String?
         var product: String?
         var tooth: String?
@@ -346,6 +347,7 @@ private struct BackupPayload: Codable {
             label = model.label
             digitalCase = model.digitalCase
             deliveryMode = model.deliveryMode
+            labName = model.labName
             docCaseId = model.docCaseId
             product = model.product
             tooth = model.tooth
@@ -379,6 +381,7 @@ private struct BackupPayload: Codable {
                 label: label,
                 digitalCase: digitalCase,
                 deliveryMode: deliveryMode,
+                labName: labName,
                 docCaseId: docCaseId,
                 product: product,
                 tooth: tooth,

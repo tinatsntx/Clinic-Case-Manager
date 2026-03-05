@@ -135,7 +135,10 @@ struct DailySummaryView: View {
         let asOf = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: selectedDay))?.addingTimeInterval(-1)
             ?? Date()
         return rows
-            .filter { isAtCDL($0) }
+            .filter {
+                isAtCDL($0)
+                    && $0.resolvedLabName.compare(CDLCaseLog.defaultLabName, options: .caseInsensitive) == .orderedSame
+            }
             .map { row in
                 CDLLateCaseMailItem(
                     id: row.id,

@@ -79,7 +79,7 @@ final class RuleBasedAgentService: ObservableObject, AgentService {
 
         if searchCases {
             if let caseLines = caseSearchLines(query: normalizedQuery, context: context), !caseLines.isEmpty {
-                lines.append("CDL cases")
+                lines.append("Cases")
                 lines.append(contentsOf: caseLines)
                 lines.append("")
             }
@@ -155,7 +155,7 @@ final class RuleBasedAgentService: ObservableObject, AgentService {
         return matches.map { row in
             let caseID = row.docCaseId?.trimmingCharacters(in: .whitespacesAndNewlines)
             let displayCase = (caseID?.isEmpty == false ? caseID! : "CASE-\(row.id.uuidString.prefix(6).uppercased())")
-            return "- \(displayCase) | \(row.provider) | \(row.status)"
+            return "- \(displayCase) | \(row.provider) | \(row.statusDisplayName)"
         }
     }
 

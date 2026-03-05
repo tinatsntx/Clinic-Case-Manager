@@ -26,7 +26,7 @@ struct CDLCaseDetailView: View {
 
     private var caseTitle: String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return doc.isEmpty ? "CDL Case" : doc
+        return doc.isEmpty ? "Case" : doc
     }
 
     private var canSave: Bool {
@@ -48,6 +48,7 @@ struct CDLCaseDetailView: View {
             }
             Section("Case") {
                 TextField("Case Type", text: $row.caseType)
+                TextField("Lab", text: Binding($row.labName, default: CDLCaseLog.defaultLabName))
                 TextField("Product", text: Binding($row.product, default: ""))
                 TextField("Tooth", text: Binding($row.tooth, default: ""))
                 TextField("Shade", text: Binding($row.shade, default: ""))
@@ -58,18 +59,18 @@ struct CDLCaseDetailView: View {
                     Text("rush").tag("rush")
                 }
                 Picker("Status", selection: $row.status) {
-                    Text("at-CDL").tag("at-CDL")
+                    Text("at Lab").tag("at-CDL")
                     Text("completed").tag("completed")
                     Text("rework").tag("rework")
                     Text("intake").tag("intake")
                 }
             }
             Section("Dates") {
-                DatePicker("Sent to CDL", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
+                DatePicker("Sent to Lab", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
                 if row.receivedFromCdlAt != nil {
-                    DatePicker("Received from CDL", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
+                    DatePicker("Received from Lab", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
                 } else {
-                    Text("Received from CDL: not received yet")
+                    Text("Received from Lab: not received yet")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -194,7 +195,7 @@ struct CDLCaseDetailView: View {
                 }
             }
             if row.isOverdueAtCDL {
-                Section { Text("Overdue at CDL (> 7 workdays since sent)").foregroundStyle(.red) }
+                Section { Text("Overdue at lab (> 7 workdays since sent)").foregroundStyle(.red) }
             }
         }
         .navigationTitle(caseTitle)
@@ -237,7 +238,7 @@ struct CDLCaseDetailView: View {
                 .disabled(!canSave)
             }
         }
-        .confirmationDialog("Delete this CDL case?", isPresented: $showDeleteConfirm) {
+        .confirmationDialog("Delete this case?", isPresented: $showDeleteConfirm) {
             Button("Delete Case", role: .destructive) {
                 CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from detail screen")
                 modelContext.delete(row)
@@ -433,6 +434,7 @@ struct CDLCaseDetailView: View {
         row.tooth = row.tooth?.trimmingCharacters(in: .whitespacesAndNewlines)
         row.shade = row.shade?.trimmingCharacters(in: .whitespacesAndNewlines)
         row.deliveryMode = row.deliveryMode?.trimmingCharacters(in: .whitespacesAndNewlines)
+        row.labName = CDLCaseLog.normalizedLabName(row.labName)
     }
 
     private func canonicalPatientId(_ value: String?) -> String? {

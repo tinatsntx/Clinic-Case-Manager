@@ -38,7 +38,7 @@ struct RootView: View {
                 .tag(RootTab.tasks)
 
             CDLCasesView()
-                .tabItem { Label("CDL Cases", systemImage: "briefcase") }
+                .tabItem { Label("Cases", systemImage: "briefcase") }
                 .tag(RootTab.cdlCases)
 
             DailySummaryView()

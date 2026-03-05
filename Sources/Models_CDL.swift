@@ -19,6 +19,7 @@ final class CDLCaseLog: Identifiable {
     var label: String?
     var digitalCase: Bool?
     var deliveryMode: String?
+    var labName: String?
     var docCaseId: String?
     var product: String?
     var tooth: String?
@@ -49,6 +50,7 @@ final class CDLCaseLog: Identifiable {
          label: String? = nil,
          digitalCase: Bool? = nil,
          deliveryMode: String? = nil,
+         labName: String? = nil,
          docCaseId: String? = nil,
          product: String? = nil,
          tooth: String? = nil,
@@ -79,6 +81,7 @@ final class CDLCaseLog: Identifiable {
         self.label = label
         self.digitalCase = digitalCase
         self.deliveryMode = deliveryMode
+        self.labName = CDLCaseLog.normalizedLabName(labName)
         self.docCaseId = docCaseId
         self.product = product
         self.tooth = tooth
@@ -105,6 +108,32 @@ final class CDLCaseLog: Identifiable {
         return df
     }()
 
+    static let defaultLabName = "CDL"
+
+    static func normalizedLabName(_ value: String?) -> String? {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    var resolvedLabName: String {
+        CDLCaseLog.normalizedLabName(labName) ?? CDLCaseLog.defaultLabName
+    }
+
+    var statusDisplayName: String {
+        switch normalizedStatus {
+        case "at-cdl", "at cdl", "atcdl":
+            return "at \(resolvedLabName)"
+        case "completed":
+            return "completed"
+        case "rework":
+            return "rework"
+        case "intake":
+            return "intake"
+        default:
+            return status
+        }
+    }
+
     var turnaroundDays: Double? {
         if let r = receivedFromCdlAt, let s = sentToCdlAt {
             return Double(BusinessDayCalendar.elapsedBusinessDays(from: s, to: r))
@@ -129,6 +158,10 @@ final class CDLCaseLog: Identifiable {
         guard let sent = sentToCdlAt else { return false }
         let daysAtCDL = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: .now, calendar: calendar)
         return daysAtCDL > 7
+    }
+
+    private var normalizedStatus: String {
+        status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 }
 

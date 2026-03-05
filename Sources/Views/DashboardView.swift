@@ -82,7 +82,7 @@ struct DashboardView: View {
                             selectedTab = .cdlCases
                         } label: {
                             DashboardMetricCard(
-                                title: "CDL Open",
+                                title: "Cases Open",
                                 value: openCDLCases.count,
                                 subtitle: "\(overdueCDLCases.count) overdue",
                                 tint: .indigo,
@@ -108,7 +108,7 @@ struct DashboardView: View {
 
                 Section("Quick Actions") {
                     Button("Open Patients") { selectedTab = .patients }
-                    Button("Open CDL Cases") { selectedTab = .cdlCases }
+                    Button("Open Cases") { selectedTab = .cdlCases }
                     Button("Open Tasks") { selectedTab = .tasks }
                     Button("Open Reports") { selectedTab = .summary }
                     Button("Open Agent") { selectedTab = .agent }
@@ -161,7 +161,7 @@ struct DashboardView: View {
                         }
 
                         if !overdueCDLCases.isEmpty {
-                            Text("Overdue CDL cases")
+                            Text("Overdue lab cases")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             ForEach(overdueCDLCases.prefix(5)) { row in

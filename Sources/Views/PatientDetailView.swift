@@ -46,9 +46,9 @@ struct PatientDetailView: View {
             VStack(alignment: .leading, spacing: 16) {
                 header
 
-                GroupBox("CDL Cases") {
+                GroupBox("Cases") {
                     if cdlCases.isEmpty {
-                        Text("No linked CDL cases.")
+                        Text("No linked cases.")
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(cdlCases.prefix(12)) { row in
@@ -57,7 +57,7 @@ struct PatientDetailView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(row.docCaseId ?? row.patientId).bold()
-                                    Text(row.status).font(.caption).foregroundStyle(.secondary)
+                                    Text(row.statusDisplayName).font(.caption).foregroundStyle(.secondary)
                                     if let due = row.requestedReturnDate {
                                         Text("Return: \(due.formatted(date: .abbreviated, time: .omitted))")
                                             .font(.caption2)

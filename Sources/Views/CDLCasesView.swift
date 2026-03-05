@@ -126,7 +126,7 @@ struct CDLCasesView: View {
                 if filtered.isEmpty {
                     Section {
                         ContentUnavailableView(
-                            "No matching CDL cases",
+                            "No matching cases",
                             systemImage: "shippingbox",
                             description: Text("Adjust filters or add/import a case.")
                         )
@@ -147,7 +147,7 @@ struct CDLCasesView: View {
                                                 .foregroundStyle(.secondary)
                                         }
                                         Spacer()
-                                        Text(row.status)
+                                        Text(row.statusDisplayName)
                                             .font(.caption2.weight(.semibold))
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 5)
@@ -157,6 +157,9 @@ struct CDLCasesView: View {
                                     HStack(spacing: 12) {
                                         Text(row.provider)
                                             .font(.caption)
+                                        Text(row.resolvedLabName)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
                                         Text(row.product?.isEmpty == false ? (row.product ?? "") : row.caseType)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -199,7 +202,7 @@ struct CDLCasesView: View {
                     }
                 }
             }
-            .navigationTitle("CDL Cases")
+            .navigationTitle("Cases")
             .toolbar {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
@@ -276,7 +279,7 @@ struct CDLCasesView: View {
             } message: {
                 Text("You received \(receivedCountInSession) case\(receivedCountInSession == 1 ? "" : "s") this session. Send doctor updates for today now?")
             }
-            .alert("CDL Cases", isPresented: Binding(
+            .alert("Cases", isPresented: Binding(
                 get: { listAlertMessage != nil },
                 set: { if !$0 { listAlertMessage = nil } }
             )) {
@@ -460,6 +463,7 @@ struct AddCDLCaseSheet: View {
     @State private var priority: String = "routine"
     @State private var digital: Bool = true
     @State private var deliveryMode: String = "digital"
+    @State private var labName: String = CDLCaseLog.defaultLabName
     @State private var requestedReturn: Date = Calendar.current.date(byAdding: .day, value: 7, to: .now)!
     @State private var sentToCDL: Date = .now
     @State private var pickedProofPhoto: PhotosPickerItem?
@@ -497,7 +501,7 @@ struct AddCDLCaseSheet: View {
         NavigationStack {
             addCaseForm
         }
-        .navigationTitle("New CDL Case")
+        .navigationTitle("New Case")
         .toolbar { addCaseToolbar }
     }
 
@@ -518,7 +522,7 @@ struct AddCDLCaseSheet: View {
                 Text("Outgoing").tag("Outgoing")
             }
             Picker("Status", selection: $status) {
-                Text("at-CDL").tag("at-CDL")
+                Text("at Lab").tag("at-CDL")
                 Text("completed").tag("completed")
                 Text("rework").tag("rework")
                 Text("intake").tag("intake")
@@ -549,6 +553,7 @@ struct AddCDLCaseSheet: View {
     private var addCaseSection: some View {
         Section("Case") {
             TextField("Case type", text: $caseType)
+            TextField("Lab", text: $labName)
             TextField("Product (optional)", text: $product)
             Picker("Priority", selection: $priority) {
                 Text("routine").tag("routine")
@@ -557,7 +562,7 @@ struct AddCDLCaseSheet: View {
             Toggle("Digital case", isOn: $digital)
             TextField("Delivery mode", text: $deliveryMode)
             DatePicker("Requested return", selection: $requestedReturn, displayedComponents: .date)
-            DatePicker("Sent to CDL", selection: $sentToCDL, displayedComponents: .date)
+            DatePicker("Sent to Lab", selection: $sentToCDL, displayedComponents: .date)
         }
     }
 
@@ -684,6 +689,7 @@ struct AddCDLCaseSheet: View {
     private func saveCase() {
         let trimmedProvider = provider.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedCaseType = caseType.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedLabName = CDLCaseLog.normalizedLabName(labName) ?? CDLCaseLog.defaultLabName
 
         guard !trimmedProvider.isEmpty else {
             saveAlertMessage = "Provider is required."
@@ -712,6 +718,7 @@ struct AddCDLCaseSheet: View {
             label: labelFromPatientId(patientId),
             digitalCase: digital,
             deliveryMode: deliveryMode,
+            labName: resolvedLabName,
             product: product.isEmpty ? nil : product,
             requestedReturnDate: requestedReturn
         )
@@ -770,6 +777,7 @@ struct ImportPaperworkSheet: View {
     @State private var draftDoctor: String = ""
     @State private var draftCaseType: String = ""
     @State private var draftProduct: String = ""
+    @State private var draftLabName: String = CDLCaseLog.defaultLabName
     @State private var draftTooth: String = ""
     @State private var draftShade: String = ""
     @State private var draftDocCaseId: String = ""
@@ -984,6 +992,7 @@ struct ImportPaperworkSheet: View {
                 .textInputAutocapitalization(.characters)
             TextField("Doctor", text: $draftDoctor)
             aiBadge(.doctor)
+            TextField("Lab", text: $draftLabName)
             TextField("Product", text: $draftProduct)
             aiBadge(.product)
             TextField("Case type", text: $draftCaseType)
@@ -998,8 +1007,8 @@ struct ImportPaperworkSheet: View {
                 DatePicker("Return", selection: $draftRequestedReturnDate, displayedComponents: .date)
             }
             Picker("Record as", selection: $recordDirection) {
-                Text("Outgoing (sent to CDL)").tag("Outgoing")
-                Text("Incoming (received from CDL)").tag("Incoming")
+                Text("Outgoing (sent to lab)").tag("Outgoing")
+                Text("Incoming (received from lab)").tag("Incoming")
             }
 
             if missingRequiredPhoto {
@@ -1065,6 +1074,7 @@ struct ImportPaperworkSheet: View {
         let doctor = cleanString(draftDoctor) ?? "Dr"
         let caseType = cleanString(draftCaseType) ?? "Case"
         let product = cleanString(draftProduct)
+        let labName = CDLCaseLog.normalizedLabName(draftLabName) ?? CDLCaseLog.defaultLabName
         let tooth = cleanString(draftTooth)
         let shade = cleanString(draftShade)
         let docCaseID = cleanString(draftDocCaseId)
@@ -1105,7 +1115,7 @@ struct ImportPaperworkSheet: View {
                 let existingPatientKey = normalizedPatientKey(existing.patientId)
                 let incomingPatientKey = normalizedPatientKey(patientId)
                 if let existingPatientKey, let incomingPatientKey, existingPatientKey != incomingPatientKey {
-                    saveAlertMessage = "Case number matched, but patient ID does not match existing record. Review manually in CDL Cases."
+                    saveAlertMessage = "Case number matched, but patient ID does not match existing record. Review manually in Cases."
                     return
                 }
                 let resolvedProduct = product ?? cleanString(existing.product)
@@ -1125,6 +1135,7 @@ struct ImportPaperworkSheet: View {
                 existing.caseType = caseType
                 existing.label = labelFromPatientId(existing.patientId)
                 existing.digitalCase = draftDigitalCase
+                existing.labName = labName
                 existing.docCaseId = docCaseID ?? existing.docCaseId
                 existing.product = resolvedProduct
                 existing.tooth = tooth ?? existing.tooth
@@ -1179,6 +1190,7 @@ struct ImportPaperworkSheet: View {
             notes: nil,
             label: labelFromPatientId(patientId),
             digitalCase: draftDigitalCase,
+            labName: labName,
             docCaseId: docCaseID,
             product: product,
             tooth: tooth,
@@ -1729,6 +1741,7 @@ struct ImportPaperworkSheet: View {
         draftDoctor = ""
         draftCaseType = ""
         draftProduct = ""
+        draftLabName = CDLCaseLog.defaultLabName
         draftTooth = ""
         draftShade = ""
         draftDocCaseId = ""
@@ -1815,7 +1828,7 @@ struct ReceiveCDLCaseSheet: View {
         NavigationStack {
             receiveForm
         }
-        .navigationTitle("Receive CDL Case")
+        .navigationTitle("Receive Case")
         .toolbar { receiveToolbar }
         .onDisappear {
             pendingKeyboardFinalizeTask?.cancel()
@@ -1917,7 +1930,7 @@ struct ReceiveCDLCaseSheet: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(row.docCaseId ?? row.patientId).bold()
                         Text(row.patientId).font(.caption).foregroundStyle(.secondary)
-                        Text("Current status: \(row.status)").font(.caption).foregroundStyle(.secondary)
+                        Text("Current status: \(row.statusDisplayName)").font(.caption).foregroundStyle(.secondary)
                         if receivePhotoRequired(for: row), !hasReceivePhoto {
                             Text("Photo required before closing this received case.")
                                 .font(.caption2)
@@ -2196,7 +2209,7 @@ struct ReceiveCDLCaseSheet: View {
             return
         }
         let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
-        CDLCaseAuditService.log(action: "received", row: row, details: summary.isEmpty ? "Marked as received from CDL and closed" : summary)
+        CDLCaseAuditService.log(action: "received", row: row, details: summary.isEmpty ? "Marked as received from lab and closed" : summary)
         SheetsService.shared.autoPostIfEnabled(row: row)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         receivedCountInSession += 1

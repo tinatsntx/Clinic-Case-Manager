@@ -672,7 +672,7 @@ private struct CDLLateCaseMailDraft: Identifiable {
     }
 
     var htmlBody: String {
-        let dayLabel = DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone)
+        let reportDayLabel = DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone)
         let rowsHtml = items.enumerated().map { index, item in
             let background = index.isMultiple(of: 2) ? "#ffffff" : "#f8fafc"
             let late = item.lateBusinessDays ?? 0
@@ -743,7 +743,7 @@ private struct CDLLateCaseMailDraft: Identifiable {
             <div class="container">
               <div class="header">
                 <h1>CDL Late Cases Status Request</h1>
-                <p><strong>As-of Date:</strong> \(htmlEscaped(dayLabel))</p>
+                <p><strong>As-of Date:</strong> \(htmlEscaped(reportDayLabel))</p>
               </div>
 
               <div class="panel">

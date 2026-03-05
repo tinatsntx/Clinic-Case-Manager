@@ -30,10 +30,18 @@ enum ReceiveCameraScanSelector {
     }
 
     static func preferredAutoCandidate(from ranked: [ReceiveBarcodeCandidate]) -> String? {
-        guard let best = ranked.first else { return nil }
-        guard ranked.count > 1 else { return best.value }
+        let pool: [ReceiveBarcodeCandidate]
+        if ranked.contains(where: { $0.value.hasPrefix("CN") }) {
+            // When a CN case barcode is visible, prefer only CN candidates for auto-select.
+            pool = ranked.filter { $0.value.hasPrefix("CN") }
+        } else {
+            pool = ranked
+        }
 
-        let second = ranked[1]
+        guard let best = pool.first else { return nil }
+        guard pool.count > 1 else { return best.value }
+
+        let second = pool[1]
         // Auto-select only when confidence is meaningfully higher than the next candidate.
         if best.priority >= 350, best.priority > second.priority {
             return best.value

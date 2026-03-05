@@ -2003,7 +2003,6 @@ struct ReceiveCDLCaseSheet: View {
         scanDebugLine = line
         print("[ReceiveScan] \(line)")
     }
-
     private func handleRecognizedScan(rawValue: String, source: String, allowNumericFallback: Bool = true) {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
@@ -2017,8 +2016,9 @@ struct ReceiveCDLCaseSheet: View {
         suppressedCaseNumberValue = normalized
         caseNumber = normalized
         focusedField = .caseNumber
-        let openExact = openExactMatches(for: normalized)
-        if openExact.isEmpty {
+
+        let openMatches = openResolvedMatches(for: normalized)
+        if openMatches.isEmpty {
             if !completedExactMatches(for: normalized).isEmpty {
                 receiveAlertMessage = "Case already received."
             } else {
@@ -2026,11 +2026,11 @@ struct ReceiveCDLCaseSheet: View {
             }
             return
         }
-        if openExact.count > 1 {
+        if openMatches.count > 1 {
             receiveAlertMessage = "Multiple open cases matched \(normalized). Select a row below."
             return
         }
-        guard let row = openExact.first else { return }
+        guard let row = openMatches.first else { return }
         if receivePhotoRequired(for: row), !hasReceivePhoto {
             receiveAlertMessage = "Case found (\(normalized)). Add a receive photo, then mark received."
             return
@@ -2055,6 +2055,23 @@ struct ReceiveCDLCaseSheet: View {
             guard row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "completed" else { return false }
             guard let rowKey = normalizedCaseKey(row.docCaseId), !rowKey.isEmpty else { return false }
             return rowKey == key
+        }
+    }
+
+    private func openResolvedMatches(for value: String) -> [CDLCaseLog] {
+        let exact = openExactMatches(for: value)
+        if !exact.isEmpty { return exact }
+        return openCNFamilyMatches(for: value)
+    }
+
+    private func openCNFamilyMatches(for value: String) -> [CDLCaseLog] {
+        let compact = compactCaseCode(value)
+        guard !compact.isEmpty, compact.hasPrefix("CN"), !compact.contains("-") else { return [] }
+        let prefix = compact + "-"
+        return openRows.filter { row in
+            guard let docCaseId = row.docCaseId else { return false }
+            let rowCompact = compactCaseCode(docCaseId)
+            return rowCompact.hasPrefix(prefix)
         }
     }
 
@@ -2510,4 +2527,3 @@ struct CameraImagePicker: UIViewControllerRepresentable {
         }
     }
 }
-

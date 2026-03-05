@@ -26,6 +26,8 @@
   - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgent -destination "platform=iOS Simulator,name=iPhone 16" build`
 - AI proxy dev server:
   - `cd ai-proxy`
+  - `npm install`
+  - `npm run dev`
   - `npm start`
 
 ## Standard Checks
@@ -42,6 +44,7 @@
   - `xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgent -configuration Release -sdk iphoneos -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive`
 - AI proxy checks:
   - `cd ai-proxy`
+  - `npm install`
   - `npm test`
   - `npm start` then verify `GET /health` and `POST /v1/cdl/extract-fields`
 
@@ -70,3 +73,4 @@
 4. Execute manual checks in `QA_CHECKLIST.md`.
 5. Validate GitHub Actions run `Build iOS IPA (unsigned)` succeeds on branch before merge.
 6. If AI fallback is enabled, run one import where parser misses a key field and verify AI enhancement applies editable values.
+

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @StateObject private var sheets = SheetsService.shared
     @StateObject private var aiProxy = AIProxyClient.shared
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
+    @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
     @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
     @State private var casePhotoStorageLocation: CasePhotoStorageLocation = ImageStorageService.shared.storageLocation
@@ -63,6 +64,14 @@ struct SettingsView: View {
         let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
         let isValid = regex?.firstMatch(in: trimmed, options: [], range: range) != nil
         return isValid ? nil : "Enter a valid email address for daily report delivery."
+    }
+
+    private var lateCaseReviewCopyValidationMessage: String? {
+        let trimmed = cdlLateCaseDelivery.reviewCopyEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return DoctorDailyReportService.isLikelyEmail(trimmed)
+            ? nil
+            : "Enter a valid government email for your review copy."
     }
 
     private var filteredDoctorContacts: [DoctorContact] {
@@ -170,6 +179,29 @@ struct SettingsView: View {
                 Text("Used as preferred sender in doctor report mail compose drafts.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("CDL late-case request delivery") {
+                TextField("CDL To emails (comma-separated)", text: $cdlLateCaseDelivery.cdlToEmails)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                TextField("CDL CC emails (optional)", text: $cdlLateCaseDelivery.cdlCCEmails)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                TextField("Your government email (copy)", text: $cdlLateCaseDelivery.reviewCopyEmail)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                Button("Save") { cdlLateCaseDelivery.saveSettings() }
+
+                if let lateCaseReviewCopyValidationMessage {
+                    Text(lateCaseReviewCopyValidationMessage)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Reports -> CDL late-case request sends to CDL and always copies your government email.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Doctor contacts") {

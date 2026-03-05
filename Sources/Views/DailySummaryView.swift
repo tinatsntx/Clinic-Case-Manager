@@ -10,6 +10,7 @@ struct DailySummaryView: View {
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
     @AppStorage("ExecutiveReportPeriodRawValue") private var storedExecutiveReportPeriodRawValue: String = ExecutiveReportPeriod.week.rawValue
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
+    @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
     @State private var weekAnchor: Date = Date()
     @State private var reportPeriod: ExecutiveReportPeriod = .week
@@ -25,6 +26,8 @@ struct DailySummaryView: View {
     @State private var showDailyLabMailComposer: Bool = false
     @State private var dailyLabMailAttachmentURL: URL?
     @State private var dailyLabMailRecipient: String = DailyLabReportDeliveryService.defaultRecipientEmail
+    @State private var showLateCaseMailComposer: Bool = false
+    @State private var lateCaseMailDraft: CDLLateCaseMailDraft?
     @State private var showDoctorReportDispatch: Bool = false
     @State private var doctorReportAutoStart: Bool = false
 
@@ -126,6 +129,32 @@ struct DailySummaryView: View {
             if lhs.overdue != rhs.overdue { return lhs.overdue > rhs.overdue }
             return lhs.doctor < rhs.doctor
         }
+    }
+
+    private var cdlLateCases: [CDLLateCaseMailItem] {
+        let asOf = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: selectedDay))?.addingTimeInterval(-1)
+            ?? Date()
+        return rows
+            .filter { isAtCDL($0) }
+            .map { row in
+                CDLLateCaseMailItem(
+                    id: row.id,
+                    caseNumber: doctorCaseNumber(row),
+                    patientInfo: doctorPatientInfo(row),
+                    provider: normalizeDoctor(row.provider),
+                    sentAt: row.sentToCdlAt,
+                    dueAt: row.requestedReturnDate,
+                    status: row.status.uppercased(),
+                    lateBusinessDays: lateBusinessDays(for: row, asOf: asOf)
+                )
+            }
+            .filter { ($0.lateBusinessDays ?? 0) > 0 }
+            .sorted { lhs, rhs in
+                if lhs.lateBusinessDays != rhs.lateBusinessDays {
+                    return (lhs.lateBusinessDays ?? 0) > (rhs.lateBusinessDays ?? 0)
+                }
+                return (lhs.dueAt ?? .distantFuture) < (rhs.dueAt ?? .distantFuture)
+            }
     }
 
     var body: some View {
@@ -262,6 +291,23 @@ struct DailySummaryView: View {
                     }
                 }
 
+                Section("CDL late-case request") {
+                    DatePicker("As-of date", selection: $selectedDay, displayedComponents: .date)
+                    Text("Late cases found: \(cdlLateCases.count)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text("To: \(cdlLateCaseDelivery.resolvedToRecipients().joined(separator: ", "))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text("CC: \(cdlLateCaseDelivery.resolvedCCRecipients().joined(separator: ", "))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    Button("Generate + Email CDL Late Case Request") {
+                        presentLateCaseRequestEmailComposer()
+                    }
+                }
+
                 Section("Daily snapshot") {
                     DatePicker("Date", selection: $selectedDay, displayedComponents: .date)
                     HStack { Text("Incoming"); Spacer(); Text("\(incoming)") }
@@ -305,6 +351,19 @@ struct DailySummaryView: View {
                     }
                 } else {
                     Text("Unable to load daily report email composer.")
+                }
+            }
+            .sheet(isPresented: $showLateCaseMailComposer, onDismiss: {
+                lateCaseMailDraft = nil
+            }) {
+                if let lateCaseMailDraft {
+                    CDLLateCaseRequestMailComposeView(draft: lateCaseMailDraft) { _, error in
+                        if let error {
+                            reportErrorMessage = "Could not open late-case request email: \(error.localizedDescription)"
+                        }
+                    }
+                } else {
+                    Text("Unable to load late-case request email composer.")
                 }
             }
             .sheet(isPresented: $showDoctorReportDispatch, onDismiss: {
@@ -452,6 +511,67 @@ No case activity recorded this week.
         printController.present(animated: true, completionHandler: nil)
     }
 
+    private func presentLateCaseRequestEmailComposer() {
+        let toRecipients = cdlLateCaseDelivery.resolvedToRecipients()
+        let ccRecipients = cdlLateCaseDelivery.resolvedCCRecipients()
+        if toRecipients.isEmpty || ccRecipients.isEmpty {
+            reportErrorMessage = "Configure CDL and government recipients in Settings first."
+            return
+        }
+        guard MFMailComposeViewController.canSendMail() else {
+            reportErrorMessage = "Mail is not configured on this device. Configure Mail to send the late-case request."
+            return
+        }
+
+        lateCaseMailDraft = CDLLateCaseMailDraft(
+            reportDate: selectedDay,
+            toRecipients: toRecipients,
+            ccRecipients: ccRecipients,
+            items: cdlLateCases
+        )
+        showLateCaseMailComposer = true
+    }
+
+    private func doctorCaseNumber(_ row: CDLCaseLog) -> String {
+        DoctorDailyReportService.caseNumber(row)
+    }
+
+    private func doctorPatientInfo(_ row: CDLCaseLog) -> String {
+        DoctorDailyReportService.patientInfo(row)
+    }
+
+    private func isAtCDL(_ row: CDLCaseLog) -> Bool {
+        let status = row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if status == "completed" { return false }
+        if row.receivedFromCdlAt != nil { return false }
+        if status == "at-cdl" || status == "at cdl" || status == "atcdl" {
+            return true
+        }
+        if row.sentToCdlAt != nil && row.direction.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "outgoing" {
+            return true
+        }
+        return false
+    }
+
+    private func lateBusinessDays(for row: CDLCaseLog, asOf: Date) -> Int? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = DoctorDailyReportService.defaultTimeZone
+
+        if let requestedReturnDate = row.requestedReturnDate {
+            let dueBusinessDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requestedReturnDate, calendar: calendar)
+            let referenceDate = row.receivedFromCdlAt ?? asOf
+            let referenceDay = calendar.startOfDay(for: referenceDate)
+            guard referenceDay > dueBusinessDay else { return nil }
+            return BusinessDayCalendar.elapsedBusinessDays(from: dueBusinessDay, to: referenceDay, calendar: calendar)
+        }
+
+        guard row.receivedFromCdlAt == nil else { return nil }
+        guard let sent = row.sentToCdlAt else { return nil }
+        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
+        let overThreshold = elapsed - 7
+        return overThreshold > 0 ? overThreshold : nil
+    }
+
     private func shiftReportAnchor(by step: Int) {
         let calendar = Calendar.current
         let shifted: Date?
@@ -528,3 +648,185 @@ private struct DailyLabReportMailComposeView: UIViewControllerRepresentable {
         }
     }
 }
+
+private struct CDLLateCaseMailItem: Identifiable {
+    let id: UUID
+    let caseNumber: String
+    let patientInfo: String
+    let provider: String
+    let sentAt: Date?
+    let dueAt: Date?
+    let status: String
+    let lateBusinessDays: Int?
+}
+
+private struct CDLLateCaseMailDraft: Identifiable {
+    let id: UUID = UUID()
+    let reportDate: Date
+    let toRecipients: [String]
+    let ccRecipients: [String]
+    let items: [CDLLateCaseMailItem]
+
+    var subject: String {
+        "CDL Late Cases Status Request - \(DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone))"
+    }
+
+    var htmlBody: String {
+        let dayLabel = DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone)
+        let rowsHtml = items.enumerated().map { index, item in
+            let background = index.isMultiple(of: 2) ? "#ffffff" : "#f8fafc"
+            let late = item.lateBusinessDays ?? 0
+            return """
+            <tr style="background: \(background);">
+              <td data-label="Case #">\(htmlEscaped(item.caseNumber))</td>
+              <td data-label="Patient">\(htmlEscaped(item.patientInfo))</td>
+              <td data-label="Doctor">\(htmlEscaped(item.provider))</td>
+              <td data-label="Status">\(htmlEscaped(item.status))</td>
+              <td data-label="Sent">\(htmlEscaped(dayLabel(item.sentAt)))</td>
+              <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt)))</td>
+              <td data-label="Late">\(late > 0 ? "\(late) workday\(late == 1 ? "" : "s")" : "-")</td>
+            </tr>
+            """
+        }.joined(separator: "\n")
+
+        let summaryLine: String
+        if items.isEmpty {
+            summaryLine = "No late cases were found for this date."
+        } else {
+            summaryLine = "\(items.count) late case\(items.count == 1 ? "" : "s") listed below."
+        }
+
+        return """
+        <html>
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <style>
+              body { margin: 0; padding: 0; background: #eef2ff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #111827; line-height: 1.45; }
+              .container { max-width: 980px; margin: 0 auto; padding: 20px; }
+              .header { background: #111827; color: #ffffff; border-radius: 12px; padding: 20px; }
+              .header h1 { margin: 0 0 8px 0; font-size: 24px; }
+              .header p { margin: 4px 0; font-size: 14px; opacity: 0.92; }
+              .panel { margin-top: 16px; background: #ffffff; border: 1px solid #e5e7eb; border-top: 4px solid #b91c1c; border-radius: 12px; padding: 14px; }
+              .panel h3 { margin: 0; font-size: 18px; }
+              .panel p { margin: 8px 0; font-size: 13px; color: #374151; }
+              table.data { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+              table.data th { text-align: left; background: #f8fafc; border-bottom: 1px solid #d1d5db; padding: 9px; }
+              table.data td { border-bottom: 1px solid #e5e7eb; padding: 8px 9px; vertical-align: top; }
+              .footer { margin-top: 16px; font-size: 12px; color: #4b5563; }
+              @media (max-width: 720px) {
+                body { background: #f8fafc; }
+                .container { padding: 10px; }
+                .header { border-radius: 10px; padding: 14px; }
+                .header h1 { font-size: 20px; }
+                .header p { font-size: 13px; }
+                .panel { padding: 12px; border-radius: 10px; }
+                table.data thead { display: none; }
+                table.data, table.data tbody, table.data tr, table.data td { display: block; width: 100%; box-sizing: border-box; }
+                table.data tr { border: 1px solid #e5e7eb; border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+                table.data td { border: 0; border-bottom: 1px solid #f1f5f9; padding: 8px 10px; }
+                table.data td:last-child { border-bottom: 0; }
+                table.data td::before {
+                  content: attr(data-label);
+                  display: block;
+                  margin-bottom: 2px;
+                  font-size: 11px;
+                  font-weight: 600;
+                  letter-spacing: .04em;
+                  text-transform: uppercase;
+                  color: #64748b;
+                }
+              }
+            </style>
+          </head>
+          <body>
+            <div class="container">
+              <div class="header">
+                <h1>CDL Late Cases Status Request</h1>
+                <p><strong>As-of Date:</strong> \(htmlEscaped(dayLabel))</p>
+              </div>
+
+              <div class="panel">
+                <h3>Request</h3>
+                <p>Please research all late cases listed below and reply with each case's current status and ETA for return to our clinic.</p>
+                <p><strong>Summary:</strong> \(htmlEscaped(summaryLine))</p>
+                <table class="data">
+                  <thead>
+                    <tr>
+                      <th>Case #</th>
+                      <th>Patient</th>
+                      <th>Doctor</th>
+                      <th>Status</th>
+                      <th>Sent</th>
+                      <th>Due</th>
+                      <th>Late</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    \(rowsHtml.isEmpty ? "<tr><td colspan=\"7\">No late cases found.</td></tr>" : rowsHtml)
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="footer">
+                <p>Generated by Clinic Case Manager.</p>
+              </div>
+            </div>
+          </body>
+        </html>
+        """
+    }
+
+    private func dayLabel(_ value: Date?) -> String {
+        guard let value else { return "-" }
+        return DoctorDailyReportService.dayLabel(value, timeZone: DoctorDailyReportService.defaultTimeZone)
+    }
+
+    private func htmlEscaped(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
+    }
+}
+
+private struct CDLLateCaseRequestMailComposeView: UIViewControllerRepresentable {
+    let draft: CDLLateCaseMailDraft
+    let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let controller = MFMailComposeViewController()
+        controller.mailComposeDelegate = context.coordinator
+        controller.setToRecipients(draft.toRecipients)
+        controller.setCcRecipients(draft.ccRecipients)
+        controller.setSubject(draft.subject)
+        controller.setMessageBody(draft.htmlBody, isHTML: true)
+        return controller
+    }
+
+    func updateUIViewController(_: MFMailComposeViewController, context _: Context) {}
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        private let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+        init(onFinish: @escaping (_ result: MFMailComposeResult, _ error: Error?) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        func mailComposeController(
+            _ controller: MFMailComposeViewController,
+            didFinishWith result: MFMailComposeResult,
+            error: Error?
+        ) {
+            onFinish(result, error)
+            controller.dismiss(animated: true)
+        }
+    }
+}
+

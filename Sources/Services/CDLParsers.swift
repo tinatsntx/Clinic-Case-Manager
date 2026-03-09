@@ -17,6 +17,7 @@ struct CDLParseResult {
     var needsReview: Bool?
     var receivedDate: Date?
     var warning: String?
+    var blockingIssue: String?
 }
 
 enum CDLFreeTextParser {
@@ -26,6 +27,7 @@ enum CDLFreeTextParser {
         let normalized = normalizeWhitespace(text)
         let lower = normalized.lowercased()
         let lines = nonEmptyLines(from: normalized)
+        let draftDetected = containsDraftMarker(in: normalized)
         res.ocrTextRaw = text
 
         if let parsedDigital = extractDigitalCase(from: normalized, lines: lines) {
@@ -135,14 +137,19 @@ enum CDLFreeTextParser {
         if res.label == nil { missing.append("patient label") }
         if res.product == nil { missing.append("product") }
         if res.requestedReturnDate == nil { missing.append("return date") }
-        if !missing.isEmpty {
-            res.needsReview = true
-            res.warning = "Needs review: missing \(missing.joined(separator: ", "))."
-        } else {
-            res.needsReview = false
+        if draftDetected {
+            res.blockingIssue = "RX is marked DRAFT. Do not enter this case until the doctor submits it online."
         }
+        if !missing.isEmpty {
+            res.warning = "Needs review: missing \(missing.joined(separator: ", "))."
+        }
+        res.needsReview = draftDetected || !missing.isEmpty
 
         return res
+    }
+
+    private static func containsDraftMarker(in text: String) -> Bool {
+        capture(text, pattern: #"(?i)\bdraft\b"#) != nil
     }
 
     private static func extractLast4(from text: String) -> String? {

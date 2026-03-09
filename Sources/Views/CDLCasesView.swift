@@ -942,7 +942,7 @@ struct ImportPaperworkSheet: View {
                 Button("Save case") {
                     saveParsedCase(result: res)
                 }
-                .disabled(missingRequiredPhoto)
+                .disabled(missingRequiredPhoto || importSaveBlockedReason(for: res) != nil)
             }
         }
     }
@@ -1000,6 +1000,11 @@ struct ImportPaperworkSheet: View {
                 Text(aiFailureMessage)
                     .font(.caption)
                     .foregroundStyle(.orange)
+            }
+            if let blockingIssue = importSaveBlockedReason(for: result) {
+                Text(blockingIssue)
+                    .font(.caption)
+                    .foregroundStyle(.red)
             }
 
             TextField("Patient ID", text: $draftPatientId)
@@ -1081,7 +1086,7 @@ struct ImportPaperworkSheet: View {
                 Button("Save") {
                     saveParsedCase(result: result)
                 }
-                .disabled(parsing || missingRequiredPhoto)
+                .disabled(parsing || missingRequiredPhoto || importSaveBlockedReason(for: result) != nil)
             }
             Button(parsing ? "Parsing..." : "Parse") {
                 Task { await parse() }
@@ -1102,6 +1107,10 @@ struct ImportPaperworkSheet: View {
     }
 
     private func saveParsedCase(result: CDLParseResult) {
+        if let blockingIssue = importSaveBlockedReason(for: result) {
+            saveAlertMessage = blockingIssue
+            return
+        }
         let isOutgoing = recordDirection == "Outgoing"
         let requiresPhotoBeforeSave = !isOutgoing || (isOutgoing && !draftDigitalCase)
         let incomingDisposition = importedIncomingDisposition
@@ -1311,6 +1320,10 @@ struct ImportPaperworkSheet: View {
     private func cleanString(_ value: String?) -> String? {
         let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func importSaveBlockedReason(for result: CDLParseResult) -> String? {
+        cleanString(result.blockingIssue)
     }
 
     private func hasBlockedPatientToken(_ patientId: String?) -> Bool {

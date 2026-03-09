@@ -170,26 +170,33 @@ struct CDLCasesView: View {
                                         }
                                     }
 
-                                    HStack(spacing: 8) {
-                                        if row.isOverdueAtCDL {
-                                            labelBadge("Overdue", tint: .red)
-                                        }
-                                        if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
-                                            labelBadge("Needs review", tint: .orange)
-                                        }
-                                    }
-                                }
-                            }
-                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                                if row.status.lowercased() != "completed" {
-                                    Button {
-                                        quickMarkReceived(row)
-                                    } label: {
-                                        Label("Receive", systemImage: "checkmark.circle")
-                                    }
-                                    .tint(.green)
-                                }
-                            }
+                                     HStack(spacing: 8) {
+                                         if row.isOverdueAtCDL {
+                                             labelBadge("Overdue", tint: .red)
+                                         }
+                                         if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
+                                             labelBadge("Needs review", tint: .orange)
+                                         }
+                                     }
+
+                                     if let notePreview = CDLCaseWorkflowService.notePreview(for: row) {
+                                         Text(notePreview)
+                                             .font(.caption)
+                                             .foregroundStyle(.secondary)
+                                             .lineLimit(2)
+                                     }
+                                 }
+                             }
+                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                 if CDLCaseWorkflowService.isAwaitingCDLReturn(row) {
+                                     Button {
+                                         quickMarkReceived(row)
+                                     } label: {
+                                         Label("Receive + close", systemImage: "checkmark.circle")
+                                     }
+                                     .tint(.green)
+                                 }
+                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) {
                                     delete(row)
@@ -354,17 +361,23 @@ struct CDLCasesView: View {
     private func quickMarkReceived(_ row: CDLCaseLog) {
         let before = CDLCaseSnapshot(row: row)
         let now = Date()
-        row.direction = "Incoming"
-        row.status = "completed"
-        row.receivedFromCdlAt = row.receivedFromCdlAt ?? now
-        row.completedAt = now
+        CDLCaseWorkflowService.applyReceive(
+            to: row,
+            disposition: .completed,
+            receivedAt: now,
+            note: nil
+        )
         row.updatedAt = now
         CDLCaseQualityService.applyReviewFlag(to: row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         do {
             try modelContext.save()
             let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
-            CDLCaseAuditService.log(action: "quick-received", row: row, details: summary.isEmpty ? "Marked received from list" : summary)
+            CDLCaseAuditService.log(
+                action: "quick-received",
+                row: row,
+                details: summary.isEmpty ? CDLReceiveDisposition.completed.auditSummary : summary
+            )
             SheetsService.shared.autoPostIfEnabled(row: row)
         } catch {
             listAlertMessage = "Failed to mark received: \(error.localizedDescription)"
@@ -630,10 +643,11 @@ struct AddCDLCaseSheet: View {
 
     private func withAddDirectionSync<Content: View>(on content: Content) -> some View {
         content.onChange(of: direction) { _, newValue in
-            if newValue == "Incoming", status == "at-CDL" {
-                status = "completed"
-            } else if newValue == "Outgoing", status == "completed" {
-                status = "at-CDL"
+            if let suggestedStatus = CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
+                currentStatus: status,
+                newDirection: newValue
+            ) {
+                status = suggestedStatus
             }
         }
     }
@@ -790,6 +804,8 @@ struct ImportPaperworkSheet: View {
     @State private var aiFieldMetadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
     @State private var duplicateCaseNumberForReceive: String?
     @State private var keepImporterOpenAfterSave: Bool = false
+    @State private var importedIncomingDisposition: CDLReceiveDisposition = .completed
+    @State private var importedIncomingNote: String = ""
 
     private struct RedoDetection {
         let isRedo: Bool
@@ -1010,6 +1026,24 @@ struct ImportPaperworkSheet: View {
                 Text("Outgoing (sent to lab)").tag("Outgoing")
                 Text("Incoming (received from lab)").tag("Incoming")
             }
+            if recordDirection == "Incoming" {
+                Picker("Incoming outcome", selection: $importedIncomingDisposition) {
+                    ForEach(CDLReceiveDisposition.allCases) { disposition in
+                        Text(disposition.pickerLabel).tag(disposition)
+                    }
+                }
+                .pickerStyle(.segmented)
+                TextField(
+                    importedIncomingDisposition.requiresNote ? "Why did the lab return it?" : "Optional receive note",
+                    text: $importedIncomingNote,
+                    axis: .vertical
+                )
+                if importedIncomingDisposition == .returned {
+                    Text("Use Returned when the case came back but still needs office action before it goes out again.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
 
             if missingRequiredPhoto {
                 Text("Take or choose a photo before saving this case.")
@@ -1070,6 +1104,8 @@ struct ImportPaperworkSheet: View {
     private func saveParsedCase(result: CDLParseResult) {
         let isOutgoing = recordDirection == "Outgoing"
         let requiresPhotoBeforeSave = !isOutgoing || (isOutgoing && !draftDigitalCase)
+        let incomingDisposition = importedIncomingDisposition
+        let incomingNote = cleanString(importedIncomingNote)
         let patientId = canonicalPatientId(cleanString(draftPatientId)) ?? canonicalPatientIdFromLabel(result.label)
         let doctor = cleanString(draftDoctor) ?? "Dr"
         let caseType = cleanString(draftCaseType) ?? "Case"
@@ -1083,6 +1119,10 @@ struct ImportPaperworkSheet: View {
         let normalizedPatientID = (patientId ?? "").uppercased()
         if requiresPhotoBeforeSave, uiImage == nil {
             saveAlertMessage = "Add a case photo before saving incoming cases and non-digital outgoing cases."
+            return
+        }
+        if !isOutgoing, incomingDisposition.requiresNote, incomingNote == nil {
+            saveAlertMessage = "Add a note explaining why the lab returned this case."
             return
         }
         if patientId == nil || normalizedPatientID.contains("UNKNOWN") || normalizedPatientID.hasPrefix("LAST,") || hasBlockedPatientToken(patientId) {
@@ -1125,10 +1165,13 @@ struct ImportPaperworkSheet: View {
                 }
 
                 let before = CDLCaseSnapshot(row: existing)
-                existing.direction = "Incoming"
-                existing.status = "completed"
-                existing.receivedFromCdlAt = .now
-                existing.completedAt = .now
+                let receivedAt = Date()
+                CDLCaseWorkflowService.applyReceive(
+                    to: existing,
+                    disposition: incomingDisposition,
+                    receivedAt: receivedAt,
+                    note: incomingNote
+                )
                 existing.updatedAt = .now
                 existing.provider = doctor
                 if let patientId { existing.patientId = patientId }
@@ -1157,7 +1200,11 @@ struct ImportPaperworkSheet: View {
                 let summary = CDLCaseAuditService.changeSummary(from: before, to: existing)
                 CDLCaseAuditService.log(action: "import-updated", row: existing, details: summary.isEmpty ? "Incoming scan applied to existing case" : summary)
                 SheetsService.shared.autoPostIfEnabled(row: existing)
-                showSaveSuccess("Updated existing case and marked it received.")
+                showSaveSuccess(
+                    incomingDisposition == .completed
+                        ? "Updated existing case and marked it received."
+                        : "Updated existing case and kept it open for follow-up."
+                )
                 return
             }
         }
@@ -1177,16 +1224,23 @@ struct ImportPaperworkSheet: View {
             docCaseID: docCaseID
         )
 
+        let receivedAt: Date? = !isOutgoing ? Date() : nil
+        let completedAt: Date?
+        if !isOutgoing && incomingDisposition == .completed {
+            completedAt = receivedAt
+        } else {
+            completedAt = nil
+        }
         let row = CDLCaseLog(
             direction: isOutgoing ? "Outgoing" : "Incoming",
-            status: isOutgoing ? (redoDetection.isRedo ? "rework" : "at-CDL") : "completed",
+            status: isOutgoing ? (redoDetection.isRedo ? "rework" : "at-CDL") : incomingDisposition.caseStatus,
             provider: doctor,
             patientId: patientId ?? "UNKNOWN",
             caseType: caseType,
             priority: "routine",
             sentToCdlAt: isOutgoing ? .now : nil,
-            receivedFromCdlAt: isOutgoing ? nil : .now,
-            completedAt: isOutgoing ? nil : .now,
+            receivedFromCdlAt: receivedAt,
+            completedAt: completedAt,
             notes: nil,
             label: labelFromPatientId(patientId),
             digitalCase: draftDigitalCase,
@@ -1200,6 +1254,14 @@ struct ImportPaperworkSheet: View {
             chartingNotesRaw: nil,
             needsReview: result.needsReview ?? false
         )
+        if let receivedAt {
+            CDLCaseWorkflowService.applyReceive(
+                to: row,
+                disposition: incomingDisposition,
+                receivedAt: receivedAt,
+                note: incomingNote
+            )
+        }
 
         let qualityIssues = CDLCaseQualityService.issues(for: row)
         row.needsReview = !qualityIssues.isEmpty
@@ -1239,6 +1301,8 @@ struct ImportPaperworkSheet: View {
         SheetsService.shared.autoPostIfEnabled(row: row)
         if redoDetection.isRedo {
             showSaveSuccess("Saved new case and auto-tagged as rework.")
+        } else if !isOutgoing, incomingDisposition == .returned {
+            showSaveSuccess("Saved incoming case and kept it open for follow-up.")
         } else {
             showSaveSuccess("Saved new case.")
         }
@@ -1749,6 +1813,8 @@ struct ImportPaperworkSheet: View {
         draftRequestedReturnEnabled = false
         draftRequestedReturnDate = .now
         recordDirection = "Outgoing"
+        importedIncomingDisposition = .completed
+        importedIncomingNote = ""
         aiEnhancing = false
         aiEnhancementMessage = nil
         aiFailureMessage = nil
@@ -1772,6 +1838,7 @@ struct ReceiveCDLCaseSheet: View {
     @State private var caseNumber: String = ""
     @State private var receivedAt: Date = .now
     @State private var note: String = ""
+    @State private var receiveDisposition: CDLReceiveDisposition = .completed
     @State private var pickedProofPhoto: PhotosPickerItem?
     @State private var proofImage: UIImage?
     @State private var showCamera: Bool = false
@@ -1789,7 +1856,7 @@ struct ReceiveCDLCaseSheet: View {
     private var scanDebugEnabled: Bool { UserDefaults.standard.bool(forKey: "debug.receiveBarcodeCapture") }
 
     private var openRows: [CDLCaseLog] {
-        rows.filter { $0.status.lowercased() != "completed" }
+        rows.filter { CDLCaseWorkflowService.isAwaitingCDLReturn($0) }
     }
 
     private var matches: [CDLCaseLog] {
@@ -1882,8 +1949,19 @@ struct ReceiveCDLCaseSheet: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
+            Picker("Outcome", selection: $receiveDisposition) {
+                ForEach(CDLReceiveDisposition.allCases) { disposition in
+                    Text(disposition.pickerLabel).tag(disposition)
+                }
+            }
+            .pickerStyle(.segmented)
+            if receiveDisposition == .returned {
+                Text("Use Returned when the lab sent the case back and the office still needs to act on it.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
             DatePicker("Received at", selection: $receivedAt, displayedComponents: [.date, .hourAndMinute])
-            TextField("Optional note", text: $note, axis: .vertical)
+            TextField(receiveDisposition.requiresNote ? "Why did the lab return it?" : "Optional receive note", text: $note, axis: .vertical)
                 .focused($focusedField, equals: .note)
         }
     }
@@ -1906,7 +1984,7 @@ struct ReceiveCDLCaseSheet: View {
                     .frame(maxHeight: 180)
             }
             if !hasReceivePhoto {
-                Text("Take at least one case photo before closing received cases.")
+                Text("Take at least one case photo before marking a case received.")
                     .font(.caption2)
                     .foregroundStyle(.orange)
             }
@@ -1919,7 +1997,7 @@ struct ReceiveCDLCaseSheet: View {
             if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Enter a case number to find and mark received.")
                     .foregroundStyle(.secondary)
-            } else if !completedExactMatches(for: caseNumber).isEmpty {
+            } else if !receivedExactMatches(for: caseNumber).isEmpty {
                 Text("Case already received.")
                     .foregroundStyle(.orange)
             } else if matches.isEmpty {
@@ -1932,11 +2010,11 @@ struct ReceiveCDLCaseSheet: View {
                         Text(row.patientId).font(.caption).foregroundStyle(.secondary)
                         Text("Current status: \(row.statusDisplayName)").font(.caption).foregroundStyle(.secondary)
                         if receivePhotoRequired(for: row), !hasReceivePhoto {
-                            Text("Photo required before closing this received case.")
+                            Text("Photo required before marking this case received.")
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                         }
-                        Button("Mark received") {
+                        Button(receiveDisposition.buttonLabel) {
                             markReceived(row: row)
                         }
                         .buttonStyle(.borderedProminent)
@@ -2110,10 +2188,9 @@ struct ReceiveCDLCaseSheet: View {
         suppressedCaseNumberValue = normalized
         caseNumber = normalized
         focusedField = .caseNumber
-
         let openMatches = openResolvedMatches(for: normalized)
         if openMatches.isEmpty {
-            if !completedExactMatches(for: normalized).isEmpty {
+            if !receivedExactMatches(for: normalized).isEmpty {
                 receiveAlertMessage = "Case already received."
             } else {
                 receiveAlertMessage = "Unknown barcode. No open case found for \(normalized)."
@@ -2143,10 +2220,10 @@ struct ReceiveCDLCaseSheet: View {
         }
     }
 
-    private func completedExactMatches(for value: String) -> [CDLCaseLog] {
+    private func receivedExactMatches(for value: String) -> [CDLCaseLog] {
         guard let key = normalizedCaseKey(value), !key.isEmpty else { return [] }
         return rows.filter { row in
-            guard row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "completed" else { return false }
+            guard row.receivedFromCdlAt != nil else { return false }
             guard let rowKey = normalizedCaseKey(row.docCaseId), !rowKey.isEmpty else { return false }
             return rowKey == key
         }
@@ -2174,22 +2251,23 @@ struct ReceiveCDLCaseSheet: View {
             receiveAlertMessage = "Take a case photo before marking this case received."
             return
         }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if receiveDisposition.requiresNote, trimmedNote.isEmpty {
+            receiveAlertMessage = "Add a note explaining why the lab returned this case."
+            focusedField = .note
+            return
+        }
         let before = CDLCaseSnapshot(row: row)
-        row.direction = "Incoming"
-        row.status = "completed"
-        row.receivedFromCdlAt = receivedAt
-        row.completedAt = receivedAt
+        let disposition = receiveDisposition
+        CDLCaseWorkflowService.applyReceive(
+            to: row,
+            disposition: disposition,
+            receivedAt: receivedAt,
+            note: trimmedNote
+        )
         row.updatedAt = .now
         if let requested = row.requestedReturnDate, receivedAt > requested {
             row.needsReview = true
-        }
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedNote.isEmpty {
-            if let current = row.notes, !current.isEmpty {
-                row.notes = "\(current)\n\n[Received update] \(trimmedNote)"
-            } else {
-                row.notes = "[Received update] \(trimmedNote)"
-            }
         }
         if let image = proofImage,
            let filename = ImageStorageService.shared.save(image: image, for: row.id) {
@@ -2209,16 +2287,21 @@ struct ReceiveCDLCaseSheet: View {
             return
         }
         let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
-        CDLCaseAuditService.log(action: "received", row: row, details: summary.isEmpty ? "Marked as received from lab and closed" : summary)
+        CDLCaseAuditService.log(
+            action: "received",
+            row: row,
+            details: summary.isEmpty ? disposition.auditSummary : summary
+        )
         SheetsService.shared.autoPostIfEnabled(row: row)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         receivedCountInSession += 1
         caseNumber = ""
         note = ""
+        receiveDisposition = .completed
         pickedProofPhoto = nil
         proofImage = nil
         receivedAt = .now
-        receiveAlertMessage = "Case marked received. Continue scanning or tap Finish Receiving."
+        receiveAlertMessage = disposition.successMessage
         focusedField = .caseNumber
     }
 

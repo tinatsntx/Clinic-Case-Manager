@@ -84,13 +84,24 @@ struct CDLCaseDetailView: View {
                 DatePicker("Requested return", selection: Binding(get: { row.requestedReturnDate ?? Date() }, set: { row.requestedReturnDate = $0 }), displayedComponents: .date)
                 if row.receivedFromCdlAt == nil || row.completedAt == nil {
                     Button("Mark received + close now") {
-                        let now = Date()
-                        row.direction = "Incoming"
-                        row.status = "completed"
-                        row.receivedFromCdlAt = row.receivedFromCdlAt ?? now
-                        row.completedAt = now
+                        CDLCaseWorkflowService.applyReceive(
+                            to: row,
+                            disposition: .completed,
+                            receivedAt: row.receivedFromCdlAt ?? Date(),
+                            note: nil
+                        )
                     }
                     .buttonStyle(.borderedProminent)
+                    if row.receivedFromCdlAt == nil {
+                        Button("Mark received + keep open") {
+                            CDLCaseWorkflowService.applyReceive(
+                                to: row,
+                                disposition: .returned,
+                                receivedAt: Date(),
+                                note: nil
+                            )
+                        }
+                    }
                 }
                 if let t = row.turnaroundDays {
                     Text(String(format: "Turnaround: %.1f workdays", t)).font(.caption).foregroundStyle(.secondary)
@@ -278,11 +289,11 @@ struct CDLCaseDetailView: View {
             _ = normalizeCaseDatesForStatus()
         }
         .onChange(of: row.direction) { _, newDirection in
-            if newDirection == "Incoming", row.status == "at-CDL" {
-                row.status = "completed"
-            }
-            if newDirection == "Outgoing", row.status == "completed" {
-                row.status = "at-CDL"
+            if let suggestedStatus = CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
+                currentStatus: row.status,
+                newDirection: newDirection
+            ) {
+                row.status = suggestedStatus
             }
             _ = normalizeCaseDatesForStatus()
         }

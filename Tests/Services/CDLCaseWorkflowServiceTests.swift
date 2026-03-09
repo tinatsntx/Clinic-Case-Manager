@@ -1,0 +1,108 @@
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class CDLCaseWorkflowServiceTests: XCTestCase {
+    func testAwaitingCDLReturnRequiresMissingReceivedDate() {
+        let awaiting = makeCase(status: "at-CDL", receivedFromCdlAt: nil)
+        XCTAssertTrue(CDLCaseWorkflowService.isAwaitingCDLReturn(awaiting))
+
+        let returned = makeCase(status: "rework", receivedFromCdlAt: Date())
+        XCTAssertFalse(CDLCaseWorkflowService.isAwaitingCDLReturn(returned))
+    }
+
+    func testApplyReceiveCompletedClosesCaseAndAddsReceiveNote() {
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let row = makeCase(status: "at-CDL", receivedFromCdlAt: nil, notes: nil)
+
+        CDLCaseWorkflowService.applyReceive(
+            to: row,
+            disposition: .completed,
+            receivedAt: receivedAt,
+            note: "Delivered to doctor."
+        )
+
+        XCTAssertEqual(row.direction, "Incoming")
+        XCTAssertEqual(row.status, "completed")
+        XCTAssertEqual(row.receivedFromCdlAt, receivedAt)
+        XCTAssertEqual(row.completedAt, receivedAt)
+        XCTAssertEqual(row.notes, "[Received update] Delivered to doctor.")
+    }
+
+    func testApplyReceiveReturnedKeepsCaseOpenAndAppendsLabReturnNote() {
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_100)
+        let row = makeCase(status: "at-CDL", receivedFromCdlAt: nil, notes: "Original note")
+
+        CDLCaseWorkflowService.applyReceive(
+            to: row,
+            disposition: .returned,
+            receivedAt: receivedAt,
+            note: "Need lower model before processing."
+        )
+
+        XCTAssertEqual(row.direction, "Incoming")
+        XCTAssertEqual(row.status, "rework")
+        XCTAssertEqual(row.receivedFromCdlAt, receivedAt)
+        XCTAssertNil(row.completedAt)
+        XCTAssertEqual(
+            row.notes,
+            "Original note\n\n[Lab return] Need lower model before processing."
+        )
+    }
+
+    func testSuggestedStatusAfterDirectionChangeUsesReworkForIncomingCases() {
+        XCTAssertEqual(
+            CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
+                currentStatus: "at-CDL",
+                newDirection: "Incoming"
+            ),
+            "rework"
+        )
+        XCTAssertEqual(
+            CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
+                currentStatus: "rework",
+                newDirection: "Outgoing"
+            ),
+            "at-CDL"
+        )
+        XCTAssertNil(
+            CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
+                currentStatus: "intake",
+                newDirection: "Incoming"
+            )
+        )
+    }
+
+    func testNotePreviewTruncatesLongNotes() {
+        let row = makeCase(
+            status: "rework",
+            receivedFromCdlAt: Date(),
+            notes: String(repeating: "a", count: 120)
+        )
+
+        let preview = CDLCaseWorkflowService.notePreview(for: row, limit: 20)
+
+        XCTAssertEqual(preview, String(repeating: "a", count: 20) + "...")
+    }
+
+    private func makeCase(
+        status: String,
+        receivedFromCdlAt: Date?,
+        notes: String? = nil
+    ) -> CDLCaseLog {
+        CDLCaseLog(
+            direction: "Outgoing",
+            status: status,
+            provider: "Dr Smith",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            sentToCdlAt: Date(timeIntervalSince1970: 1_699_900_000),
+            receivedFromCdlAt: receivedFromCdlAt,
+            completedAt: nil,
+            notes: notes,
+            label: "SMITH J 1234",
+            docCaseId: "CN870254-1",
+            product: "Zirconia Crown",
+            requestedReturnDate: Date(timeIntervalSince1970: 1_700_100_000)
+        )
+    }
+}

@@ -85,7 +85,7 @@ final class SheetsService: ObservableObject {
         guard !trimmed.isEmpty else { return nil }
         guard let url = URL(string: trimmed) else { return nil }
 
-        let allowedSchemes = Set(["http", "https"])
+        let allowedSchemes = Set(["https"])
         guard let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme) else { return nil }
         guard let host = url.host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 

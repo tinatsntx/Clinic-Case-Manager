@@ -44,10 +44,10 @@ struct SettingsView: View {
 
         guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme),
+              scheme == "https",
               let host = url.host,
               !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return "Enter a valid webhook URL using http or https."
+            return "Enter a valid webhook URL using https."
         }
         return nil
     }

@@ -628,11 +628,12 @@ private final class PDFBuilder {
     }
 
     func drawParagraph(_ text: String) {
+        let font = UIFont.systemFont(ofSize: 11)
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 11),
+            .font: font,
             .foregroundColor: UIColor.secondaryLabel
         ]
-        let height = textHeight(text, font: attrs[.font] as! UIFont, width: contentWidth)
+        let height = textHeight(text, font: font, width: contentWidth)
         ensureSpace(height + 8)
         (text as NSString).draw(
             in: CGRect(x: margin, y: cursorY, width: contentWidth, height: height),
@@ -662,14 +663,15 @@ private final class PDFBuilder {
 
     func drawBullets(_ bullets: [String]) {
         let bulletIndent: CGFloat = 12
+        let font = UIFont.systemFont(ofSize: 11)
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 11),
+            .font: font,
             .foregroundColor: UIColor.label
         ]
 
         for bullet in bullets {
             let line = "• \(bullet)"
-            let height = textHeight(line, font: attrs[.font] as! UIFont, width: contentWidth - bulletIndent)
+            let height = textHeight(line, font: font, width: contentWidth - bulletIndent)
             ensureSpace(height + 6)
             (line as NSString).draw(
                 in: CGRect(x: margin, y: cursorY, width: contentWidth - bulletIndent, height: height),
@@ -752,11 +754,12 @@ private final class PDFBuilder {
 
     func drawFooter(_ text: String) {
         ensureSpace(30)
+        let font = UIFont.systemFont(ofSize: 9)
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 9),
+            .font: font,
             .foregroundColor: UIColor.secondaryLabel
         ]
-        let height = textHeight(text, font: attrs[.font] as! UIFont, width: contentWidth)
+        let height = textHeight(text, font: font, width: contentWidth)
         (text as NSString).draw(
             in: CGRect(x: margin, y: pageRect.height - margin - max(18, height), width: contentWidth, height: max(18, height)),
             withAttributes: attrs

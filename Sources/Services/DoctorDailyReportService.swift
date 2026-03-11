@@ -87,6 +87,22 @@ struct DoctorDailyReportSnapshot: Identifiable {
 enum DoctorDailyReportService {
     static let defaultTimeZone = TimeZone(identifier: "America/Chicago") ?? .current
 
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static let timestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd h:mm a z"
+        return formatter
+    }()
+
+    private static let formatterLock = NSLock()
+
     static func buildSendableSnapshots(
         doctors: [DoctorContact],
         cases: [CDLCaseLog],
@@ -233,11 +249,10 @@ enum DoctorDailyReportService {
     }
 
     static func dayLabel(_ date: Date, timeZone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        dayFormatter.timeZone = timeZone
+        return dayFormatter.string(from: date)
     }
 
     static func caseNumber(_ row: CDLCaseLog) -> String {
@@ -536,19 +551,14 @@ enum DoctorDailyReportService {
 
     private static func dayLabel(_ date: Date?, timeZone: TimeZone) -> String {
         guard let date else { return "-" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        return dayLabel(date, timeZone: timeZone)
     }
 
     private static func timestampLabel(_ date: Date, timeZone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd h:mm a z"
-        return formatter.string(from: date)
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        timestampFormatter.timeZone = timeZone
+        return timestampFormatter.string(from: date)
     }
 
     private static func sortDate(_ date: Date?, fallback: Date) -> Date {

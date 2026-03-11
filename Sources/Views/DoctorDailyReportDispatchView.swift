@@ -11,6 +11,11 @@ private struct DoctorDailyReportDraft: Identifiable {
     var id: UUID { snapshot.id }
 }
 
+private enum DoctorDailyReportDispatchMode {
+    case batch
+    case single(doctorName: String, isResend: Bool)
+}
+
 struct DoctorDailyReportDispatchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -29,6 +34,7 @@ struct DoctorDailyReportDispatchView: View {
     @State private var sentCount: Int = 0
     @State private var failedCount: Int = 0
     @State private var didAutoStart: Bool = false
+    @State private var dispatchMode: DoctorDailyReportDispatchMode = .batch
 
     let reportDate: Date
     let autoStartOnAppear: Bool
@@ -109,16 +115,23 @@ struct DoctorDailyReportDispatchView: View {
                         Text("No doctor reports to send for this day.")
                             .foregroundStyle(.secondary)
                     } else {
+                        Text("Preview any draft, or send just one doctor's report without rerunning the full batch.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+
                         ForEach(allDrafts) { draft in
+                            let alreadySent = DoctorDailyReportService.alreadySent(
+                                doctor: draft.snapshot.doctor,
+                                reportDate: draft.reportDate,
+                                logs: logs
+                            )
+                            let canSendThisReport = !draft.snapshot.toRecipients.isEmpty
+
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(draft.snapshot.doctor.name).bold()
                                     Spacer()
-                                    if DoctorDailyReportService.alreadySent(
-                                        doctor: draft.snapshot.doctor,
-                                        reportDate: draft.reportDate,
-                                        logs: logs
-                                    ) {
+                                    if alreadySent {
                                         Text("Already sent")
                                             .font(.caption2.weight(.semibold))
                                             .padding(.horizontal, 8)
@@ -141,11 +154,20 @@ struct DoctorDailyReportDispatchView: View {
                                         .foregroundStyle(.orange)
                                 }
 
-                                Button("Preview email") {
-                                    previewDraft = draft
+                                HStack {
+                                    Button(alreadySent ? "Resend just this report" : "Send just this report") {
+                                        startSingleDispatch(draft, alreadySent: alreadySent)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+                                    .disabled(!canSendThisReport || activeDraft != nil)
+
+                                    Button("Preview email") {
+                                        previewDraft = draft
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
                             }
                             .padding(.vertical, 4)
                         }
@@ -188,6 +210,28 @@ struct DoctorDailyReportDispatchView: View {
     }
 
     private func startDispatch() {
+        dispatchMode = .batch
+        beginDispatch(
+            drafts: sendableDrafts,
+            emptyMessage: "No eligible reports to send. Check doctor contacts and resend toggle."
+        )
+    }
+
+    private func startSingleDispatch(_ draft: DoctorDailyReportDraft, alreadySent: Bool) {
+        dispatchMode = .single(
+            doctorName: draft.snapshot.doctor.name,
+            isResend: alreadySent
+        )
+        beginDispatch(
+            drafts: [draft],
+            emptyMessage: "Doctor email is not set. Update it in Settings -> Doctor contacts."
+        )
+    }
+
+    private func beginDispatch(
+        drafts: [DoctorDailyReportDraft],
+        emptyMessage: String
+    ) {
         dispatchMessage = nil
         dispatchMessageIsError = false
         sentCount = 0
@@ -199,10 +243,9 @@ struct DoctorDailyReportDispatchView: View {
             return
         }
 
-        let drafts = sendableDrafts
         guard !drafts.isEmpty else {
             dispatchMessageIsError = true
-            dispatchMessage = "No eligible reports to send. Check doctor contacts and resend toggle."
+            dispatchMessage = emptyMessage
             return
         }
 
@@ -259,18 +302,30 @@ struct DoctorDailyReportDispatchView: View {
         }
 
         if pendingQueue.isEmpty {
-            if failedCount == 0 {
-                dispatchMessageIsError = false
-                dispatchMessage = "Daily doctor report dispatch finished. Sent \(sentCount) report\(sentCount == 1 ? "" : "s")."
-                if dismissWhenFinished {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        dismiss()
+            switch dispatchMode {
+            case .batch:
+                if failedCount == 0 {
+                    dispatchMessageIsError = false
+                    dispatchMessage = "Daily doctor report dispatch finished. Sent \(sentCount) report\(sentCount == 1 ? "" : "s")."
+                    if dismissWhenFinished {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                            dismiss()
+                        }
                     }
+                } else {
+                    dispatchMessageIsError = true
+                    dispatchMessage = "Dispatch finished: sent \(sentCount), failed \(failedCount). Check report logs."
                 }
-            } else {
-                dispatchMessageIsError = true
-                dispatchMessage = "Dispatch finished: sent \(sentCount), failed \(failedCount). Check report logs."
+            case let .single(doctorName, isResend):
+                if failedCount == 0 {
+                    dispatchMessageIsError = false
+                    dispatchMessage = "\(isResend ? "Resent" : "Sent") daily doctor report for \(doctorName)."
+                } else {
+                    dispatchMessageIsError = true
+                    dispatchMessage = errorMessage ?? "\(isResend ? "Resend" : "Send") failed for \(doctorName). Check report logs."
+                }
             }
+
             activeDraft = nil
             return
         }

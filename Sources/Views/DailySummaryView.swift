@@ -292,6 +292,9 @@ struct DailySummaryView: View {
                         doctorReportAutoStart = false
                         showDoctorReportDispatch = true
                     }
+                    Text("Use Review / Preview to resend a single doctor's report without rerunning the full batch.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("CDL late-case request") {

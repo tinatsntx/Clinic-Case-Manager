@@ -30,8 +30,6 @@ struct AppLockView: View {
 
         guard context.canEvaluatePolicy(policy, error: &error) else {
             errorText = error?.localizedDescription ?? "Device authentication is unavailable."
-            // Avoid permanently locking users out on devices without biometrics/passcode.
-            isUnlocked = true
             return
         }
 

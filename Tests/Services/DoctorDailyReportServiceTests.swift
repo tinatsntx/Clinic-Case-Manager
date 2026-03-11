@@ -218,6 +218,29 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertEqual(DoctorDailyReportService.normalizedDoctorName(snapshots[0].doctor.name), "DR BV")
     }
 
+    func testParseEmailList() {
+        // Nil and empty cases
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList(nil), [])
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList(""), [])
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList("   "), [])
+
+        // Single valid email
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList("test@example.com"), ["test@example.com"])
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList("  test@example.com  "), ["test@example.com"])
+
+        // Multiple valid emails
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList("a@b.com,b@c.com"), ["a@b.com", "b@c.com"])
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList("a@b.com , b@c.com "), ["a@b.com", "b@c.com"])
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList("a@b.com\n, b@c.com\r\n, c@d.com"), ["a@b.com", "b@c.com", "c@d.com"])
+
+        // Mixed valid and invalid
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList("a@b.com, NOT-AN-EMAIL, c@d.com"), ["a@b.com", "c@d.com"])
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList("invalid, , also.invalid@"), [])
+
+        // Case insensitivity
+        XCTAssertEqual(DoctorDailyReportService.parseEmailList("USER@DOMAIN.COM, lower@example.org"), ["USER@DOMAIN.COM", "lower@example.org"])
+    }
+
     private func makeDate(
         year: Int,
         month: Int,

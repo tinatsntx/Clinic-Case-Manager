@@ -211,6 +211,13 @@ struct CDLCasesView: View {
             }
             .navigationTitle("Cases")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    NavigationLink {
+                        DoctorsView()
+                    } label: {
+                        Label("Doctors", systemImage: "stethoscope")
+                    }
+                }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
                     Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }

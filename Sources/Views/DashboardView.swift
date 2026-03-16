@@ -111,6 +111,9 @@ struct DashboardView: View {
                     Button("Open Cases") { selectedTab = .cdlCases }
                     Button("Open Tasks") { selectedTab = .tasks }
                     Button("Open Reports") { selectedTab = .summary }
+                    NavigationLink("Open Doctors") {
+                        DoctorsView()
+                    }
                     Button("Open Agent") { selectedTab = .agent }
                 }
 

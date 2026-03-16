@@ -588,14 +588,24 @@ struct AddCDLCaseSheet: View {
 
     @ViewBuilder
     private var addPhotoSection: some View {
-        Section("Case photos (send/receive)") {
-            Button {
-                presentCamera()
-            } label: {
-                Label("Take photo", systemImage: "camera")
+        Section("Case photo (saved with case)") {
+            if requiresPhotoBeforeSave && proofImage == nil {
+                Button {
+                    presentCamera()
+                } label: {
+                    Label("Take required case photo", systemImage: "camera")
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button {
+                    presentCamera()
+                } label: {
+                    Label(proofImage == nil ? "Take case photo" : "Retake case photo", systemImage: "camera")
+                }
+                .buttonStyle(.bordered)
             }
             PhotosPicker(selection: $pickedProofPhoto, matching: .images) {
-                Label("Choose photo", systemImage: "photo.on.rectangle")
+                Label("Choose case photo", systemImage: "photo.on.rectangle")
             }
             if let image = proofImage {
                 Image(uiImage: image)
@@ -604,11 +614,15 @@ struct AddCDLCaseSheet: View {
                     .frame(maxHeight: 180)
             }
             if requiresPhotoBeforeSave, proofImage == nil {
-                Text("Photo required for incoming cases and non-digital outgoing cases before save.")
+                Text("A saved case photo is required for incoming cases and non-digital outgoing cases before save.")
                     .font(.caption2)
                     .foregroundStyle(.orange)
             } else if requiresPhotoBeforeSave {
-                Text("Photo captured. Ready to save.")
+                Text("Required case photo captured. Ready to save.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Optional operational photo. This image is retained with the case record.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -776,6 +790,11 @@ struct AddCDLCaseSheet: View {
 }
 
 struct ImportPaperworkSheet: View {
+    private enum ImportCameraTarget {
+        case paperwork
+        case casePhoto
+    }
+
     var onOpenReceiveForDuplicate: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -783,13 +802,16 @@ struct ImportPaperworkSheet: View {
     @StateObject private var aiProxy = AIProxyClient.shared
 
     @State private var pickedItems: [PhotosPickerItem] = []
+    @State private var pickedCasePhotoItem: PhotosPickerItem?
     @State private var uiImage: UIImage?
     @State private var supplementalImages: [UIImage] = []
+    @State private var casePhotoImage: UIImage?
     @State private var parsing: Bool = false
     @State private var parseResult: CDLParseResult?
     @State private var ocrText: String = ""
     @State private var recordDirection: String = "Outgoing"
     @State private var showCamera: Bool = false
+    @State private var cameraTarget: ImportCameraTarget = .paperwork
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
     @State private var saveSuccessMessage: String?
@@ -824,7 +846,7 @@ struct ImportPaperworkSheet: View {
     }
 
     private var missingRequiredPhoto: Bool {
-        requiresPhotoForCurrentDraft && uiImage == nil
+        requiresPhotoForCurrentDraft && casePhotoImage == nil
     }
 
     var body: some View {
@@ -879,6 +901,9 @@ struct ImportPaperworkSheet: View {
         content.onChange(of: pickedItems) { _, _ in
             Task { await loadSelectedImages() }
         }
+        .onChange(of: pickedCasePhotoItem) { _, _ in
+            Task { await loadSelectedCasePhoto() }
+        }
     }
 
     private func withCameraSheet<Content: View>(on content: Content) -> some View {
@@ -890,12 +915,20 @@ struct ImportPaperworkSheet: View {
     private var cameraSheetView: some View {
         CameraImagePicker { image in
             showCamera = false
-            uiImage = image
-            supplementalImages = []
-            pickedItems = []
-            parseResult = nil
-            ocrText = ""
-            Task { await parse() }
+            switch cameraTarget {
+            case .paperwork:
+                uiImage = image
+                supplementalImages = []
+                pickedItems = []
+                parseResult = nil
+                ocrText = ""
+                casePhotoImage = nil
+                pickedCasePhotoItem = nil
+                Task { await parse() }
+            case .casePhoto:
+                casePhotoImage = image
+                pickedCasePhotoItem = nil
+            }
         } onCancel: {
             showCamera = false
         }
@@ -941,6 +974,9 @@ struct ImportPaperworkSheet: View {
 
             if let res = parseResult {
                 parsedSection(for: res)
+                if requiresPhotoForCurrentDraft {
+                    casePhotoSection
+                }
                 ocrPreviewSection(for: res)
 
                 Toggle("Keep importer open for next case", isOn: $keepImporterOpenAfterSave)
@@ -956,14 +992,15 @@ struct ImportPaperworkSheet: View {
 
     @ViewBuilder
     private var photoSection: some View {
-        Section("Photo") {
+        Section("Paperwork for OCR/AI") {
             Button {
-                presentCamera()
+                presentCamera(for: .paperwork)
             } label: {
-                Label("Take photo", systemImage: "camera")
+                Label("Scan paperwork", systemImage: "camera")
             }
+            .buttonStyle(.borderedProminent)
             PhotosPicker(selection: $pickedItems, maxSelectionCount: 6, matching: .images) {
-                Label("Choose photo(s)", systemImage: "photo.on.rectangle")
+                Label("Choose paperwork photo(s)", systemImage: "photo.on.rectangle")
             }
             Text("Tip: select all RX pages for one case before parsing so OCR/AI can use the full paperwork.")
                 .font(.caption2)
@@ -979,8 +1016,45 @@ struct ImportPaperworkSheet: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            if missingRequiredPhoto {
-                Text("Photo required before save for incoming and non-digital outgoing cases.")
+            Text("RX/work-ticket images are used for OCR/AI only and are not stored with the case.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var casePhotoSection: some View {
+        Section("Case photo (saved with case)") {
+            if casePhotoImage == nil {
+                Button {
+                    presentCamera(for: .casePhoto)
+                } label: {
+                    Label("Take required case photo", systemImage: "camera")
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button {
+                    presentCamera(for: .casePhoto)
+                } label: {
+                    Label("Retake case photo", systemImage: "camera")
+                }
+                .buttonStyle(.bordered)
+            }
+
+            PhotosPicker(selection: $pickedCasePhotoItem, matching: .images) {
+                Label("Choose case photo", systemImage: "photo.on.rectangle")
+            }
+
+            if let image = casePhotoImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 220)
+                Text("This operational case photo is saved with the case record.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else if missingRequiredPhoto {
+                Text("A saved case photo is required before save for incoming and non-digital outgoing cases.")
                     .font(.caption2)
                     .foregroundStyle(.orange)
             }
@@ -1058,7 +1132,7 @@ struct ImportPaperworkSheet: View {
             }
 
             if missingRequiredPhoto {
-                Text("Take or choose a photo before saving this case.")
+                Text("Take or choose a saved case photo before saving this case.")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
@@ -1105,11 +1179,12 @@ struct ImportPaperworkSheet: View {
         }
     }
 
-    private func presentCamera() {
+    private func presentCamera(for target: ImportCameraTarget) {
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             cameraAlertMessage = "This device does not have an available camera."
             return
         }
+        cameraTarget = target
         showCamera = true
     }
 
@@ -1133,7 +1208,7 @@ struct ImportPaperworkSheet: View {
         let requestedReturn = draftRequestedReturnEnabled ? draftRequestedReturnDate : nil
 
         let normalizedPatientID = (patientId ?? "").uppercased()
-        if requiresPhotoBeforeSave, uiImage == nil {
+        if requiresPhotoBeforeSave, casePhotoImage == nil {
             saveAlertMessage = "Add a case photo before saving incoming cases and non-digital outgoing cases."
             return
         }
@@ -1200,19 +1275,26 @@ struct ImportPaperworkSheet: View {
                 existing.tooth = tooth ?? existing.tooth
                 existing.shade = shade ?? existing.shade
                 existing.requestedReturnDate = requestedReturn ?? existing.requestedReturnDate
-                let savedFilenames = saveImportAttachments(for: existing.id)
-                if !savedFilenames.isEmpty {
+                let previousAttachments = existing.attachments
+                let savedCasePhoto = saveCasePhoto(for: existing.id)
+                if let savedCasePhoto {
                     var attachments = existing.attachments ?? []
-                    attachments.append(contentsOf: savedFilenames)
+                    attachments.append(savedCasePhoto)
                     existing.attachments = attachments
-                    for filename in savedFilenames {
-                        CDLCaseAuditService.log(action: "attachment", row: existing, details: "Added receive photo \(filename)")
-                    }
                 }
                 _ = CDLPrivacyService.sanitizeCaseStorage(existing)
                 CDLCaseQualityService.applyReviewFlag(to: existing)
                 _ = PatientCaseLinker.ensurePatientExists(for: existing, in: modelContext)
-                guard persistContext(or: "Failed to update matching case") else { return }
+                guard persistContext(or: "Failed to update matching case") else {
+                    existing.attachments = previousAttachments
+                    if let savedCasePhoto {
+                        ImageStorageService.shared.delete(filename: savedCasePhoto)
+                    }
+                    return
+                }
+                if let savedCasePhoto {
+                    CDLCaseAuditService.log(action: "attachment", row: existing, details: "Added receive photo \(savedCasePhoto)")
+                }
                 let summary = CDLCaseAuditService.changeSummary(from: before, to: existing)
                 CDLCaseAuditService.log(action: "import-updated", row: existing, details: summary.isEmpty ? "Incoming scan applied to existing case" : summary)
                 SheetsService.shared.autoPostIfEnabled(row: existing)
@@ -1281,9 +1363,9 @@ struct ImportPaperworkSheet: View {
 
         let qualityIssues = CDLCaseQualityService.issues(for: row)
         row.needsReview = !qualityIssues.isEmpty
-        let savedFilenames = saveImportAttachments(for: row.id)
-        if !savedFilenames.isEmpty {
-            row.attachments = savedFilenames
+        let savedCasePhoto = saveCasePhoto(for: row.id)
+        if let savedCasePhoto {
+            row.attachments = [savedCasePhoto]
         }
         _ = CDLPrivacyService.sanitizeCaseStorage(row)
 
@@ -1291,17 +1373,14 @@ struct ImportPaperworkSheet: View {
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         guard persistContext(or: "Failed to save imported case") else {
             modelContext.delete(row)
-            if !savedFilenames.isEmpty {
-                for filename in savedFilenames {
-                    ImageStorageService.shared.delete(filename: filename)
-                }
+            if let savedCasePhoto {
+                ImageStorageService.shared.delete(filename: savedCasePhoto)
             }
             return
         }
-        if !savedFilenames.isEmpty {
-            for filename in savedFilenames {
-                CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
-            }
+        if let savedCasePhoto {
+            let attachmentLabel = isOutgoing ? "Added send photo \(savedCasePhoto)" : "Added receive photo \(savedCasePhoto)"
+            CDLCaseAuditService.log(action: "attachment", row: row, details: attachmentLabel)
         }
         var auditDetails = qualityIssues.isEmpty
             ? "Imported new case from paperwork"
@@ -1711,7 +1790,17 @@ struct ImportPaperworkSheet: View {
         supplementalImages = Array(images.dropFirst())
         parseResult = nil
         ocrText = ""
+        casePhotoImage = nil
+        pickedCasePhotoItem = nil
         await parse()
+    }
+
+    private func loadSelectedCasePhoto() async {
+        guard let pickedCasePhotoItem else { return }
+        if let data = try? await pickedCasePhotoItem.loadTransferable(type: Data.self),
+           let image = UIImage(data: data) {
+            casePhotoImage = image
+        }
     }
 
     private func parse() async {
@@ -1754,10 +1843,9 @@ struct ImportPaperworkSheet: View {
         return images
     }
 
-    private func saveImportAttachments(for rowID: UUID) -> [String] {
-        allImportImages().compactMap { image in
-            ImageStorageService.shared.save(image: image, for: rowID)
-        }
+    private func saveCasePhoto(for rowID: UUID) -> String? {
+        guard let casePhotoImage else { return nil }
+        return ImageStorageService.shared.save(image: casePhotoImage, for: rowID)
     }
 
     private func aiReferenceImage() -> UIImage? {
@@ -1817,8 +1905,10 @@ struct ImportPaperworkSheet: View {
 
     private func resetImportDraft() {
         pickedItems = []
+        pickedCasePhotoItem = nil
         uiImage = nil
         supplementalImages = []
+        casePhotoImage = nil
         parseResult = nil
         ocrText = ""
         draftPatientId = ""

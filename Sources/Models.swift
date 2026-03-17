@@ -70,7 +70,14 @@ final class Patient: Identifiable {
         return [last, initial, suffix].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    var fullName: String { displayLabel }
+    var fullName: String {
+        let first = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let last = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !first.isEmpty && !last.isEmpty {
+            return "\(first) \(last)"
+        }
+        return displayLabel
+    }
 }
 
 @Model

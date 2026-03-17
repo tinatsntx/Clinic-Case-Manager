@@ -18,12 +18,21 @@ private enum CDLListFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private enum CDLCasesSortMode: String, CaseIterable, Identifiable {
+    case operational = "Operational"
+    case patientLastName = "Patient Last Name"
+
+    var id: String { rawValue }
+}
+
 struct CDLCasesView: View {
     @Environment(\.modelContext) private var modelContext
+    @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
 
     @State private var search: String = ""
     @State private var selectedFilter: CDLListFilter = .open
+    @State private var selectedSortMode: CDLCasesSortMode = .operational
     @State private var showAddSheet: Bool = false
     @State private var showImportSheet: Bool = false
     @State private var showReceiveSheet: Bool = false
@@ -62,6 +71,7 @@ struct CDLCasesView: View {
                 let haystack = [
                     row.patientId,
                     row.label ?? "",
+                    patientSearchText(for: row),
                     row.provider,
                     row.caseType,
                     row.product ?? "",
@@ -73,10 +83,7 @@ struct CDLCasesView: View {
             return textOK && matchesFilter(row)
         }
         .sorted { lhs, rhs in
-            let leftPriority = sortPriority(lhs)
-            let rightPriority = sortPriority(rhs)
-            if leftPriority != rightPriority { return leftPriority > rightPriority }
-            return lhs.date > rhs.date
+            sortRows(lhs, rhs)
         }
     }
 
@@ -110,6 +117,13 @@ struct CDLCasesView: View {
                             .onSubmit {
                                 searchFieldFocused = false
                             }
+
+                        Picker("Sort", selection: $selectedSortMode) {
+                            ForEach(CDLCasesSortMode.allCases) { mode in
+                                Text(mode.rawValue).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.menu)
                     }
                 }
 
@@ -335,6 +349,82 @@ struct CDLCasesView: View {
         }
         let fallback = (row.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return fallback.isEmpty ? "UNKNOWN" : fallback
+    }
+
+    private func patientSearchText(for row: CDLCaseLog) -> String {
+        let matches = patients.filter { PatientCaseLinker.matches(row, patient: $0) }
+        guard !matches.isEmpty else { return "" }
+        return matches.map { patient in
+            [
+                patient.fullName,
+                patient.firstName,
+                patient.lastName,
+                patient.displayLabel
+            ].joined(separator: " ")
+        }
+        .joined(separator: " ")
+    }
+
+    private func sortRows(_ lhs: CDLCaseLog, _ rhs: CDLCaseLog) -> Bool {
+        switch selectedSortMode {
+        case .operational:
+            let leftPriority = sortPriority(lhs)
+            let rightPriority = sortPriority(rhs)
+            if leftPriority != rightPriority { return leftPriority > rightPriority }
+            return lhs.date > rhs.date
+        case .patientLastName:
+            let leftLastName = patientSortLastName(for: lhs)
+            let rightLastName = patientSortLastName(for: rhs)
+            let lastNameOrder = leftLastName.localizedCaseInsensitiveCompare(rightLastName)
+            if lastNameOrder != .orderedSame {
+                return lastNameOrder == .orderedAscending
+            }
+
+            let leftFirstName = patientSortFirstName(for: lhs)
+            let rightFirstName = patientSortFirstName(for: rhs)
+            let firstNameOrder = leftFirstName.localizedCaseInsensitiveCompare(rightFirstName)
+            if firstNameOrder != .orderedSame {
+                return firstNameOrder == .orderedAscending
+            }
+
+            return lhs.date > rhs.date
+        }
+    }
+
+    private func patientSortLastName(for row: CDLCaseLog) -> String {
+        if let patient = patients.first(where: { PatientCaseLinker.matches(row, patient: $0) }) {
+            let lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !lastName.isEmpty {
+                return lastName
+            }
+        }
+
+        if let components = PatientCaseLinker.components(from: row) {
+            let lastName = components.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !lastName.isEmpty {
+                return lastName
+            }
+        }
+
+        return displayPatientIdentity(for: row)
+    }
+
+    private func patientSortFirstName(for row: CDLCaseLog) -> String {
+        if let patient = patients.first(where: { PatientCaseLinker.matches(row, patient: $0) }) {
+            let firstName = patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !firstName.isEmpty {
+                return firstName
+            }
+        }
+
+        if let components = PatientCaseLinker.components(from: row) {
+            let firstInitial = components.firstInitial.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !firstInitial.isEmpty {
+                return firstInitial
+            }
+        }
+
+        return row.patientId
     }
 
     private func matchesFilter(_ row: CDLCaseLog) -> Bool {
@@ -917,13 +1007,18 @@ struct ImportPaperworkSheet: View {
             showCamera = false
             switch cameraTarget {
             case .paperwork:
-                uiImage = image
-                supplementalImages = []
+                let existingImages = allImportImages()
+                if existingImages.isEmpty {
+                    uiImage = image
+                    supplementalImages = []
+                } else {
+                    let combinedImages = existingImages + [image]
+                    uiImage = combinedImages.first
+                    supplementalImages = Array(combinedImages.dropFirst())
+                }
                 pickedItems = []
                 parseResult = nil
                 ocrText = ""
-                casePhotoImage = nil
-                pickedCasePhotoItem = nil
                 Task { await parse() }
             case .casePhoto:
                 casePhotoImage = image
@@ -996,7 +1091,7 @@ struct ImportPaperworkSheet: View {
             Button {
                 presentCamera(for: .paperwork)
             } label: {
-                Label("Scan paperwork", systemImage: "camera")
+                Label(allImportImages().isEmpty ? "Scan paperwork" : "Scan another paperwork page", systemImage: "camera")
             }
             .buttonStyle(.borderedProminent)
             PhotosPicker(selection: $pickedItems, maxSelectionCount: 6, matching: .images) {
@@ -1284,7 +1379,7 @@ struct ImportPaperworkSheet: View {
                 }
                 _ = CDLPrivacyService.sanitizeCaseStorage(existing)
                 CDLCaseQualityService.applyReviewFlag(to: existing)
-                _ = PatientCaseLinker.ensurePatientExists(for: existing, in: modelContext)
+                _ = PatientCaseLinker.ensurePatientExists(for: existing, firstNameHint: result.patientFirstName, in: modelContext)
                 guard persistContext(or: "Failed to update matching case") else {
                     existing.attachments = previousAttachments
                     if let savedCasePhoto {
@@ -1370,7 +1465,7 @@ struct ImportPaperworkSheet: View {
         _ = CDLPrivacyService.sanitizeCaseStorage(row)
 
         modelContext.insert(row)
-        _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
+        _ = PatientCaseLinker.ensurePatientExists(for: row, firstNameHint: result.patientFirstName, in: modelContext)
         guard persistContext(or: "Failed to save imported case") else {
             modelContext.delete(row)
             if let savedCasePhoto {
@@ -1790,8 +1885,6 @@ struct ImportPaperworkSheet: View {
         supplementalImages = Array(images.dropFirst())
         parseResult = nil
         ocrText = ""
-        casePhotoImage = nil
-        pickedCasePhotoItem = nil
         await parse()
     }
 

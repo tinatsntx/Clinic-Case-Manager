@@ -18,6 +18,13 @@ private enum DoctorCaseFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private enum DoctorCasesSortMode: String, CaseIterable, Identifiable {
+    case operational = "Operational"
+    case patientLastName = "Patient Last Name"
+
+    var id: String { rawValue }
+}
+
 struct DoctorsView: View {
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
@@ -230,11 +237,13 @@ struct DoctorsView: View {
 private struct DoctorCasesView: View {
     let doctor: DoctorDirectoryItem
 
+    @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
 
     @State private var search: String = ""
     @State private var selectedFilter: DoctorCaseFilter = .all
+    @State private var selectedSortMode: DoctorCasesSortMode = .operational
 
     private var contact: DoctorContact? {
         let matches = doctorContacts.filter {
@@ -262,6 +271,7 @@ private struct DoctorCasesView: View {
                 let haystack = [
                     DoctorDailyReportService.caseNumber(row),
                     DoctorDailyReportService.patientInfo(row),
+                    patientSearchText(for: row),
                     row.caseType,
                     row.product ?? "",
                     row.notes ?? "",
@@ -272,6 +282,9 @@ private struct DoctorCasesView: View {
             }()
 
             return matchesSearch && matchesFilter(row)
+        }
+        .sorted { lhs, rhs in
+            sortRows(lhs, rhs)
         }
     }
 
@@ -341,6 +354,13 @@ private struct DoctorCasesView: View {
                     TextField("Search this doctor's cases...", text: $search)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+
+                    Picker("Sort", selection: $selectedSortMode) {
+                        ForEach(DoctorCasesSortMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.menu)
                 }
             }
 
@@ -429,6 +449,80 @@ private struct DoctorCasesView: View {
             hasPhone,
             contact.updatedAt.timeIntervalSinceReferenceDate
         )
+    }
+
+    private func patientSearchText(for row: CDLCaseLog) -> String {
+        let matches = patients.filter { PatientCaseLinker.matches(row, patient: $0) }
+        guard !matches.isEmpty else { return "" }
+
+        return matches.map { patient in
+            [
+                patient.fullName,
+                patient.firstName,
+                patient.lastName,
+                patient.displayLabel
+            ].joined(separator: " ")
+        }
+        .joined(separator: " ")
+    }
+
+    private func sortRows(_ lhs: CDLCaseLog, _ rhs: CDLCaseLog) -> Bool {
+        switch selectedSortMode {
+        case .operational:
+            return lhs.date > rhs.date
+        case .patientLastName:
+            let leftLastName = patientSortLastName(for: lhs)
+            let rightLastName = patientSortLastName(for: rhs)
+            let lastNameOrder = leftLastName.localizedCaseInsensitiveCompare(rightLastName)
+            if lastNameOrder != .orderedSame {
+                return lastNameOrder == .orderedAscending
+            }
+
+            let leftFirstName = patientSortFirstName(for: lhs)
+            let rightFirstName = patientSortFirstName(for: rhs)
+            let firstNameOrder = leftFirstName.localizedCaseInsensitiveCompare(rightFirstName)
+            if firstNameOrder != .orderedSame {
+                return firstNameOrder == .orderedAscending
+            }
+
+            return lhs.date > rhs.date
+        }
+    }
+
+    private func patientSortLastName(for row: CDLCaseLog) -> String {
+        if let patient = patients.first(where: { PatientCaseLinker.matches(row, patient: $0) }) {
+            let lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !lastName.isEmpty {
+                return lastName
+            }
+        }
+
+        if let components = PatientCaseLinker.components(from: row) {
+            let lastName = components.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !lastName.isEmpty {
+                return lastName
+            }
+        }
+
+        return DoctorDailyReportService.patientInfo(row)
+    }
+
+    private func patientSortFirstName(for row: CDLCaseLog) -> String {
+        if let patient = patients.first(where: { PatientCaseLinker.matches(row, patient: $0) }) {
+            let firstName = patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !firstName.isEmpty {
+                return firstName
+            }
+        }
+
+        if let components = PatientCaseLinker.components(from: row) {
+            let firstInitial = components.firstInitial.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !firstInitial.isEmpty {
+                return firstInitial
+            }
+        }
+
+        return row.patientId
     }
 
     private func matchesFilter(_ row: CDLCaseLog) -> Bool {

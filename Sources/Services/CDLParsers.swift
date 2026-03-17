@@ -2,6 +2,7 @@ import Foundation
 
 struct CDLParseResult {
     var patientId: String?
+    var patientFirstName: String?
     var label: String?
     var doctor: String?
     var caseType: String?
@@ -46,6 +47,7 @@ enum CDLFreeTextParser {
             let cleanFirst = sanitizeName(first, forceUppercase: false)
             let safeLast4 = last4 ?? "????"
             res.patientId = "\(cleanLast), \(cleanFirst.prefix(1).uppercased())\(safeLast4)"
+            res.patientFirstName = cleanFirst
             res.label = LabelBuilder.panLabel(lastName: cleanLast, firstName: cleanFirst, last4: safeLast4)
         } else if let identity = extractPatientIdentityFallback(from: normalized, lines: lines) {
             res.patientId = "\(identity.last), \(identity.firstInitial)\(identity.last4)"

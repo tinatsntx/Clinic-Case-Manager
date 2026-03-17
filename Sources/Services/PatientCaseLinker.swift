@@ -45,7 +45,7 @@ enum PatientCaseLinker {
     }
 
     @discardableResult
-    static func ensurePatientExists(for row: CDLCaseLog, in context: ModelContext) -> Patient? {
+    static func ensurePatientExists(for row: CDLCaseLog, firstNameHint: String? = nil, in context: ModelContext) -> Patient? {
         guard let c = components(from: row) else { return nil }
         let patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
 
@@ -63,7 +63,15 @@ enum PatientCaseLinker {
             let initial = c.firstInitial.prefix(1).uppercased()
             let existingInitial = String(existing.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
             var changed = false
-            if existingInitial != initial { existing.firstName = initial; changed = true }
+            if let resolvedFirstName = resolvedFirstName(firstNameHint, expectedInitial: initial) {
+                if existing.firstName != resolvedFirstName {
+                    existing.firstName = resolvedFirstName
+                    changed = true
+                }
+            } else if existingInitial != initial {
+                existing.firstName = initial
+                changed = true
+            }
             if existing.lastName != c.lastName { existing.lastName = c.lastName; changed = true }
             if existing.last4 != c.last4 { existing.last4 = c.last4; changed = true }
             if changed { existing.updatedAt = .now }
@@ -71,13 +79,25 @@ enum PatientCaseLinker {
         }
 
         let newPatient = Patient(
-            firstName: c.firstInitial.prefix(1).uppercased(),
+            firstName: resolvedFirstName(firstNameHint, expectedInitial: c.firstInitial.prefix(1).uppercased()) ?? c.firstInitial.prefix(1).uppercased(),
             lastName: c.lastName,
             last4: c.last4,
             risk: .low
         )
         context.insert(newPatient)
         return newPatient
+    }
+
+    private static func resolvedFirstName(_ value: String?, expectedInitial: String) -> String? {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let normalizedExpectedInitial = expectedInitial.prefix(1).uppercased()
+        let candidateInitial = String(trimmed.prefix(1)).uppercased()
+        guard candidateInitial == normalizedExpectedInitial else { return nil }
+        if trimmed.count <= 1 {
+            return normalizedExpectedInitial
+        }
+        return trimmed
     }
 
     private static func components(fromLabel label: String?) -> Components? {

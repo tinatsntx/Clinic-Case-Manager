@@ -576,21 +576,22 @@ struct AddCDLCaseSheet: View {
     @State private var labName: String = CDLCaseLog.defaultLabName
     @State private var requestedReturn: Date = Calendar.current.date(byAdding: .day, value: 7, to: .now)!
     @State private var sentToCDL: Date = .now
-    @State private var pickedProofPhoto: PhotosPickerItem?
-    @State private var proofImage: UIImage?
+    @State private var pickedProofPhotos: [PhotosPickerItem] = []
+    @State private var proofImages: [UIImage] = []
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
 
     private var patientId: String { "\(lastName.uppercased()), \(firstName.prefix(1).uppercased())\(last4)" }
     private var requiresPhotoBeforeSave: Bool { direction == "Incoming" || (direction == "Outgoing" && !digital) }
+    private var hasProofPhotos: Bool { !proofImages.isEmpty }
     private var saveDisabled: Bool {
         lastName.isEmpty
             || firstName.isEmpty
             || last4.count != 4
             || provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || caseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || (requiresPhotoBeforeSave && proofImage == nil)
+            || (requiresPhotoBeforeSave && !hasProofPhotos)
     }
 
     var body: some View {
@@ -678,8 +679,8 @@ struct AddCDLCaseSheet: View {
 
     @ViewBuilder
     private var addPhotoSection: some View {
-        Section("Case photo (saved with case)") {
-            if requiresPhotoBeforeSave && proofImage == nil {
+        Section("Case photos (saved with case)") {
+            if requiresPhotoBeforeSave && !hasProofPhotos {
                 Button {
                     presentCamera()
                 } label: {
@@ -690,29 +691,55 @@ struct AddCDLCaseSheet: View {
                 Button {
                     presentCamera()
                 } label: {
-                    Label(proofImage == nil ? "Take case photo" : "Retake case photo", systemImage: "camera")
+                    Label(hasProofPhotos ? "Take another case photo" : "Take case photo", systemImage: "camera")
                 }
                 .buttonStyle(.bordered)
             }
-            PhotosPicker(selection: $pickedProofPhoto, matching: .images) {
-                Label("Choose case photo", systemImage: "photo.on.rectangle")
+            PhotosPicker(selection: $pickedProofPhotos, maxSelectionCount: 6, matching: .images) {
+                Label(hasProofPhotos ? "Choose more case photos" : "Choose case photo(s)", systemImage: "photo.on.rectangle")
             }
-            if let image = proofImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxHeight: 180)
+
+            if hasProofPhotos {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(Array(proofImages.enumerated()), id: \.offset) { index, image in
+                            ZStack(alignment: .topTrailing) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 132, height: 132)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                                Button(role: .destructive) {
+                                    removeProofPhoto(at: index)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(.white, .red)
+                                        .padding(4)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
             }
-            if requiresPhotoBeforeSave, proofImage == nil {
+
+            if requiresPhotoBeforeSave, !hasProofPhotos {
                 Text("A saved case photo is required for incoming cases and non-digital outgoing cases before save.")
                     .font(.caption2)
                     .foregroundStyle(.orange)
             } else if requiresPhotoBeforeSave {
-                Text("Required case photo captured. Ready to save.")
+                Text("Required case photos captured: \(proofImages.count). Ready to save.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            } else if hasProofPhotos {
+                Text("Operational case photos selected: \(proofImages.count). These images are retained with the case record.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             } else {
-                Text("Optional operational photo. This image is retained with the case record.")
+                Text("Optional operational photos. These images are retained with the case record.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -747,8 +774,8 @@ struct AddCDLCaseSheet: View {
     }
 
     private func withAddPickedPhotoLoad<Content: View>(on content: Content) -> some View {
-        content.onChange(of: pickedProofPhoto) { _, _ in
-            Task { await loadProofPhoto() }
+        content.onChange(of: pickedProofPhotos) { _, _ in
+            Task { await loadProofPhotos() }
         }
     }
 
@@ -772,7 +799,7 @@ struct AddCDLCaseSheet: View {
     private var addCaseCameraSheetView: some View {
         CameraImagePicker { image in
             showCamera = false
-            proofImage = image
+            proofImages.append(image)
         } onCancel: {
             showCamera = false
         }
@@ -803,12 +830,26 @@ struct AddCDLCaseSheet: View {
         showCamera = true
     }
 
-    private func loadProofPhoto() async {
-        guard let pickedProofPhoto else { return }
-        if let data = try? await pickedProofPhoto.loadTransferable(type: Data.self),
-           let image = UIImage(data: data) {
-            proofImage = image
+    private func loadProofPhotos() async {
+        guard !pickedProofPhotos.isEmpty else { return }
+
+        var loadedImages: [UIImage] = []
+        for item in pickedProofPhotos {
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let image = UIImage(data: data) {
+                loadedImages.append(image)
+            }
         }
+
+        if !loadedImages.isEmpty {
+            proofImages.append(contentsOf: loadedImages)
+        }
+        pickedProofPhotos = []
+    }
+
+    private func removeProofPhoto(at index: Int) {
+        guard proofImages.indices.contains(index) else { return }
+        proofImages.remove(at: index)
     }
 
     private func saveCase() {
@@ -824,7 +865,7 @@ struct AddCDLCaseSheet: View {
             saveAlertMessage = "Case type is required."
             return
         }
-        if requiresPhotoBeforeSave, proofImage == nil {
+        if requiresPhotoBeforeSave, !hasProofPhotos {
             saveAlertMessage = "Add a case photo before saving incoming cases and non-digital outgoing cases."
             return
         }
@@ -847,11 +888,14 @@ struct AddCDLCaseSheet: View {
             product: product.isEmpty ? nil : product,
             requestedReturnDate: requestedReturn
         )
-        var attachmentFilename: String?
-        if let image = proofImage,
-           let filename = ImageStorageService.shared.save(image: image, for: row.id) {
-            attachmentFilename = filename
-            row.attachments = [filename]
+        var attachmentFilenames: [String] = []
+        for image in proofImages {
+            if let filename = ImageStorageService.shared.save(image: image, for: row.id) {
+                attachmentFilenames.append(filename)
+            }
+        }
+        if !attachmentFilenames.isEmpty {
+            row.attachments = attachmentFilenames
         }
 
         CDLCaseQualityService.applyReviewFlag(to: row)
@@ -863,15 +907,15 @@ struct AddCDLCaseSheet: View {
             try modelContext.save()
         } catch {
             modelContext.delete(row)
-            if let attachmentFilename {
-                ImageStorageService.shared.delete(filename: attachmentFilename)
+            for filename in attachmentFilenames {
+                ImageStorageService.shared.delete(filename: filename)
             }
             saveAlertMessage = "Failed to save case: \(error.localizedDescription)"
             return
         }
 
-        if let attachmentFilename {
-            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(attachmentFilename)")
+        for filename in attachmentFilenames {
+            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
         }
         CDLCaseAuditService.log(action: "created", row: row, details: "Created case manually")
         SheetsService.shared.autoPostIfEnabled(row: row)

@@ -22,7 +22,7 @@ struct DoctorDailyReportSnapshot: Identifiable {
     var id: UUID { doctor.id }
     var dateLabel: String { DoctorDailyReportService.dayLabel(reportDate, timeZone: timeZone) }
     var hasAnyCases: Bool { !receivedToday.isEmpty || !atCDL.isEmpty || !lateCases.isEmpty }
-    var subject: String { "CDL Daily Doctor Report - \(dateLabel)" }
+    var subject: String { "\(DoctorDailyReportService.reportTitle) - \(dateLabel)" }
 
     var toRecipients: [String] {
         DoctorDailyReportService.parseEmailList(doctor.emailTo)
@@ -34,7 +34,7 @@ struct DoctorDailyReportSnapshot: Identifiable {
 
     var textBody: String {
         var lines: [String] = []
-        lines.append("CDL Daily Doctor Report (\(dateLabel))")
+        lines.append("\(DoctorDailyReportService.reportTitle) (\(dateLabel))")
         lines.append("Doctor: \(doctor.name)")
         lines.append("")
         lines.append("Summary")
@@ -86,6 +86,7 @@ struct DoctorDailyReportSnapshot: Identifiable {
 
 enum DoctorDailyReportService {
     static let defaultTimeZone = TimeZone(identifier: "America/Chicago") ?? .current
+    static let reportTitle = "CCM Daily Case Status Report"
 
     private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -460,7 +461,7 @@ enum DoctorDailyReportService {
           <body>
             <div class="container">
               <div class="header">
-                <h1>CDL Daily Doctor Report</h1>
+                <h1>\(htmlEscaped(reportTitle))</h1>
                 <p><strong>Doctor:</strong> \(htmlEscaped(snapshot.doctor.name))</p>
                 <p><strong>Report Date:</strong> \(htmlEscaped(snapshot.dateLabel)) (\(htmlEscaped(snapshot.timeZone.identifier)))</p>
                 <p><strong>Generated:</strong> \(htmlEscaped(generatedLabel))</p>

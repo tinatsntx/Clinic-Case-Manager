@@ -45,8 +45,12 @@
 - AI proxy checks:
   - `cd ai-proxy`
   - `npm install`
+  - `cp .env.example .env`
+  - Set `OPENAI_API_KEY` in `.env` (and optionally `OPENAI_MODEL`, `MAX_IMAGE_BYTES`, `MAX_BODY_BYTES`)
   - `npm test`
-  - `npm start` then verify `GET /health` and `POST /v1/cdl/extract-fields`
+  - `npm start`
+  - Verify health: `curl http://localhost:8787/health`
+  - Verify extraction endpoint: `curl -X POST http://localhost:8787/v1/cdl/extract-fields -H "Content-Type: application/json" -d "{\"ocr_text\":\"Sample text\",\"image_base64\":\"\",\"draft_fields\":{},\"required_fields\":[\"patient_id\"],\"redaction_mode\":\"minimize\",\"retention\":\"none\",\"response_format\":\"strict_json\"}"`
 
 ## Required Services
 - No local DB/Redis/external service required for core app usage.

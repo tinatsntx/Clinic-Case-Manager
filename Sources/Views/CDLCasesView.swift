@@ -25,6 +25,18 @@ private enum CDLCasesSortMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private struct CDLCasePatientLookupKey: Hashable {
+    let lastName: String
+    let firstInitial: String
+    let last4: String
+}
+
+private struct CDLCaseListMetadata {
+    let searchHaystack: String
+    let patientLastName: String
+    let patientFirstName: String
+}
+
 struct CDLCasesView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
@@ -65,30 +77,21 @@ struct CDLCasesView: View {
     }
 
     private var filtered: [CDLCaseLog] {
+        let normalizedSearch = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let metadataByID = buildCaseListMetadata()
         rows.filter { row in
-            let textOK: Bool = {
-                guard !search.isEmpty else { return true }
-                let haystack = [
-                    row.patientId,
-                    row.label ?? "",
-                    patientSearchText(for: row),
-                    row.provider,
-                    row.caseType,
-                    row.product ?? "",
-                    row.notes ?? "",
-                    row.docCaseId ?? ""
-                ].joined(separator: " ").lowercased()
-                return haystack.contains(search.lowercased())
-            }()
+            let textOK = normalizedSearch.isEmpty || (metadataByID[row.id]?.searchHaystack.contains(normalizedSearch) ?? false)
             return textOK && matchesFilter(row)
         }
         .sorted { lhs, rhs in
-            sortRows(lhs, rhs)
+            sortRows(lhs, rhs, metadataByID: metadataByID)
         }
     }
 
     var body: some View {
-        NavigationStack {
+        let filteredRows = filtered
+
+        return NavigationStack {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
@@ -137,7 +140,7 @@ struct CDLCasesView: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
 
-                if filtered.isEmpty {
+                if filteredRows.isEmpty {
                     Section {
                         ContentUnavailableView(
                             "No matching cases",
@@ -147,7 +150,7 @@ struct CDLCasesView: View {
                     }
                 } else {
                     Section("Cases") {
-                        ForEach(filtered) { row in
+                        ForEach(filteredRows) { row in
                             NavigationLink {
                                 CDLCaseDetailView(row: row)
                             } label: {
@@ -351,49 +354,99 @@ struct CDLCasesView: View {
         return fallback.isEmpty ? "UNKNOWN" : fallback
     }
 
-    private func patientSearchText(for row: CDLCaseLog) -> String {
-        let matches = patients.filter { PatientCaseLinker.matches(row, patient: $0) }
-        guard !matches.isEmpty else { return "" }
-        return matches.map { patient in
-            [
-                patient.fullName,
-                patient.firstName,
-                patient.lastName,
-                patient.displayLabel
-            ].joined(separator: " ")
+    private func buildCaseListMetadata() -> [UUID: CDLCaseListMetadata] {
+        let patientLookup = buildPatientLookup()
+        var metadataByID: [UUID: CDLCaseListMetadata] = [:]
+        metadataByID.reserveCapacity(rows.count)
+
+        for row in rows {
+            let matchedPatient = matchedPatient(for: row, patientLookup: patientLookup)
+            let patientLastName = resolvedPatientLastName(for: row, matchedPatient: matchedPatient)
+            let patientFirstName = resolvedPatientFirstName(for: row, matchedPatient: matchedPatient)
+            let patientSearchText = resolvedPatientSearchText(for: row, matchedPatient: matchedPatient)
+            let haystack = [
+                row.patientId,
+                row.label ?? "",
+                patientSearchText,
+                row.provider,
+                row.caseType,
+                row.product ?? "",
+                row.notes ?? "",
+                row.docCaseId ?? ""
+            ]
+            .joined(separator: " ")
+            .lowercased()
+
+            metadataByID[row.id] = CDLCaseListMetadata(
+                searchHaystack: haystack,
+                patientLastName: patientLastName,
+                patientFirstName: patientFirstName
+            )
         }
-        .joined(separator: " ")
+
+        return metadataByID
     }
 
-    private func sortRows(_ lhs: CDLCaseLog, _ rhs: CDLCaseLog) -> Bool {
-        switch selectedSortMode {
-        case .operational:
-            let leftPriority = sortPriority(lhs)
-            let rightPriority = sortPriority(rhs)
-            if leftPriority != rightPriority { return leftPriority > rightPriority }
-            return lhs.date > rhs.date
-        case .patientLastName:
-            let leftLastName = patientSortLastName(for: lhs)
-            let rightLastName = patientSortLastName(for: rhs)
-            let lastNameOrder = leftLastName.localizedCaseInsensitiveCompare(rightLastName)
-            if lastNameOrder != .orderedSame {
-                return lastNameOrder == .orderedAscending
-            }
+    private func buildPatientLookup() -> [CDLCasePatientLookupKey: Patient] {
+        var lookup: [CDLCasePatientLookupKey: Patient] = [:]
+        lookup.reserveCapacity(patients.count)
 
-            let leftFirstName = patientSortFirstName(for: lhs)
-            let rightFirstName = patientSortFirstName(for: rhs)
-            let firstNameOrder = leftFirstName.localizedCaseInsensitiveCompare(rightFirstName)
-            if firstNameOrder != .orderedSame {
-                return firstNameOrder == .orderedAscending
-            }
-
-            return lhs.date > rhs.date
+        for patient in patients {
+            guard let key = patientLookupKey(for: patient), lookup[key] == nil else { continue }
+            lookup[key] = patient
         }
+
+        return lookup
     }
 
-    private func patientSortLastName(for row: CDLCaseLog) -> String {
-        if let patient = patients.first(where: { PatientCaseLinker.matches(row, patient: $0) }) {
-            let lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func matchedPatient(
+        for row: CDLCaseLog,
+        patientLookup: [CDLCasePatientLookupKey: Patient]
+    ) -> Patient? {
+        guard let key = patientLookupKey(for: row) else { return nil }
+        return patientLookup[key]
+    }
+
+    private func patientLookupKey(for patient: Patient) -> CDLCasePatientLookupKey? {
+        let lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let firstInitial = String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+        let last4 = String(patient.last4.filter(\.isNumber).prefix(4))
+
+        guard !lastName.isEmpty, !firstInitial.isEmpty, !last4.isEmpty else { return nil }
+        return CDLCasePatientLookupKey(lastName: lastName, firstInitial: firstInitial, last4: last4)
+    }
+
+    private func patientLookupKey(for row: CDLCaseLog) -> CDLCasePatientLookupKey? {
+        guard let components = PatientCaseLinker.components(from: row) else { return nil }
+        let lastName = components.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let firstInitial = components.firstInitial.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let last4 = String(components.last4.filter(\.isNumber).prefix(4))
+
+        guard !lastName.isEmpty, !firstInitial.isEmpty, !last4.isEmpty else { return nil }
+        return CDLCasePatientLookupKey(lastName: lastName, firstInitial: firstInitial, last4: last4)
+    }
+
+    private func resolvedPatientSearchText(for row: CDLCaseLog, matchedPatient: Patient?) -> String {
+        if let matchedPatient {
+            return [
+                matchedPatient.fullName,
+                matchedPatient.firstName,
+                matchedPatient.lastName,
+                matchedPatient.displayLabel
+            ]
+            .joined(separator: " ")
+        }
+
+        if let components = PatientCaseLinker.components(from: row) {
+            return [components.lastName, components.firstInitial, components.last4].joined(separator: " ")
+        }
+
+        return ""
+    }
+
+    private func resolvedPatientLastName(for row: CDLCaseLog, matchedPatient: Patient?) -> String {
+        if let matchedPatient {
+            let lastName = matchedPatient.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
             if !lastName.isEmpty {
                 return lastName
             }
@@ -409,9 +462,9 @@ struct CDLCasesView: View {
         return displayPatientIdentity(for: row)
     }
 
-    private func patientSortFirstName(for row: CDLCaseLog) -> String {
-        if let patient = patients.first(where: { PatientCaseLinker.matches(row, patient: $0) }) {
-            let firstName = patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func resolvedPatientFirstName(for row: CDLCaseLog, matchedPatient: Patient?) -> String {
+        if let matchedPatient {
+            let firstName = matchedPatient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
             if !firstName.isEmpty {
                 return firstName
             }
@@ -425,6 +478,36 @@ struct CDLCasesView: View {
         }
 
         return row.patientId
+    }
+
+    private func sortRows(
+        _ lhs: CDLCaseLog,
+        _ rhs: CDLCaseLog,
+        metadataByID: [UUID: CDLCaseListMetadata]
+    ) -> Bool {
+        switch selectedSortMode {
+        case .operational:
+            let leftPriority = sortPriority(lhs)
+            let rightPriority = sortPriority(rhs)
+            if leftPriority != rightPriority { return leftPriority > rightPriority }
+            return lhs.date > rhs.date
+        case .patientLastName:
+            let leftLastName = metadataByID[lhs.id]?.patientLastName ?? displayPatientIdentity(for: lhs)
+            let rightLastName = metadataByID[rhs.id]?.patientLastName ?? displayPatientIdentity(for: rhs)
+            let lastNameOrder = leftLastName.localizedCaseInsensitiveCompare(rightLastName)
+            if lastNameOrder != .orderedSame {
+                return lastNameOrder == .orderedAscending
+            }
+
+            let leftFirstName = metadataByID[lhs.id]?.patientFirstName ?? lhs.patientId
+            let rightFirstName = metadataByID[rhs.id]?.patientFirstName ?? rhs.patientId
+            let firstNameOrder = leftFirstName.localizedCaseInsensitiveCompare(rightFirstName)
+            if firstNameOrder != .orderedSame {
+                return firstNameOrder == .orderedAscending
+            }
+
+            return lhs.date > rhs.date
+        }
     }
 
     private func matchesFilter(_ row: CDLCaseLog) -> Bool {

@@ -91,7 +91,7 @@ struct CDLCasesView: View {
     var body: some View {
         let filteredRows = filtered
 
-        return NavigationStack {
+        NavigationStack {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {

@@ -79,7 +79,7 @@ struct CDLCasesView: View {
     private var filtered: [CDLCaseLog] {
         let normalizedSearch = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let metadataByID = buildCaseListMetadata()
-        rows.filter { row in
+        return rows.filter { row in
             let textOK = normalizedSearch.isEmpty || (metadataByID[row.id]?.searchHaystack.contains(normalizedSearch) ?? false)
             return textOK && matchesFilter(row)
         }

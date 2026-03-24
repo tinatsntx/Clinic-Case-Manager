@@ -96,13 +96,22 @@ enum CDLWalkoverBatchService {
         row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed"
     }
 
-    static func shouldShowInDefaultBatchList(_ row: CDLCaseLog) -> Bool {
+    static func isRecommendedForBatch(_ row: CDLCaseLog) -> Bool {
         guard isEligibleForBatchSelection(row) else { return false }
-        return isPendingPhysicalWalkover(row) || (row.isWalkoverDelivery && !row.hasWalkoverProof)
+        return row.isQueuedForWalkover
+    }
+
+    static func isFallbackPendingPhysicalWalkover(_ row: CDLCaseLog) -> Bool {
+        guard isEligibleForBatchSelection(row) else { return false }
+        return isPendingPhysicalWalkover(row)
+    }
+
+    static func shouldShowInDefaultBatchList(_ row: CDLCaseLog) -> Bool {
+        isRecommendedForBatch(row)
     }
 
     static func shouldPreselectForBatch(_ row: CDLCaseLog) -> Bool {
-        shouldShowInDefaultBatchList(row)
+        isRecommendedForBatch(row)
     }
 
     static func batchLabelPreview(batchCode: String, caseCount: Int) -> String {

@@ -109,4 +109,41 @@ final class CDLWalkoverBatchServiceTests: XCTestCase {
         XCTAssertFalse(issues.contains("Missing walkover recipient"))
         XCTAssertFalse(issues.contains("Missing walkover proof photo"))
     }
+
+    func testQueuedWalkoverIsRecommendedForBatch() {
+        let row = CDLCaseLog(
+            direction: "Outgoing",
+            status: "intake",
+            provider: "Dr Smith",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            digitalCase: false,
+            deliveryMode: "walk-over",
+            docCaseId: "CN885746-1",
+            nextWalkoverDate: Date(timeIntervalSince1970: 1_774_461_200)
+        )
+
+        XCTAssertTrue(CDLWalkoverBatchService.isRecommendedForBatch(row))
+        XCTAssertTrue(CDLWalkoverBatchService.shouldShowInDefaultBatchList(row))
+        XCTAssertTrue(CDLWalkoverBatchService.shouldPreselectForBatch(row))
+    }
+
+    func testProofGapWalkoverIsNotRecommendedForNextBatch() {
+        let sentAt = Date(timeIntervalSince1970: 1_774_382_920)
+        let row = CDLCaseLog(
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Smith",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            sentToCdlAt: sentAt,
+            digitalCase: false,
+            deliveryMode: "walk-over",
+            docCaseId: "CN870254-1"
+        )
+
+        XCTAssertFalse(CDLWalkoverBatchService.isRecommendedForBatch(row))
+        XCTAssertFalse(CDLWalkoverBatchService.shouldShowInDefaultBatchList(row))
+        XCTAssertFalse(CDLWalkoverBatchService.shouldPreselectForBatch(row))
+    }
 }

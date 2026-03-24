@@ -98,7 +98,7 @@ enum CDLWalkoverBatchService {
 
     static func shouldShowInDefaultBatchList(_ row: CDLCaseLog) -> Bool {
         guard isEligibleForBatchSelection(row) else { return false }
-        isPendingPhysicalWalkover(row) || (row.isWalkoverDelivery && !row.hasWalkoverProof)
+        return isPendingPhysicalWalkover(row) || (row.isWalkoverDelivery && !row.hasWalkoverProof)
     }
 
     static func shouldPreselectForBatch(_ row: CDLCaseLog) -> Bool {

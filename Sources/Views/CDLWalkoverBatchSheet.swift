@@ -15,7 +15,6 @@ struct CDLWalkoverBatchSheet: View {
     @State private var batchCode: String = CDLWalkoverBatchService.makeBatchCode(for: .now)
     @State private var handedTo: String = ""
     @State private var handoffAt: Date = .now
-    @State private var boxCount: Int = 1
     @State private var note: String = ""
     @State private var pickedProofPhoto: PhotosPickerItem?
     @State private var proofImage: UIImage?
@@ -42,6 +41,11 @@ struct CDLWalkoverBatchSheet: View {
                 return haystack.contains(trimmedSearch)
             }
             .sorted { lhs, rhs in
+                let leftPriority = selectionPriority(for: lhs)
+                let rightPriority = selectionPriority(for: rhs)
+                if leftPriority != rightPriority {
+                    return leftPriority < rightPriority
+                }
                 let left = lhs.docCaseId ?? lhs.patientId
                 let right = rhs.docCaseId ?? rhs.patientId
                 let compare = left.localizedCaseInsensitiveCompare(right)
@@ -68,9 +72,9 @@ struct CDLWalkoverBatchSheet: View {
                 if candidateRows.isEmpty {
                     Section {
                         ContentUnavailableView(
-                            "No open outgoing cases",
+                            "No cases available",
                             systemImage: "shippingbox",
-                            description: Text("Create or import outgoing cases before recording a walkover batch.")
+                            description: Text("Create or import a case before recording a walkover batch.")
                         )
                     }
                 } else {
@@ -122,6 +126,13 @@ struct CDLWalkoverBatchSheet: View {
         }
         .onAppear {
             batchCode = CDLWalkoverBatchService.makeBatchCode(for: handoffAt)
+            if selectedCaseIDs.isEmpty {
+                selectedCaseIDs = Set(
+                    candidateRows
+                        .filter(CDLWalkoverBatchService.shouldPreselectForBatch)
+                        .map(\.id)
+                )
+            }
         }
         .onChange(of: handoffAt) { _, newValue in
             batchCode = CDLWalkoverBatchService.makeBatchCode(for: newValue)
@@ -134,11 +145,8 @@ struct CDLWalkoverBatchSheet: View {
             LabeledContent("Batch ID", value: batchCode)
             DatePicker("Delivered at", selection: $handoffAt, displayedComponents: [.date, .hourAndMinute])
             TextField("Accepted by / initials", text: $handedTo)
-            Stepper(value: $boxCount, in: 1...20) {
-                Text("Boxes: \(boxCount)")
-            }
             TextField("Optional note", text: $note, axis: .vertical)
-            Text(CDLWalkoverBatchService.boxLabelPreview(batchCode: batchCode, boxCount: boxCount))
+            Text(CDLWalkoverBatchService.batchLabelPreview(batchCode: batchCode, caseCount: selectedRows.count))
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
             Text("Selected cases: \(selectedRows.count)")
@@ -174,8 +182,17 @@ struct CDLWalkoverBatchSheet: View {
     @ViewBuilder
     private var casesSection: some View {
         Section("Cases") {
-            TextField("Search outgoing cases", text: $search)
+            TextField("Search any case", text: $search)
             HStack {
+                Button("Select queued") {
+                    selectedCaseIDs.formUnion(
+                        filteredRows
+                            .filter(CDLWalkoverBatchService.shouldPreselectForBatch)
+                            .map(\.id)
+                    )
+                }
+                .disabled(filteredRows.filter(CDLWalkoverBatchService.shouldPreselectForBatch).isEmpty)
+
                 Button("Select all shown") {
                     selectedCaseIDs.formUnion(filteredRows.map(\.id))
                 }
@@ -191,7 +208,7 @@ struct CDLWalkoverBatchSheet: View {
             .font(.caption.weight(.semibold))
 
             if filteredRows.isEmpty {
-                Text("No matching outgoing cases.")
+                Text("No matching cases.")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(filteredRows) { row in
@@ -209,6 +226,14 @@ struct CDLWalkoverBatchSheet: View {
                                 Text("\(row.provider) | \(row.product?.isEmpty == false ? (row.product ?? "") : row.caseType)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
+                                Text("Current status: \(row.statusDisplayName)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                if let queueLine = queueLine(for: row) {
+                                    Text(queueLine)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                                 if let existingBatch = row.handoffBatchCode, !existingBatch.isEmpty {
                                     Text("Last walkover batch: \(existingBatch)")
                                         .font(.caption2)
@@ -243,6 +268,17 @@ struct CDLWalkoverBatchSheet: View {
         showCamera = true
     }
 
+    private func selectionPriority(for row: CDLCaseLog) -> Int {
+        if row.isQueuedForWalkover { return 0 }
+        if CDLWalkoverBatchService.shouldPreselectForBatch(row) { return 1 }
+        return 2
+    }
+
+    private func queueLine(for row: CDLCaseLog) -> String? {
+        guard let nextWalkoverDate = row.nextWalkoverDate else { return nil }
+        return "Queued for walkover \(nextWalkoverDate.formatted(date: .abbreviated, time: .shortened))"
+    }
+
     private func loadProofPhoto() async {
         guard let pickedProofPhoto else { return }
         if let data = try? await pickedProofPhoto.loadTransferable(type: Data.self),
@@ -258,7 +294,6 @@ struct CDLWalkoverBatchSheet: View {
                 to: selectedRows,
                 handedTo: handedTo,
                 handoffAt: handoffAt,
-                boxCount: boxCount,
                 note: note,
                 proofImage: proofImage,
                 in: modelContext

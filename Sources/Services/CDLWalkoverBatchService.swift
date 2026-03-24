@@ -30,6 +30,7 @@ enum CDLWalkoverBatchService {
         let direction: String
         let status: String
         let sentToCdlAt: Date?
+        let nextWalkoverDate: Date?
         let deliveryMode: String?
         let handoffBatchCode: String?
         let handoffDeliveredAt: Date?
@@ -44,6 +45,7 @@ enum CDLWalkoverBatchService {
             direction = row.direction
             status = row.status
             sentToCdlAt = row.sentToCdlAt
+            nextWalkoverDate = row.nextWalkoverDate
             deliveryMode = row.deliveryMode
             handoffBatchCode = row.handoffBatchCode
             handoffDeliveredAt = row.handoffDeliveredAt
@@ -59,6 +61,7 @@ enum CDLWalkoverBatchService {
             row.direction = direction
             row.status = status
             row.sentToCdlAt = sentToCdlAt
+            row.nextWalkoverDate = nextWalkoverDate
             row.deliveryMode = deliveryMode
             row.handoffBatchCode = handoffBatchCode
             row.handoffDeliveredAt = handoffDeliveredAt
@@ -83,12 +86,19 @@ enum CDLWalkoverBatchService {
         return "W-\(formatter.string(from: handoffAt))-\(suffix.uppercased())"
     }
 
-    static func boxLabelPreview(batchCode: String, boxCount: Int) -> String {
-        let resolvedBoxCount = max(1, boxCount)
-        if resolvedBoxCount == 1 {
-            return "Write on the outside: \(batchCode)"
-        }
-        return "Write on the outside: \(batchCode) | Box 1 of \(resolvedBoxCount)"
+    static func suggestedWalkoverDate(from createdAt: Date, calendar: Calendar = .current) -> Date {
+        let nextDay = calendar.date(byAdding: .day, value: 1, to: createdAt) ?? createdAt
+        let nextBusinessDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: nextDay, calendar: calendar)
+        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: nextBusinessDay) ?? nextBusinessDay
+    }
+
+    static func shouldPreselectForBatch(_ row: CDLCaseLog) -> Bool {
+        row.isQueuedForWalkover || (row.isWalkoverDelivery && !row.hasWalkoverProof)
+    }
+
+    static func batchLabelPreview(batchCode: String, caseCount: Int) -> String {
+        let resolvedCaseCount = max(0, caseCount)
+        return "Write on bag/sticky note: \(batchCode) | \(resolvedCaseCount) case\(resolvedCaseCount == 1 ? "" : "s")"
     }
 
     static func proofSummary(for row: CDLCaseLog) -> String? {
@@ -103,9 +113,6 @@ enum CDLWalkoverBatchService {
         parts.append(
             "delivered \(deliveredAt.formatted(date: .abbreviated, time: .shortened)) to \(deliveredTo)"
         )
-        if let boxCount = row.handoffBoxCount, boxCount > 0 {
-            parts.append("Boxes: \(boxCount)")
-        }
         if let note = trimmed(row.handoffNote) {
             parts.append("Note: \(note)")
         }
@@ -117,7 +124,6 @@ enum CDLWalkoverBatchService {
         to rows: [CDLCaseLog],
         handedTo: String,
         handoffAt: Date,
-        boxCount: Int,
         note: String?,
         proofImage: UIImage?,
         in context: ModelContext
@@ -133,7 +139,6 @@ enum CDLWalkoverBatchService {
         }
 
         let resolvedBatchCode = trimmed(batchCode) ?? makeBatchCode(for: handoffAt)
-        let resolvedBoxCount = max(1, boxCount)
         let resolvedNote = trimmed(note)
         let now = Date()
 
@@ -153,14 +158,13 @@ enum CDLWalkoverBatchService {
 
                 row.direction = "Outgoing"
                 row.status = "at-CDL"
-                if row.sentToCdlAt == nil {
-                    row.sentToCdlAt = handoffAt
-                }
+                row.sentToCdlAt = handoffAt
+                row.nextWalkoverDate = nil
                 row.deliveryMode = "walk-over"
                 row.handoffBatchCode = resolvedBatchCode
                 row.handoffDeliveredAt = handoffAt
                 row.handoffDeliveredTo = recipient
-                row.handoffBoxCount = resolvedBoxCount
+                row.handoffBoxCount = nil
                 row.handoffNote = resolvedNote
                 row.handoffProofAttachments = proofAttachments
                 row.updatedAt = now

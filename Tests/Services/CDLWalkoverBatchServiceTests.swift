@@ -14,7 +14,7 @@ final class CDLWalkoverBatchServiceTests: XCTestCase {
         XCTAssertEqual(code, "W-20260324-1042-AB12")
     }
 
-    func testProofSummaryIncludesRecipientAndBoxCount() {
+    func testProofSummaryIncludesRecipientAndNote() {
         let handoffAt = Date(timeIntervalSince1970: 1_774_382_920)
         let row = CDLCaseLog(
             direction: "Outgoing",
@@ -29,7 +29,6 @@ final class CDLWalkoverBatchServiceTests: XCTestCase {
             handoffBatchCode: "W-20260324-1042-AB12",
             handoffDeliveredAt: handoffAt,
             handoffDeliveredTo: "Susan",
-            handoffBoxCount: 2,
             handoffNote: "Front desk receipt verified.",
             handoffProofAttachments: ["proof.jpg"]
         )
@@ -39,7 +38,6 @@ final class CDLWalkoverBatchServiceTests: XCTestCase {
         XCTAssertNotNil(summary)
         XCTAssertTrue(summary?.contains("Walkover batch W-20260324-1042-AB12") == true)
         XCTAssertTrue(summary?.contains("Susan") == true)
-        XCTAssertTrue(summary?.contains("Boxes: 2") == true)
         XCTAssertTrue(summary?.contains("Front desk receipt verified.") == true)
     }
 
@@ -66,5 +64,49 @@ final class CDLWalkoverBatchServiceTests: XCTestCase {
         XCTAssertTrue(issues.contains("Missing walkover handoff time"))
         XCTAssertTrue(issues.contains("Missing walkover recipient"))
         XCTAssertTrue(issues.contains("Missing walkover proof photo"))
+    }
+
+    func testSuggestedWalkoverDateDefaultsToNextBusinessMorning() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let createdAt = Date(timeIntervalSince1970: 1_774_400_000) // 2026-03-24 15:33:20 UTC
+
+        let suggested = CDLWalkoverBatchService.suggestedWalkoverDate(from: createdAt, calendar: calendar)
+
+        let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: suggested)
+        XCTAssertEqual(components.year, 2026)
+        XCTAssertEqual(components.month, 3)
+        XCTAssertEqual(components.day, 25)
+        XCTAssertEqual(components.hour, 9)
+        XCTAssertEqual(components.minute, 0)
+    }
+
+    func testQueuedWalkoverDoesNotRequireProofYet() {
+        let queueDate = Date(timeIntervalSince1970: 1_774_461_200)
+
+        let issues = CDLCaseQualityService.issues(
+            direction: "Outgoing",
+            label: "SMITH J 1234",
+            patientId: "SMITH, J1234",
+            provider: "Dr Smith",
+            docCaseId: "CN870254-1",
+            product: "Zirconia Crown",
+            caseType: "Crown",
+            requestedReturnDate: Date(timeIntervalSince1970: 1_774_986_520),
+            nextWalkoverDate: queueDate,
+            sentToCdlAt: nil,
+            receivedFromCdlAt: nil,
+            deliveryMode: "walk-over",
+            handoffBatchCode: nil,
+            handoffDeliveredAt: nil,
+            handoffDeliveredTo: nil,
+            handoffProofAttachments: nil
+        )
+
+        XCTAssertFalse(issues.contains("Missing sent-to-CDL date"))
+        XCTAssertFalse(issues.contains("Missing walkover batch ID"))
+        XCTAssertFalse(issues.contains("Missing walkover handoff time"))
+        XCTAssertFalse(issues.contains("Missing walkover recipient"))
+        XCTAssertFalse(issues.contains("Missing walkover proof photo"))
     }
 }

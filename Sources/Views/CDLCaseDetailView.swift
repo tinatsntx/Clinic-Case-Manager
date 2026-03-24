@@ -182,6 +182,12 @@ struct CDLCaseDetailView: View {
             }
             if showsDeliveryProofSection {
                 Section("Delivery proof") {
+                    if let nextWalkoverDate = row.nextWalkoverDate, row.handoffDeliveredAt == nil {
+                        LabeledContent(
+                            "Queued for",
+                            value: nextWalkoverDate.formatted(date: .abbreviated, time: .shortened)
+                        )
+                    }
                     if let batchCode = CDLCaseLog.trimmedValue(row.handoffBatchCode) {
                         LabeledContent("Batch ID", value: batchCode)
                     }
@@ -193,9 +199,6 @@ struct CDLCaseDetailView: View {
                             "Delivered",
                             value: deliveredAt.formatted(date: .abbreviated, time: .shortened)
                         )
-                    }
-                    if let boxCount = row.handoffBoxCount, boxCount > 0 {
-                        LabeledContent("Boxes", value: "\(boxCount)")
                     }
                     if let handoffNote = CDLCaseLog.trimmedValue(row.handoffNote) {
                         Text(handoffNote)
@@ -213,7 +216,11 @@ struct CDLCaseDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                     if row.isWalkoverDelivery && !row.hasWalkoverProof {
-                        Text("Walkover delivery is missing proof details or proof photo.")
+                        Text(
+                            row.isQueuedForWalkover
+                                ? "This case is queued for walkover. Capture proof when you hand it to CDL."
+                                : "Walkover delivery is missing proof details or proof photo."
+                        )
                             .font(.caption2)
                             .foregroundStyle(.orange)
                     }

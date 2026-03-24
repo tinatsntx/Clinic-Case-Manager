@@ -11,6 +11,7 @@ enum CDLCaseQualityService {
             product: row.product,
             caseType: row.caseType,
             requestedReturnDate: row.requestedReturnDate,
+            nextWalkoverDate: row.nextWalkoverDate,
             sentToCdlAt: row.sentToCdlAt,
             receivedFromCdlAt: row.receivedFromCdlAt,
             deliveryMode: row.deliveryMode,
@@ -30,6 +31,7 @@ enum CDLCaseQualityService {
         product: String?,
         caseType: String?,
         requestedReturnDate: Date?,
+        nextWalkoverDate: Date? = nil,
         sentToCdlAt: Date?,
         receivedFromCdlAt: Date?,
         deliveryMode: String? = nil,
@@ -41,6 +43,11 @@ enum CDLCaseQualityService {
         var out: [String] = []
         let dir = direction.lowercased()
         let canonicalPatientId = normalized(patientId)
+        let queuedWalkover = isQueuedWalkover(
+            deliveryMode: deliveryMode,
+            nextWalkoverDate: nextWalkoverDate,
+            handoffDeliveredAt: handoffDeliveredAt
+        )
 
         if canonicalPatientId.isEmpty {
             out.append("Missing patient ID")
@@ -64,13 +71,13 @@ enum CDLCaseQualityService {
             out.append("Missing requested return date")
         }
 
-        if dir == "outgoing" && sentToCdlAt == nil {
+        if dir == "outgoing" && sentToCdlAt == nil && !queuedWalkover {
             out.append("Missing sent-to-CDL date")
         }
         if dir == "incoming" && receivedFromCdlAt == nil {
             out.append("Missing received-from-CDL date")
         }
-        if dir == "outgoing" && isWalkoverDeliveryMode(deliveryMode) {
+        if dir == "outgoing" && isWalkoverDeliveryMode(deliveryMode) && !queuedWalkover {
             if normalized(handoffBatchCode).isEmpty {
                 out.append("Missing walkover batch ID")
             }
@@ -111,5 +118,15 @@ enum CDLCaseQualityService {
             || normalizedValue == "walk over"
             || normalizedValue == "hand-carry"
             || normalizedValue == "hand carry"
+    }
+
+    private static func isQueuedWalkover(
+        deliveryMode: String?,
+        nextWalkoverDate: Date?,
+        handoffDeliveredAt: Date?
+    ) -> Bool {
+        isWalkoverDeliveryMode(deliveryMode)
+            && nextWalkoverDate != nil
+            && handoffDeliveredAt == nil
     }
 }

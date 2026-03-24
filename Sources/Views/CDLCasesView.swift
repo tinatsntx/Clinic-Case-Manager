@@ -78,11 +78,7 @@ struct CDLCasesView: View {
     }
 
     private var walkoverCandidates: [CDLCaseLog] {
-        rows.filter { row in
-            row.direction.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "outgoing"
-                && row.receivedFromCdlAt == nil
-                && row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed"
-        }
+        rows
     }
 
     private var filtered: [CDLCaseLog] {
@@ -203,10 +199,12 @@ struct CDLCasesView: View {
                                          if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
                                              labelBadge("Needs review", tint: .orange)
                                          }
-                                         if row.hasWalkoverProof {
+                                         if row.isQueuedForWalkover {
+                                             labelBadge("Queued walkover", tint: .blue)
+                                         } else if row.hasWalkoverProof {
                                              labelBadge("Proof on file", tint: .green)
                                          } else if row.isWalkoverDelivery {
-                                             labelBadge("Proof missing", tint: .orange)
+                                             labelBadge("Proof pending", tint: .orange)
                                          }
                                      }
 
@@ -618,12 +616,15 @@ struct CDLCasesView: View {
     }
 
     private func walkoverStatusLine(for row: CDLCaseLog) -> String? {
+        if row.isQueuedForWalkover, let nextWalkoverDate = row.nextWalkoverDate {
+            return "Queued for walkover \(nextWalkoverDate.formatted(date: .abbreviated, time: .shortened))."
+        }
         if row.hasWalkoverProof {
             guard let summary = CDLWalkoverBatchService.proofSummary(for: row) else { return nil }
             return summary
         }
         if row.isWalkoverDelivery {
-            return "Walkover delivery is missing proof details or proof photo."
+            return "Walkover delivery is pending proof."
         }
         return nil
     }
@@ -708,6 +709,18 @@ struct AddCDLCaseSheet: View {
     private var patientId: String { "\(lastName.uppercased()), \(firstName.prefix(1).uppercased())\(last4)" }
     private var requiresPhotoBeforeSave: Bool { direction == "Incoming" || (direction == "Outgoing" && !digital) }
     private var hasProofPhotos: Bool { !proofImages.isEmpty }
+    private var resolvedDeliveryModeValue: String? {
+        resolvedDeliveryMode(
+            existingValue: deliveryMode,
+            direction: direction,
+            digitalCase: digital
+        )
+    }
+    private var queuedWalkoverDate: Date? {
+        guard direction == "Outgoing", isWalkoverDeliveryMode(resolvedDeliveryModeValue) else { return nil }
+        return CDLWalkoverBatchService.suggestedWalkoverDate(from: .now)
+    }
+    private var isQueuedWalkoverCase: Bool { queuedWalkoverDate != nil }
     private var saveDisabled: Bool {
         lastName.isEmpty
             || firstName.isEmpty
@@ -796,7 +809,13 @@ struct AddCDLCaseSheet: View {
             Toggle("Digital case", isOn: $digital)
             TextField("Delivery mode", text: $deliveryMode)
             DatePicker("Requested return", selection: $requestedReturn, displayedComponents: .date)
-            DatePicker("Sent to Lab", selection: $sentToCDL, displayedComponents: .date)
+            if let queuedWalkoverDate {
+                Text("This case will queue for walkover on \(queuedWalkoverDate.formatted(date: .abbreviated, time: .shortened)).")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else if direction == "Outgoing" {
+                DatePicker("Sent to Lab", selection: $sentToCDL, displayedComponents: .date)
+            }
         }
     }
 
@@ -903,14 +922,22 @@ struct AddCDLCaseSheet: View {
     }
 
     private func withAddDirectionSync<Content: View>(on content: Content) -> some View {
-        content.onChange(of: direction) { _, newValue in
-            if let suggestedStatus = CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
-                currentStatus: status,
-                newDirection: newValue
-            ) {
-                status = suggestedStatus
+        content
+            .onAppear {
+                syncAddCaseDeliveryDefaults()
             }
-        }
+            .onChange(of: direction) { _, newValue in
+                if let suggestedStatus = CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
+                    currentStatus: status,
+                    newDirection: newValue
+                ) {
+                    status = suggestedStatus
+                }
+                syncAddCaseDeliveryDefaults()
+            }
+            .onChange(of: digital) { _, _ in
+                syncAddCaseDeliveryDefaults()
+            }
     }
 
     private func withAddCameraSheet<Content: View>(on content: Content) -> some View {
@@ -979,6 +1006,9 @@ struct AddCDLCaseSheet: View {
         let trimmedProvider = provider.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedCaseType = caseType.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedLabName = CDLCaseLog.normalizedLabName(labName) ?? CDLCaseLog.defaultLabName
+        let manualDeliveryMode = resolvedDeliveryModeValue
+        let manualQueuedWalkoverDate = queuedWalkoverDate
+        let resolvedStatus = resolvedManualStatus()
 
         guard !trimmedProvider.isEmpty else {
             saveAlertMessage = "Provider is required."
@@ -995,21 +1025,22 @@ struct AddCDLCaseSheet: View {
 
         let row = CDLCaseLog(
             direction: direction,
-            status: status,
+            status: resolvedStatus,
             provider: trimmedProvider,
             patientId: patientId,
             caseType: trimmedCaseType,
             priority: priority,
-            sentToCdlAt: direction == "Outgoing" ? sentToCDL : nil,
+            sentToCdlAt: direction == "Outgoing" && manualQueuedWalkoverDate == nil ? sentToCDL : nil,
             receivedFromCdlAt: direction == "Incoming" ? .now : nil,
-            completedAt: status.lowercased() == "completed" ? .now : nil,
+            completedAt: resolvedStatus.lowercased() == "completed" ? .now : nil,
             notes: nil,
             label: labelFromPatientId(patientId),
             digitalCase: digital,
-            deliveryMode: deliveryMode,
+            deliveryMode: manualDeliveryMode,
             labName: resolvedLabName,
             product: product.isEmpty ? nil : product,
-            requestedReturnDate: requestedReturn
+            requestedReturnDate: requestedReturn,
+            nextWalkoverDate: manualQueuedWalkoverDate
         )
         var attachmentFilenames: [String] = []
         for image in proofImages {
@@ -1040,9 +1071,43 @@ struct AddCDLCaseSheet: View {
         for filename in attachmentFilenames {
             CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
         }
-        CDLCaseAuditService.log(action: "created", row: row, details: "Created case manually")
+        CDLCaseAuditService.log(
+            action: "created",
+            row: row,
+            details: manualQueuedWalkoverDate == nil
+                ? "Created case manually"
+                : "Created case manually and queued it for walkover"
+        )
         SheetsService.shared.autoPostIfEnabled(row: row)
         dismiss()
+    }
+
+    private func syncAddCaseDeliveryDefaults() {
+        if let resolvedDeliveryModeValue {
+            deliveryMode = resolvedDeliveryModeValue
+        } else if direction == "Outgoing" {
+            deliveryMode = ""
+        }
+
+        let normalizedStatus = status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard direction == "Outgoing" else { return }
+
+        if isQueuedWalkoverCase {
+            if normalizedStatus == "at-cdl" {
+                status = "intake"
+            }
+            return
+        }
+
+        if normalizedStatus == "intake" {
+            status = "at-CDL"
+        }
+    }
+
+    private func resolvedManualStatus() -> String {
+        guard direction == "Outgoing", isQueuedWalkoverCase else { return status }
+        let normalizedStatus = status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalizedStatus == "at-cdl" ? "intake" : status
     }
 }
 
@@ -1468,6 +1533,14 @@ struct ImportPaperworkSheet: View {
         let shade = cleanString(draftShade)
         let docCaseID = cleanString(draftDocCaseId)
         let requestedReturn = draftRequestedReturnEnabled ? draftRequestedReturnDate : nil
+        let outgoingDeliveryMode = resolvedDeliveryMode(
+            existingValue: nil,
+            direction: recordDirection,
+            digitalCase: draftDigitalCase
+        )
+        let queuedWalkoverDate = (isOutgoing && isWalkoverDeliveryMode(outgoingDeliveryMode))
+            ? CDLWalkoverBatchService.suggestedWalkoverDate(from: .now)
+            : nil
 
         let normalizedPatientID = (patientId ?? "").uppercased()
         if requiresPhotoBeforeSave, casePhotoImage == nil {
@@ -1593,23 +1666,29 @@ struct ImportPaperworkSheet: View {
         }
         let row = CDLCaseLog(
             direction: isOutgoing ? "Outgoing" : "Incoming",
-            status: isOutgoing ? (redoDetection.isRedo ? "rework" : "at-CDL") : incomingDisposition.caseStatus,
+            status: isOutgoing
+                ? (draftDigitalCase
+                    ? (redoDetection.isRedo ? "rework" : "at-CDL")
+                    : (redoDetection.isRedo ? "rework" : "intake"))
+                : incomingDisposition.caseStatus,
             provider: doctor,
             patientId: patientId ?? "UNKNOWN",
             caseType: caseType,
             priority: "routine",
-            sentToCdlAt: isOutgoing ? .now : nil,
+            sentToCdlAt: isOutgoing && draftDigitalCase ? .now : nil,
             receivedFromCdlAt: receivedAt,
             completedAt: completedAt,
             notes: nil,
             label: labelFromPatientId(patientId),
             digitalCase: draftDigitalCase,
+            deliveryMode: outgoingDeliveryMode,
             labName: labName,
             docCaseId: docCaseID,
             product: product,
             tooth: tooth,
             shade: shade,
             requestedReturnDate: requestedReturn,
+            nextWalkoverDate: queuedWalkoverDate,
             rxInstructionsRaw: nil,
             chartingNotesRaw: nil,
             needsReview: result.needsReview ?? false
@@ -1654,9 +1733,18 @@ struct ImportPaperworkSheet: View {
                 auditDetails += " (\(reasonText))"
             }
         }
+        if isOutgoing && !draftDigitalCase {
+            auditDetails += " | Queued for walkover"
+        }
         CDLCaseAuditService.log(action: "import-created", row: row, details: auditDetails)
         SheetsService.shared.autoPostIfEnabled(row: row)
-        if redoDetection.isRedo {
+        if isOutgoing && !draftDigitalCase {
+            showSaveSuccess(
+                redoDetection.isRedo
+                    ? "Saved new case, auto-tagged as rework, and queued it for walkover."
+                    : "Saved new case and queued it for walkover."
+            )
+        } else if redoDetection.isRedo {
             showSaveSuccess("Saved new case and auto-tagged as rework.")
         } else if !isOutgoing, incomingDisposition == .returned {
             showSaveSuccess("Saved incoming case and kept it open for follow-up.")
@@ -1809,6 +1897,14 @@ struct ImportPaperworkSheet: View {
 
     private func currentDraftIssues() -> [String] {
         let patientId = canonicalPatientId(cleanString(draftPatientId))
+        let draftDeliveryMode = resolvedDeliveryMode(
+            existingValue: nil,
+            direction: recordDirection,
+            digitalCase: draftDigitalCase
+        )
+        let queuedWalkoverDate = isWalkoverDeliveryMode(draftDeliveryMode)
+            ? CDLWalkoverBatchService.suggestedWalkoverDate(from: .now)
+            : nil
         return CDLCaseQualityService.issues(
             direction: recordDirection,
             label: labelFromPatientId(patientId),
@@ -1818,8 +1914,10 @@ struct ImportPaperworkSheet: View {
             product: cleanString(draftProduct),
             caseType: cleanString(draftCaseType),
             requestedReturnDate: draftRequestedReturnEnabled ? draftRequestedReturnDate : nil,
-            sentToCdlAt: recordDirection == "Outgoing" ? .now : nil,
-            receivedFromCdlAt: recordDirection == "Incoming" ? .now : nil
+            nextWalkoverDate: queuedWalkoverDate,
+            sentToCdlAt: recordDirection == "Outgoing" && draftDigitalCase ? .now : nil,
+            receivedFromCdlAt: recordDirection == "Incoming" ? .now : nil,
+            deliveryMode: draftDeliveryMode
         )
     }
 
@@ -2715,6 +2813,36 @@ struct ReceiveCDLCaseSheet: View {
 
 private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Bool = true) -> String {
     ReceiveBarcodeNormalizer.normalizedScannedInput(raw, allowNumericFallback: allowNumericFallback)
+}
+
+private func resolvedDeliveryMode(existingValue: String?, direction: String, digitalCase: Bool) -> String? {
+    let trimmed = CDLCaseLog.trimmedValue(existingValue)
+    guard direction.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "outgoing" else {
+        return trimmed
+    }
+
+    if digitalCase {
+        if trimmed == nil || isWalkoverDeliveryMode(trimmed) {
+            return "digital"
+        }
+        return trimmed
+    }
+
+    if trimmed == nil || trimmed?.lowercased() == "digital" {
+        return "walk-over"
+    }
+    return trimmed
+}
+
+private func isWalkoverDeliveryMode(_ value: String?) -> Bool {
+    let normalized = (value ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .lowercased()
+    return normalized == "walk-over"
+        || normalized == "walkover"
+        || normalized == "walk over"
+        || normalized == "hand-carry"
+        || normalized == "hand carry"
 }
 
 private func compactCaseCode(_ value: String) -> String {

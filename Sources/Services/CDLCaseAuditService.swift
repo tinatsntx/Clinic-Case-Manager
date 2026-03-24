@@ -31,6 +31,7 @@ struct CDLCaseSnapshot {
     let shade: String?
     let deliveryMode: String?
     let requestedReturnDate: Date?
+    let nextWalkoverDate: Date?
     let sentToCdlAt: Date?
     let receivedFromCdlAt: Date?
     let handoffBatchCode: String?
@@ -55,6 +56,7 @@ struct CDLCaseSnapshot {
         shade = row.shade
         deliveryMode = row.deliveryMode
         requestedReturnDate = row.requestedReturnDate
+        nextWalkoverDate = row.nextWalkoverDate
         sentToCdlAt = row.sentToCdlAt
         receivedFromCdlAt = row.receivedFromCdlAt
         handoffBatchCode = row.handoffBatchCode
@@ -138,6 +140,7 @@ enum CDLCaseAuditService {
         add("shade", before.shade ?? "-", after.shade ?? "-")
         add("deliveryMode", before.deliveryMode ?? "-", after.deliveryMode ?? "-")
         addDate("requestedReturn", before.requestedReturnDate, after.requestedReturnDate)
+        addDate("nextWalkoverDate", before.nextWalkoverDate, after.nextWalkoverDate)
         addDate("sentToCdlAt", before.sentToCdlAt, after.sentToCdlAt)
         addDate("receivedFromCdlAt", before.receivedFromCdlAt, after.receivedFromCdlAt)
         add("handoffBatchCode", before.handoffBatchCode ?? "-", after.handoffBatchCode ?? "-")

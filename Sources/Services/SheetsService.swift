@@ -43,6 +43,7 @@ final class SheetsService: ObservableObject {
 
     func autoPostIfEnabled(row: CDLCaseLog) {
         guard autoPost else { return }
+        guard !row.isQueuedForWalkover else { return }
         guard !row.needsReview else { return }
         guard CDLCaseQualityService.issues(for: row).isEmpty else { return }
         Task(priority: .utility) {

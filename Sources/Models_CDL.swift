@@ -160,6 +160,10 @@ final class CDLCaseLog: Identifiable {
         return !(handoffProofAttachments ?? []).isEmpty
     }
 
+    var isQueuedForWalkover: Bool {
+        isWalkoverDelivery && handoffDeliveredAt == nil && nextWalkoverDate != nil
+    }
+
     var statusDisplayName: String {
         switch normalizedStatus {
         case "at-cdl", "at cdl", "atcdl":

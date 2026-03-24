@@ -23,13 +23,17 @@ struct CDLWalkoverBatchSheet: View {
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
 
+    private var eligibleRows: [CDLCaseLog] {
+        candidateRows.filter(CDLWalkoverBatchService.isEligibleForBatchSelection)
+    }
+
     private var defaultRows: [CDLCaseLog] {
-        candidateRows.filter(CDLWalkoverBatchService.shouldShowInDefaultBatchList)
+        eligibleRows.filter(CDLWalkoverBatchService.shouldShowInDefaultBatchList)
     }
 
     private var visibleRows: [CDLCaseLog] {
         if showAllCases || defaultRows.isEmpty {
-            return candidateRows
+            return eligibleRows
         }
         return defaultRows
     }
@@ -69,7 +73,7 @@ struct CDLWalkoverBatchSheet: View {
     }
 
     private var selectedRows: [CDLCaseLog] {
-        candidateRows.filter { selectedCaseIDs.contains($0.id) }
+        eligibleRows.filter { selectedCaseIDs.contains($0.id) }
     }
 
     private var canSave: Bool {
@@ -81,12 +85,12 @@ struct CDLWalkoverBatchSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if candidateRows.isEmpty {
+                if eligibleRows.isEmpty {
                     Section {
                         ContentUnavailableView(
                             "No cases available",
                             systemImage: "shippingbox",
-                            description: Text("Create or import a case before recording a walkover batch.")
+                            description: Text("Create or reopen a case before recording a walkover batch.")
                         )
                     }
                 } else {
@@ -140,7 +144,7 @@ struct CDLWalkoverBatchSheet: View {
             batchCode = CDLWalkoverBatchService.makeBatchCode(for: handoffAt)
             if selectedCaseIDs.isEmpty {
                 selectedCaseIDs = Set(
-                    candidateRows
+                    eligibleRows
                         .filter(CDLWalkoverBatchService.shouldPreselectForBatch)
                         .map(\.id)
                 )
@@ -204,12 +208,12 @@ struct CDLWalkoverBatchSheet: View {
             HStack {
                 Button("Select suggested") {
                     selectedCaseIDs.formUnion(
-                        candidateRows
+                        eligibleRows
                             .filter(CDLWalkoverBatchService.shouldPreselectForBatch)
                             .map(\.id)
                     )
                 }
-                .disabled(candidateRows.filter(CDLWalkoverBatchService.shouldPreselectForBatch).isEmpty)
+                .disabled(eligibleRows.filter(CDLWalkoverBatchService.shouldPreselectForBatch).isEmpty)
 
                 Button("Select all shown") {
                     selectedCaseIDs.formUnion(filteredRows.map(\.id))

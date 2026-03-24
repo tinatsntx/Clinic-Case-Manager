@@ -78,7 +78,7 @@ struct CDLCasesView: View {
     }
 
     private var walkoverCandidates: [CDLCaseLog] {
-        rows
+        rows.filter(CDLWalkoverBatchService.isEligibleForBatchSelection)
     }
 
     private var filtered: [CDLCaseLog] {

@@ -92,7 +92,12 @@ enum CDLWalkoverBatchService {
         return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: nextBusinessDay) ?? nextBusinessDay
     }
 
+    static func isEligibleForBatchSelection(_ row: CDLCaseLog) -> Bool {
+        row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed"
+    }
+
     static func shouldShowInDefaultBatchList(_ row: CDLCaseLog) -> Bool {
+        guard isEligibleForBatchSelection(row) else { return false }
         isPendingPhysicalWalkover(row) || (row.isWalkoverDelivery && !row.hasWalkoverProof)
     }
 

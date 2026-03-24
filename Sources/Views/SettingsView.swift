@@ -476,7 +476,11 @@ struct SettingsView: View {
     private func referencedCasePhotoFilenames() -> Set<String> {
         do {
             let cases = try modelContext.fetch(FetchDescriptor<CDLCaseLog>())
-            return Set(cases.flatMap { $0.attachments ?? [] })
+            return Set(
+                cases.flatMap { row in
+                    (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
+                }
+            )
         } catch {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Could not read case list for photo cleanup: \(error.localizedDescription)"

@@ -48,6 +48,7 @@ struct CDLCasesView: View {
     @State private var showAddSheet: Bool = false
     @State private var showImportSheet: Bool = false
     @State private var showReceiveSheet: Bool = false
+    @State private var showWalkoverSheet: Bool = false
     @State private var receivePrefillCaseNumber: String = ""
     @State private var receivedCountInSession: Int = 0
     @State private var promptDailyDoctorReports: Bool = false
@@ -74,6 +75,14 @@ struct CDLCasesView: View {
             guard let due = row.requestedReturnDate else { return false }
             return Calendar.current.isDateInToday(due)
         }.count
+    }
+
+    private var walkoverCandidates: [CDLCaseLog] {
+        rows.filter { row in
+            row.direction.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "outgoing"
+                && row.receivedFromCdlAt == nil
+                && row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed"
+        }
     }
 
     private var filtered: [CDLCaseLog] {
@@ -194,11 +203,22 @@ struct CDLCasesView: View {
                                          if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
                                              labelBadge("Needs review", tint: .orange)
                                          }
+                                         if row.hasWalkoverProof {
+                                             labelBadge("Proof on file", tint: .green)
+                                         } else if row.isWalkoverDelivery {
+                                             labelBadge("Proof missing", tint: .orange)
+                                         }
                                      }
 
                                      if let notePreview = CDLCaseWorkflowService.notePreview(for: row) {
                                          Text(notePreview)
                                              .font(.caption)
+                                             .foregroundStyle(.secondary)
+                                             .lineLimit(2)
+                                     }
+                                     if let walkoverLine = walkoverStatusLine(for: row) {
+                                         Text(walkoverLine)
+                                             .font(.caption2)
                                              .foregroundStyle(.secondary)
                                              .lineLimit(2)
                                      }
@@ -236,6 +256,8 @@ struct CDLCasesView: View {
                     }
                 }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Button { showWalkoverSheet = true } label: { Image(systemName: "shippingbox") }
+                        .disabled(walkoverCandidates.isEmpty)
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
                     Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
                     Button { showAddSheet = true } label: { Image(systemName: "plus") }
@@ -268,6 +290,11 @@ struct CDLCasesView: View {
             }
             .sheet(isPresented: $showAddSheet) {
                 AddCDLCaseSheet().presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showWalkoverSheet) {
+                CDLWalkoverBatchSheet(candidateRows: walkoverCandidates) { batchCode, caseCount in
+                    listAlertMessage = "Walkover batch \(batchCode) saved for \(caseCount) case\(caseCount == 1 ? "" : "s")."
+                }
             }
             .sheet(isPresented: $showImportSheet) {
                 ImportPaperworkSheet(onOpenReceiveForDuplicate: { duplicateCaseNumber in
@@ -372,7 +399,9 @@ struct CDLCasesView: View {
                 row.caseType,
                 row.product ?? "",
                 row.notes ?? "",
-                row.docCaseId ?? ""
+                row.docCaseId ?? "",
+                row.handoffBatchCode ?? "",
+                row.handoffDeliveredTo ?? ""
             ]
             .joined(separator: " ")
             .lowercased()
@@ -586,6 +615,17 @@ struct CDLCasesView: View {
         default:
             return .gray
         }
+    }
+
+    private func walkoverStatusLine(for row: CDLCaseLog) -> String? {
+        if row.hasWalkoverProof {
+            guard let summary = CDLWalkoverBatchService.proofSummary(for: row) else { return nil }
+            return summary
+        }
+        if row.isWalkoverDelivery {
+            return "Walkover delivery is missing proof details or proof photo."
+        }
+        return nil
     }
 
     @ViewBuilder

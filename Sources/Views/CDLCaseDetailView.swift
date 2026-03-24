@@ -34,6 +34,16 @@ struct CDLCaseDetailView: View {
             && !row.caseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !row.patientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    private var walkoverProofFilenames: [String] {
+        row.handoffProofAttachments ?? []
+    }
+
+    private var showsDeliveryProofSection: Bool {
+        row.isWalkoverDelivery
+            || CDLCaseLog.trimmedValue(row.handoffBatchCode) != nil
+            || !walkoverProofFilenames.isEmpty
+    }
     
     var body: some View {
         Form {
@@ -168,6 +178,51 @@ struct CDLCaseDetailView: View {
                 }
                 PhotosPicker(selection: $selectedItem, matching: .images) {
                     Label("Choose photo", systemImage: "photo.on.rectangle")
+                }
+            }
+            if showsDeliveryProofSection {
+                Section("Delivery proof") {
+                    if let batchCode = CDLCaseLog.trimmedValue(row.handoffBatchCode) {
+                        LabeledContent("Batch ID", value: batchCode)
+                    }
+                    if let deliveredTo = CDLCaseLog.trimmedValue(row.handoffDeliveredTo) {
+                        LabeledContent("Accepted by", value: deliveredTo)
+                    }
+                    if let deliveredAt = row.handoffDeliveredAt {
+                        LabeledContent(
+                            "Delivered",
+                            value: deliveredAt.formatted(date: .abbreviated, time: .shortened)
+                        )
+                    }
+                    if let boxCount = row.handoffBoxCount, boxCount > 0 {
+                        LabeledContent("Boxes", value: "\(boxCount)")
+                    }
+                    if let handoffNote = CDLCaseLog.trimmedValue(row.handoffNote) {
+                        Text(handoffNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if !walkoverProofFilenames.isEmpty {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) {
+                            ForEach(walkoverProofFilenames, id: \.self) { filename in
+                                proofThumbnail(filename: filename)
+                            }
+                        }
+                        Text("Walkover proof photos stay with the case record.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    if row.isWalkoverDelivery && !row.hasWalkoverProof {
+                        Text("Walkover delivery is missing proof details or proof photo.")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                    if let proofSummary = CDLWalkoverBatchService.proofSummary(for: row) {
+                        Button("Copy proof summary") {
+                            UIPasteboard.general.string = proofSummary
+                            showSaveToast("Copied proof")
+                        }
+                    }
                 }
             }
             Section("Notes") {
@@ -391,6 +446,24 @@ struct CDLCaseDetailView: View {
         guard persistContext("Failed to save photo attachment") else { return }
         CDLCaseAuditService.log(action: "attachment", row: row, details: "Added case photo \(filename)")
         refreshAuditEvents()
+    }
+
+    @ViewBuilder
+    private func proofThumbnail(filename: String) -> some View {
+        if let image = ImageStorageService.shared.load(filename: filename) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 90, height: 90)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+        } else {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.secondary.opacity(0.2))
+                .frame(width: 90, height: 90)
+                .overlay {
+                    Image(systemName: "photo")
+                }
+        }
     }
 
     private func deletePhotoAttachment() {

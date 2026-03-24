@@ -29,9 +29,16 @@ struct CDLCaseSnapshot {
     let product: String?
     let tooth: String?
     let shade: String?
+    let deliveryMode: String?
     let requestedReturnDate: Date?
     let sentToCdlAt: Date?
     let receivedFromCdlAt: Date?
+    let handoffBatchCode: String?
+    let handoffDeliveredAt: Date?
+    let handoffDeliveredTo: String?
+    let handoffBoxCount: Int?
+    let handoffNote: String?
+    let handoffProofPhotoCount: Int
     let notes: String?
     let needsReview: Bool
 
@@ -46,9 +53,16 @@ struct CDLCaseSnapshot {
         product = row.product
         tooth = row.tooth
         shade = row.shade
+        deliveryMode = row.deliveryMode
         requestedReturnDate = row.requestedReturnDate
         sentToCdlAt = row.sentToCdlAt
         receivedFromCdlAt = row.receivedFromCdlAt
+        handoffBatchCode = row.handoffBatchCode
+        handoffDeliveredAt = row.handoffDeliveredAt
+        handoffDeliveredTo = row.handoffDeliveredTo
+        handoffBoxCount = row.handoffBoxCount
+        handoffNote = row.handoffNote
+        handoffProofPhotoCount = row.handoffProofAttachments?.count ?? 0
         notes = row.notes
         needsReview = row.needsReview
     }
@@ -122,9 +136,24 @@ enum CDLCaseAuditService {
         add("product", before.product ?? "-", after.product ?? "-")
         add("tooth", before.tooth ?? "-", after.tooth ?? "-")
         add("shade", before.shade ?? "-", after.shade ?? "-")
+        add("deliveryMode", before.deliveryMode ?? "-", after.deliveryMode ?? "-")
         addDate("requestedReturn", before.requestedReturnDate, after.requestedReturnDate)
         addDate("sentToCdlAt", before.sentToCdlAt, after.sentToCdlAt)
         addDate("receivedFromCdlAt", before.receivedFromCdlAt, after.receivedFromCdlAt)
+        add("handoffBatchCode", before.handoffBatchCode ?? "-", after.handoffBatchCode ?? "-")
+        addDate("handoffDeliveredAt", before.handoffDeliveredAt, after.handoffDeliveredAt)
+        add("handoffDeliveredTo", before.handoffDeliveredTo ?? "-", after.handoffDeliveredTo ?? "-")
+        add(
+            "handoffBoxCount",
+            before.handoffBoxCount.map { String($0) } ?? "-",
+            after.handoffBoxCount.map { String($0) } ?? "-"
+        )
+        add("handoffNote", summarize(before.handoffNote), summarize(after.handoffNote))
+        add(
+            "handoffProofPhotos",
+            String(before.handoffProofPhotoCount),
+            String(after.handoffProofAttachments?.count ?? 0)
+        )
         add("needsReview", before.needsReview ? "true" : "false", after.needsReview ? "true" : "false")
         add("notes", summarize(before.notes), summarize(after.notes))
 
@@ -161,4 +190,3 @@ enum CDLCaseAuditService {
         try? data.write(to: url, options: [.atomic])
     }
 }
-

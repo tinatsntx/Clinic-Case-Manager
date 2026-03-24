@@ -12,7 +12,12 @@ enum CDLCaseQualityService {
             caseType: row.caseType,
             requestedReturnDate: row.requestedReturnDate,
             sentToCdlAt: row.sentToCdlAt,
-            receivedFromCdlAt: row.receivedFromCdlAt
+            receivedFromCdlAt: row.receivedFromCdlAt,
+            deliveryMode: row.deliveryMode,
+            handoffBatchCode: row.handoffBatchCode,
+            handoffDeliveredAt: row.handoffDeliveredAt,
+            handoffDeliveredTo: row.handoffDeliveredTo,
+            handoffProofAttachments: row.handoffProofAttachments
         )
     }
 
@@ -26,7 +31,12 @@ enum CDLCaseQualityService {
         caseType: String?,
         requestedReturnDate: Date?,
         sentToCdlAt: Date?,
-        receivedFromCdlAt: Date?
+        receivedFromCdlAt: Date?,
+        deliveryMode: String? = nil,
+        handoffBatchCode: String? = nil,
+        handoffDeliveredAt: Date? = nil,
+        handoffDeliveredTo: String? = nil,
+        handoffProofAttachments: [String]? = nil
     ) -> [String] {
         var out: [String] = []
         let dir = direction.lowercased()
@@ -60,6 +70,20 @@ enum CDLCaseQualityService {
         if dir == "incoming" && receivedFromCdlAt == nil {
             out.append("Missing received-from-CDL date")
         }
+        if dir == "outgoing" && isWalkoverDeliveryMode(deliveryMode) {
+            if normalized(handoffBatchCode).isEmpty {
+                out.append("Missing walkover batch ID")
+            }
+            if handoffDeliveredAt == nil {
+                out.append("Missing walkover handoff time")
+            }
+            if normalized(handoffDeliveredTo).isEmpty {
+                out.append("Missing walkover recipient")
+            }
+            if (handoffProofAttachments ?? []).isEmpty {
+                out.append("Missing walkover proof photo")
+            }
+        }
 
         if let sentToCdlAt, let requestedReturnDate, requestedReturnDate < sentToCdlAt {
             out.append("Requested return date is before sent date")
@@ -78,5 +102,14 @@ enum CDLCaseQualityService {
 
     private static func normalized(_ value: String?) -> String {
         (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func isWalkoverDeliveryMode(_ value: String?) -> Bool {
+        let normalizedValue = normalized(value).lowercased()
+        return normalizedValue == "walk-over"
+            || normalizedValue == "walkover"
+            || normalizedValue == "walk over"
+            || normalizedValue == "hand-carry"
+            || normalizedValue == "hand carry"
     }
 }

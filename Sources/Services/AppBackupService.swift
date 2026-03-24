@@ -28,7 +28,11 @@ enum AppBackupService {
         let doctorContacts = try context.fetch(FetchDescriptor<DoctorContact>())
         let doctorReportLogs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
 
-        let imageFilenames = Set(cdlCases.flatMap { $0.attachments ?? [] })
+        let imageFilenames = Set(
+            cdlCases.flatMap { row in
+                (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
+            }
+        )
         let images = imageFilenames.sorted().compactMap { filename -> BackupPayload.ImageBlob? in
             guard let data = ImageStorageService.shared.readData(filename: filename) else { return nil }
             return BackupPayload.ImageBlob(filename: filename, data: data)
@@ -74,7 +78,11 @@ enum AppBackupService {
 
         // Remove existing case photos before replacing local data.
         let existingCDLCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
-        let existingImages = Set(existingCDLCases.flatMap { $0.attachments ?? [] })
+        let existingImages = Set(
+            existingCDLCases.flatMap { row in
+                (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
+            }
+        )
         for filename in existingImages {
             ImageStorageService.shared.delete(filename: filename)
         }
@@ -327,6 +335,12 @@ private struct BackupPayload: Codable {
         var chartingNotesRaw: String?
         var needsReview: Bool
         var attachments: [String]?
+        var handoffBatchCode: String?
+        var handoffDeliveredAt: Date?
+        var handoffDeliveredTo: String?
+        var handoffBoxCount: Int?
+        var handoffNote: String?
+        var handoffProofAttachments: [String]?
         var createdAt: Date
         var updatedAt: Date
 
@@ -360,6 +374,12 @@ private struct BackupPayload: Codable {
             chartingNotesRaw = model.chartingNotesRaw
             needsReview = model.needsReview
             attachments = model.attachments
+            handoffBatchCode = model.handoffBatchCode
+            handoffDeliveredAt = model.handoffDeliveredAt
+            handoffDeliveredTo = model.handoffDeliveredTo
+            handoffBoxCount = model.handoffBoxCount
+            handoffNote = model.handoffNote
+            handoffProofAttachments = model.handoffProofAttachments
             createdAt = model.createdAt
             updatedAt = model.updatedAt
         }
@@ -394,6 +414,12 @@ private struct BackupPayload: Codable {
                 chartingNotesRaw: chartingNotesRaw,
                 needsReview: needsReview,
                 attachments: attachments,
+                handoffBatchCode: handoffBatchCode,
+                handoffDeliveredAt: handoffDeliveredAt,
+                handoffDeliveredTo: handoffDeliveredTo,
+                handoffBoxCount: handoffBoxCount,
+                handoffNote: handoffNote,
+                handoffProofAttachments: handoffProofAttachments,
                 createdAt: createdAt,
                 updatedAt: updatedAt
             )

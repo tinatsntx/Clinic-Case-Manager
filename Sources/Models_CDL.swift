@@ -32,6 +32,12 @@ final class CDLCaseLog: Identifiable {
     var chartingNotesRaw: String?
     var needsReview: Bool
     var attachments: [String]?
+    var handoffBatchCode: String?
+    var handoffDeliveredAt: Date?
+    var handoffDeliveredTo: String?
+    var handoffBoxCount: Int?
+    var handoffNote: String?
+    var handoffProofAttachments: [String]?
     var createdAt: Date
     var updatedAt: Date
 
@@ -63,6 +69,12 @@ final class CDLCaseLog: Identifiable {
          chartingNotesRaw: String? = nil,
          needsReview: Bool = false,
          attachments: [String]? = nil,
+         handoffBatchCode: String? = nil,
+         handoffDeliveredAt: Date? = nil,
+         handoffDeliveredTo: String? = nil,
+         handoffBoxCount: Int? = nil,
+         handoffNote: String? = nil,
+         handoffProofAttachments: [String]? = nil,
          createdAt: Date = .now,
          updatedAt: Date = .now) {
 
@@ -94,6 +106,12 @@ final class CDLCaseLog: Identifiable {
         self.chartingNotesRaw = chartingNotesRaw
         self.needsReview = needsReview
         self.attachments = attachments
+        self.handoffBatchCode = CDLCaseLog.trimmedValue(handoffBatchCode)
+        self.handoffDeliveredAt = handoffDeliveredAt
+        self.handoffDeliveredTo = CDLCaseLog.trimmedValue(handoffDeliveredTo)
+        self.handoffBoxCount = handoffBoxCount
+        self.handoffNote = CDLCaseLog.trimmedValue(handoffNote)
+        self.handoffProofAttachments = handoffProofAttachments
         self.createdAt = createdAt
         self.updatedAt = updatedAt
 
@@ -111,12 +129,35 @@ final class CDLCaseLog: Identifiable {
     static let defaultLabName = "CDL"
 
     static func normalizedLabName(_ value: String?) -> String? {
+        trimmedValue(value)
+    }
+
+    static func trimmedValue(_ value: String?) -> String? {
         let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 
     var resolvedLabName: String {
         CDLCaseLog.normalizedLabName(labName) ?? CDLCaseLog.defaultLabName
+    }
+
+    var isWalkoverDelivery: Bool {
+        let normalized = (deliveryMode ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return normalized == "walk-over"
+            || normalized == "walkover"
+            || normalized == "walk over"
+            || normalized == "hand-carry"
+            || normalized == "hand carry"
+    }
+
+    var hasWalkoverProof: Bool {
+        guard isWalkoverDelivery else { return false }
+        guard CDLCaseLog.trimmedValue(handoffBatchCode) != nil else { return false }
+        guard handoffDeliveredAt != nil else { return false }
+        guard CDLCaseLog.trimmedValue(handoffDeliveredTo) != nil else { return false }
+        return !(handoffProofAttachments ?? []).isEmpty
     }
 
     var statusDisplayName: String {

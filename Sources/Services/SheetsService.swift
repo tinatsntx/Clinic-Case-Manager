@@ -72,8 +72,14 @@ final class SheetsService: ObservableObject {
             "priority": row.priority,
             "due_date": row.requestedReturnDate.map { CDLCaseLog.isoDayFormatter.string(from: $0) } ?? "",
             "delivery_mode": row.deliveryMode ?? (row.digitalCase == true ? "digital" : "walk-over"),
+            "handoff_batch_code": row.handoffBatchCode ?? "",
+            "handoff_delivered_at": row.handoffDeliveredAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
+            "handoff_delivered_to": row.handoffDeliveredTo ?? "",
+            "handoff_box_count": row.handoffBoxCount ?? 0,
+            "handoff_note": row.handoffNote ?? "",
             "notes": row.notes ?? "",
-            "attachments": row.attachments ?? []
+            "attachments": row.attachments ?? [],
+            "handoff_proof_attachments": row.handoffProofAttachments ?? []
         ]
 
         req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])

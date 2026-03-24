@@ -16,15 +16,27 @@ struct CDLWalkoverBatchSheet: View {
     @State private var handedTo: String = ""
     @State private var handoffAt: Date = .now
     @State private var note: String = ""
+    @State private var showAllCases: Bool = false
     @State private var pickedProofPhoto: PhotosPickerItem?
     @State private var proofImage: UIImage?
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
 
+    private var defaultRows: [CDLCaseLog] {
+        candidateRows.filter(CDLWalkoverBatchService.shouldShowInDefaultBatchList)
+    }
+
+    private var visibleRows: [CDLCaseLog] {
+        if showAllCases || defaultRows.isEmpty {
+            return candidateRows
+        }
+        return defaultRows
+    }
+
     private var filteredRows: [CDLCaseLog] {
         let trimmedSearch = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return candidateRows
+        return visibleRows
             .filter { row in
                 guard !trimmedSearch.isEmpty else { return true }
                 let haystack = [
@@ -183,15 +195,21 @@ struct CDLWalkoverBatchSheet: View {
     private var casesSection: some View {
         Section("Cases") {
             TextField("Search any case", text: $search)
+            if !defaultRows.isEmpty {
+                Button(showAllCases ? "Show queued/pending only" : "Show all cases") {
+                    showAllCases.toggle()
+                }
+                .font(.caption.weight(.semibold))
+            }
             HStack {
-                Button("Select queued") {
+                Button("Select suggested") {
                     selectedCaseIDs.formUnion(
-                        filteredRows
+                        candidateRows
                             .filter(CDLWalkoverBatchService.shouldPreselectForBatch)
                             .map(\.id)
                     )
                 }
-                .disabled(filteredRows.filter(CDLWalkoverBatchService.shouldPreselectForBatch).isEmpty)
+                .disabled(candidateRows.filter(CDLWalkoverBatchService.shouldPreselectForBatch).isEmpty)
 
                 Button("Select all shown") {
                     selectedCaseIDs.formUnion(filteredRows.map(\.id))
@@ -270,13 +288,18 @@ struct CDLWalkoverBatchSheet: View {
 
     private func selectionPriority(for row: CDLCaseLog) -> Int {
         if row.isQueuedForWalkover { return 0 }
-        if CDLWalkoverBatchService.shouldPreselectForBatch(row) { return 1 }
+        if CDLWalkoverBatchService.shouldShowInDefaultBatchList(row) { return 1 }
         return 2
     }
 
     private func queueLine(for row: CDLCaseLog) -> String? {
-        guard let nextWalkoverDate = row.nextWalkoverDate else { return nil }
-        return "Queued for walkover \(nextWalkoverDate.formatted(date: .abbreviated, time: .shortened))"
+        if let nextWalkoverDate = row.nextWalkoverDate {
+            return "Queued for walkover \(nextWalkoverDate.formatted(date: .abbreviated, time: .shortened))"
+        }
+        if CDLWalkoverBatchService.shouldShowInDefaultBatchList(row) {
+            return "Pending physical walkover"
+        }
+        return nil
     }
 
     private func loadProofPhoto() async {

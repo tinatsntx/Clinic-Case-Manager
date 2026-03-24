@@ -92,8 +92,12 @@ enum CDLWalkoverBatchService {
         return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: nextBusinessDay) ?? nextBusinessDay
     }
 
+    static func shouldShowInDefaultBatchList(_ row: CDLCaseLog) -> Bool {
+        isPendingPhysicalWalkover(row) || (row.isWalkoverDelivery && !row.hasWalkoverProof)
+    }
+
     static func shouldPreselectForBatch(_ row: CDLCaseLog) -> Bool {
-        row.isQueuedForWalkover || (row.isWalkoverDelivery && !row.hasWalkoverProof)
+        shouldShowInDefaultBatchList(row)
     }
 
     static func batchLabelPreview(batchCode: String, caseCount: Int) -> String {
@@ -195,6 +199,16 @@ enum CDLWalkoverBatchService {
 
     private static func trimmed(_ value: String?) -> String? {
         CDLCaseLog.trimmedValue(value)
+    }
+
+    private static func isPendingPhysicalWalkover(_ row: CDLCaseLog) -> Bool {
+        let normalizedDirection = row.direction.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedStatus = row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalizedDirection == "outgoing"
+            && normalizedStatus != "completed"
+            && row.digitalCase != true
+            && row.sentToCdlAt == nil
+            && row.receivedFromCdlAt == nil
     }
 
     private static func randomSuffix() -> String {

@@ -50,7 +50,9 @@ struct CDLWalkoverBatchSheet: View {
         if showAllCases {
             return eligibleRows
         }
-        return defaultRows
+        let defaultIDs = Set(defaultRows.map(\.id))
+        let selectedExtraRows = selectedRows.filter { !defaultIDs.contains($0.id) }
+        return defaultRows + selectedExtraRows
     }
 
     private var filteredRows: [CDLCaseLog] {
@@ -95,6 +97,16 @@ struct CDLWalkoverBatchSheet: View {
         !selectedRows.isEmpty
             && !handedTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && proofImage != nil
+    }
+
+    private var selectedCaseSummary: String? {
+        guard !selectedRows.isEmpty else { return nil }
+        let labels = selectedRows.map { $0.docCaseId ?? $0.patientId }
+        if labels.count <= 3 {
+            return labels.joined(separator: ", ")
+        }
+        let preview = labels.prefix(3).joined(separator: ", ")
+        return "\(preview) +\(labels.count - 3) more"
     }
 
     var body: some View {
@@ -183,6 +195,12 @@ struct CDLWalkoverBatchSheet: View {
             Text("Selected cases: \(selectedRows.count)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if let selectedCaseSummary {
+                Text("Selected: \(selectedCaseSummary)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
         }
     }
 

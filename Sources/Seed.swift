@@ -1,7 +1,9 @@
 import Foundation
 import SwiftData
+import os
 
 enum Seed {
+    private static let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "Seed")
     private static let didSeedSampleDataKey = "Seed.didSeedSampleData.v1"
     private static let seedBannerDismissedKey = "Seed.bannerDismissed.v1"
 
@@ -56,7 +58,7 @@ enum Seed {
             UserDefaults.standard.set(true, forKey: didSeedSampleDataKey)
             UserDefaults.standard.set(false, forKey: seedBannerDismissedKey)
         } catch {
-            print("Seeding failed: \(error)")
+            logger.error("Seeding failed: \(error, privacy: .public)")
         }
     }
 
@@ -80,7 +82,7 @@ enum Seed {
             try context.save()
             UserDefaults.standard.set(true, forKey: key)
         } catch {
-            print("Patient scrub failed: \(error)")
+            logger.error("Patient scrub failed: \(error, privacy: .public)")
         }
     }
 }

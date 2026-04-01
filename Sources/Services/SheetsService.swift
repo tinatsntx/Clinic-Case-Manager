@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Network
 
 private enum SheetsPostError: LocalizedError {
     case httpStatus(Int)
@@ -96,7 +97,80 @@ final class SheetsService: ObservableObject {
         guard let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme) else { return nil }
         guard let host = url.host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
+        if isInternalOrLocalHost(host) { return nil }
+
         return url
+    }
+
+
+
+    private func resolveHostToIPs(_ host: String) -> [String] {
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+
+        var info: UnsafeMutablePointer<addrinfo>?
+        defer { if let info = info { freeaddrinfo(info) } }
+
+        let status = getaddrinfo(host, nil, &hints, &info)
+        guard status == 0 else { return [] }
+
+        var ips: [String] = []
+        var ptr = info
+        while let current = ptr {
+            var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(current.pointee.ai_addr, current.pointee.ai_addrlen, &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                ips.append(String(cString: hostname))
+            }
+            ptr = current.pointee.ai_next
+        }
+        return ips
+    }
+
+
+    private func isInternalOrLocalHost(_ host: String) -> Bool {
+        let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized == "localhost" || normalized.hasSuffix(".local") || normalized.hasSuffix(".internal") {
+            return true
+        }
+
+        let ips = resolveHostToIPs(normalized)
+        if ips.isEmpty {
+            return checkIPString(normalized)
+        }
+
+        for ip in ips {
+            if checkIPString(ip) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func checkIPString(_ ipStr: String) -> Bool {
+        if let ipv4 = IPv4Address(ipStr) {
+            let octets = ipv4.rawValue
+            if octets[0] == 127 ||
+               octets[0] == 10 ||
+               (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31) ||
+               (octets[0] == 192 && octets[1] == 168) ||
+               (octets[0] == 169 && octets[1] == 254) ||
+               octets[0] == 0 {
+                return true
+            }
+        }
+
+        if let ipv6 = IPv6Address(ipStr) {
+            if ipv6.isLoopback || ipv6.isLinkLocal || ipv6.isIPv4Mapped || ipv6 == IPv6Address.any {
+                return true
+            }
+
+            let bytes = ipv6.rawValue
+            if bytes[0] & 0xfe == 0xfc || bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80 {
+                return true
+            }
+        }
+        return false
     }
 
     private func executePost(request: URLRequest, attemptsRemaining: Int) async throws {

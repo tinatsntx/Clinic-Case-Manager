@@ -104,7 +104,7 @@ final class ImageStorageService {
         let bookmarkData: Data
         do {
             bookmarkData = try url.bookmarkData(
-                options: [.withSecurityScope],
+                options: [],
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil
             )

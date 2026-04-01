@@ -222,16 +222,7 @@ enum DoctorDailyReportService {
         return raw
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { isLikelyEmail($0) }
-    }
-
-    static func isLikelyEmail(_ value: String) -> Bool {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        let pattern = #"^[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}$"#
-        let range = NSRange(location: 0, length: trimmed.utf16.count)
-        let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
-        return regex?.firstMatch(in: trimmed, options: [], range: range) != nil
+            .filter { $0.isLikelyEmail }
     }
 
     static func normalizedDoctorName(_ value: String) -> String {

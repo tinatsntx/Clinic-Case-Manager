@@ -388,7 +388,7 @@ private struct DoctorDailyReportMailComposeView: UIViewControllerRepresentable {
         if !draft.snapshot.ccRecipients.isEmpty {
             controller.setCcRecipients(draft.snapshot.ccRecipients)
         }
-        if DoctorDailyReportService.isLikelyEmail(preferredFromAddress) {
+        if preferredFromAddress.isLikelyEmail {
             controller.setPreferredSendingEmailAddress(preferredFromAddress)
         }
         controller.setSubject(draft.snapshot.subject)

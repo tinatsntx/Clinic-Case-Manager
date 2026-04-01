@@ -51,7 +51,7 @@ final class CDLLateCaseRequestDeliveryService: ObservableObject {
 
     func resolvedReviewCopyEmail() -> String {
         let trimmed = reviewCopyEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        if DoctorDailyReportService.isLikelyEmail(trimmed) {
+        if trimmed.isLikelyEmail {
             return trimmed
         }
         return Self.defaultReviewCopyEmail

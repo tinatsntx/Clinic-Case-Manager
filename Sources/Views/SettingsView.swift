@@ -69,7 +69,7 @@ struct SettingsView: View {
     private var lateCaseReviewCopyValidationMessage: String? {
         let trimmed = cdlLateCaseDelivery.reviewCopyEmail.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        return DoctorDailyReportService.isLikelyEmail(trimmed)
+        return trimmed.isLikelyEmail
             ? nil
             : "Enter a valid government email for your review copy."
     }

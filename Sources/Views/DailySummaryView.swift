@@ -481,7 +481,7 @@ No case activity recorded this week.
 
     private func presentDailyLabReportEmailComposer(for url: URL) {
         let recipient = dailyLabDelivery.resolvedRecipientEmail()
-        guard isLikelyEmail(recipient) else {
+        guard recipient.isLikelyEmail else {
             reportErrorMessage = "Daily report recipient email is invalid. Update it in Settings."
             return
         }
@@ -492,14 +492,6 @@ No case activity recorded this week.
         dailyLabMailRecipient = recipient
         dailyLabMailAttachmentURL = url
         showDailyLabMailComposer = true
-    }
-
-    private func isLikelyEmail(_ value: String) -> Bool {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = #"^[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}$"#
-        let range = NSRange(location: 0, length: trimmed.utf16.count)
-        let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
-        return regex?.firstMatch(in: trimmed, options: [], range: range) != nil
     }
 
     private func printDailyLabReport() {

@@ -62,7 +62,7 @@ enum AppBackupService {
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let filename = "ClinicCaseManager-backup-\(formatter.string(from: .now)).ccmbackup.json"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        try data.write(to: url, options: .atomic)
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         return url
     }
 

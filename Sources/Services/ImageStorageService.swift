@@ -4,6 +4,7 @@ import os
 
 enum CasePhotoStorageLocation: String, CaseIterable, Identifiable {
     case documents
+    case externalFolder
     case caches
 
     var id: String { rawValue }
@@ -12,6 +13,8 @@ enum CasePhotoStorageLocation: String, CaseIterable, Identifiable {
         switch self {
         case .documents:
             return "On-device secure"
+        case .externalFolder:
+            return "Files or cloud folder"
         case .caches:
             return "Managed cache"
         }
@@ -20,9 +23,28 @@ enum CasePhotoStorageLocation: String, CaseIterable, Identifiable {
     var helperText: String {
         switch self {
         case .documents:
-            return "Stored in app Documents. Most durable for long-term record photos."
+            return "Stored in app Documents. Best when photos should stay on this device."
+        case .externalFolder:
+            return "Stored in a folder you choose in Files, including iCloud Drive, SMB servers, or other cloud providers."
         case .caches:
             return "Stored in app Caches. iOS may evict under storage pressure."
+        }
+    }
+}
+
+enum ExternalPhotoStorageFolderError: LocalizedError {
+    case invalidFolder
+    case bookmarkCreationFailed
+    case folderUnavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidFolder:
+            return "Choose a folder from Files to store case photos."
+        case .bookmarkCreationFailed:
+            return "The selected folder could not be saved for future use."
+        case .folderUnavailable:
+            return "The selected Files folder is no longer available. Choose it again."
         }
     }
 }
@@ -30,7 +52,18 @@ enum CasePhotoStorageLocation: String, CaseIterable, Identifiable {
 final class ImageStorageService {
     static let shared = ImageStorageService()
 
+    private struct ResolvedDirectory {
+        let accessURL: URL?
+        let storageURL: URL
+    }
+
     private static let storageLocationKey = "CasePhotoStorageLocation"
+    private static let externalFolderBookmarkKey = "CasePhotoExternalFolderBookmark"
+    private static let externalFolderDisplayPathKey = "CasePhotoExternalFolderDisplayPath"
+    private static let externalFolderName = "Clinic Case Manager Photos"
+    private static let maxSavedImageDimension: CGFloat = 2200
+    private static let jpegCompressionQuality: CGFloat = 0.68
+
     private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "ImageStorageService")
 
     private init() {}
@@ -45,6 +78,52 @@ final class ImageStorageService {
         }
     }
 
+    var hasExternalStorageFolder: Bool {
+        UserDefaults.standard.data(forKey: Self.externalFolderBookmarkKey) != nil
+    }
+
+    var externalStorageFolderDisplayPath: String? {
+        let value = UserDefaults.standard.string(forKey: Self.externalFolderDisplayPathKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return value?.isEmpty == false ? value : nil
+    }
+
+    func setExternalStorageFolder(url: URL) throws {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey])
+        guard values?.isDirectory == true || url.hasDirectoryPath else {
+            throw ExternalPhotoStorageFolderError.invalidFolder
+        }
+
+        let bookmarkData: Data
+        do {
+            bookmarkData = try url.bookmarkData(
+                options: [.withSecurityScope],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+        } catch {
+            throw ExternalPhotoStorageFolderError.bookmarkCreationFailed
+        }
+
+        UserDefaults.standard.set(bookmarkData, forKey: Self.externalFolderBookmarkKey)
+        UserDefaults.standard.set(url.path, forKey: Self.externalFolderDisplayPathKey)
+    }
+
+    func clearExternalStorageFolder() {
+        UserDefaults.standard.removeObject(forKey: Self.externalFolderBookmarkKey)
+        UserDefaults.standard.removeObject(forKey: Self.externalFolderDisplayPathKey)
+        if storageLocation == .externalFolder {
+            storageLocation = .documents
+        }
+    }
+
     private var documentsDirectory: URL? {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     }
@@ -53,24 +132,80 @@ final class ImageStorageService {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
     }
 
-    private var allStorageDirectories: [URL] {
-        var directories: [URL] = []
-        if let documentsDirectory {
-            directories.append(documentsDirectory)
-        }
-        if let cachesDirectory, !directories.contains(where: { $0.path == cachesDirectory.path }) {
-            directories.append(cachesDirectory)
-        }
-        return directories
+    private var localStorageLocations: [CasePhotoStorageLocation] {
+        [.documents, .caches]
     }
 
-    private func directory(for location: CasePhotoStorageLocation) -> URL? {
+    private var allConfiguredLocations: [CasePhotoStorageLocation] {
+        var locations = localStorageLocations
+        if hasExternalStorageFolder {
+            locations.insert(.externalFolder, at: 1)
+        }
+        return locations
+    }
+
+    private func writeOptions(for location: CasePhotoStorageLocation) -> Data.WritingOptions {
+        switch location {
+        case .documents, .caches:
+            return [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        case .externalFolder:
+            return [.atomic]
+        }
+    }
+
+    private func resolveExternalBaseFolder() -> URL? {
+        guard let bookmarkData = UserDefaults.standard.data(forKey: Self.externalFolderBookmarkKey) else { return nil }
+        var isStale = false
+        do {
+            let resolvedURL = try URL(
+                resolvingBookmarkData: bookmarkData,
+                options: [.withSecurityScope],
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            )
+            if isStale {
+                try setExternalStorageFolder(url: resolvedURL)
+            }
+            return resolvedURL
+        } catch {
+            logger.error("Error resolving external photo folder bookmark: \(error, privacy: .public)")
+            return nil
+        }
+    }
+
+    private func resolvedDirectory(for location: CasePhotoStorageLocation) -> ResolvedDirectory? {
         switch location {
         case .documents:
-            return documentsDirectory
+            guard let documentsDirectory else { return nil }
+            return ResolvedDirectory(accessURL: nil, storageURL: documentsDirectory)
         case .caches:
-            return cachesDirectory
+            guard let cachesDirectory else { return nil }
+            return ResolvedDirectory(accessURL: nil, storageURL: cachesDirectory)
+        case .externalFolder:
+            guard let baseFolder = resolveExternalBaseFolder() else { return nil }
+            return ResolvedDirectory(
+                accessURL: baseFolder,
+                storageURL: baseFolder.appendingPathComponent(Self.externalFolderName, isDirectory: true)
+            )
         }
+    }
+
+    private func withResolvedDirectory<T>(
+        for location: CasePhotoStorageLocation,
+        createIfNeeded: Bool = false,
+        _ body: (URL) throws -> T?
+    ) rethrows -> T? {
+        guard let resolved = resolvedDirectory(for: location) else { return nil }
+        let accessed = resolved.accessURL?.startAccessingSecurityScopedResource() ?? false
+        defer {
+            if accessed {
+                resolved.accessURL?.stopAccessingSecurityScopedResource()
+            }
+        }
+        if createIfNeeded, !ensureDirectoryExists(resolved.storageURL) {
+            return nil
+        }
+        return try body(resolved.storageURL)
     }
 
     private func ensureDirectoryExists(_ directory: URL) -> Bool {
@@ -104,86 +239,141 @@ final class ImageStorageService {
         return directory.appendingPathComponent(safeName, isDirectory: false)
     }
 
-    private func activeFileURL(for filename: String) -> URL? {
-        guard let activeDirectory = directory(for: storageLocation) else { return nil }
-        guard ensureDirectoryExists(activeDirectory) else { return nil }
-        return fileURL(for: filename, in: activeDirectory)
-    }
-
-    private func allFileURLs(for filename: String) -> [URL] {
-        allStorageDirectories.compactMap { directory in
-            fileURL(for: filename, in: directory)
+    private func preparedJPEGData(for image: UIImage) -> Data? {
+        let originalSize = image.size
+        guard originalSize.width > 0, originalSize.height > 0 else {
+            return image.jpegData(compressionQuality: Self.jpegCompressionQuality)
         }
+
+        let longestSide = max(originalSize.width, originalSize.height)
+        guard longestSide > Self.maxSavedImageDimension else {
+            return image.jpegData(compressionQuality: Self.jpegCompressionQuality)
+        }
+
+        let scale = Self.maxSavedImageDimension / longestSide
+        let targetSize = CGSize(width: floor(originalSize.width * scale), height: floor(originalSize.height * scale))
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        let rendered = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+        return rendered.jpegData(compressionQuality: Self.jpegCompressionQuality)
     }
 
-    private func existingFileURL(for filename: String) -> URL? {
-        for fileURL in allFileURLs(for: filename) where FileManager.default.fileExists(atPath: fileURL.path) {
-            return fileURL
+    private func firstExistingLocation(for filename: String) -> CasePhotoStorageLocation? {
+        guard sanitizedFilename(filename) != nil else { return nil }
+        for location in allConfiguredLocations {
+            let exists = withResolvedDirectory(for: location) { directory in
+                guard let fileURL = fileURL(for: filename, in: directory) else { return false }
+                return FileManager.default.fileExists(atPath: fileURL.path)
+            }
+            if exists == true {
+                return location
+            }
         }
         return nil
     }
 
     func save(image: UIImage, for caseId: UUID) -> String? {
         let filename = "\(caseId.uuidString)_\(UUID().uuidString).jpg"
-        guard let fileURL = activeFileURL(for: filename) else { return nil }
-
-        guard let data = image.jpegData(compressionQuality: 0.7) else { return nil }
-
-        do {
-            try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            return filename
-        } catch {
-            logger.error("Error saving image: \(error, privacy: .public)")
-            return nil
-        }
+        guard let data = preparedJPEGData(for: image) else { return nil }
+        return write(data: data, filename: filename) ? filename : nil
     }
 
     func load(filename: String) -> UIImage? {
-        guard let fileURL = existingFileURL(for: filename) else { return nil }
-        return UIImage(contentsOfFile: fileURL.path)
+        guard let data = readData(filename: filename) else { return nil }
+        return UIImage(data: data)
     }
 
     func readData(filename: String) -> Data? {
-        guard let fileURL = existingFileURL(for: filename) else { return nil }
-        return try? Data(contentsOf: fileURL)
+        guard sanitizedFilename(filename) != nil else { return nil }
+        for location in allConfiguredLocations {
+            let data = withResolvedDirectory(for: location) { directory in
+                guard let fileURL = fileURL(for: filename, in: directory),
+                      FileManager.default.fileExists(atPath: fileURL.path) else {
+                    return nil
+                }
+                return try? Data(contentsOf: fileURL)
+            }
+            if let data {
+                return data
+            }
+        }
+        return nil
     }
 
     @discardableResult
     func write(data: Data, filename: String) -> Bool {
-        guard let fileURL = activeFileURL(for: filename) else { return false }
-        do {
-            try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            return true
-        } catch {
-            logger.error("Error writing image data: \(error, privacy: .public)")
-            return false
-        }
+        let location = storageLocation == .externalFolder && !hasExternalStorageFolder ? CasePhotoStorageLocation.documents : storageLocation
+        return write(data: data, filename: filename, to: location)
+    }
+
+    @discardableResult
+    private func write(data: Data, filename: String, to location: CasePhotoStorageLocation) -> Bool {
+        return withResolvedDirectory(for: location, createIfNeeded: true) { directory in
+            guard let fileURL = fileURL(for: filename, in: directory) else { return false }
+            do {
+                try data.write(to: fileURL, options: writeOptions(for: location))
+                return true
+            } catch {
+                logger.error("Error writing image data: \(error, privacy: .public)")
+                return false
+            }
+        } ?? false
     }
 
     func delete(filename: String) {
-        for fileURL in allFileURLs(for: filename) where FileManager.default.fileExists(atPath: fileURL.path) {
-            try? FileManager.default.removeItem(at: fileURL)
+        guard sanitizedFilename(filename) != nil else { return }
+        for location in allConfiguredLocations {
+            _ = withResolvedDirectory(for: location) { directory in
+                guard let fileURL = fileURL(for: filename, in: directory),
+                      FileManager.default.fileExists(atPath: fileURL.path) else {
+                    return false
+                }
+                try? FileManager.default.removeItem(at: fileURL)
+                return true
+            }
+        }
+    }
+
+    @discardableResult
+    func copyManagedFile(filename: String, to destinationDirectory: URL) -> Bool {
+        guard let data = readData(filename: filename),
+              let safeName = sanitizedFilename(filename) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+            let destinationURL = destinationDirectory.appendingPathComponent(safeName, isDirectory: false)
+            try data.write(to: destinationURL, options: [.atomic])
+            return true
+        } catch {
+            logger.error("Error copying managed image \(filename, privacy: .public): \(error, privacy: .public)")
+            return false
         }
     }
 
     func localStorageUsageBytes() -> Int64 {
         var total: Int64 = 0
-        for directory in allStorageDirectories {
-            guard let files = try? FileManager.default.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-                options: [.skipsHiddenFiles]
-            ) else {
-                continue
-            }
-            for fileURL in files {
-                guard isManagedImageFilename(fileURL.lastPathComponent) else { continue }
-                guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-                      values.isRegularFile == true else {
-                    continue
+        for location in localStorageLocations {
+            let locationBytes = withResolvedDirectory(for: location) { directory in
+                guard let files = try? FileManager.default.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                    options: [.skipsHiddenFiles]
+                ) else {
+                    return Int64(0)
                 }
-                total += Int64(values.fileSize ?? 0)
-            }
+
+                return files.reduce(into: Int64(0)) { partialResult, fileURL in
+                    guard isManagedImageFilename(fileURL.lastPathComponent) else { return }
+                    guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                          values.isRegularFile == true else {
+                        return
+                    }
+                    partialResult += Int64(values.fileSize ?? 0)
+                }
+            } ?? 0
+            total += locationBytes
         }
         return total
     }
@@ -192,67 +382,74 @@ final class ImageStorageService {
     func cleanupUnreferencedFiles(referencedFilenames: Set<String>) -> Int {
         let references = Set(referencedFilenames.compactMap(sanitizedFilename))
         var deletedCount = 0
-        for directory in allStorageDirectories {
-            guard let files = try? FileManager.default.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: [.isRegularFileKey],
-                options: [.skipsHiddenFiles]
-            ) else {
-                continue
-            }
-            for fileURL in files {
-                let filename = fileURL.lastPathComponent
-                guard isManagedImageFilename(filename) else { continue }
-                guard !references.contains(filename) else { continue }
-                do {
-                    try FileManager.default.removeItem(at: fileURL)
-                    deletedCount += 1
-                } catch {
-                    logger.error("Error deleting unreferenced photo \(filename, privacy: .public): \(error, privacy: .public)")
+
+        for location in allConfiguredLocations {
+            let deletedForLocation = withResolvedDirectory(for: location) { directory in
+                guard let files = try? FileManager.default.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: [.isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                ) else {
+                    return 0
                 }
-            }
+
+                var localDeletedCount = 0
+                for fileURL in files {
+                    let filename = fileURL.lastPathComponent
+                    guard isManagedImageFilename(filename) else { continue }
+                    guard !references.contains(filename) else { continue }
+                    do {
+                        try FileManager.default.removeItem(at: fileURL)
+                        localDeletedCount += 1
+                    } catch {
+                        logger.error("Error deleting unreferenced photo \(filename, privacy: .public): \(error, privacy: .public)")
+                    }
+                }
+                return localDeletedCount
+            } ?? 0
+
+            deletedCount += deletedForLocation
         }
+
         return deletedCount
     }
 
     func migrateReferencedFiles(_ referencedFilenames: Set<String>, to destination: CasePhotoStorageLocation) -> (moved: Int, failed: Int) {
-        guard let destinationDirectory = directory(for: destination) else { return (0, referencedFilenames.count) }
-        guard ensureDirectoryExists(destinationDirectory) else { return (0, referencedFilenames.count) }
+        guard destination != .externalFolder || hasExternalStorageFolder else {
+            return (0, referencedFilenames.count)
+        }
+
+        let references = Set(referencedFilenames.compactMap(sanitizedFilename))
+        guard !references.isEmpty else { return (0, 0) }
 
         var movedCount = 0
         var failedCount = 0
-        let references = Set(referencedFilenames.compactMap(sanitizedFilename))
 
         for filename in references {
-            guard let destinationURL = fileURL(for: filename, in: destinationDirectory) else {
+            guard let sourceLocation = firstExistingLocation(for: filename) else { continue }
+            if sourceLocation == destination {
+                continue
+            }
+            guard let data = readData(filename: filename), write(data: data, filename: filename, to: destination) else {
                 failedCount += 1
                 continue
             }
-
-            let sourceURLs = allStorageDirectories
-                .filter { $0.path != destinationDirectory.path }
-                .compactMap { fileURL(for: filename, in: $0) }
-                .filter { FileManager.default.fileExists(atPath: $0.path) }
-
-            if sourceURLs.isEmpty {
-                continue
-            }
-
-            do {
-                if !FileManager.default.fileExists(atPath: destinationURL.path),
-                   let sourceData = try? Data(contentsOf: sourceURLs[0]) {
-                    try sourceData.write(to: destinationURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                }
-                for sourceURL in sourceURLs where FileManager.default.fileExists(atPath: sourceURL.path) {
-                    try? FileManager.default.removeItem(at: sourceURL)
-                }
-                movedCount += 1
-            } catch {
-                failedCount += 1
-                logger.error("Error migrating photo \(filename, privacy: .public): \(error, privacy: .public)")
-            }
+            deleteFromLocation(sourceLocation, filename: filename)
+            movedCount += 1
         }
 
         return (movedCount, failedCount)
+    }
+
+    private func deleteFromLocation(_ location: CasePhotoStorageLocation, filename: String) {
+        guard sanitizedFilename(filename) != nil else { return }
+        _ = withResolvedDirectory(for: location) { directory in
+            guard let fileURL = fileURL(for: filename, in: directory),
+                  FileManager.default.fileExists(atPath: fileURL.path) else {
+                return false
+            }
+            try? FileManager.default.removeItem(at: fileURL)
+            return true
+        }
     }
 }

@@ -66,7 +66,7 @@ async function handleExtract(req, res, requestId) {
       logger,
       requestId
     });
-    const responsePayload = normalizeExtractionOutput(rawExtraction);
+    const responsePayload = normalizeExtractionOutput(rawExtraction, payload.draftFields);
 
     logger.info("extract.success", {
       requestId,

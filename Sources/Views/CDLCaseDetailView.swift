@@ -529,44 +529,12 @@ struct CDLCaseDetailView: View {
     }
 
     private func canonicalPatientId(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        guard let re = try? NSRegularExpression(pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#) else {
-            return nil
-        }
-        let ns = trimmed as NSString
-        if let match = re.firstMatch(in: trimmed, options: [], range: NSRange(location: 0, length: ns.length)) {
-            let last = ns.substring(with: match.range(at: 1)).uppercased()
-            let initial = ns.substring(with: match.range(at: 2)).uppercased()
-            let last4 = ns.substring(with: match.range(at: 3))
-            return "\(last), \(initial)\(last4)"
-        }
-
-        guard let reLong = try? NSRegularExpression(pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z][A-Z'\-]{1,})\s*([0-9]{4})\s*$"#),
-              let longMatch = reLong.firstMatch(in: trimmed, options: [], range: NSRange(location: 0, length: ns.length)) else {
-            return nil
-        }
-        let last = ns.substring(with: longMatch.range(at: 1)).uppercased()
-        let firstName = ns.substring(with: longMatch.range(at: 2))
-        let initial = String(firstName.prefix(1)).uppercased()
-        let last4 = ns.substring(with: longMatch.range(at: 3))
-        return "\(last), \(initial)\(last4)"
+        PatientIdentityFormatter.canonicalPatientID(from: value)
+            ?? PatientIdentityFormatter.canonicalPatientIDFromLabel(value)
     }
 
     private func labelFromPatientId(_ value: String?) -> String? {
-        guard let canonical = canonicalPatientId(value) else { return nil }
-        guard let re = try? NSRegularExpression(pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#) else {
-            return nil
-        }
-        let ns = canonical as NSString
-        guard let match = re.firstMatch(in: canonical, options: [], range: NSRange(location: 0, length: ns.length)) else {
-            return nil
-        }
-        let last = ns.substring(with: match.range(at: 1)).uppercased()
-        let initial = ns.substring(with: match.range(at: 2)).uppercased()
-        let last4 = ns.substring(with: match.range(at: 3))
-        return "\(last) \(initial) \(last4)"
+        PatientIdentityFormatter.label(from: value)
     }
 
     private func showSaveToast(_ message: String) {

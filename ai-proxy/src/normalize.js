@@ -8,12 +8,19 @@ function cleanString(value) {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function normalizePatientId(value) {
+function normalizePatientId(value, options = {}) {
   const input = cleanString(value);
   if (!input) {
     return null;
   }
   const upper = input.toUpperCase();
+  const fallbackPatientId = options.draftPatientId
+    ? normalizePatientId(options.draftPatientId, { allowMaskedLast4: true })
+    : null;
+
+  const fallbackParts = fallbackPatientId
+    ? fallbackPatientId.match(/^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4}|\?{4})\s*$/)
+    : null;
 
   let match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$/);
   if (match) {
@@ -30,7 +37,29 @@ function normalizePatientId(value) {
     return `${match[1]}, ${match[2][0]}${match[3]}`;
   }
 
-  return input;
+  if (options.allowMaskedLast4) {
+    match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*(\?{4}|\*{4})\s*$/);
+    if (match) {
+      return `${match[1]}, ${match[2]}????`;
+    }
+
+    match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])\s+(\?{4}|\*{4})\s*$/);
+    if (match) {
+      return `${match[1]}, ${match[2]}????`;
+    }
+  }
+
+  match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s*,?\s*(?:\*{2,}|\?+)\s*([0-9]{4})\s*$/);
+  if (match && fallbackParts) {
+    const fallbackLast = fallbackParts[1];
+    const fallbackInitial = fallbackParts[2];
+    const fallbackLast4 = fallbackParts[3];
+    if (fallbackLast === match[1] && (fallbackLast4 === match[2] || fallbackLast4 === "????")) {
+      return `${match[1]}, ${fallbackInitial}${match[2]}`;
+    }
+  }
+
+  return null;
 }
 
 function normalizeShade(value) {
@@ -93,10 +122,13 @@ function normalizeSourceMap(input) {
   return output;
 }
 
-function normalizeField(field, value) {
+function normalizeField(field, value, options = {}) {
   switch (field) {
     case "patient_id":
-      return normalizePatientId(value);
+      return normalizePatientId(value, {
+        allowMaskedLast4: options.allowMaskedLast4 === true,
+        draftPatientId: options.draftFields?.patient_id
+      });
     case "doctor":
       return normalizeDoctor(value);
     case "shade":
@@ -106,13 +138,13 @@ function normalizeField(field, value) {
   }
 }
 
-export function normalizeExtractionOutput(rawOutput) {
+export function normalizeExtractionOutput(rawOutput, draftFields = {}) {
   const output = {};
   const confidenceByField = normalizeConfidenceMap(rawOutput?.confidence_by_field);
   const sourceByField = normalizeSourceMap(rawOutput?.source_by_field);
 
   for (const field of FIELD_NAMES) {
-    const normalizedValue = normalizeField(field, rawOutput?.[field]);
+    const normalizedValue = normalizeField(field, rawOutput?.[field], { draftFields });
     if (!normalizedValue) {
       continue;
     }
@@ -133,7 +165,7 @@ export function normalizeExtractionOutput(rawOutput) {
 }
 
 export function normalizeDraftField(field, value, maxLen) {
-  const cleaned = normalizeField(field, value);
+  const cleaned = normalizeField(field, value, { allowMaskedLast4: true });
   if (!cleaned) {
     return null;
   }

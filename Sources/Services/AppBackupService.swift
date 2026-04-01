@@ -13,12 +13,80 @@ struct AppBackupSummary {
 
 enum AppBackupError: Error {
     case unsupportedSchema(Int)
+    case invalidBackupPackage
 }
 
 enum AppBackupService {
-    private static let schemaVersion = 1
+    private static let legacySchemaVersion = 1
+    private static let packageSchemaVersion = 2
+    private static let packageExtension = "ccmbackup"
+    private static let metadataFilename = "metadata.json"
+    private static let imagesDirectoryName = "images"
 
     static func exportBackup(in context: ModelContext) throws -> URL {
+        let imageFilenames = Set(
+            try context.fetch(FetchDescriptor<CDLCaseLog>()).flatMap { row in
+                (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
+            }
+        )
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let filename = "ClinicCaseManager-backup-\(formatter.string(from: .now)).\(packageExtension)"
+        let packageURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename, isDirectory: true)
+        let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
+
+        cleanupPreparedBackup(at: packageURL)
+        try FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
+
+        let copiedImageFilenames = imageFilenames.sorted().filter { filename in
+            ImageStorageService.shared.copyManagedFile(filename: filename, to: imagesDirectory)
+        }
+
+        let payload = try makePayload(
+            in: context,
+            schemaVersion: packageSchemaVersion,
+            imageFilenames: copiedImageFilenames,
+            embeddedImages: nil
+        )
+        let data = try encodedPayloadData(for: payload)
+        let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
+        try data.write(to: metadataURL, options: .atomic)
+        return packageURL
+    }
+
+    @discardableResult
+    static func restoreBackup(from fileURL: URL, in context: ModelContext) throws -> AppBackupSummary {
+        let values = try fileURL.resourceValues(forKeys: [.isDirectoryKey])
+        if values.isDirectory == true {
+            return try restoreBackupPackage(from: fileURL, in: context)
+        }
+        return try restoreLegacyBackup(from: fileURL, in: context)
+    }
+
+    static func cleanupPreparedBackup(at url: URL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    private static func encodedPayloadData(for payload: BackupPayload) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(payload)
+    }
+
+    private static func decodedPayload(from data: Data) throws -> BackupPayload {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(BackupPayload.self, from: data)
+    }
+
+    private static func makePayload(
+        in context: ModelContext,
+        schemaVersion: Int,
+        imageFilenames: [String]?,
+        embeddedImages: [BackupPayload.ImageBlob]?
+    ) throws -> BackupPayload {
         let patients = try context.fetch(FetchDescriptor<Patient>())
         let caseRecords = try context.fetch(FetchDescriptor<CaseRecord>())
         let tasks = try context.fetch(FetchDescriptor<TaskItem>())
@@ -28,17 +96,7 @@ enum AppBackupService {
         let doctorContacts = try context.fetch(FetchDescriptor<DoctorContact>())
         let doctorReportLogs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
 
-        let imageFilenames = Set(
-            cdlCases.flatMap { row in
-                (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
-            }
-        )
-        let images = imageFilenames.sorted().compactMap { filename -> BackupPayload.ImageBlob? in
-            guard let data = ImageStorageService.shared.readData(filename: filename) else { return nil }
-            return BackupPayload.ImageBlob(filename: filename, data: data)
-        }
-
-        let payload = BackupPayload(
+        return BackupPayload(
             schemaVersion: schemaVersion,
             exportedAt: .now,
             patients: patients.map(BackupPayload.PatientRecord.init),
@@ -49,32 +107,55 @@ enum AppBackupService {
             cdlCases: cdlCases.map(BackupPayload.CDLCaseRecord.init),
             doctorContacts: doctorContacts.map(BackupPayload.DoctorContactRecord.init),
             doctorReportLogs: doctorReportLogs.map(BackupPayload.DoctorReportLogRecord.init),
-            images: images
+            imageFilenames: imageFilenames,
+            images: embeddedImages
         )
-
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(payload)
-
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let filename = "ClinicCaseManager-backup-\(formatter.string(from: .now)).ccmbackup.json"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        return url
     }
 
-    @discardableResult
-    static func restoreBackup(from fileURL: URL, in context: ModelContext) throws -> AppBackupSummary {
+    private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext) throws -> AppBackupSummary {
         let data = try Data(contentsOf: fileURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let payload = try decoder.decode(BackupPayload.self, from: data)
-        guard payload.schemaVersion == schemaVersion else {
+        let payload = try decodedPayload(from: data)
+        if payload.schemaVersion == packageSchemaVersion, fileURL.lastPathComponent == metadataFilename {
+            return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context)
+        }
+        guard payload.schemaVersion == legacySchemaVersion else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
         }
+
+        let legacyImages = Dictionary(
+            uniqueKeysWithValues: (payload.images ?? []).map { image in
+                (image.filename, image.data)
+            }
+        )
+
+        return try replaceLocalData(with: payload, in: context) { filename in
+            legacyImages[filename]
+        }
+    }
+
+    private static func restoreBackupPackage(from packageURL: URL, in context: ModelContext) throws -> AppBackupSummary {
+        let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
+        guard FileManager.default.fileExists(atPath: metadataURL.path) else {
+            throw AppBackupError.invalidBackupPackage
+        }
+
+        let payload = try decodedPayload(from: Data(contentsOf: metadataURL))
+        guard payload.schemaVersion == packageSchemaVersion else {
+            throw AppBackupError.unsupportedSchema(payload.schemaVersion)
+        }
+
+        let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
+        return try replaceLocalData(with: payload, in: context) { filename in
+            let imageURL = imagesDirectory.appendingPathComponent(filename, isDirectory: false)
+            return try? Data(contentsOf: imageURL)
+        }
+    }
+
+    private static func replaceLocalData(
+        with payload: BackupPayload,
+        in context: ModelContext,
+        imageDataProvider: (String) -> Data?
+    ) throws -> AppBackupSummary {
 
         // Remove existing case photos before replacing local data.
         let existingCDLCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
@@ -135,8 +216,14 @@ enum AppBackupService {
         for record in payload.doctorReportLogs ?? [] {
             context.insert(record.model())
         }
-        for image in payload.images {
-            _ = ImageStorageService.shared.write(data: image.data, filename: image.filename)
+
+        let imageFilenames = payload.imageFilenames ?? (payload.images ?? []).map(\.filename)
+        var restoredImageCount = 0
+        for filename in imageFilenames {
+            guard let imageData = imageDataProvider(filename) else { continue }
+            if ImageStorageService.shared.write(data: imageData, filename: filename) {
+                restoredImageCount += 1
+            }
         }
 
         try context.save()
@@ -150,7 +237,7 @@ enum AppBackupService {
             caseRecords: payload.caseRecords.count,
             notes: payload.notes.count,
             appointments: payload.appointments.count,
-            images: payload.images.count
+            images: restoredImageCount
         )
     }
 }
@@ -516,5 +603,6 @@ private struct BackupPayload: Codable {
     var cdlCases: [CDLCaseRecord]
     var doctorContacts: [DoctorContactRecord]?
     var doctorReportLogs: [DoctorReportLogRecord]?
-    var images: [ImageBlob]
+    var imageFilenames: [String]?
+    var images: [ImageBlob]?
 }

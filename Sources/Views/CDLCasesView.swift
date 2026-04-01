@@ -1274,6 +1274,7 @@ struct ImportPaperworkSheet: View {
     @State private var keepImporterOpenAfterSave: Bool = false
     @State private var importedIncomingDisposition: CDLReceiveDisposition = .completed
     @State private var importedIncomingNote: String = ""
+    @State private var draftPatientIdentityHint: PatientIdentityHint?
 
     private struct RedoDetection {
         let isRedo: Bool
@@ -2039,7 +2040,13 @@ struct ImportPaperworkSheet: View {
     }
 
     private func applyDraft(from result: CDLParseResult) {
-        draftPatientId = canonicalPatientId(result.patientId) ?? canonicalPatientIdFromLabel(result.label) ?? ""
+        draftPatientIdentityHint =
+            PatientIdentityFormatter.hint(fromPatientID: result.patientId, patientFirstName: result.patientFirstName)
+            ?? PatientIdentityFormatter.hint(fromLabel: result.label, patientFirstName: result.patientFirstName)
+        draftPatientId =
+            PatientIdentityFormatter.canonicalPatientID(from: result.patientId, fallback: draftPatientIdentityHint)
+            ?? PatientIdentityFormatter.canonicalPatientIDFromLabel(result.label, fallback: draftPatientIdentityHint)
+            ?? ""
         draftDoctor = result.doctor ?? ""
         draftCaseType = result.caseType ?? ""
         draftProduct = result.product ?? ""
@@ -2126,7 +2133,7 @@ struct ImportPaperworkSheet: View {
 
     private func buildAIDraftFields() -> AIExtractionDraftFields {
         AIExtractionDraftFields(
-            patientID: cleanString(draftPatientId),
+            patientID: cleanString(draftPatientId) ?? draftPatientIdentityHint?.draftFieldValue,
             doctor: cleanString(draftDoctor),
             product: cleanString(draftProduct),
             caseType: cleanString(draftCaseType),
@@ -2138,20 +2145,30 @@ struct ImportPaperworkSheet: View {
     private func applyAIResult(_ result: AIExtractionResult) -> Int {
         var applied = 0
 
-        func apply(_ field: AIExtractionField, assign: (String) -> Void) {
+        func apply(_ field: AIExtractionField, assign: (String) -> Bool) {
             guard let value = result.values[field]?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !value.isEmpty else { return }
-            assign(value)
+            guard assign(value) else { return }
             aiFieldMetadata[field] = result.metadata[field] ?? AIExtractionFieldMetadata(source: .ai, confidence: nil)
             applied += 1
         }
 
-        apply(.patientID) { draftPatientId = canonicalPatientId($0) ?? $0 }
-        apply(.doctor) { draftDoctor = $0 }
-        apply(.product) { draftProduct = $0 }
-        apply(.caseType) { draftCaseType = $0 }
-        apply(.tooth) { draftTooth = $0 }
-        apply(.shade) { draftShade = normalizedImportedShade($0) }
+        apply(.patientID) {
+            guard let canonical = PatientIdentityFormatter.canonicalPatientID(from: $0, fallback: draftPatientIdentityHint)
+                ?? PatientIdentityFormatter.canonicalPatientIDFromLabel($0, fallback: draftPatientIdentityHint) else {
+                return false
+            }
+            draftPatientId = canonical
+            draftPatientIdentityHint =
+                PatientIdentityFormatter.hint(fromPatientID: draftPatientId)
+                ?? draftPatientIdentityHint
+            return true
+        }
+        apply(.doctor) { draftDoctor = $0; return true }
+        apply(.product) { draftProduct = $0; return true }
+        apply(.caseType) { draftCaseType = $0; return true }
+        apply(.tooth) { draftTooth = $0; return true }
+        apply(.shade) { draftShade = normalizedImportedShade($0); return true }
 
         return applied
     }
@@ -2387,6 +2404,7 @@ struct ImportPaperworkSheet: View {
         parseResult = nil
         ocrText = ""
         draftPatientId = ""
+        draftPatientIdentityHint = nil
         draftDoctor = ""
         draftCaseType = ""
         draftProduct = ""
@@ -2977,59 +2995,16 @@ private func normalizedCaseKey(_ value: String?) -> String? {
 }
 
 private func canonicalPatientId(_ value: String?) -> String? {
-    guard let value else { return nil }
-    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
-
-    if let groups = firstMatchGroups(
-        in: trimmed,
-        pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#
-    ), groups.count >= 3 {
-        let last = groups[0].uppercased()
-        let initial = groups[1].uppercased()
-        let last4 = groups[2]
-        return "\(last), \(initial)\(last4)"
-    }
-
-    if let groups = firstMatchGroups(
-        in: trimmed,
-        pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z][A-Z'\-]{1,})\s*([0-9]{4})\s*$"#
-    ), groups.count >= 3 {
-        let last = groups[0].uppercased()
-        let firstInitial = String(groups[1].prefix(1)).uppercased()
-        let last4 = groups[2]
-        return "\(last), \(firstInitial)\(last4)"
-    }
-
-    if let fromLabel = canonicalPatientIdFromLabel(trimmed) {
-        return fromLabel
-    }
-
-    return nil
+    PatientIdentityFormatter.canonicalPatientID(from: value)
+        ?? PatientIdentityFormatter.canonicalPatientIDFromLabel(value)
 }
 
 private func canonicalPatientIdFromLabel(_ value: String?) -> String? {
-    guard let value else { return nil }
-    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
-    guard let groups = firstMatchGroups(
-        in: trimmed,
-        pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])\s+([0-9]{4})\s*$"#
-    ), groups.count >= 3 else {
-        return nil
-    }
-    return "\(groups[0].uppercased()), \(groups[1].uppercased())\(groups[2])"
+    PatientIdentityFormatter.canonicalPatientIDFromLabel(value)
 }
 
 private func labelFromPatientId(_ value: String?) -> String? {
-    guard let canonical = canonicalPatientId(value) else { return nil }
-    guard let groups = firstMatchGroups(
-        in: canonical,
-        pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#
-    ), groups.count >= 3 else {
-        return nil
-    }
-    return "\(groups[0].uppercased()) \(groups[1].uppercased()) \(groups[2])"
+    PatientIdentityFormatter.label(from: value)
 }
 
 private func firstMatchGroups(in text: String, pattern: String) -> [String]? {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { normalizeExtractionOutput } from "../src/normalize.js";
+import { normalizeDraftField, normalizeExtractionOutput } from "../src/normalize.js";
 
 test("normalizes canonical shade codes from narrative values", () => {
   const output = normalizeExtractionOutput({
@@ -15,6 +15,23 @@ test("normalizes patient id labels into LAST, I#### when possible", () => {
     patient_id: "doe j 1234"
   });
   assert.equal(output.patient_id, "DOE, J1234");
+});
+
+test("uses draft patient hint when AI returns masked initial", () => {
+  const output = normalizeExtractionOutput(
+    {
+      patient_id: "doe, ****1234"
+    },
+    {
+      patient_id: "DOE, J????"
+    }
+  );
+  assert.equal(output.patient_id, "DOE, J1234");
+});
+
+test("keeps masked last4 in draft patient hints", () => {
+  const output = normalizeDraftField("patient_id", "doe, j????", 160);
+  assert.equal(output, "DOE, J????");
 });
 
 test("drops unusable doctor placeholders", () => {

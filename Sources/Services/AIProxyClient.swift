@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import UIKit
+import Network
 
 enum AIProxyClientError: LocalizedError {
     case disabled
@@ -124,15 +125,23 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
     func endpointValidationMessage() -> String? {
         let trimmed = normalizedEndpointString(from: endpointURL)
         guard !trimmed.isEmpty else { return nil }
-        guard let url = URL(string: trimmed),
+
+        guard let url = URL(string: trimmed, encodingInvalidCharacters: false),
               let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme),
               let host = url.host,
-              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+              !host.isEmpty else {
             return "Enter a valid proxy URL using http or https."
         }
-        if scheme == "http", !isLocalHost(host) {
-            return "Use https for AI proxy URLs on device builds. Non-local http is blocked by iOS."
+
+        if scheme == "http" {
+            if !isLocalHost(host) {
+                return "Use https for AI proxy URLs on device builds. Non-local http is blocked by iOS."
+            }
+        } else if scheme == "https" {
+            if isLocalHost(host) || isPrivateIP(host) {
+                return "Local or private IP addresses are not allowed for https proxy endpoints."
+            }
         }
         return nil
     }
@@ -199,13 +208,15 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
     private func validatedEndpointURL() -> URL? {
         let trimmed = normalizedEndpointString(from: endpointURL)
         guard !trimmed.isEmpty else { return nil }
-        guard let url = URL(string: trimmed),
+        guard let url = URL(string: trimmed, encodingInvalidCharacters: false),
               let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme),
               let host = url.host,
-              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        if scheme == "http", !isLocalHost(host) {
-            return nil
+              !host.isEmpty else { return nil }
+        if scheme == "http" {
+            if !isLocalHost(host) { return nil }
+        } else if scheme == "https" {
+            if isLocalHost(host) || isPrivateIP(host) { return nil }
         }
         return url
     }
@@ -227,8 +238,33 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
     }
 
     private func isLocalHost(_ host: String) -> Bool {
-        let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
+        let cleanHost = host.lowercased()
+        return cleanHost == "localhost" || cleanHost == "127.0.0.1" || cleanHost == "::1" || cleanHost == "[::1]"
+    }
+
+    private func isPrivateIP(_ host: String) -> Bool {
+        let cleanHost = host.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
+
+        if let ipv4 = IPv4Address(cleanHost) {
+            let bytes = ipv4.rawValue
+            let first = bytes[0]
+            let second = bytes[1]
+            if first == 10 { return true }
+            if first == 172 && (16...31).contains(second) { return true }
+            if first == 192 && second == 168 { return true }
+            if first == 169 && second == 254 { return true }
+            if first == 127 { return true }
+            if first == 0 { return true }
+        }
+
+        if let ipv6 = IPv6Address(cleanHost) {
+            if ipv6.isLoopback || ipv6.isLinkLocal || ipv6.isUniqueLocal {
+                return true
+            }
+            if ipv6.rawValue[0] == 0 { return true } // unspecified or similar
+        }
+
+        return false
     }
 
     private func execute(request: URLRequest, attemptsRemaining: Int) async throws -> AIProxyResponsePayload {

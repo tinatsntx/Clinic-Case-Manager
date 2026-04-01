@@ -159,7 +159,7 @@ final class ImageStorageService {
         do {
             let resolvedURL = try URL(
                 resolvingBookmarkData: bookmarkData,
-                options: [.withSecurityScope],
+                options: [],
                 relativeTo: nil,
                 bookmarkDataIsStale: &isStale
             )
@@ -289,7 +289,7 @@ final class ImageStorageService {
     func readData(filename: String) -> Data? {
         guard sanitizedFilename(filename) != nil else { return nil }
         for location in allConfiguredLocations {
-            let data = withResolvedDirectory(for: location) { directory in
+            let data: Data? = withResolvedDirectory(for: location) { directory -> Data? in
                 guard let fileURL = fileURL(for: filename, in: directory),
                       FileManager.default.fileExists(atPath: fileURL.path) else {
                     return nil
@@ -355,7 +355,7 @@ final class ImageStorageService {
     func localStorageUsageBytes() -> Int64 {
         var total: Int64 = 0
         for location in localStorageLocations {
-            let locationBytes = withResolvedDirectory(for: location) { directory in
+            let locationBytes: Int64 = withResolvedDirectory(for: location) { directory -> Int64 in
                 guard let files = try? FileManager.default.contentsOfDirectory(
                     at: directory,
                     includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],

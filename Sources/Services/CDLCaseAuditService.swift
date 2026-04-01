@@ -190,6 +190,6 @@ enum CDLCaseAuditService {
               let data = try? JSONEncoder().encode(events) else {
             return
         }
-        try? data.write(to: url, options: [.atomic])
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

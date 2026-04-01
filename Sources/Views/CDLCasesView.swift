@@ -6,6 +6,9 @@ import UIKit
 #if canImport(VisionKit)
 import VisionKit
 #endif
+import os
+
+private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "CDLCasesView")
 
 private enum CDLListFilter: String, CaseIterable, Identifiable {
     case attention = "Attention"
@@ -2755,7 +2758,7 @@ struct ReceiveCDLCaseSheet: View {
         let average = diagnostics.avgInterKeyMs.map { "\($0)ms" } ?? "n/a"
         let line = "scan=\(event) reason=\(diagnostics.reason) len=\(diagnostics.length) avg=\(average)"
         scanDebugLine = line
-        print("[ReceiveScan] \(line)")
+        logger.debug("[ReceiveScan] \(line, privacy: .public)")
     }
     private func handleRecognizedScan(rawValue: String, source: String, allowNumericFallback: Bool = true) {
         pendingKeyboardFinalizeTask?.cancel()
@@ -2789,7 +2792,7 @@ struct ReceiveCDLCaseSheet: View {
             return
         }
         if scanDebugEnabled {
-            print("[ReceiveScan] source=\(source) auto-mark-received")
+            logger.debug("[ReceiveScan] source=\(source, privacy: .public) auto-mark-received")
         }
         markReceived(row: row)
     }
@@ -3196,7 +3199,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
                     try dataScanner.startScanning()
                     self.hasStartedScanning = true
                 } catch {
-                    print("[ReceiveScan] scanner-start-failed: \(error.localizedDescription)")
+                    logger.error("[ReceiveScan] scanner-start-failed: \(error.localizedDescription, privacy: .public)")
                 }
                 self.startAttemptInFlight = false
             }

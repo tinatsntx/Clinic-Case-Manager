@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import os
 
 enum CasePhotoStorageLocation: String, CaseIterable, Identifiable {
     case documents
@@ -30,6 +31,7 @@ final class ImageStorageService {
     static let shared = ImageStorageService()
 
     private static let storageLocationKey = "CasePhotoStorageLocation"
+    private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "ImageStorageService")
 
     private init() {}
 
@@ -76,7 +78,7 @@ final class ImageStorageService {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             return true
         } catch {
-            print("Error creating photo directory: \(error)")
+            logger.error("Error creating photo directory: \(error, privacy: .public)")
             return false
         }
     }
@@ -131,7 +133,7 @@ final class ImageStorageService {
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             return filename
         } catch {
-            print("Error saving image: \(error)")
+            logger.error("Error saving image: \(error, privacy: .public)")
             return nil
         }
     }
@@ -153,7 +155,7 @@ final class ImageStorageService {
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             return true
         } catch {
-            print("Error writing image data: \(error)")
+            logger.error("Error writing image data: \(error, privacy: .public)")
             return false
         }
     }
@@ -206,7 +208,7 @@ final class ImageStorageService {
                     try FileManager.default.removeItem(at: fileURL)
                     deletedCount += 1
                 } catch {
-                    print("Error deleting unreferenced photo \(filename): \(error)")
+                    logger.error("Error deleting unreferenced photo \(filename, privacy: .public): \(error, privacy: .public)")
                 }
             }
         }
@@ -247,7 +249,7 @@ final class ImageStorageService {
                 movedCount += 1
             } catch {
                 failedCount += 1
-                print("Error migrating photo \(filename): \(error)")
+                logger.error("Error migrating photo \(filename, privacy: .public): \(error, privacy: .public)")
             }
         }
 

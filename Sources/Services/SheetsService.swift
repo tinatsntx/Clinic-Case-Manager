@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 private enum SheetsPostError: LocalizedError {
     case httpStatus(Int)
@@ -23,6 +24,7 @@ final class SheetsService: ObservableObject {
     @Published var autoPost: Bool
 
     private let session: URLSession
+    private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "SheetsService")
 
     private init() {
         endpointURL = UserDefaults.standard.string(forKey: SheetsService.endpointURLKey) ?? ""
@@ -50,9 +52,7 @@ final class SheetsService: ObservableObject {
             do {
                 try await post(row: row)
             } catch {
-                #if DEBUG
-                print("Sheets auto-post failed: \(error.localizedDescription)")
-                #endif
+                logger.error("Sheets auto-post failed: \(error.localizedDescription, privacy: .public)")
             }
         }
     }

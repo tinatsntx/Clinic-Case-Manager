@@ -1,6 +1,9 @@
 import Foundation
+import os
 
 enum FileProtection {
+    private static let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "FileProtection")
+
     static func apply() {
         // Apply file protection to the Documents directory as a basic example.
         // Note: SwiftData's storage location is managed by the system; production apps
@@ -10,7 +13,7 @@ enum FileProtection {
         do {
             try fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: docs.path)
         } catch {
-            print("File protection set failed: \(error)")
+            logger.error("File protection set failed: \(error, privacy: .public)")
         }
     }
 }

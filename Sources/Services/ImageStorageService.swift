@@ -25,7 +25,7 @@ enum CasePhotoStorageLocation: String, CaseIterable, Identifiable {
         case .documents:
             return "Stored in app Documents. Best when photos should stay on this device."
         case .externalFolder:
-            return "Stored in a folder you choose in Files, including iCloud Drive, SMB servers, or other cloud providers."
+            return "Stored directly in the folder you choose in Files, including iCloud Drive, SMB servers, or other cloud providers."
         case .caches:
             return "Stored in app Caches. iOS may evict under storage pressure."
         }
@@ -60,7 +60,7 @@ final class ImageStorageService {
     private static let storageLocationKey = "CasePhotoStorageLocation"
     private static let externalFolderBookmarkKey = "CasePhotoExternalFolderBookmark"
     private static let externalFolderDisplayPathKey = "CasePhotoExternalFolderDisplayPath"
-    private static let externalFolderName = "Clinic Case Manager Photos"
+    private static let legacyExternalFolderName = "Clinic Case Manager Photos"
     private static let maxSavedImageDimension: CGFloat = 2200
     private static let jpegCompressionQuality: CGFloat = 0.68
 
@@ -185,9 +185,44 @@ final class ImageStorageService {
             guard let baseFolder = resolveExternalBaseFolder() else { return nil }
             return ResolvedDirectory(
                 accessURL: baseFolder,
-                storageURL: baseFolder.appendingPathComponent(Self.externalFolderName, isDirectory: true)
+                storageURL: resolvedExternalStorageDirectory(from: baseFolder)
             )
         }
+    }
+
+    private func resolvedExternalStorageDirectory(from baseFolder: URL) -> URL {
+        let legacyFolder = baseFolder.appendingPathComponent(Self.legacyExternalFolderName, isDirectory: true)
+        let baseHasManagedFiles = directoryContainsManagedFiles(at: baseFolder)
+        let legacyHasManagedFiles = directoryContainsManagedFiles(at: legacyFolder)
+
+        // Older builds stored cloud photos in a managed child folder under the selected location.
+        // Keep using that folder when it already contains images so existing data stays in place.
+        if legacyHasManagedFiles && !baseHasManagedFiles {
+            return legacyFolder
+        }
+
+        return baseFolder
+    }
+
+    private func directoryContainsManagedFiles(at directory: URL) -> Bool {
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return false
+        }
+
+        for fileURL in files {
+            guard isManagedImageFilename(fileURL.lastPathComponent) else { continue }
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+                  values.isRegularFile == true else {
+                continue
+            }
+            return true
+        }
+
+        return false
     }
 
     private func withResolvedDirectory<T>(

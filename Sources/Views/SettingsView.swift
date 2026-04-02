@@ -319,11 +319,11 @@ struct SettingsView: View {
                             .foregroundStyle(.orange)
                     }
 
-                    Button("Choose photo storage folder") {
+                    Button("Choose exact photo storage folder") {
                         showPhotoStorageFolderImporter = true
                     }
 
-                    Text("In Files, use Select if it appears, then choose the folder from its parent list.")
+                    Text("In Files, back out to the parent list and tap the folder itself. Opening the folder will not select it.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 

@@ -323,6 +323,10 @@ struct SettingsView: View {
                         showPhotoStorageFolderImporter = true
                     }
 
+                    Text("In Files, use Select if it appears, then choose the folder from its parent list.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
                     if ImageStorageService.shared.hasExternalStorageFolder {
                         Button("Clear selected photo storage folder", role: .destructive) {
                             clearExternalPhotoStorageFolder()

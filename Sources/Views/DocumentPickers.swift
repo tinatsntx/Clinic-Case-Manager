@@ -167,12 +167,21 @@ struct PresentedDocumentOpenPicker: UIViewControllerRepresentable {
                 return
             }
 
-            let picker = UIDocumentPickerViewController(
-                forOpeningContentTypes: contentTypes,
-                asCopy: asCopy
-            )
+            let picker: UIDocumentPickerViewController
+            let folderOnly = contentTypes.count == 1 && contentTypes[0] == .folder
+            if folderOnly {
+                picker = UIDocumentPickerViewController(
+                    documentTypes: [UTType.folder.identifier],
+                    in: .open
+                )
+            } else {
+                picker = UIDocumentPickerViewController(
+                    forOpeningContentTypes: contentTypes,
+                    asCopy: asCopy
+                )
+            }
             picker.delegate = self
-            picker.allowsMultipleSelection = allowsMultipleSelection
+            picker.allowsMultipleSelection = folderOnly ? true : allowsMultipleSelection
             self.picker = picker
             controller.present(picker, animated: true)
         }

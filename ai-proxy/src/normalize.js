@@ -47,6 +47,16 @@ function normalizePatientId(value, options = {}) {
     if (match) {
       return `${match[1]}, ${match[2]}????`;
     }
+
+    match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s*,\s*\?\s*([0-9]{4})\s*$/);
+    if (match) {
+      return `${match[1]}, ?${match[2]}`;
+    }
+
+    match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s+\?\s+([0-9]{4})\s*$/);
+    if (match) {
+      return `${match[1]}, ?${match[2]}`;
+    }
   }
 
   match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s*,?\s*(?:\*{2,}|\?+)\s*([0-9]{4})\s*$/);
@@ -144,7 +154,10 @@ export function normalizeExtractionOutput(rawOutput, draftFields = {}) {
   const sourceByField = normalizeSourceMap(rawOutput?.source_by_field);
 
   for (const field of FIELD_NAMES) {
-    const normalizedValue = normalizeField(field, rawOutput?.[field], { draftFields });
+    const normalizedValue = normalizeField(field, rawOutput?.[field], {
+      draftFields,
+      allowMaskedLast4: field === "patient_id"
+    });
     if (!normalizedValue) {
       continue;
     }

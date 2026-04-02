@@ -5,6 +5,15 @@ struct PatientIdentityHint: Equatable {
     let firstInitial: String?
     let last4: String?
 
+    func merging(_ newer: PatientIdentityHint?) -> PatientIdentityHint {
+        guard let newer else { return self }
+        return PatientIdentityHint(
+            lastName: preferredLastName(newer.lastName, fallback: lastName),
+            firstInitial: newer.firstInitial ?? firstInitial,
+            last4: newer.last4 ?? last4
+        )
+    }
+
     var draftFieldValue: String? {
         guard let lastName else { return nil }
         if let firstInitial, let last4 {
@@ -18,9 +27,38 @@ struct PatientIdentityHint: Equatable {
         }
         return nil
     }
+
+    private func preferredLastName(_ candidate: String?, fallback: String?) -> String? {
+        if let candidate, !candidate.isEmpty, candidate.uppercased() != "UNKNOWN" {
+            return candidate
+        }
+        if let fallback, !fallback.isEmpty {
+            return fallback
+        }
+        return candidate ?? fallback
+    }
 }
 
 enum PatientIdentityFormatter {
+    static func draftPatientID(
+        from value: String?,
+        fallback: PatientIdentityHint? = nil,
+        patientFirstName: String? = nil
+    ) -> String? {
+        if let canonical = canonicalPatientID(from: value, fallback: fallback)
+            ?? canonicalPatientIDFromLabel(value, fallback: fallback) {
+            return canonical
+        }
+
+        let hinted =
+            hint(fromPatientID: value, patientFirstName: patientFirstName)
+            ?? hint(fromLabel: value, patientFirstName: patientFirstName)
+
+        return fallback?.merging(hinted).draftFieldValue
+            ?? hinted?.draftFieldValue
+            ?? fallback?.draftFieldValue
+    }
+
     static func canonicalPatientID(from value: String?, fallback: PatientIdentityHint? = nil) -> String? {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)

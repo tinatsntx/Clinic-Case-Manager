@@ -15,6 +15,21 @@ final class PatientIdentityFormatterTests: XCTestCase {
         XCTAssertEqual(hint?.draftFieldValue, "DOE, J????")
     }
 
+    func testBuildsDraftPatientIdFromPartialLast4Hint() {
+        XCTAssertEqual(
+            PatientIdentityFormatter.draftPatientID(from: "UNKNOWN, ?1234"),
+            "UNKNOWN, ?1234"
+        )
+    }
+
+    func testMergesFallbackInitialIntoDraftPatientId() {
+        let fallback = PatientIdentityHint(lastName: "DOE", firstInitial: "J", last4: nil)
+        XCTAssertEqual(
+            PatientIdentityFormatter.draftPatientID(from: "DOE, ****1234", fallback: fallback),
+            "DOE, J1234"
+        )
+    }
+
     func testFormatsPanLabelFromCanonicalPatientId() {
         XCTAssertEqual(
             PatientIdentityFormatter.label(from: "DOE, J1234"),

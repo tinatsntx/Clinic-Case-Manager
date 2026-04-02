@@ -34,6 +34,18 @@ test("keeps masked last4 in draft patient hints", () => {
   assert.equal(output, "DOE, J????");
 });
 
+test("keeps last4-only patient hints for AI draft context", () => {
+  const output = normalizeDraftField("patient_id", "unknown, ?1234", 160);
+  assert.equal(output, "UNKNOWN, ?1234");
+});
+
+test("returns partial patient id when AI only finds last name and last4", () => {
+  const output = normalizeExtractionOutput({
+    patient_id: "doe, ?1234"
+  });
+  assert.equal(output.patient_id, "DOE, ?1234");
+});
+
 test("drops unusable doctor placeholders", () => {
   const output = normalizeExtractionOutput({
     doctor: "Dr"

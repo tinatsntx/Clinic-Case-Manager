@@ -2040,12 +2040,13 @@ struct ImportPaperworkSheet: View {
     }
 
     private func applyDraft(from result: CDLParseResult) {
-        draftPatientIdentityHint =
+        let patientHint =
             PatientIdentityFormatter.hint(fromPatientID: result.patientId, patientFirstName: result.patientFirstName)
             ?? PatientIdentityFormatter.hint(fromLabel: result.label, patientFirstName: result.patientFirstName)
+        draftPatientIdentityHint = patientHint
         draftPatientId =
-            PatientIdentityFormatter.canonicalPatientID(from: result.patientId, fallback: draftPatientIdentityHint)
-            ?? PatientIdentityFormatter.canonicalPatientIDFromLabel(result.label, fallback: draftPatientIdentityHint)
+            PatientIdentityFormatter.draftPatientID(from: result.patientId, fallback: patientHint, patientFirstName: result.patientFirstName)
+            ?? PatientIdentityFormatter.draftPatientID(from: result.label, fallback: patientHint, patientFirstName: result.patientFirstName)
             ?? ""
         draftDoctor = result.doctor ?? ""
         draftCaseType = result.caseType ?? ""
@@ -2154,14 +2155,31 @@ struct ImportPaperworkSheet: View {
         }
 
         apply(.patientID) {
-            guard let canonical = PatientIdentityFormatter.canonicalPatientID(from: $0, fallback: draftPatientIdentityHint)
-                ?? PatientIdentityFormatter.canonicalPatientIDFromLabel($0, fallback: draftPatientIdentityHint) else {
+            let incomingHint =
+                PatientIdentityFormatter.hint(fromPatientID: $0, patientFirstName: parseResult?.patientFirstName)
+                ?? PatientIdentityFormatter.hint(fromLabel: $0, patientFirstName: parseResult?.patientFirstName)
+            let mergedHint = draftPatientIdentityHint?.merging(incomingHint) ?? incomingHint
+
+            if let canonical = PatientIdentityFormatter.canonicalPatientID(from: $0, fallback: mergedHint)
+                ?? PatientIdentityFormatter.canonicalPatientIDFromLabel($0, fallback: mergedHint) {
+                draftPatientId = canonical
+                draftPatientIdentityHint =
+                    PatientIdentityFormatter.hint(fromPatientID: draftPatientId, patientFirstName: parseResult?.patientFirstName)
+                    ?? mergedHint
+                    ?? draftPatientIdentityHint
+                return true
+            }
+
+            guard let draftValue = PatientIdentityFormatter.draftPatientID(
+                from: $0,
+                fallback: mergedHint,
+                patientFirstName: parseResult?.patientFirstName
+            ) else {
                 return false
             }
-            draftPatientId = canonical
-            draftPatientIdentityHint =
-                PatientIdentityFormatter.hint(fromPatientID: draftPatientId)
-                ?? draftPatientIdentityHint
+
+            draftPatientId = draftValue
+            draftPatientIdentityHint = mergedHint ?? draftPatientIdentityHint
             return true
         }
         apply(.doctor) { draftDoctor = $0; return true }

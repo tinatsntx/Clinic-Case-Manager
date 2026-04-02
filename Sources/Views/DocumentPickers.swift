@@ -14,7 +14,17 @@ struct DocumentOpenPicker: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let controller = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: asCopy)
+        let controller: UIDocumentPickerViewController
+        if contentTypes.count == 1, contentTypes[0] == .folder, !allowsMultipleSelection {
+            // The legacy .open directory picker remains the most reliable
+            // folder-selection path across iCloud Drive and third-party providers.
+            controller = UIDocumentPickerViewController(
+                documentTypes: [UTType.folder.identifier],
+                in: .open
+            )
+        } else {
+            controller = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: asCopy)
+        }
         controller.delegate = context.coordinator
         controller.allowsMultipleSelection = allowsMultipleSelection
         return controller

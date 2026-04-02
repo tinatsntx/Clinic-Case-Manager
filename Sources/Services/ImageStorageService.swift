@@ -25,7 +25,7 @@ enum CasePhotoStorageLocation: String, CaseIterable, Identifiable {
         case .documents:
             return "Stored in app Documents. Best when photos should stay on this device."
         case .externalFolder:
-            return "Stored directly in the folder you choose in Files, including iCloud Drive, SMB servers, or other cloud providers."
+            return "Stored in a managed photo folder that you place in Files, including iCloud Drive, SMB servers, or other cloud providers."
         case .caches:
             return "Stored in app Caches. iOS may evict under storage pressure."
         }

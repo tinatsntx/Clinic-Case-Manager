@@ -9,6 +9,13 @@ private enum SettingsDocumentSheet: String, Identifiable {
     var id: String { rawValue }
 }
 
+private enum SettingsExportSheet: String, Identifiable {
+    case backupExport
+    case photoStorageFolder
+
+    var id: String { rawValue }
+}
+
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
@@ -23,10 +30,11 @@ struct SettingsView: View {
     @State private var casePhotoStorageMessage: String?
     @State private var casePhotoStorageMessageIsError: Bool = false
     @State private var isCreatingBackup: Bool = false
-    @State private var showBackupDestinationImporter: Bool = false
-    @State private var showPhotoStorageFolderImporter: Bool = false
     @State private var activeDocumentSheet: SettingsDocumentSheet?
+    @State private var activeExportSheet: SettingsExportSheet?
     @State private var preparedBackupURL: URL?
+    @State private var preparedPhotoStorageTemplateRootURL: URL?
+    @State private var preparedPhotoStorageTemplateURL: URL?
     @State private var lastExportedBackupName: String?
     @State private var selectedRestoreURL: URL?
     @State private var showRestoreConfirm: Bool = false
@@ -319,11 +327,11 @@ struct SettingsView: View {
                             .foregroundStyle(.orange)
                     }
 
-                    Button("Choose exact photo storage folder") {
-                        showPhotoStorageFolderImporter = true
+                    Button("Create cloud photo storage folder") {
+                        preparePhotoStorageFolderExport()
                     }
 
-                    Text("In Files, back out to the parent list and tap the folder itself. Opening the folder will not select it.")
+                    Text("Choose where Files should save the app's managed photo folder. iCloud Drive and SMB destinations both work.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
@@ -430,24 +438,41 @@ struct SettingsView: View {
                 }
             }
         }
-        .background {
-            PresentedDocumentOpenPicker(
-                isPresented: $showPhotoStorageFolderImporter,
-                contentTypes: [.folder]
-            ) { urls in
-                handlePhotoStorageFolderSelection(urls.first)
-            } onCancel: {}
-        }
-        .background {
-            PresentedDocumentOpenPicker(
-                isPresented: $showBackupDestinationImporter,
-                contentTypes: [.folder]
-            ) { urls in
-                handleBackupDestinationSelection(urls.first)
-            } onCancel: {
-                cleanupPreparedBackupIfNeeded()
-                backupMessageIsError = false
-                backupMessage = "Backup export was cancelled."
+        .sheet(item: $activeExportSheet, onDismiss: {
+            cleanupPreparedBackupIfNeeded()
+            cleanupPreparedPhotoStorageTemplateIfNeeded()
+        }) { sheet in
+            switch sheet {
+            case .backupExport:
+                Group {
+                    if let preparedBackupURL {
+                        DocumentExportPicker(urls: [preparedBackupURL]) { urls in
+                            handleCompletedBackupExport(urls.first)
+                            activeExportSheet = nil
+                        } onCancel: {
+                            backupMessageIsError = false
+                            backupMessage = "Backup export was cancelled."
+                            activeExportSheet = nil
+                        }
+                    } else {
+                        EmptyView()
+                    }
+                }
+            case .photoStorageFolder:
+                Group {
+                    if let preparedPhotoStorageTemplateURL {
+                        DocumentExportPicker(urls: [preparedPhotoStorageTemplateURL]) { urls in
+                            handleExportedPhotoStorageFolder(urls.first)
+                            activeExportSheet = nil
+                        } onCancel: {
+                            casePhotoStorageMessageIsError = false
+                            casePhotoStorageMessage = "Photo storage folder selection was cancelled."
+                            activeExportSheet = nil
+                        }
+                    } else {
+                        EmptyView()
+                    }
+                }
             }
         }
         .confirmationDialog("Restore backup and replace local data?", isPresented: $showRestoreConfirm) {
@@ -470,7 +495,7 @@ struct SettingsView: View {
             preparedBackupURL = url
             backupMessageIsError = false
             backupMessage = "Backup bundle is ready. Choose where to save it."
-            showBackupDestinationImporter = true
+            activeExportSheet = .backupExport
         } catch {
             backupMessageIsError = true
             backupMessage = "Backup failed: \(error.localizedDescription)"
@@ -503,35 +528,59 @@ struct SettingsView: View {
         }
     }
 
-    private func handleBackupExportDestination(_ url: URL?) {
-        guard let url, let preparedBackupURL else { return }
-
-        do {
-            let savedURL = try AppBackupService.savePreparedBackup(from: preparedBackupURL, to: url)
-            lastExportedBackupName = savedURL.lastPathComponent
-            backupMessageIsError = false
-            backupMessage = "Backup saved to \(savedURL.lastPathComponent)."
-        } catch {
-            backupMessageIsError = true
-            backupMessage = "Backup export failed: \(error.localizedDescription)"
-        }
-    }
-
-    private func handleBackupDestinationSelection(_ url: URL?) {
-        defer { cleanupPreparedBackupIfNeeded() }
+    private func handleCompletedBackupExport(_ url: URL?) {
         guard let url else {
             backupMessageIsError = false
             backupMessage = "Backup export was cancelled."
             return
         }
-        handleBackupExportDestination(url)
+        lastExportedBackupName = url.lastPathComponent
+        backupMessageIsError = false
+        backupMessage = "Backup saved to \(url.lastPathComponent)."
+    }
+
+    private func preparePhotoStorageFolderExport() {
+        do {
+            let rootURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let exportFolderURL = rootURL.appendingPathComponent("CCM photos", isDirectory: true)
+            try FileManager.default.createDirectory(at: exportFolderURL, withIntermediateDirectories: true)
+
+            let manifestURL = exportFolderURL.appendingPathComponent("clinic-case-manager-photo-storage.json", isDirectory: false)
+            let manifest = """
+            {
+              "app": "Clinic Case Manager",
+              "type": "photo-storage-folder",
+              "created_at": "\(ISO8601DateFormatter().string(from: .now))"
+            }
+            """
+            try Data(manifest.utf8).write(to: manifestURL, options: .atomic)
+
+            preparedPhotoStorageTemplateRootURL = rootURL
+            preparedPhotoStorageTemplateURL = exportFolderURL
+            casePhotoStorageMessageIsError = false
+            casePhotoStorageMessage = "Choose where to create the managed photo folder."
+            activeExportSheet = .photoStorageFolder
+        } catch {
+            casePhotoStorageMessageIsError = true
+            casePhotoStorageMessage = "Could not prepare photo storage export: \(error.localizedDescription)"
+        }
+    }
+
+    private func handleExportedPhotoStorageFolder(_ url: URL?) {
+        guard let url else {
+            casePhotoStorageMessageIsError = false
+            casePhotoStorageMessage = "Photo storage folder selection was cancelled."
+            return
+        }
+        handlePhotoStorageFolderSelection(url)
     }
 
     private func saveCasePhotoStorageLocation() {
         if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.hasExternalStorageFolder {
             casePhotoStorageMessageIsError = true
-            casePhotoStorageMessage = "Choose a Files folder before switching photo storage to cloud."
-            showPhotoStorageFolderImporter = true
+            casePhotoStorageMessage = "Create a cloud photo storage folder before switching photo storage to cloud."
+            preparePhotoStorageFolderExport()
             return
         }
         ImageStorageService.shared.storageLocation = casePhotoStorageLocation
@@ -543,8 +592,8 @@ struct SettingsView: View {
     private func migrateCasePhotosToSelectedLocation() {
         if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.hasExternalStorageFolder {
             casePhotoStorageMessageIsError = true
-            casePhotoStorageMessage = "Choose a Files folder before moving photos to cloud storage."
-            showPhotoStorageFolderImporter = true
+            casePhotoStorageMessage = "Create a cloud photo storage folder before moving photos to cloud storage."
+            preparePhotoStorageFolderExport()
             return
         }
         let referenced = referencedCasePhotoFilenames()
@@ -618,6 +667,13 @@ struct SettingsView: View {
         guard let preparedBackupURL else { return }
         AppBackupService.cleanupPreparedBackup(at: preparedBackupURL)
         self.preparedBackupURL = nil
+    }
+
+    private func cleanupPreparedPhotoStorageTemplateIfNeeded() {
+        guard let preparedPhotoStorageTemplateRootURL else { return }
+        try? FileManager.default.removeItem(at: preparedPhotoStorageTemplateRootURL)
+        self.preparedPhotoStorageTemplateRootURL = nil
+        self.preparedPhotoStorageTemplateURL = nil
     }
 
     private func deleteDoctorContact(_ doctor: DoctorContact) {

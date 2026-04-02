@@ -4,9 +4,7 @@ import SwiftData
 import UniformTypeIdentifiers
 
 private enum SettingsDocumentSheet: String, Identifiable {
-    case backupExport
     case restoreBackup
-    case photoStorageFolder
 
     var id: String { rawValue }
 }
@@ -25,6 +23,8 @@ struct SettingsView: View {
     @State private var casePhotoStorageMessage: String?
     @State private var casePhotoStorageMessageIsError: Bool = false
     @State private var isCreatingBackup: Bool = false
+    @State private var showBackupDestinationImporter: Bool = false
+    @State private var showPhotoStorageFolderImporter: Bool = false
     @State private var activeDocumentSheet: SettingsDocumentSheet?
     @State private var preparedBackupURL: URL?
     @State private var lastExportedBackupName: String?
@@ -320,7 +320,7 @@ struct SettingsView: View {
                     }
 
                     Button("Choose photo storage folder") {
-                        activeDocumentSheet = .photoStorageFolder
+                        showPhotoStorageFolderImporter = true
                     }
 
                     if ImageStorageService.shared.hasExternalStorageFolder {
@@ -414,25 +414,8 @@ struct SettingsView: View {
                 doctorContactMessage = "Doctor contact saved."
             }
         }
-        .sheet(item: $activeDocumentSheet, onDismiss: {
-            cleanupPreparedBackupIfNeeded()
-        }) { sheet in
+        .sheet(item: $activeDocumentSheet) { sheet in
             switch sheet {
-            case .backupExport:
-                Group {
-                    if let preparedBackupURL {
-                        DocumentOpenPicker(contentTypes: [.folder]) { urls in
-                            handleBackupExportDestination(urls.first)
-                            activeDocumentSheet = nil
-                        } onCancel: {
-                            backupMessageIsError = false
-                            backupMessage = "Backup export was cancelled."
-                            activeDocumentSheet = nil
-                        }
-                    } else {
-                        EmptyView()
-                    }
-                }
             case .restoreBackup:
                 DocumentOpenPicker(contentTypes: [.folder, .json]) { urls in
                     selectedRestoreURL = urls.first
@@ -441,14 +424,21 @@ struct SettingsView: View {
                 } onCancel: {
                     activeDocumentSheet = nil
                 }
-            case .photoStorageFolder:
-                DocumentOpenPicker(contentTypes: [.folder]) { urls in
-                    handlePhotoStorageFolderSelection(urls.first)
-                    activeDocumentSheet = nil
-                } onCancel: {
-                    activeDocumentSheet = nil
-                }
             }
+        }
+        .fileImporter(
+            isPresented: $showPhotoStorageFolderImporter,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            handlePhotoStorageFolderImport(result)
+        }
+        .fileImporter(
+            isPresented: $showBackupDestinationImporter,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            handleBackupDestinationImport(result)
         }
         .confirmationDialog("Restore backup and replace local data?", isPresented: $showRestoreConfirm) {
             Button("Restore Now", role: .destructive) {
@@ -470,10 +460,43 @@ struct SettingsView: View {
             preparedBackupURL = url
             backupMessageIsError = false
             backupMessage = "Backup bundle is ready. Choose where to save it."
-            activeDocumentSheet = .backupExport
+            showBackupDestinationImporter = true
         } catch {
             backupMessageIsError = true
             backupMessage = "Backup failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func handlePhotoStorageFolderImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            handlePhotoStorageFolderSelection(urls.first)
+        case .failure(let error):
+            guard !isUserCancelled(error) else { return }
+            casePhotoStorageMessageIsError = true
+            casePhotoStorageMessage = "Could not open Files picker: \(error.localizedDescription)"
+        }
+    }
+
+    private func handleBackupDestinationImport(_ result: Result<[URL], Error>) {
+        defer { cleanupPreparedBackupIfNeeded() }
+
+        switch result {
+        case .success(let urls):
+            guard let destination = urls.first else {
+                backupMessageIsError = false
+                backupMessage = "Backup export was cancelled."
+                return
+            }
+            handleBackupExportDestination(destination)
+        case .failure(let error):
+            if isUserCancelled(error) {
+                backupMessageIsError = false
+                backupMessage = "Backup export was cancelled."
+            } else {
+                backupMessageIsError = true
+                backupMessage = "Backup export failed: \(error.localizedDescription)"
+            }
         }
     }
 
@@ -521,7 +544,7 @@ struct SettingsView: View {
         if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.hasExternalStorageFolder {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Choose a Files folder before switching photo storage to cloud."
-            activeDocumentSheet = .photoStorageFolder
+            showPhotoStorageFolderImporter = true
             return
         }
         ImageStorageService.shared.storageLocation = casePhotoStorageLocation
@@ -534,7 +557,7 @@ struct SettingsView: View {
         if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.hasExternalStorageFolder {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Choose a Files folder before moving photos to cloud storage."
-            activeDocumentSheet = .photoStorageFolder
+            showPhotoStorageFolderImporter = true
             return
         }
         let referenced = referencedCasePhotoFilenames()
@@ -602,6 +625,12 @@ struct SettingsView: View {
         casePhotoStorageMessageIsError = false
         casePhotoStorageMessage = "External photo folder cleared."
         refreshCasePhotoStorageUsage()
+    }
+
+    private func isUserCancelled(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return nsError.domain == NSCocoaErrorDomain
+            && CocoaError.Code(rawValue: nsError.code) == .userCancelled
     }
 
     private func cleanupPreparedBackupIfNeeded() {

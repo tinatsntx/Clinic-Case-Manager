@@ -426,19 +426,25 @@ struct SettingsView: View {
                 }
             }
         }
-        .fileImporter(
-            isPresented: $showPhotoStorageFolderImporter,
-            allowedContentTypes: [.folder],
-            allowsMultipleSelection: false
-        ) { result in
-            handlePhotoStorageFolderImport(result)
+        .background {
+            PresentedDocumentOpenPicker(
+                isPresented: $showPhotoStorageFolderImporter,
+                contentTypes: [.folder]
+            ) { urls in
+                handlePhotoStorageFolderSelection(urls.first)
+            } onCancel: {}
         }
-        .fileImporter(
-            isPresented: $showBackupDestinationImporter,
-            allowedContentTypes: [.folder],
-            allowsMultipleSelection: false
-        ) { result in
-            handleBackupDestinationImport(result)
+        .background {
+            PresentedDocumentOpenPicker(
+                isPresented: $showBackupDestinationImporter,
+                contentTypes: [.folder]
+            ) { urls in
+                handleBackupDestinationSelection(urls.first)
+            } onCancel: {
+                cleanupPreparedBackupIfNeeded()
+                backupMessageIsError = false
+                backupMessage = "Backup export was cancelled."
+            }
         }
         .confirmationDialog("Restore backup and replace local data?", isPresented: $showRestoreConfirm) {
             Button("Restore Now", role: .destructive) {
@@ -464,39 +470,6 @@ struct SettingsView: View {
         } catch {
             backupMessageIsError = true
             backupMessage = "Backup failed: \(error.localizedDescription)"
-        }
-    }
-
-    private func handlePhotoStorageFolderImport(_ result: Result<[URL], Error>) {
-        switch result {
-        case .success(let urls):
-            handlePhotoStorageFolderSelection(urls.first)
-        case .failure(let error):
-            guard !isUserCancelled(error) else { return }
-            casePhotoStorageMessageIsError = true
-            casePhotoStorageMessage = "Could not open Files picker: \(error.localizedDescription)"
-        }
-    }
-
-    private func handleBackupDestinationImport(_ result: Result<[URL], Error>) {
-        defer { cleanupPreparedBackupIfNeeded() }
-
-        switch result {
-        case .success(let urls):
-            guard let destination = urls.first else {
-                backupMessageIsError = false
-                backupMessage = "Backup export was cancelled."
-                return
-            }
-            handleBackupExportDestination(destination)
-        case .failure(let error):
-            if isUserCancelled(error) {
-                backupMessageIsError = false
-                backupMessage = "Backup export was cancelled."
-            } else {
-                backupMessageIsError = true
-                backupMessage = "Backup export failed: \(error.localizedDescription)"
-            }
         }
     }
 
@@ -538,6 +511,16 @@ struct SettingsView: View {
             backupMessageIsError = true
             backupMessage = "Backup export failed: \(error.localizedDescription)"
         }
+    }
+
+    private func handleBackupDestinationSelection(_ url: URL?) {
+        defer { cleanupPreparedBackupIfNeeded() }
+        guard let url else {
+            backupMessageIsError = false
+            backupMessage = "Backup export was cancelled."
+            return
+        }
+        handleBackupExportDestination(url)
     }
 
     private func saveCasePhotoStorageLocation() {
@@ -625,12 +608,6 @@ struct SettingsView: View {
         casePhotoStorageMessageIsError = false
         casePhotoStorageMessage = "External photo folder cleared."
         refreshCasePhotoStorageUsage()
-    }
-
-    private func isUserCancelled(_ error: Error) -> Bool {
-        let nsError = error as NSError
-        return nsError.domain == NSCocoaErrorDomain
-            && CocoaError.Code(rawValue: nsError.code) == .userCancelled
     }
 
     private func cleanupPreparedBackupIfNeeded() {

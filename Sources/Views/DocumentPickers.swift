@@ -35,6 +35,10 @@ struct DocumentOpenPicker: UIViewControllerRepresentable {
             onPick(urls)
         }
 
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentAt url: URL) {
+            onPick([url])
+        }
+
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
             onCancel()
         }
@@ -69,6 +73,10 @@ struct DocumentExportPicker: UIViewControllerRepresentable {
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
             onPick(urls)
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentAt url: URL) {
+            onPick([url])
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {

@@ -421,16 +421,14 @@ struct SettingsView: View {
             case .backupExport:
                 Group {
                     if let preparedBackupURL {
-                    DocumentExportPicker(urls: [preparedBackupURL]) { urls in
-                        lastExportedBackupName = urls.first?.lastPathComponent ?? preparedBackupURL.lastPathComponent
-                        backupMessageIsError = false
-                        backupMessage = "Backup saved. You can keep it in Files or your cloud provider."
-                        activeDocumentSheet = nil
-                    } onCancel: {
-                        backupMessageIsError = false
-                        backupMessage = "Backup export was cancelled."
-                        activeDocumentSheet = nil
-                    }
+                        DocumentOpenPicker(contentTypes: [.folder]) { urls in
+                            handleBackupExportDestination(urls.first)
+                            activeDocumentSheet = nil
+                        } onCancel: {
+                            backupMessageIsError = false
+                            backupMessage = "Backup export was cancelled."
+                            activeDocumentSheet = nil
+                        }
                     } else {
                         EmptyView()
                     }
@@ -502,6 +500,20 @@ struct SettingsView: View {
         } catch {
             backupMessageIsError = true
             backupMessage = "Restore failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func handleBackupExportDestination(_ url: URL?) {
+        guard let url, let preparedBackupURL else { return }
+
+        do {
+            let savedURL = try AppBackupService.savePreparedBackup(from: preparedBackupURL, to: url)
+            lastExportedBackupName = savedURL.lastPathComponent
+            backupMessageIsError = false
+            backupMessage = "Backup saved to \(savedURL.lastPathComponent)."
+        } catch {
+            backupMessageIsError = true
+            backupMessage = "Backup export failed: \(error.localizedDescription)"
         }
     }
 

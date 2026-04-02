@@ -64,8 +64,44 @@ enum AppBackupService {
         return try restoreLegacyBackup(from: fileURL, in: context)
     }
 
+    static func savePreparedBackup(from preparedBackupURL: URL, to directoryURL: URL) throws -> URL {
+        let accessed = directoryURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                directoryURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let destinationURL = uniqueBackupDestinationURL(for: preparedBackupURL, in: directoryURL)
+        try FileManager.default.copyItem(at: preparedBackupURL, to: destinationURL)
+        return destinationURL
+    }
+
     static func cleanupPreparedBackup(at url: URL) {
         try? FileManager.default.removeItem(at: url)
+    }
+
+    private static func uniqueBackupDestinationURL(for sourceURL: URL, in directoryURL: URL) -> URL {
+        let originalName = sourceURL.lastPathComponent
+        let ext = sourceURL.pathExtension
+        let baseName = sourceURL.deletingPathExtension().lastPathComponent
+        let isDirectory = sourceURL.hasDirectoryPath
+
+        var candidateURL = directoryURL.appendingPathComponent(originalName, isDirectory: isDirectory)
+        var suffix = 2
+
+        while FileManager.default.fileExists(atPath: candidateURL.path) {
+            let candidateName: String
+            if ext.isEmpty {
+                candidateName = "\(baseName)-\(suffix)"
+            } else {
+                candidateName = "\(baseName)-\(suffix).\(ext)"
+            }
+            candidateURL = directoryURL.appendingPathComponent(candidateName, isDirectory: isDirectory)
+            suffix += 1
+        }
+
+        return candidateURL
     }
 
     private static func encodedPayloadData(for payload: BackupPayload) throws -> Data {

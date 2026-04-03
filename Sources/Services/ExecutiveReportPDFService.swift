@@ -601,7 +601,7 @@ enum ExecutiveReportPDFService {
         row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
     }
 
-    fileprivate static func isOverdue(row: CDLCaseLog, referenceDate: Date) -> Bool {
+    static func isOverdue(row: CDLCaseLog, referenceDate: Date) -> Bool {
         guard row.status.lowercased() == "at-cdl", let sent = row.sentToCdlAt else { return false }
         if let received = row.receivedFromCdlAt, received <= referenceDate {
             return false

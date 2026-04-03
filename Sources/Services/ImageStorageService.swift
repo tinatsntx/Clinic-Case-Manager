@@ -68,6 +68,7 @@ final class ImageStorageService {
     private static let jpegCompressionQuality: CGFloat = 0.68
 
     private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "ImageStorageService")
+    private var activeExternalFolderURL: URL?
 
     private init() {}
 
@@ -121,9 +122,11 @@ final class ImageStorageService {
 
         UserDefaults.standard.set(bookmarkData, forKey: Self.externalFolderBookmarkKey)
         UserDefaults.standard.set(url.path, forKey: Self.externalFolderDisplayPathKey)
+        activeExternalFolderURL = url
     }
 
     func clearExternalStorageFolder() {
+        activeExternalFolderURL = nil
         UserDefaults.standard.removeObject(forKey: Self.externalFolderBookmarkKey)
         UserDefaults.standard.removeObject(forKey: Self.externalFolderDisplayPathKey)
         if storageLocation == .externalFolder {
@@ -167,6 +170,9 @@ final class ImageStorageService {
     }
 
     private func resolveExternalBaseFolder() -> URL? {
+        if let activeExternalFolderURL {
+            return activeExternalFolderURL
+        }
         guard let bookmarkData = UserDefaults.standard.data(forKey: Self.externalFolderBookmarkKey) else { return nil }
         var isStale = false
         do {
@@ -179,6 +185,7 @@ final class ImageStorageService {
             if isStale {
                 try setExternalStorageFolder(url: resolvedURL)
             }
+            activeExternalFolderURL = resolvedURL
             return resolvedURL
         } catch {
             logger.error("Error resolving external photo folder bookmark: \(error, privacy: .public)")

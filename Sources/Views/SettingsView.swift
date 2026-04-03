@@ -583,6 +583,11 @@ struct SettingsView: View {
             preparePhotoStorageFolderExport()
             return
         }
+        if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.externalStorageFolderIsWritable() {
+            casePhotoStorageMessageIsError = true
+            casePhotoStorageMessage = "The selected cloud photo folder is not writable. Create it again before saving."
+            return
+        }
         ImageStorageService.shared.storageLocation = casePhotoStorageLocation
         casePhotoStorageMessageIsError = false
         casePhotoStorageMessage = "Photo storage now set to \(casePhotoStorageLocation.title)."
@@ -594,6 +599,11 @@ struct SettingsView: View {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Create a cloud photo storage folder before moving photos to cloud storage."
             preparePhotoStorageFolderExport()
+            return
+        }
+        if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.externalStorageFolderIsWritable() {
+            casePhotoStorageMessageIsError = true
+            casePhotoStorageMessage = "The selected cloud photo folder is not writable. Create it again before moving photos."
             return
         }
         let referenced = referencedCasePhotoFilenames()

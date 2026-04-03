@@ -36,6 +36,7 @@ enum ExternalPhotoStorageFolderError: LocalizedError {
     case invalidFolder
     case bookmarkCreationFailed
     case folderUnavailable
+    case writeAccessFailed
 
     var errorDescription: String? {
         switch self {
@@ -45,6 +46,8 @@ enum ExternalPhotoStorageFolderError: LocalizedError {
             return "The selected folder could not be saved for future use."
         case .folderUnavailable:
             return "The selected Files folder is no longer available. Choose it again."
+        case .writeAccessFailed:
+            return "The selected Files folder could not be written to. Choose it again."
         }
     }
 }
@@ -112,6 +115,10 @@ final class ImageStorageService {
             throw ExternalPhotoStorageFolderError.bookmarkCreationFailed
         }
 
+        guard verifyWritableExternalFolder(url) else {
+            throw ExternalPhotoStorageFolderError.writeAccessFailed
+        }
+
         UserDefaults.standard.set(bookmarkData, forKey: Self.externalFolderBookmarkKey)
         UserDefaults.standard.set(url.path, forKey: Self.externalFolderDisplayPathKey)
     }
@@ -122,6 +129,12 @@ final class ImageStorageService {
         if storageLocation == .externalFolder {
             storageLocation = .documents
         }
+    }
+
+    func externalStorageFolderIsWritable() -> Bool {
+        withResolvedDirectory(for: .externalFolder, createIfNeeded: true) { directory in
+            verifyWritableExternalFolder(directory)
+        } ?? false
     }
 
     private var documentsDirectory: URL? {
@@ -237,13 +250,37 @@ final class ImageStorageService {
                 resolved.accessURL?.stopAccessingSecurityScopedResource()
             }
         }
-        if createIfNeeded, !ensureDirectoryExists(resolved.storageURL) {
+        if createIfNeeded, !ensureDirectoryExists(resolved.storageURL, coordinated: location == .externalFolder) {
             return nil
         }
         return try body(resolved.storageURL)
     }
 
-    private func ensureDirectoryExists(_ directory: URL) -> Bool {
+    private func ensureDirectoryExists(_ directory: URL, coordinated: Bool = false) -> Bool {
+        if FileManager.default.fileExists(atPath: directory.path) {
+            return true
+        }
+
+        if coordinated {
+            let parentDirectory = directory.deletingLastPathComponent()
+            var coordinationError: NSError?
+            var success = false
+            let coordinator = NSFileCoordinator()
+            coordinator.coordinate(writingItemAt: parentDirectory, options: [], error: &coordinationError) { coordinatedParent in
+                let coordinatedDirectory = coordinatedParent.appendingPathComponent(directory.lastPathComponent, isDirectory: true)
+                do {
+                    try FileManager.default.createDirectory(at: coordinatedDirectory, withIntermediateDirectories: true)
+                    success = true
+                } catch {
+                    logger.error("Error creating coordinated photo directory: \(error, privacy: .public)")
+                }
+            }
+            if let coordinationError {
+                logger.error("Error coordinating photo directory creation: \(coordinationError, privacy: .public)")
+            }
+            return success
+        }
+
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             return true
@@ -272,6 +309,72 @@ final class ImageStorageService {
     private func fileURL(for filename: String, in directory: URL) -> URL? {
         guard let safeName = sanitizedFilename(filename) else { return nil }
         return directory.appendingPathComponent(safeName, isDirectory: false)
+    }
+
+    private func verifyWritableExternalFolder(_ directory: URL) -> Bool {
+        let probeName = ".ccm-write-test-\(UUID().uuidString).tmp"
+        let probeData = Data("probe".utf8)
+        guard coordinatedWrite(data: probeData, filename: probeName, in: directory) else {
+            return false
+        }
+        coordinatedDeleteItem(named: probeName, in: directory)
+        return true
+    }
+
+    private func coordinatedRead(from fileURL: URL) -> Data? {
+        var coordinationError: NSError?
+        var readData: Data?
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(readingItemAt: fileURL, options: [], error: &coordinationError) { coordinatedURL in
+            readData = try? Data(contentsOf: coordinatedURL)
+        }
+        if let coordinationError {
+            logger.error("Error coordinating image read: \(coordinationError, privacy: .public)")
+        }
+        return readData
+    }
+
+    private func coordinatedWrite(data: Data, filename: String, in directory: URL) -> Bool {
+        var coordinationError: NSError?
+        var success = false
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(writingItemAt: directory, options: [], error: &coordinationError) { coordinatedDirectory in
+            let destinationURL = coordinatedDirectory.appendingPathComponent(filename, isDirectory: false)
+            do {
+                try data.write(to: destinationURL, options: [.atomic])
+                success = true
+            } catch {
+                logger.error("Error writing coordinated image data: \(error, privacy: .public)")
+            }
+        }
+        if let coordinationError {
+            logger.error("Error coordinating image write: \(coordinationError, privacy: .public)")
+        }
+        return success
+    }
+
+    @discardableResult
+    private func coordinatedDeleteItem(named filename: String, in directory: URL) -> Bool {
+        var coordinationError: NSError?
+        var success = false
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(writingItemAt: directory, options: [], error: &coordinationError) { coordinatedDirectory in
+            let fileURL = coordinatedDirectory.appendingPathComponent(filename, isDirectory: false)
+            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                success = true
+                return
+            }
+            do {
+                try FileManager.default.removeItem(at: fileURL)
+                success = true
+            } catch {
+                logger.error("Error deleting coordinated image data: \(error, privacy: .public)")
+            }
+        }
+        if let coordinationError {
+            logger.error("Error coordinating image deletion: \(coordinationError, privacy: .public)")
+        }
+        return success
     }
 
     private func preparedJPEGData(for image: UIImage) -> Data? {
@@ -329,6 +432,9 @@ final class ImageStorageService {
                       FileManager.default.fileExists(atPath: fileURL.path) else {
                     return nil
                 }
+                if location == .externalFolder {
+                    return coordinatedRead(from: fileURL)
+                }
                 return try? Data(contentsOf: fileURL)
             }
             if let data {
@@ -347,6 +453,10 @@ final class ImageStorageService {
     @discardableResult
     private func write(data: Data, filename: String, to location: CasePhotoStorageLocation) -> Bool {
         return withResolvedDirectory(for: location, createIfNeeded: true) { directory in
+            if location == .externalFolder {
+                guard let safeName = sanitizedFilename(filename) else { return false }
+                return coordinatedWrite(data: data, filename: safeName, in: directory)
+            }
             guard let fileURL = fileURL(for: filename, in: directory) else { return false }
             do {
                 try data.write(to: fileURL, options: writeOptions(for: location))
@@ -362,6 +472,10 @@ final class ImageStorageService {
         guard sanitizedFilename(filename) != nil else { return }
         for location in allConfiguredLocations {
             _ = withResolvedDirectory(for: location) { directory in
+                if location == .externalFolder {
+                    guard let safeName = sanitizedFilename(filename) else { return false }
+                    return coordinatedDeleteItem(named: safeName, in: directory)
+                }
                 guard let fileURL = fileURL(for: filename, in: directory),
                       FileManager.default.fileExists(atPath: fileURL.path) else {
                     return false
@@ -479,6 +593,10 @@ final class ImageStorageService {
     private func deleteFromLocation(_ location: CasePhotoStorageLocation, filename: String) {
         guard sanitizedFilename(filename) != nil else { return }
         _ = withResolvedDirectory(for: location) { directory in
+            if location == .externalFolder {
+                guard let safeName = sanitizedFilename(filename) else { return false }
+                return coordinatedDeleteItem(named: safeName, in: directory)
+            }
             guard let fileURL = fileURL(for: filename, in: directory),
                   FileManager.default.fileExists(atPath: fileURL.path) else {
                 return false

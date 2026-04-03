@@ -61,13 +61,16 @@ enum ExecutiveReportPeriod: String, CaseIterable, Identifiable {
 }
 
 enum ExecutiveReportPDFService {
-    static func executiveBrief(rows: [CDLCaseLog], period: ExecutiveReportPeriod, anchorDate: Date) -> String {
+    static func executiveBrief(rows: [CDLCaseLog], labRows: [LabWorkLog] = [], period: ExecutiveReportPeriod, anchorDate: Date) -> String {
         let calendar = Calendar.current
         let current = Snapshot(rows: rows, interval: period.interval(anchorDate: anchorDate, calendar: calendar))
         let previous = Snapshot(rows: rows, interval: period.previousInterval(anchorDate: anchorDate, calendar: calendar))
+        let currentInterval = period.interval(anchorDate: anchorDate, calendar: calendar)
         let providerStats = buildProviderStats(from: current)
+        let labSnapshot = LabSnapshot(rows: labRows, interval: currentInterval)
+        let combinedSnapshot = CombinedOperationalSnapshot(cdlSnapshot: current, labSnapshot: labSnapshot)
         let highlights = buildHighlights(current: current, previous: previous, topProvider: providerStats.first)
-        let actionItems = buildActionItems(current: current, previous: previous, period: period)
+        let actionItems = buildActionItems(current: current, previous: previous, period: period, labSnapshot: labSnapshot, combinedSnapshot: combinedSnapshot)
 
         var lines: [String] = []
         lines.append("\(period.rawValue) Executive Brief (\(period.rangeLabel(anchorDate: anchorDate)))")
@@ -76,6 +79,8 @@ enum ExecutiveReportPDFService {
         for line in highlights {
             lines.append("- \(line)")
         }
+        lines.append("- Lab received \(labSnapshot.receivedCount) items and completed \(labSnapshot.completedCount), with \(labSnapshot.openQueueCount) still open.")
+        lines.append("- Combined operations closed \(combinedSnapshot.totalCompleted) items and carry \(combinedSnapshot.totalOpenQueue) open work items.")
         lines.append("")
         lines.append("Recommended Actions")
         for action in actionItems {
@@ -84,7 +89,7 @@ enum ExecutiveReportPDFService {
         return lines.joined(separator: "\n")
     }
 
-    static func export(rows: [CDLCaseLog], period: ExecutiveReportPeriod, anchorDate: Date) throws -> URL {
+    static func export(rows: [CDLCaseLog], labRows: [LabWorkLog] = [], period: ExecutiveReportPeriod, anchorDate: Date) throws -> URL {
         let calendar = Calendar.current
         let interval = period.interval(anchorDate: anchorDate, calendar: calendar)
         let previousInterval = period.previousInterval(anchorDate: anchorDate, calendar: calendar)
@@ -92,10 +97,19 @@ enum ExecutiveReportPDFService {
         let current = Snapshot(rows: rows, interval: interval)
         let previous = Snapshot(rows: rows, interval: previousInterval)
         let providerStats = buildProviderStats(from: current)
+        let labSnapshot = LabSnapshot(rows: labRows, interval: interval)
+        let combinedSnapshot = CombinedOperationalSnapshot(cdlSnapshot: current, labSnapshot: labSnapshot)
+        let providerRows = OperationalReportingService.buildProviderRows(cdlRows: rows, labRows: labRows, interval: interval)
         let caseTypeStats = buildCaseTypeStats(from: current)
-        let riskCases = buildRiskCases(from: current)
+        let labTaskMix = OperationalReportingService.groupedCounts(
+            labRows
+                .filter { $0.receivedAt >= interval.start && $0.receivedAt < interval.end }
+                .flatMap(\.taskLabels),
+            limit: 10
+        )
+        let riskCases = buildRiskCases(from: current, labRows: labRows, interval: interval)
         let highlights = buildHighlights(current: current, previous: previous, topProvider: providerStats.first)
-        let actionItems = buildActionItems(current: current, previous: previous, period: period)
+        let actionItems = buildActionItems(current: current, previous: previous, period: period, labSnapshot: labSnapshot, combinedSnapshot: combinedSnapshot)
 
         let filename = "Clinic-Executive-Report-\(period.rawValue)-\(timestampForFilename(Date())).pdf"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
@@ -134,7 +148,7 @@ enum ExecutiveReportPDFService {
             let lateReturnRate = ratio(current.lateReturnCount, of: max(current.onTimeSamples, 1))
             let digitalMix = ratio(current.digitalCreatedCount, of: max(current.createdCount, 1))
 
-            builder.drawSectionTitle("Executive Snapshot")
+            builder.drawSectionTitle("CDL Operations Snapshot")
             builder.drawMetricCards([
                 MetricCard(
                     title: "Cases Created",
@@ -188,33 +202,120 @@ enum ExecutiveReportPDFService {
                 )
             ])
 
+            builder.drawSectionTitle("In-House Lab Snapshot")
+            builder.drawMetricCards([
+                MetricCard(
+                    title: "Lab Items Received",
+                    value: "\(labSnapshot.receivedCount)",
+                    subtitle: "New lab work logged in period"
+                ),
+                MetricCard(
+                    title: "Lab Items Completed",
+                    value: "\(labSnapshot.completedCount)",
+                    subtitle: "Closed in-house bench work"
+                ),
+                MetricCard(
+                    title: "Open Bench Queue",
+                    value: "\(labSnapshot.openQueueCount)",
+                    subtitle: "\(labSnapshot.overdueCount) overdue lab items"
+                ),
+                MetricCard(
+                    title: "Completion Rate",
+                    value: percentString(labSnapshot.completionRate),
+                    subtitle: "Completed vs received"
+                ),
+                MetricCard(
+                    title: "Same-Day Completion",
+                    value: percentString(labSnapshot.sameDayCompletionRate),
+                    subtitle: "Share of completed lab items"
+                ),
+                MetricCard(
+                    title: "Avg Bench Turnaround",
+                    value: dayString(labSnapshot.avgBenchTurnaroundDays),
+                    subtitle: "Received-to-completed cycle"
+                ),
+                MetricCard(
+                    title: "Repair Volume",
+                    value: "\(labSnapshot.repairVolume)",
+                    subtitle: "Denture, partial, and add-tooth work"
+                ),
+                MetricCard(
+                    title: "Scan / Send-Out",
+                    value: "\(labSnapshot.scanSendOutVolume)",
+                    subtitle: "Scan impression / send-out tasks"
+                ),
+                MetricCard(
+                    title: "Custom Tray",
+                    value: "\(labSnapshot.customTrayVolume)",
+                    subtitle: "Custom tray work items"
+                )
+            ])
+
+            if LabSettingsService.shared.combinedSectionsEnabled {
+                builder.drawSectionTitle("Combined Operations Snapshot")
+                builder.drawMetricCards([
+                    MetricCard(
+                        title: "Total Operational Work",
+                        value: "\(combinedSnapshot.totalWorkItems)",
+                        subtitle: "CDL created + lab received"
+                    ),
+                    MetricCard(
+                        title: "Total Completed",
+                        value: "\(combinedSnapshot.totalCompleted)",
+                        subtitle: "CDL completed + lab completed"
+                    ),
+                    MetricCard(
+                        title: "Total Open Queue",
+                        value: "\(combinedSnapshot.totalOpenQueue)",
+                        subtitle: "All open operational work"
+                    ),
+                    MetricCard(
+                        title: "Total Overdue",
+                        value: "\(combinedSnapshot.totalOverdue)",
+                        subtitle: "CDL and lab overdue items"
+                    ),
+                    MetricCard(
+                        title: "Technician Throughput",
+                        value: "\(combinedSnapshot.technicianThroughput)",
+                        subtitle: "Lab completions this period"
+                    ),
+                    MetricCard(
+                        title: "Provider Request Volume",
+                        value: "\(combinedSnapshot.providerRequestVolume)",
+                        subtitle: "Doctors with recorded work"
+                    )
+                ])
+            }
+
             builder.drawSectionTitle("Executive Highlights")
             builder.drawBullets(highlights)
 
             builder.drawSectionTitle("Leadership Actions")
             builder.drawBullets(actionItems)
 
-            builder.drawSectionTitle("Provider Performance")
-            if providerStats.isEmpty {
+            builder.drawSectionTitle("Provider Workload")
+            if providerRows.isEmpty {
                 builder.drawParagraph("No provider activity recorded in this period.")
             } else {
-                let providerRows = providerStats.prefix(10).map { stat in
+                let rows = providerRows.prefix(10).map { stat in
                     [
-                        stat.provider,
-                        "\(stat.created)",
-                        "\(stat.completed)",
-                        "\(stat.overdue)",
-                        "\(stat.review)"
+                        stat.doctorName,
+                        "\(stat.cdlCreated)",
+                        "\(stat.cdlCompleted)",
+                        "\(stat.labReceived)",
+                        "\(stat.labCompleted)",
+                        "\(stat.openTotal)",
+                        "\(stat.overdueTotal)"
                     ]
                 }
                 builder.drawTable(
-                    headers: ["Provider", "Created", "Completed", "Overdue", "Review"],
-                    rows: providerRows,
-                    columnWidths: [210, 75, 80, 75, 72]
+                    headers: ["Doctor", "CDL In", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"],
+                    rows: rows,
+                    columnWidths: [122, 58, 64, 58, 64, 60, 64]
                 )
             }
 
-            builder.drawSectionTitle("Case Type Turnaround")
+            builder.drawSectionTitle("Task Mix / Case Mix")
             if caseTypeStats.isEmpty {
                 builder.drawParagraph("No completed cases with turnaround data in this period.")
             } else {
@@ -226,9 +327,22 @@ enum ExecutiveReportPDFService {
                     ]
                 }
                 builder.drawTable(
-                    headers: ["Case Type", "Completed", "Avg Turnaround"],
+                    headers: ["CDL Case Type", "Completed", "Avg Turnaround"],
                     rows: rows,
                     columnWidths: [320, 100, 112]
+                )
+            }
+
+            if labTaskMix.isEmpty {
+                builder.drawParagraph("No in-house lab task activity recorded in this period.")
+            } else {
+                let rows = labTaskMix.map { item in
+                    [item.name, "\(item.count)"]
+                }
+                builder.drawTable(
+                    headers: ["Lab Task Type", "Count"],
+                    rows: rows,
+                    columnWidths: [420, 112]
                 )
             }
 
@@ -238,21 +352,22 @@ enum ExecutiveReportPDFService {
             } else {
                 let rows = riskCases.prefix(12).map { item in
                     [
-                        item.caseLabel,
-                        item.provider,
+                        item.sourceLabel,
+                        item.referenceLabel,
+                        item.doctorName,
                         item.riskLabel,
                         item.nextAction
                     ]
                 }
                 builder.drawTable(
-                    headers: ["Case", "Provider", "Risk", "Suggested Action"],
+                    headers: ["Source", "Item", "Doctor", "Risk", "Suggested Action"],
                     rows: rows,
-                    columnWidths: [172, 120, 96, 144]
+                    columnWidths: [64, 142, 108, 90, 132]
                 )
             }
 
             builder.drawFooter(
-                "Prepared by Clinic Case Manager. This report contains operational metrics derived from CDL case logs."
+                "Prepared by Clinic Case Manager. This report contains operational metrics derived from CDL case logs and in-house lab work logs."
             )
         }
 
@@ -350,8 +465,8 @@ enum ExecutiveReportPDFService {
         }
     }
 
-    private static func buildRiskCases(from snapshot: Snapshot) -> [RiskCase] {
-        snapshot.openRows
+    private static func buildRiskCases(from snapshot: Snapshot, labRows: [LabWorkLog], interval: DateInterval) -> [RiskCase] {
+        let cdlCases = snapshot.openRows
             .filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate) || needsReview($0) }
             .sorted { lhs, rhs in
                 let leftOverdue = isOverdue(row: lhs, referenceDate: snapshot.referenceDate)
@@ -372,12 +487,37 @@ enum ExecutiveReportPDFService {
                 }
                 let action = overdue ? "Prioritize closeout with provider/CDL" : "Validate required case fields"
                 return RiskCase(
-                    caseLabel: trimmedCaseLabel(for: row),
-                    provider: normalizeProvider(row.provider),
+                    sourceLabel: "CDL",
+                    referenceLabel: trimmedCaseLabel(for: row),
+                    doctorName: normalizeProvider(row.provider),
                     riskLabel: riskLabel,
                     nextAction: action
                 )
             }
+
+        let labCases = labRows
+            .filter { !$0.isArchived && $0.receivedAt < interval.end && ($0.isOverdue(referenceDate: snapshot.referenceDate) || $0.status == .onHold) }
+            .sorted { lhs, rhs in
+                if lhs.isOverdue(referenceDate: snapshot.referenceDate) != rhs.isOverdue(referenceDate: snapshot.referenceDate) {
+                    return lhs.isOverdue(referenceDate: snapshot.referenceDate) && !rhs.isOverdue(referenceDate: snapshot.referenceDate)
+                }
+                return lhs.receivedAt < rhs.receivedAt
+            }
+            .map { row in
+                let riskLabel = row.isOverdue(referenceDate: snapshot.referenceDate) ? "Overdue" : "On hold"
+                let action = row.status == .sentOut
+                    ? "Confirm send-out status and linked CDL case number"
+                    : "Review technician queue and close or escalate"
+                return RiskCase(
+                    sourceLabel: "LAB",
+                    referenceLabel: row.linkedCDLCaseNumber ?? row.patientDisplayKey,
+                    doctorName: normalizeProvider(row.doctorName),
+                    riskLabel: riskLabel,
+                    nextAction: action
+                )
+            }
+
+        return cdlCases + labCases
     }
 
     private static func buildHighlights(current: Snapshot, previous: Snapshot, topProvider: ProviderStat?) -> [String] {
@@ -404,7 +544,13 @@ enum ExecutiveReportPDFService {
         return lines
     }
 
-    private static func buildActionItems(current: Snapshot, previous: Snapshot, period: ExecutiveReportPeriod) -> [String] {
+    private static func buildActionItems(
+        current: Snapshot,
+        previous: Snapshot,
+        period: ExecutiveReportPeriod,
+        labSnapshot: LabSnapshot,
+        combinedSnapshot: CombinedOperationalSnapshot
+    ) -> [String] {
         var lines: [String] = []
         let completionRate = ratio(current.completedCount, of: max(current.createdCount, 1))
         let previousCompletionRate = ratio(previous.completedCount, of: max(previous.createdCount, 1))
@@ -423,6 +569,12 @@ enum ExecutiveReportPDFService {
         }
         if current.createdCount > current.completedCount {
             lines.append("Intake exceeded closures by \(current.createdCount - current.completedCount) cases this period; rebalance work queues next cycle.")
+        }
+        if labSnapshot.overdueCount > 0 {
+            lines.append("Clear \(labSnapshot.overdueCount) overdue in-house lab item\(labSnapshot.overdueCount == 1 ? "" : "s") and review due-date discipline.")
+        }
+        if combinedSnapshot.totalOpenQueue > max(0, combinedSnapshot.totalCompleted) {
+            lines.append("Combined open work exceeds completed work; rebalance staffing across CDL follow-up and bench work.")
         }
         if lines.isEmpty {
             lines.append("Operational indicators are stable. Maintain cadence and continue weekly quality-review sweeps.")
@@ -565,6 +717,83 @@ private struct Snapshot {
     }
 }
 
+private struct LabSnapshot {
+    let interval: DateInterval
+    let receivedRows: [LabWorkLog]
+    let completedRows: [LabWorkLog]
+    let openRows: [LabWorkLog]
+    let receivedCount: Int
+    let completedCount: Int
+    let openQueueCount: Int
+    let overdueCount: Int
+    let completionRate: Double
+    let sameDayCompletionRate: Double
+    let avgBenchTurnaroundDays: Double?
+    let repairVolume: Int
+    let scanSendOutVolume: Int
+    let customTrayVolume: Int
+
+    init(rows: [LabWorkLog], interval: DateInterval) {
+        let activeRows = rows.filter { !$0.isArchived }
+        let receivedRows = activeRows.filter { $0.receivedAt >= interval.start && $0.receivedAt < interval.end }
+        let completedRows = activeRows.filter {
+            guard let completedAt = $0.completedAt else { return false }
+            return completedAt >= interval.start && completedAt < interval.end
+        }
+        let openRows = activeRows.filter { $0.isOpen && $0.receivedAt < interval.end }
+
+        let turnarounds = completedRows.compactMap(\.turnaroundBusinessDays)
+        let avgBenchTurnaroundDays: Double?
+        if turnarounds.isEmpty {
+            avgBenchTurnaroundDays = nil
+        } else {
+            avgBenchTurnaroundDays = turnarounds.reduce(0, +) / Double(turnarounds.count)
+        }
+
+        let completionRate = receivedRows.isEmpty ? 0 : Double(completedRows.count) / Double(receivedRows.count)
+        let sameDayCompletionRate = completedRows.isEmpty ? 0 : Double(completedRows.filter(\.sameDayCompletion).count) / Double(completedRows.count)
+
+        self.interval = interval
+        self.receivedRows = receivedRows
+        self.completedRows = completedRows
+        self.openRows = openRows
+        self.receivedCount = receivedRows.count
+        self.completedCount = completedRows.count
+        self.openQueueCount = openRows.count
+        self.overdueCount = openRows.filter { $0.isOverdue(referenceDate: min(Date(), interval.end)) }.count
+        self.completionRate = completionRate
+        self.sameDayCompletionRate = sameDayCompletionRate
+        self.avgBenchTurnaroundDays = avgBenchTurnaroundDays
+        self.repairVolume = receivedRows.filter {
+            let tasks = Set($0.taskTypes)
+            return tasks.contains(.dentureRepair) || tasks.contains(.partialRepair) || tasks.contains(.addTooth)
+        }.count
+        self.scanSendOutVolume = receivedRows.filter { $0.taskTypes.contains(.scanImpressionSendOut) }.count
+        self.customTrayVolume = receivedRows.filter { $0.taskTypes.contains(.customTray) }.count
+    }
+}
+
+private struct CombinedOperationalSnapshot {
+    let totalWorkItems: Int
+    let totalCompleted: Int
+    let totalOpenQueue: Int
+    let totalOverdue: Int
+    let technicianThroughput: Int
+    let providerRequestVolume: Int
+
+    init(cdlSnapshot: Snapshot, labSnapshot: LabSnapshot) {
+        totalWorkItems = cdlSnapshot.createdCount + labSnapshot.receivedCount
+        totalCompleted = cdlSnapshot.completedCount + labSnapshot.completedCount
+        totalOpenQueue = cdlSnapshot.openBacklogCount + labSnapshot.openQueueCount
+        totalOverdue = cdlSnapshot.overdueOpenCount + labSnapshot.overdueCount
+        technicianThroughput = labSnapshot.completedCount
+
+        let cdlDoctors = Set(cdlSnapshot.createdRows.map(\.provider))
+        let labDoctors = Set(labSnapshot.receivedRows.map(\.doctorName))
+        providerRequestVolume = cdlDoctors.union(labDoctors).count
+    }
+}
+
 private struct ProviderStat {
     let provider: String
     let created: Int
@@ -580,8 +809,9 @@ private struct CaseTypeStat {
 }
 
 private struct RiskCase {
-    let caseLabel: String
-    let provider: String
+    let sourceLabel: String
+    let referenceLabel: String
+    let doctorName: String
     let riskLabel: String
     let nextAction: String
 }

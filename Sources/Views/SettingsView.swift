@@ -21,6 +21,7 @@ struct SettingsView: View {
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @StateObject private var sheets = SheetsService.shared
     @StateObject private var aiProxy = AIProxyClient.shared
+    @StateObject private var labSettings = LabSettingsService.shared
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
     @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
     @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
@@ -168,6 +169,28 @@ struct SettingsView: View {
                 Text("Used for case change history entries.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("In-House Lab") {
+                TextField("Doctor presets (comma or newline separated)", text: $labSettings.doctorPresetsText, axis: .vertical)
+                TextField("Default technician name", text: $labSettings.defaultTechnicianName)
+                Toggle("Include combined operational report sections", isOn: $labSettings.combinedSectionsEnabled)
+                Toggle("Include lab quick logs in webhook export", isOn: $labSettings.labExportEnabled)
+                Button("Save") { labSettings.saveSettings() }
+
+                Text("Patient display key guidance: prefer chart number or masked internal ID, not full patient name.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Bench turnaround reference")
+                        .font(.caption2.weight(.semibold))
+                    ForEach(LabWorkTaskType.allCases) { taskType in
+                        Text("\(taskType.displayName): \(taskType.defaultTurnaroundDays) business day\(taskType.defaultTurnaroundDays == 1 ? "" : "s")")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             Section("Daily lab report email") {
@@ -382,7 +405,7 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
-                Text("Restore replaces all local data and case photos on this device.")
+                Text("Restore replaces all local CDL cases, lab logs, and managed case photos on this device.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
@@ -515,7 +538,7 @@ struct SettingsView: View {
         do {
             let summary = try AppBackupService.restoreBackup(from: selectedRestoreURL, in: modelContext)
             backupMessageIsError = false
-            backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.patients) patients, \(summary.images) photos."
+            backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.labWorkLogs) lab logs, \(summary.patients) patients, \(summary.images) photos."
         } catch AppBackupError.unsupportedSchema(let schemaVersion) {
             backupMessageIsError = true
             backupMessage = "Unsupported backup schema v\(schemaVersion)."
@@ -629,10 +652,12 @@ struct SettingsView: View {
     private func referencedCasePhotoFilenames() -> Set<String> {
         do {
             let cases = try modelContext.fetch(FetchDescriptor<CDLCaseLog>())
+            let labRows = try modelContext.fetch(FetchDescriptor<LabWorkLog>())
             return Set(
                 cases.flatMap { row in
                     (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
                 }
+                + labRows.compactMap(\.cardPhotoRelativePath)
             )
         } catch {
             casePhotoStorageMessageIsError = true

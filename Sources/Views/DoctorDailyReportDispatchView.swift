@@ -21,6 +21,7 @@ struct DoctorDailyReportDispatchView: View {
     @Environment(\.modelContext) private var modelContext
 
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctors: [DoctorContact]
     @Query(sort: [SortDescriptor(\DoctorDailyReportLog.sentAt, order: .reverse)]) private var logs: [DoctorDailyReportLog]
 
@@ -53,6 +54,7 @@ struct DoctorDailyReportDispatchView: View {
                 let snapshot = DoctorDailyReportService.buildSnapshot(
                     doctor: doctor,
                     cases: rows,
+                    labWorkLogs: labRows,
                     reportDate: reportDate
                 )
                 guard snapshot.hasAnyCases else { return nil }
@@ -65,6 +67,7 @@ struct DoctorDailyReportDispatchView: View {
         DoctorDailyReportService.buildSendableSnapshots(
             doctors: doctors,
             cases: rows,
+            labWorkLogs: labRows,
             logs: logs,
             reportDate: reportDate,
             resendOverride: resendAnyway
@@ -144,7 +147,7 @@ struct DoctorDailyReportDispatchView: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
 
-                                Text("Received today \(draft.snapshot.receivedToday.count) | At CDL \(draft.snapshot.atCDL.count) | Late \(draft.snapshot.lateCases.count)")
+                                Text("CDL \(draft.snapshot.receivedToday.count + draft.snapshot.atCDL.count) | Lab \(draft.snapshot.labReceivedToday.count + draft.snapshot.labOpenItems.count) | Late \(draft.snapshot.lateCases.count + draft.snapshot.labOverdueItems.count)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
 

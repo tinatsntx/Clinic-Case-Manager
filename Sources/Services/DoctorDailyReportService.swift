@@ -2,8 +2,10 @@ import Foundation
 
 struct DoctorReportCaseItem: Identifiable, Equatable {
     let id: UUID
+    let source: WorkSource
     let caseNumber: String
     let patientInfo: String
+    let workSummary: String
     let sentAt: Date?
     let receivedAt: Date?
     let dueAt: Date?
@@ -18,10 +20,23 @@ struct DoctorDailyReportSnapshot: Identifiable {
     let receivedToday: [DoctorReportCaseItem]
     let atCDL: [DoctorReportCaseItem]
     let lateCases: [DoctorReportCaseItem]
+    let labReceivedToday: [DoctorReportCaseItem]
+    let labCompletedToday: [DoctorReportCaseItem]
+    let labOpenItems: [DoctorReportCaseItem]
+    let labOverdueItems: [DoctorReportCaseItem]
+    let labTopTaskTypes: [NamedCount]
+    let labAverageTurnaroundDays: Double?
 
     var id: UUID { doctor.id }
     var dateLabel: String { DoctorDailyReportService.dayLabel(reportDate, timeZone: timeZone) }
-    var hasAnyCases: Bool { !receivedToday.isEmpty || !atCDL.isEmpty || !lateCases.isEmpty }
+    var hasAnyCases: Bool {
+        !receivedToday.isEmpty
+            || !atCDL.isEmpty
+            || !lateCases.isEmpty
+            || !labReceivedToday.isEmpty
+            || !labCompletedToday.isEmpty
+            || !labOpenItems.isEmpty
+    }
     var subject: String { "\(DoctorDailyReportService.reportTitle) - \(dateLabel)" }
 
     var toRecipients: [String] {
@@ -38,9 +53,12 @@ struct DoctorDailyReportSnapshot: Identifiable {
         lines.append("Doctor: \(doctor.name)")
         lines.append("")
         lines.append("Summary")
-        lines.append("- Received today: \(receivedToday.count)")
-        lines.append("- Currently at CDL: \(atCDL.count)")
-        lines.append("- Late cases: \(lateCases.count)")
+        lines.append("- Total operational requests: \(receivedToday.count + atCDL.count + labReceivedToday.count + labOpenItems.count)")
+        lines.append("- CDL requests: \(receivedToday.count + atCDL.count)")
+        lines.append("- Lab requests: \(labReceivedToday.count + labOpenItems.count)")
+        lines.append("- Completed today: \(receivedToday.count + labCompletedToday.count)")
+        lines.append("- Open items: \(atCDL.count + labOpenItems.count)")
+        lines.append("- Late cases: \(lateCases.count + labOverdueItems.count)")
         lines.append("")
 
         if !receivedToday.isEmpty {
@@ -66,6 +84,25 @@ struct DoctorDailyReportSnapshot: Identifiable {
             lines.append(DoctorDailyReportService.tableHeader())
             for item in lateCases {
                 lines.append(DoctorDailyReportService.tableRow(item, timeZone: timeZone))
+            }
+            lines.append("")
+        }
+
+        if !labReceivedToday.isEmpty || !labCompletedToday.isEmpty || !labOpenItems.isEmpty {
+            lines.append("In-House Lab Activity")
+            lines.append("- Received today: \(labReceivedToday.count)")
+            lines.append("- Completed today: \(labCompletedToday.count)")
+            lines.append("- Open items: \(labOpenItems.count)")
+            lines.append("- Overdue items: \(labOverdueItems.count)")
+            if let labAverageTurnaroundDays {
+                lines.append(String(format: "- Avg bench turnaround: %.1f wd", labAverageTurnaroundDays))
+            }
+            if !labTopTaskTypes.isEmpty {
+                lines.append("- Top task types: \(labTopTaskTypes.map { "\($0.name) (\($0.count))" }.joined(separator: ", "))")
+            }
+            lines.append(DoctorDailyReportService.labTableHeader())
+            for item in labOpenItems + labCompletedToday {
+                lines.append(DoctorDailyReportService.labTableRow(item, timeZone: timeZone))
             }
             lines.append("")
         }
@@ -107,13 +144,14 @@ enum DoctorDailyReportService {
     static func buildSendableSnapshots(
         doctors: [DoctorContact],
         cases: [CDLCaseLog],
+        labWorkLogs: [LabWorkLog] = [],
         logs: [DoctorDailyReportLog],
         reportDate: Date,
         resendOverride: Bool
     ) -> [DoctorDailyReportSnapshot] {
         let snapshots = doctors
             .filter { shouldSend(doctor: $0, reportDate: reportDate, logs: logs, resendOverride: resendOverride) }
-            .map { buildSnapshot(doctor: $0, cases: cases, reportDate: reportDate) }
+            .map { buildSnapshot(doctor: $0, cases: cases, labWorkLogs: labWorkLogs, reportDate: reportDate) }
             .filter(\.hasAnyCases)
         return dedupeByDoctorIdentity(snapshots)
             .sorted { $0.doctor.name < $1.doctor.name }
@@ -144,6 +182,7 @@ enum DoctorDailyReportService {
     static func buildSnapshot(
         doctor: DoctorContact,
         cases: [CDLCaseLog],
+        labWorkLogs: [LabWorkLog] = [],
         reportDate: Date
     ) -> DoctorDailyReportSnapshot {
         let timeZone = doctor.preferredTimeZoneValue
@@ -181,13 +220,26 @@ enum DoctorDailyReportService {
                 return sortDate(lhs.dueAt, fallback: .distantFuture) < sortDate(rhs.dueAt, fallback: .distantFuture)
             }
 
+        let labSection = OperationalReportingService.buildDoctorLabSection(
+            doctorName: doctor.name,
+            reportDate: reportDate,
+            labRows: labWorkLogs,
+            timeZone: timeZone
+        )
+
         return DoctorDailyReportSnapshot(
             doctor: doctor,
             reportDate: interval.start,
             timeZone: timeZone,
             receivedToday: receivedToday,
             atCDL: atCDL,
-            lateCases: lateCases
+            lateCases: lateCases,
+            labReceivedToday: labSection.receivedToday.map(doctorLabItem(from:)),
+            labCompletedToday: labSection.completedToday.map(doctorLabItem(from:)),
+            labOpenItems: labSection.openItems.map(doctorLabItem(from:)),
+            labOverdueItems: labSection.overdueItems.map(doctorLabItem(from:)),
+            labTopTaskTypes: labSection.topTaskTypes,
+            labAverageTurnaroundDays: labSection.averageBenchTurnaroundDays
         )
     }
 
@@ -270,13 +322,31 @@ enum DoctorDailyReportService {
     private static func caseItem(from row: CDLCaseLog, asOf: Date, timeZone: TimeZone) -> DoctorReportCaseItem {
         DoctorReportCaseItem(
             id: row.id,
+            source: .cdl,
             caseNumber: caseNumber(row),
             patientInfo: patientInfo(row),
+            workSummary: row.caseType,
             sentAt: row.sentToCdlAt,
             receivedAt: row.receivedFromCdlAt,
             dueAt: row.requestedReturnDate,
             status: row.status.uppercased(),
             lateBusinessDays: lateBusinessDays(for: row, asOf: asOf, timeZone: timeZone)
+        )
+    }
+
+    private static func doctorLabItem(from item: ReportWorkItem) -> DoctorReportCaseItem {
+        let syntheticID = UUID(uuidString: item.sourceID) ?? UUID()
+        return DoctorReportCaseItem(
+            id: syntheticID,
+            source: .inHouseLab,
+            caseNumber: item.linkedCDLCaseNumber ?? "LAB-\(item.sourceID.prefix(8).uppercased())",
+            patientInfo: item.patientDisplayKey ?? "Unknown patient",
+            workSummary: item.taskSummary,
+            sentAt: item.completedAt,
+            receivedAt: item.receivedAt,
+            dueAt: item.dueAt,
+            status: item.statusDisplayName,
+            lateBusinessDays: labLateBusinessDays(for: item)
         )
     }
 
@@ -341,6 +411,10 @@ enum DoctorDailyReportService {
         "Case # | Patient | Status | Sent | Due | Received | Late"
     }
 
+    fileprivate static func labTableHeader() -> String {
+        "Item # | Patient | Work | Status | Received | Due | Completed | Late"
+    }
+
     fileprivate static func tableRow(_ item: DoctorReportCaseItem, timeZone: TimeZone) -> String {
         [
             item.caseNumber,
@@ -349,6 +423,19 @@ enum DoctorDailyReportService {
             dayLabel(item.sentAt, timeZone: timeZone),
             dayLabel(item.dueAt, timeZone: timeZone),
             dayLabel(item.receivedAt, timeZone: timeZone),
+            lateLabel(item)
+        ].joined(separator: " | ")
+    }
+
+    fileprivate static func labTableRow(_ item: DoctorReportCaseItem, timeZone: TimeZone) -> String {
+        [
+            item.caseNumber,
+            item.patientInfo,
+            item.workSummary,
+            item.status,
+            dayLabel(item.receivedAt, timeZone: timeZone),
+            dayLabel(item.dueAt, timeZone: timeZone),
+            dayLabel(item.sentAt, timeZone: timeZone),
             lateLabel(item)
         ].joined(separator: " | ")
     }
@@ -384,6 +471,9 @@ enum DoctorDailyReportService {
                 timeZone: snapshot.timeZone,
                 accentColor: "#b91c1c"
             ))
+        }
+        if !snapshot.labReceivedToday.isEmpty || !snapshot.labCompletedToday.isEmpty || !snapshot.labOpenItems.isEmpty {
+            sections.append(htmlLabSection(snapshot: snapshot))
         }
 
         let emptyState = """
@@ -461,16 +551,16 @@ enum DoctorDailyReportService {
               <table class="summary" role="presentation">
                 <tr>
                   <td>
-                    <span class="label">Received Today</span>
-                    <span class="value">\(snapshot.receivedToday.count)</span>
+                    <span class="label">Completed Today</span>
+                    <span class="value">\(snapshot.receivedToday.count + snapshot.labCompletedToday.count)</span>
                   </td>
                   <td>
-                    <span class="label">Currently at CDL</span>
-                    <span class="value">\(snapshot.atCDL.count)</span>
+                    <span class="label">Open Items</span>
+                    <span class="value">\(snapshot.atCDL.count + snapshot.labOpenItems.count)</span>
                   </td>
                   <td>
-                    <span class="label">Late Cases</span>
-                    <span class="value">\(snapshot.lateCases.count)</span>
+                    <span class="label">Lab Open</span>
+                    <span class="value">\(snapshot.labOpenItems.count)</span>
                   </td>
                 </tr>
               </table>
@@ -536,9 +626,68 @@ enum DoctorDailyReportService {
         """
     }
 
+    fileprivate static func htmlLabSection(snapshot: DoctorDailyReportSnapshot) -> String {
+        let items = snapshot.labOpenItems + snapshot.labCompletedToday
+        let rows = items.enumerated().map { index, item in
+            let background = index.isMultiple(of: 2) ? "#ffffff" : "#f8fafc"
+            let late = (item.lateBusinessDays ?? 0) > 0
+            let lateBadge = late
+                ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
+                : "<span class=\"badge badge-ok\">On time</span>"
+            return """
+            <tr style="background: \(background);">
+              <td data-label="Item #">\(htmlEscaped(item.caseNumber))</td>
+              <td data-label="Patient">\(htmlEscaped(item.patientInfo))</td>
+              <td data-label="Work">\(htmlEscaped(item.workSummary))</td>
+              <td data-label="Status">\(htmlEscaped(item.status))</td>
+              <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: snapshot.timeZone)))</td>
+              <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: snapshot.timeZone)))</td>
+              <td data-label="Completed">\(htmlEscaped(dayLabel(item.sentAt, timeZone: snapshot.timeZone)))</td>
+              <td data-label="Late">\(lateBadge)</td>
+            </tr>
+            """
+        }
+
+        let topTasks = snapshot.labTopTaskTypes.isEmpty
+            ? "None"
+            : snapshot.labTopTaskTypes.map { "\($0.name) (\($0.count))" }.joined(separator: ", ")
+        let avgTurnaround = snapshot.labAverageTurnaroundDays.map { String(format: "%.1f wd", $0) } ?? "-"
+
+        return """
+        <div class="panel" style="border-top: 4px solid #7c3aed;">
+          <h3>In-House Lab Activity</h3>
+          <p class="subtitle">Received \(snapshot.labReceivedToday.count), completed \(snapshot.labCompletedToday.count), open \(snapshot.labOpenItems.count), overdue \(snapshot.labOverdueItems.count). Avg bench turnaround: \(htmlEscaped(avgTurnaround)). Top task types: \(htmlEscaped(topTasks)).</p>
+          <table class="data">
+            <thead>
+              <tr>
+                <th>Item #</th>
+                <th>Patient</th>
+                <th>Work</th>
+                <th>Status</th>
+                <th>Received</th>
+                <th>Due</th>
+                <th>Completed</th>
+                <th>Late</th>
+              </tr>
+            </thead>
+            <tbody>
+              \(rows.isEmpty ? "<tr><td colspan=\"8\">No lab items.</td></tr>" : rows.joined(separator: "\n"))
+            </tbody>
+          </table>
+        </div>
+        """
+    }
+
     private static func lateLabel(_ item: DoctorReportCaseItem) -> String {
         guard let late = item.lateBusinessDays, late > 0 else { return "-" }
         return "\(late) workday\(late == 1 ? "" : "s") late"
+    }
+
+    private static func labLateBusinessDays(for item: ReportWorkItem) -> Int? {
+        guard item.isOverdue else { return nil }
+        guard let dueAt = item.dueAt else { return nil }
+        let referenceDate = item.completedAt ?? Date()
+        return BusinessDayCalendar.elapsedBusinessDays(from: dueAt, to: referenceDate, calendar: .current)
     }
 
     private static func dayLabel(_ date: Date?, timeZone: TimeZone) -> String {

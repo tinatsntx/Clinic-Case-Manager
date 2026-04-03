@@ -4,6 +4,7 @@ import SwiftData
 struct AppBackupSummary {
     let patients: Int
     let cdlCases: Int
+    let labWorkLogs: Int
     let tasks: Int
     let caseRecords: Int
     let notes: Int
@@ -18,16 +19,18 @@ enum AppBackupError: Error {
 
 enum AppBackupService {
     private static let legacySchemaVersion = 1
-    private static let packageSchemaVersion = 2
+    private static let packageSchemaVersion = 3
     private static let packageExtension = "ccmbackup"
     private static let metadataFilename = "metadata.json"
     private static let imagesDirectoryName = "images"
 
     static func exportBackup(in context: ModelContext) throws -> URL {
+        let cdlImageFilenames = try context.fetch(FetchDescriptor<CDLCaseLog>()).flatMap { row in
+            (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
+        }
+        let labImageFilenames = try context.fetch(FetchDescriptor<LabWorkLog>()).compactMap(\.cardPhotoRelativePath)
         let imageFilenames = Set(
-            try context.fetch(FetchDescriptor<CDLCaseLog>()).flatMap { row in
-                (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
-            }
+            cdlImageFilenames + labImageFilenames
         )
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -129,6 +132,7 @@ enum AppBackupService {
         let notes = try context.fetch(FetchDescriptor<CaseNote>())
         let appointments = try context.fetch(FetchDescriptor<Appointment>())
         let cdlCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        let labWorkLogs = try context.fetch(FetchDescriptor<LabWorkLog>())
         let doctorContacts = try context.fetch(FetchDescriptor<DoctorContact>())
         let doctorReportLogs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
 
@@ -141,6 +145,7 @@ enum AppBackupService {
             notes: notes.map(BackupPayload.NoteRecord.init),
             appointments: appointments.map(BackupPayload.AppointmentRecord.init),
             cdlCases: cdlCases.map(BackupPayload.CDLCaseRecord.init),
+            labWorkLogs: labWorkLogs.map(BackupPayload.LabWorkRecord.init),
             doctorContacts: doctorContacts.map(BackupPayload.DoctorContactRecord.init),
             doctorReportLogs: doctorReportLogs.map(BackupPayload.DoctorReportLogRecord.init),
             imageFilenames: imageFilenames,
@@ -151,7 +156,7 @@ enum AppBackupService {
     private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext) throws -> AppBackupSummary {
         let data = try Data(contentsOf: fileURL)
         let payload = try decodedPayload(from: data)
-        if payload.schemaVersion == packageSchemaVersion, fileURL.lastPathComponent == metadataFilename {
+        if (payload.schemaVersion == packageSchemaVersion || payload.schemaVersion == 2), fileURL.lastPathComponent == metadataFilename {
             return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context)
         }
         guard payload.schemaVersion == legacySchemaVersion else {
@@ -176,7 +181,7 @@ enum AppBackupService {
         }
 
         let payload = try decodedPayload(from: Data(contentsOf: metadataURL))
-        guard payload.schemaVersion == packageSchemaVersion else {
+        guard payload.schemaVersion == packageSchemaVersion || payload.schemaVersion == 2 else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
         }
 
@@ -195,10 +200,12 @@ enum AppBackupService {
 
         // Remove existing case photos before replacing local data.
         let existingCDLCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        let existingLabRows = try context.fetch(FetchDescriptor<LabWorkLog>())
         let existingImages = Set(
             existingCDLCases.flatMap { row in
                 (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
             }
+            + existingLabRows.compactMap(\.cardPhotoRelativePath)
         )
         for filename in existingImages {
             ImageStorageService.shared.delete(filename: filename)
@@ -221,6 +228,8 @@ enum AppBackupService {
 
         let existingCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
         for row in existingCases { context.delete(row) }
+
+        for row in existingLabRows { context.delete(row) }
 
         let existingDoctorContacts = try context.fetch(FetchDescriptor<DoctorContact>())
         for row in existingDoctorContacts { context.delete(row) }
@@ -246,6 +255,9 @@ enum AppBackupService {
         for record in payload.cdlCases {
             context.insert(record.model())
         }
+        for record in payload.labWorkLogs ?? [] {
+            context.insert(record.model())
+        }
         for record in payload.doctorContacts ?? [] {
             context.insert(record.model())
         }
@@ -269,6 +281,7 @@ enum AppBackupService {
         return AppBackupSummary(
             patients: payload.patients.count,
             cdlCases: payload.cdlCases.count,
+            labWorkLogs: payload.labWorkLogs?.count ?? 0,
             tasks: payload.tasks.count,
             caseRecords: payload.caseRecords.count,
             notes: payload.notes.count,
@@ -551,6 +564,74 @@ private struct BackupPayload: Codable {
         }
     }
 
+    struct LabWorkRecord: Codable {
+        var id: UUID
+        var createdAt: Date
+        var updatedAt: Date
+        var receivedAt: Date
+        var startedAt: Date?
+        var completedAt: Date?
+        var dueAt: Date?
+        var doctorName: String
+        var patientDisplayKey: String
+        var taskTypeKeys: [String]
+        var primaryTaskTypeKey: String?
+        var statusKey: String
+        var instructionNote: String?
+        var linkedCDLCaseNumber: String?
+        var createdByTech: String?
+        var completedByTech: String?
+        var sourceKey: String
+        var cardPhotoRelativePath: String?
+        var isArchived: Bool
+
+        init(_ model: LabWorkLog) {
+            id = model.id
+            createdAt = model.createdAt
+            updatedAt = model.updatedAt
+            receivedAt = model.receivedAt
+            startedAt = model.startedAt
+            completedAt = model.completedAt
+            dueAt = model.dueAt
+            doctorName = model.doctorName
+            patientDisplayKey = model.patientDisplayKey
+            taskTypeKeys = model.taskTypeKeys
+            primaryTaskTypeKey = model.primaryTaskTypeKey
+            statusKey = model.statusKey
+            instructionNote = model.instructionNote
+            linkedCDLCaseNumber = model.linkedCDLCaseNumber
+            createdByTech = model.createdByTech
+            completedByTech = model.completedByTech
+            sourceKey = model.sourceKey
+            cardPhotoRelativePath = model.cardPhotoRelativePath
+            isArchived = model.isArchived
+        }
+
+        func model() -> LabWorkLog {
+            LabWorkLog(
+                id: id,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                receivedAt: receivedAt,
+                startedAt: startedAt,
+                completedAt: completedAt,
+                dueAt: dueAt,
+                doctorName: doctorName,
+                patientDisplayKey: patientDisplayKey,
+                taskTypeKeys: taskTypeKeys,
+                primaryTaskTypeKey: primaryTaskTypeKey,
+                statusKey: statusKey,
+                instructionNote: instructionNote,
+                linkedCDLCaseNumber: linkedCDLCaseNumber,
+                createdByTech: createdByTech,
+                completedByTech: completedByTech,
+                sourceKey: sourceKey,
+                cardPhotoRelativePath: cardPhotoRelativePath,
+                isArchived: isArchived
+            )
+        }
+    }
+
     struct DoctorContactRecord: Codable {
         var id: UUID
         var name: String
@@ -637,6 +718,7 @@ private struct BackupPayload: Codable {
     var notes: [NoteRecord]
     var appointments: [AppointmentRecord]
     var cdlCases: [CDLCaseRecord]
+    var labWorkLogs: [LabWorkRecord]?
     var doctorContacts: [DoctorContactRecord]?
     var doctorReportLogs: [DoctorReportLogRecord]?
     var imageFilenames: [String]?

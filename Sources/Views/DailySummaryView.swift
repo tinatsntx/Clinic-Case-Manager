@@ -8,6 +8,7 @@ import MessageUI
 struct DailySummaryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @AppStorage("ExecutiveReportPeriodRawValue") private var storedExecutiveReportPeriodRawValue: String = ExecutiveReportPeriod.week.rawValue
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
     @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
@@ -30,10 +31,12 @@ struct DailySummaryView: View {
     @State private var lateCaseMailDraft: CDLLateCaseMailDraft?
     @State private var showDoctorReportDispatch: Bool = false
     @State private var doctorReportAutoStart: Bool = false
+    @State private var selectedSourceFilter: OperationalSourceFilter = .all
 
     private var executiveBriefText: String {
         ExecutiveReportPDFService.executiveBrief(
             rows: rows,
+            labRows: labRows,
             period: reportPeriod,
             anchorDate: reportAnchorDate
         )
@@ -56,6 +59,15 @@ struct DailySummaryView: View {
 
     private var dayRows: [CDLCaseLog] {
         rows.filter { $0.date >= day && $0.date < nextDay }
+    }
+
+    private var operationalSnapshot: OperationalDailySnapshot {
+        OperationalReportingService.buildDailySnapshot(
+            day: selectedDay,
+            cdlRows: rows,
+            labRows: labRows,
+            sourceFilter: selectedSourceFilter.workSource
+        )
     }
 
     private var incoming: Int { dayRows.filter { $0.direction.lowercased() == "incoming" }.count }
@@ -314,13 +326,43 @@ struct DailySummaryView: View {
                     }
                 }
 
-                Section("Daily snapshot") {
+                Section("Daily summary") {
                     DatePicker("Date", selection: $selectedDay, displayedComponents: .date)
+                    Picker("Source", selection: $selectedSourceFilter) {
+                        ForEach(OperationalSourceFilter.allCases) { filter in
+                            Text(filter.rawValue).tag(filter)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    HStack { Text("Total Open Work"); Spacer(); Text("\(operationalSnapshot.totalOpenWork)") }
+                    HStack { Text("Completed Today"); Spacer(); Text("\(operationalSnapshot.totalCompletedToday)") }
+                    HStack { Text("CDL Open"); Spacer(); Text("\(operationalSnapshot.cdlOpen)") }
+                    HStack { Text("Lab Open"); Spacer(); Text("\(operationalSnapshot.labOpen)") }
+                    HStack { Text("Due Today"); Spacer(); Text("\(operationalSnapshot.dueToday)") }
+                    HStack { Text("Overdue"); Spacer(); Text("\(operationalSnapshot.overdue)") }
                     HStack { Text("Incoming"); Spacer(); Text("\(incoming)") }
                     HStack { Text("Outgoing"); Spacer(); Text("\(outgoing)") }
-                    HStack { Text("Completed"); Spacer(); Text("\(completed)") }
-                    HStack { Text("Overdue at-CDL > 7 workdays"); Spacer(); Text("\(overdueCount)") }
                     HStack { Text("New reworks"); Spacer(); Text("\(newReworks)") }
+                }
+
+                Section("Doctor workload") {
+                    if operationalSnapshot.doctorRows.isEmpty {
+                        Text("No doctor activity matched the current daily filter.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(operationalSnapshot.doctorRows) { row in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.doctorName)
+                                    .bold()
+                                Text("CDL \(row.cdlCount) | Lab \(row.labCount) | Combined \(row.combinedCount)")
+                                    .font(.caption)
+                                Text("Open \(row.openCount) | Completed today \(row.completedToday) | Overdue \(row.overdueCount)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
 
                 Section("Avg turnaround by case type") {
@@ -333,7 +375,7 @@ struct DailySummaryView: View {
                     }
                 }
             }
-            .navigationTitle("Reports")
+            .navigationTitle("Daily Summary")
             .alert("PDF export failed", isPresented: Binding(
                 get: { reportErrorMessage != nil },
                 set: { if !$0 { reportErrorMessage = nil } }
@@ -444,6 +486,7 @@ No case activity recorded this week.
         do {
             let url = try ExecutiveReportPDFService.export(
                 rows: rows,
+                labRows: labRows,
                 period: reportPeriod,
                 anchorDate: reportAnchorDate
             )

@@ -57,6 +57,18 @@ final class SheetsService: ObservableObject {
         }
     }
 
+    func autoPostLabIfEnabled(row: LabWorkLog, exportEnabled: Bool) {
+        guard autoPost else { return }
+        guard exportEnabled else { return }
+        Task(priority: .utility) {
+            do {
+                try await postLab(row: row)
+            } catch {
+                logger.error("Lab webhook auto-post failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     func post(row: CDLCaseLog) async throws {
         guard let url = validatedEndpointURL() else { return }
         var req = URLRequest(url: url)
@@ -65,6 +77,7 @@ final class SheetsService: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let payload: [String: Any] = [
+            "source": WorkSource.cdl.rawValue,
             "direction": row.direction.lowercased() == "outgoing" ? "outgoing" : "incoming",
             "doctor": row.provider,
             "doc_case_id": row.docCaseId ?? "",
@@ -81,6 +94,33 @@ final class SheetsService: ObservableObject {
             "notes": row.notes ?? "",
             "attachments": row.attachments ?? [],
             "handoff_proof_attachments": row.handoffProofAttachments ?? []
+        ]
+
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
+        try await executePost(request: req, attemptsRemaining: Self.maxPostAttempts)
+    }
+
+    func postLab(row: LabWorkLog) async throws {
+        guard let url = validatedEndpointURL() else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = Self.requestTimeout
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        let payload: [String: Any] = [
+            "source": WorkSource.inHouseLab.rawValue,
+            "doctor": row.doctorName,
+            "patient_display_key": row.patientDisplayKey,
+            "task_type_keys": row.taskTypeKeys,
+            "task_labels": row.taskLabels,
+            "primary_task_type_key": row.primaryTaskTypeKey ?? "",
+            "status": row.statusKey,
+            "received_at": ISO8601DateFormatter().string(from: row.receivedAt),
+            "due_at": row.dueAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
+            "completed_at": row.completedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
+            "linked_cdl_case_number": row.linkedCDLCaseNumber ?? "",
+            "instruction_note": row.instructionNote ?? "",
+            "created_by_tech": row.createdByTech ?? ""
         ]
 
         req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])

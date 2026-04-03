@@ -24,6 +24,7 @@ private enum AppContainerBootstrap {
                 CaseNote.self,
                 Appointment.self,
                 CDLCaseLog.self,
+                LabWorkLog.self,
                 DoctorContact.self,
                 DoctorDailyReportLog.self
             )
@@ -38,6 +39,7 @@ private enum AppContainerBootstrap {
                     CaseNote.self,
                     Appointment.self,
                     CDLCaseLog.self,
+                    LabWorkLog.self,
                     DoctorContact.self,
                     DoctorDailyReportLog.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)

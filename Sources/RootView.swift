@@ -8,6 +8,7 @@ enum RootTab: Hashable {
     case patients
     case tasks
     case cdlCases
+    case lab
     case summary
     case agent
     case settings
@@ -41,8 +42,12 @@ struct RootView: View {
                 .tabItem { Label("Cases", systemImage: "briefcase") }
                 .tag(RootTab.cdlCases)
 
+            LabView()
+                .tabItem { Label("Lab", systemImage: "cross.case") }
+                .tag(RootTab.lab)
+
             DailySummaryView()
-                .tabItem { Label("Reports", systemImage: "calendar") }
+                .tabItem { Label("Daily Summary", systemImage: "calendar") }
                 .tag(RootTab.summary)
 
             AgentView(agent: agent)

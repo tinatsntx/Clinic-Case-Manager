@@ -30,14 +30,6 @@ struct RootView: View {
                 .tabItem { Label("Home", systemImage: "rectangle.3.group") }
                 .tag(RootTab.home)
 
-            PatientsView()
-                .tabItem { Label("Patients", systemImage: "person.3") }
-                .tag(RootTab.patients)
-
-            TasksView()
-                .tabItem { Label("Tasks", systemImage: "checklist") }
-                .tag(RootTab.tasks)
-
             CDLCasesView()
                 .tabItem { Label("Cases", systemImage: "briefcase") }
                 .tag(RootTab.cdlCases)
@@ -49,6 +41,14 @@ struct RootView: View {
             DailySummaryView()
                 .tabItem { Label("Daily Summary", systemImage: "calendar") }
                 .tag(RootTab.summary)
+
+            PatientsView()
+                .tabItem { Label("Patients", systemImage: "person.3") }
+                .tag(RootTab.patients)
+
+            TasksView()
+                .tabItem { Label("Tasks", systemImage: "checklist") }
+                .tag(RootTab.tasks)
 
             AgentView(agent: agent)
                 .tabItem { Label("Agent", systemImage: "sparkles") }

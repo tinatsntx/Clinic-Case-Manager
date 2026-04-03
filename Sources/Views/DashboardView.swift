@@ -7,6 +7,7 @@ struct DashboardView: View {
     @Query(sort: [SortDescriptor(\TaskItem.updatedAt, order: .reverse)]) private var tasksAll: [TaskItem]
     @Query(sort: [SortDescriptor(\Appointment.startsAt)]) private var apptsAll: [Appointment]
     @Query(sort: [SortDescriptor(\CDLCaseLog.updatedAt, order: .reverse)]) private var cdlCases: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
 
     private var openTasks: [TaskItem] {
         tasksAll.filter { $0.taskStatus != .completed && $0.taskStatus != .canceled }
@@ -43,6 +44,14 @@ struct DashboardView: View {
 
     private var overdueCDLCases: [CDLCaseLog] {
         cdlCases.filter(\.isOverdueAtCDL)
+    }
+
+    private var openLabRows: [LabWorkLog] {
+        labRows.filter { $0.isOpen && !$0.isArchived }
+    }
+
+    private var overdueLabRows: [LabWorkLog] {
+        openLabRows.filter { $0.isOverdue() }
     }
 
     var body: some View {
@@ -104,13 +113,42 @@ struct DashboardView: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            selectedTab = .lab
+                        } label: {
+                            DashboardMetricCard(
+                                title: "Lab Queue",
+                                value: openLabRows.count,
+                                subtitle: "\(overdueLabRows.count) overdue",
+                                tint: .teal,
+                                symbol: "cross.case.fill"
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            selectedTab = .summary
+                        } label: {
+                            DashboardMetricCard(
+                                title: "Daily Summary",
+                                value: overdueCDLCases.count + overdueLabRows.count,
+                                subtitle: "Open reporting + risk view",
+                                tint: .green,
+                                symbol: "calendar.badge.clock"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
 
                 Section("Quick Actions") {
                     Button("Open Patients") { selectedTab = .patients }
                     Button("Open Cases") { selectedTab = .cdlCases }
+                    Button("Open In-House Lab") { selectedTab = .lab }
                     Button("Open Tasks") { selectedTab = .tasks }
-                    Button("Open Reports") { selectedTab = .summary }
+                    Button("Open Daily Summary") { selectedTab = .summary }
                     NavigationLink("Open Doctors") {
                         DoctorsView()
                     }
@@ -131,6 +169,7 @@ struct DashboardView: View {
 
                             HStack(spacing: 8) {
                                 SnapshotBadge(text: "\(overdueCDLCases.count) overdue", tint: .red)
+                                SnapshotBadge(text: "\(openLabRows.count) lab open", tint: .teal)
                                 SnapshotBadge(text: "\(reviewQueueCases.count) review queue", tint: .orange)
                                 SnapshotBadge(text: "\(openTasks.count) open tasks", tint: .blue)
                             }

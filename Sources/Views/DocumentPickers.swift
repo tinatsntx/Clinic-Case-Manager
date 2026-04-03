@@ -47,6 +47,7 @@ struct DocumentOpenPicker: UIViewControllerRepresentable {
 
 struct DocumentExportPicker: UIViewControllerRepresentable {
     let urls: [URL]
+    var asCopy: Bool = true
     let onPick: ([URL]) -> Void
     let onCancel: () -> Void
 
@@ -55,7 +56,7 @@ struct DocumentExportPicker: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let controller = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
+        let controller = UIDocumentPickerViewController(forExporting: urls, asCopy: asCopy)
         controller.delegate = context.coordinator
         return controller
     }

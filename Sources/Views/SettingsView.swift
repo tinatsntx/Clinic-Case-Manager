@@ -446,7 +446,7 @@ struct SettingsView: View {
             case .backupExport:
                 Group {
                     if let preparedBackupURL {
-                        DocumentExportPicker(urls: [preparedBackupURL]) { urls in
+                        DocumentExportPicker(urls: [preparedBackupURL], asCopy: true) { urls in
                             handleCompletedBackupExport(urls.first)
                             activeExportSheet = nil
                         } onCancel: {
@@ -461,7 +461,7 @@ struct SettingsView: View {
             case .photoStorageFolder:
                 Group {
                     if let preparedPhotoStorageTemplateURL {
-                        DocumentExportPicker(urls: [preparedPhotoStorageTemplateURL]) { urls in
+                        DocumentExportPicker(urls: [preparedPhotoStorageTemplateURL], asCopy: false) { urls in
                             handleExportedPhotoStorageFolder(urls.first)
                             activeExportSheet = nil
                         } onCancel: {

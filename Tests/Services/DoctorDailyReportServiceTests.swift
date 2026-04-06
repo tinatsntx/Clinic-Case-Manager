@@ -176,6 +176,28 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         )
     }
 
+    func testGatingSkipsCanonicalDuplicateDoctorAfterSentLog() {
+        let reportDate = Date(timeIntervalSince1970: 1_771_968_800)
+        let sentDoctor = DoctorContact(name: "Dr. BV, DDS", emailTo: "bv@example.com")
+        let duplicateDoctor = DoctorContact(name: "BV", emailTo: "bv@example.com")
+        let sentLog = DoctorDailyReportLog(
+            doctorID: sentDoctor.id,
+            doctorName: sentDoctor.name,
+            reportDate: reportDate,
+            sentTo: sentDoctor.emailTo,
+            status: "sent"
+        )
+
+        XCTAssertFalse(
+            DoctorDailyReportService.shouldSend(
+                doctor: duplicateDoctor,
+                reportDate: reportDate,
+                logs: [sentLog],
+                resendOverride: false
+            )
+        )
+    }
+
     func testGatingRespectsDoctorToggle() {
         let reportDate = Date(timeIntervalSince1970: 1_771_968_800)
         let doctor = DoctorContact(name: "Dr Off", emailTo: "off@example.com", sendDailyReport: false)
@@ -192,13 +214,13 @@ final class DoctorDailyReportServiceTests: XCTestCase {
     func testSendableSnapshotsDedupesDuplicateDoctorContactsByName() {
         let reportDate = Date(timeIntervalSince1970: 1_771_968_800)
         let timeZone = TimeZone(identifier: "America/Chicago")!
-        let drA = DoctorContact(name: "Dr BV", emailTo: "a@example.com", preferredTimezone: "America/Chicago")
-        let drADuplicate = DoctorContact(name: "DR   BV", emailTo: "a@example.com", preferredTimezone: "America/Chicago")
+        let drA = DoctorContact(name: "Dr. BV, DDS", emailTo: "a@example.com", preferredTimezone: "America/Chicago")
+        let drADuplicate = DoctorContact(name: "BV", emailTo: "a@example.com", preferredTimezone: "America/Chicago")
         let caseForA = CDLCaseLog(
             date: makeDate(year: 2026, month: 2, day: 27, hour: 9, minute: 0, timeZone: timeZone),
             direction: "Outgoing",
             status: "at-CDL",
-            provider: "Dr BV",
+            provider: "Doctor BV",
             patientId: "REDACTED",
             caseType: "Crown",
             sentToCdlAt: makeDate(year: 2026, month: 2, day: 25, hour: 10, minute: 0, timeZone: timeZone),
@@ -215,7 +237,7 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         )
 
         XCTAssertEqual(snapshots.count, 1)
-        XCTAssertEqual(DoctorDailyReportService.normalizedDoctorName(snapshots[0].doctor.name), "DR BV")
+        XCTAssertEqual(DoctorDailyReportService.doctorIdentityKey(snapshots[0].doctor.name), "BV")
     }
 
     func testParseEmailList() {

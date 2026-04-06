@@ -11,8 +11,8 @@ final class DoctorContactSyncServiceTests: XCTestCase {
         )
         let context = ModelContext(container)
 
-        context.insert(CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Dr BV", patientId: "REDACTED", caseType: "Crown"))
-        context.insert(CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "  dr   bv  ", patientId: "REDACTED", caseType: "Bridge"))
+        context.insert(CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Dr. BV, DDS", patientId: "REDACTED", caseType: "Crown"))
+        context.insert(CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "  BV DMD  ", patientId: "REDACTED", caseType: "Bridge"))
         context.insert(CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Karen Cao", patientId: "REDACTED", caseType: "Denture"))
         try context.save()
 
@@ -21,7 +21,7 @@ final class DoctorContactSyncServiceTests: XCTestCase {
 
         let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
         XCTAssertEqual(contacts.count, 2)
-        XCTAssertTrue(contacts.contains(where: { $0.name == "Dr BV" }))
+        XCTAssertTrue(contacts.contains(where: { $0.name == "Dr. BV, DDS" }))
         XCTAssertTrue(contacts.contains(where: { $0.name == "Karen Cao" }))
     }
 

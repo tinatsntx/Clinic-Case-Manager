@@ -80,7 +80,7 @@ extension CDLCaseLog: ReportWorkItemConvertible {
         return ReportWorkItem(
             source: .cdl,
             sourceID: id.uuidString,
-            doctorName: DoctorDailyReportService.normalizedDoctorName(provider).isEmpty ? "Unknown Doctor" : provider.trimmingCharacters(in: .whitespacesAndNewlines),
+            doctorName: DoctorDailyReportService.doctorIdentityKey(provider).isEmpty ? "Unknown Doctor" : provider.trimmingCharacters(in: .whitespacesAndNewlines),
             patientDisplayKey: patientInfo,
             createdAt: date,
             receivedAt: receivedFromCdlAt,
@@ -258,7 +258,7 @@ enum OperationalReportingService {
     ) -> DoctorLabOperationalSection {
         let interval = DoctorDailyReportService.dayInterval(for: reportDate, timeZone: timeZone)
         let filteredRows = labRows.filter {
-            !$0.isArchived && DoctorDailyReportService.normalizedDoctorName($0.doctorName) == DoctorDailyReportService.normalizedDoctorName(doctorName)
+            !$0.isArchived && DoctorDailyReportService.doctorIdentityKey($0.doctorName) == DoctorDailyReportService.doctorIdentityKey(doctorName)
         }
         let items = filteredRows.map { $0.asReportWorkItem(now: interval.end.addingTimeInterval(-1)) }
         let receivedToday = items
@@ -423,7 +423,7 @@ enum OperationalReportingService {
     }
 
     private static func normalizedDoctor(_ value: String) -> String {
-        DoctorDailyReportService.normalizedDoctorName(value)
+        DoctorDailyReportService.doctorIdentityKey(value)
     }
 
     private static func sortDate(_ date: Date?, fallback: Date) -> Date {

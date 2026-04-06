@@ -39,7 +39,7 @@ struct RootView: View {
                 .tag(RootTab.lab)
 
             DailySummaryView()
-                .tabItem { Label("Daily Summary", systemImage: "calendar") }
+                .tabItem { Label("Reports", systemImage: "calendar") }
                 .tag(RootTab.summary)
 
             PatientsView()

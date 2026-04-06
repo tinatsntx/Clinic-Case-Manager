@@ -153,13 +153,13 @@ enum DoctorDailyReportService {
             .filter { shouldSend(doctor: $0, reportDate: reportDate, logs: logs, resendOverride: resendOverride) }
             .map { buildSnapshot(doctor: $0, cases: cases, labWorkLogs: labWorkLogs, reportDate: reportDate) }
             .filter(\.hasAnyCases)
-        return dedupeByDoctorIdentity(snapshots)
+        return dedupedSnapshots(snapshots)
             .sorted { $0.doctor.name < $1.doctor.name }
     }
 
-    private static func dedupeByDoctorIdentity(_ snapshots: [DoctorDailyReportSnapshot]) -> [DoctorDailyReportSnapshot] {
+    static func dedupedSnapshots(_ snapshots: [DoctorDailyReportSnapshot]) -> [DoctorDailyReportSnapshot] {
         let grouped = Dictionary(grouping: snapshots) { snapshot in
-            normalizedDoctorName(snapshot.doctor.name)
+            doctorIdentityKey(snapshot.doctor.name)
         }
 
         return grouped.values.compactMap { group in
@@ -188,10 +188,10 @@ enum DoctorDailyReportService {
         let timeZone = doctor.preferredTimeZoneValue
         let interval = dayInterval(for: reportDate, timeZone: timeZone)
         let asOf = interval.end.addingTimeInterval(-1)
-        let normalizedDoctor = normalizedDoctorName(doctor.name)
+        let normalizedDoctor = doctorIdentityKey(doctor.name)
 
         let doctorCases = deduped(cases.filter {
-            normalizedDoctorName($0.provider) == normalizedDoctor
+            doctorIdentityKey($0.provider) == normalizedDoctor
         })
 
         let receivedToday = doctorCases
@@ -261,11 +261,25 @@ enum DoctorDailyReportService {
         logs: [DoctorDailyReportLog]
     ) -> Bool {
         let reportDay = dayInterval(for: reportDate, timeZone: doctor.preferredTimeZoneValue).start
+        let doctorKey = doctorIdentityKey(doctor.name)
+        let doctorRecipients = Set(parseEmailList(doctor.emailTo).map { $0.lowercased() })
+
         return logs.contains { log in
-            guard log.doctorID == doctor.id else { return false }
             guard log.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "sent" else { return false }
             let loggedDay = dayInterval(for: log.reportDate, timeZone: doctor.preferredTimeZoneValue).start
-            return loggedDay == reportDay
+            guard loggedDay == reportDay else { return false }
+
+            if log.doctorID == doctor.id {
+                return true
+            }
+
+            guard doctorIdentityKey(log.doctorName) == doctorKey else { return false }
+
+            let loggedRecipients = Set(parseEmailList(log.sentTo).map { $0.lowercased() })
+            if doctorRecipients.isEmpty || loggedRecipients.isEmpty {
+                return true
+            }
+            return !doctorRecipients.isDisjoint(with: loggedRecipients)
         }
     }
 
@@ -282,6 +296,36 @@ enum DoctorDailyReportService {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .uppercased()
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    }
+
+    static func doctorIdentityKey(_ value: String) -> String {
+        let cleaned = value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !cleaned.isEmpty else { return "" }
+
+        let droppedTitles: Set<String> = [
+            "DR",
+            "DOCTOR",
+            "PROVIDER",
+            "DDS",
+            "DMD",
+            "MD",
+            "PHD"
+        ]
+        let tokens = cleaned
+            .split(separator: " ")
+            .map(String.init)
+            .filter { !droppedTitles.contains($0) }
+
+        if tokens.isEmpty {
+            return normalizedDoctorName(value)
+        }
+
+        return tokens.joined(separator: " ")
     }
 
     static func dayInterval(for date: Date, timeZone: TimeZone) -> DateInterval {

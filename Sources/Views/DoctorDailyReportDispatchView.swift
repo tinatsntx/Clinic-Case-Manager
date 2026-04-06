@@ -48,17 +48,22 @@ struct DoctorDailyReportDispatchView: View {
     }
 
     private var allDrafts: [DoctorDailyReportDraft] {
-        doctors
-            .filter { $0.sendDailyReport }
-            .compactMap { doctor in
-                let snapshot = DoctorDailyReportService.buildSnapshot(
-                    doctor: doctor,
-                    cases: rows,
-                    labWorkLogs: labRows,
-                    reportDate: reportDate
-                )
-                guard snapshot.hasAnyCases else { return nil }
-                return DoctorDailyReportDraft(snapshot: snapshot, reportDate: snapshot.reportDate)
+        DoctorDailyReportService
+            .dedupedSnapshots(
+                doctors
+                    .filter { $0.sendDailyReport }
+                    .compactMap { doctor in
+                        let snapshot = DoctorDailyReportService.buildSnapshot(
+                            doctor: doctor,
+                            cases: rows,
+                            labWorkLogs: labRows,
+                            reportDate: reportDate
+                        )
+                        return snapshot.hasAnyCases ? snapshot : nil
+                    }
+            )
+            .map { snapshot in
+                DoctorDailyReportDraft(snapshot: snapshot, reportDate: snapshot.reportDate)
             }
             .sorted { $0.snapshot.doctor.name < $1.snapshot.doctor.name }
     }
@@ -304,6 +309,9 @@ struct DoctorDailyReportDispatchView: View {
             dispatchMessage = "Could not save report log: \(error.localizedDescription)"
         }
 
+        let completedDoctorKey = dispatchDoctorKey(for: draft)
+        pendingQueue.removeAll { dispatchDoctorKey(for: $0) == completedDoctorKey }
+
         if pendingQueue.isEmpty {
             switch dispatchMode {
             case .batch:
@@ -339,6 +347,10 @@ struct DoctorDailyReportDispatchView: View {
             guard !pendingQueue.isEmpty else { return }
             activeDraft = pendingQueue.removeFirst()
         }
+    }
+
+    private func dispatchDoctorKey(for draft: DoctorDailyReportDraft) -> String {
+        DoctorDailyReportService.doctorIdentityKey(draft.snapshot.doctor.name)
     }
 }
 
@@ -413,8 +425,9 @@ private struct DoctorDailyReportMailComposeView: UIViewControllerRepresentable {
             didFinishWith result: MFMailComposeResult,
             error: Error?
         ) {
-            onFinish(result, error)
-            controller.dismiss(animated: true)
+            controller.dismiss(animated: true) {
+                self.onFinish(result, error)
+            }
         }
     }
 }

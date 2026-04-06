@@ -375,7 +375,7 @@ struct DailySummaryView: View {
                     }
                 }
             }
-            .navigationTitle("Daily Summary")
+            .navigationTitle("Reports")
             .alert("PDF export failed", isPresented: Binding(
                 get: { reportErrorMessage != nil },
                 set: { if !$0 { reportErrorMessage = nil } }

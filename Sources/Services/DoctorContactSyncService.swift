@@ -7,11 +7,11 @@ enum DoctorContactSyncService {
             let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
             let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
 
-            var existing = Set(contacts.map { DoctorDailyReportService.normalizedDoctorName($0.name) })
+            var existing = Set(contacts.map { DoctorDailyReportService.doctorIdentityKey($0.name) })
             var created = 0
 
             for provider in candidateProviderNames(from: rows) {
-                let normalized = DoctorDailyReportService.normalizedDoctorName(provider)
+                let normalized = DoctorDailyReportService.doctorIdentityKey(provider)
                 guard !normalized.isEmpty else { continue }
                 guard !existing.contains(normalized) else { continue }
 
@@ -52,7 +52,7 @@ enum DoctorContactSyncService {
         for row in rows {
             let display = row.provider.trimmingCharacters(in: .whitespacesAndNewlines)
             if display.isEmpty { continue }
-            let normalized = DoctorDailyReportService.normalizedDoctorName(display)
+            let normalized = DoctorDailyReportService.doctorIdentityKey(display)
             if ignored.contains(normalized) { continue }
             if firstDisplayNameByNormalized[normalized] == nil {
                 firstDisplayNameByNormalized[normalized] = display

@@ -132,7 +132,7 @@ struct DashboardView: View {
                             selectedTab = .summary
                         } label: {
                             DashboardMetricCard(
-                                title: "Daily Summary",
+                                title: "Reports",
                                 value: overdueCDLCases.count + overdueLabRows.count,
                                 subtitle: "Open reporting + risk view",
                                 tint: .green,
@@ -148,7 +148,7 @@ struct DashboardView: View {
                     Button("Open Cases") { selectedTab = .cdlCases }
                     Button("Open In-House Lab") { selectedTab = .lab }
                     Button("Open Tasks") { selectedTab = .tasks }
-                    Button("Open Daily Summary") { selectedTab = .summary }
+                    Button("Open Reports") { selectedTab = .summary }
                     NavigationLink("Open Doctors") {
                         DoctorsView()
                     }

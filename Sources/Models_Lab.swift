@@ -20,6 +20,7 @@ enum WorkSource: String, Codable, CaseIterable, Identifiable {
 enum LabWorkTaskType: String, Codable, CaseIterable, Identifiable {
     case scanImpressionSendOut
     case pourUpCase
+    case luteCrownToImplantAbutment
     case customTray
     case basePlate
     case basePlateBiteRim
@@ -36,6 +37,8 @@ enum LabWorkTaskType: String, Codable, CaseIterable, Identifiable {
             return "Scan impression / send out"
         case .pourUpCase:
             return "Pour up case"
+        case .luteCrownToImplantAbutment:
+            return "Lute crown to implant abutment"
         case .customTray:
             return "Custom tray"
         case .basePlate:
@@ -59,6 +62,8 @@ enum LabWorkTaskType: String, Codable, CaseIterable, Identifiable {
             return 1
         case .pourUpCase:
             return 2
+        case .luteCrownToImplantAbutment:
+            return 1
         case .customTray:
             return 3
         case .basePlate:

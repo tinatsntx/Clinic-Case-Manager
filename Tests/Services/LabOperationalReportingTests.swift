@@ -3,6 +3,14 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabOperationalReportingTests: XCTestCase {
+    func testLuteCrownToImplantAbutmentTaskMetadata() {
+        XCTAssertEqual(
+            LabWorkTaskType.luteCrownToImplantAbutment.displayName,
+            "Lute crown to implant abutment"
+        )
+        XCTAssertEqual(LabWorkTaskType.luteCrownToImplantAbutment.defaultTurnaroundDays, 1)
+    }
+
     func testLabWorkLogTracksMultipleTasksAndCompletionMetadata() {
         let receivedAt = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0)
         let row = LabWorkLog(

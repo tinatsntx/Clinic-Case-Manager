@@ -114,7 +114,7 @@ extension LabWorkLog: ReportWorkItemConvertible {
             dueAt: dueAt,
             statusKey: statusKey,
             taskLabels: taskLabels,
-            caseTypeLabel: primaryTaskType?.displayName,
+            caseTypeLabel: primaryTaskLabel,
             linkedCDLCaseNumber: linkedCDLCaseNumber,
             createdBy: createdByTech,
             completedBy: completedByTech,

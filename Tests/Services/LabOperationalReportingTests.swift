@@ -11,6 +11,17 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(LabWorkTaskType.luteCrownToImplantAbutment.defaultTurnaroundDays, 1)
     }
 
+    func testLabWorkLogPreservesCustomTaskKeys() {
+        let row = LabWorkLog(
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: ["custom.example"]
+        )
+
+        XCTAssertEqual(row.taskTypeKeys, ["custom.example"])
+        XCTAssertTrue(row.taskTypes.isEmpty)
+    }
+
     func testLabWorkLogTracksMultipleTasksAndCompletionMetadata() {
         let receivedAt = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0)
         let row = LabWorkLog(

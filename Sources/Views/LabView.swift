@@ -80,6 +80,14 @@ struct LabView: View {
                 }
             }
             .navigationTitle("Lab")
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        dismissKeyboard()
+                    }
+                }
+            }
             .alert("Lab", isPresented: Binding(
                 get: { toastMessage != nil },
                 set: { if !$0 { toastMessage = nil } }
@@ -88,6 +96,7 @@ struct LabView: View {
             } message: {
                 Text(toastMessage ?? "")
             }
+            .scrollDismissesKeyboard(.immediately)
         }
     }
 
@@ -105,7 +114,7 @@ struct LabView: View {
     }
 
     private var taskFilterOptions: [String] {
-        ["All"] + LabWorkTaskType.allCases.map(\.displayName)
+        ["All"] + labSettings.taskDisplayNames
     }
 
     private var filteredOpenRows: [LabWorkLog] {
@@ -174,6 +183,10 @@ struct LabView: View {
         toastMessage = message
         toastIsError = isError
     }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
 }
 
 private struct QuickLogSection: View {
@@ -181,7 +194,7 @@ private struct QuickLogSection: View {
     @StateObject private var labSettings = LabSettingsService.shared
     @State private var doctorName: String = ""
     @State private var patientDisplayKey: String = ""
-    @State private var selectedTaskTypes: Set<LabWorkTaskType> = []
+    @State private var selectedTaskKeys: Set<String> = []
     @State private var selectedStatus: LabWorkStatus = .received
     @State private var includeDueDate: Bool = false
     @State private var dueDate: Date = .now
@@ -221,7 +234,7 @@ private struct QuickLogSection: View {
                 Text("Task types")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                LabTaskTypeSelector(selectedTaskTypes: $selectedTaskTypes)
+                LabTaskTypeSelector(selectedTaskKeys: $selectedTaskKeys)
             }
 
             Picker("Status", selection: $selectedStatus) {
@@ -309,7 +322,7 @@ private struct QuickLogSection: View {
             onSaved("Patient display key is required.", true)
             return
         }
-        guard !selectedTaskTypes.isEmpty else {
+        guard !selectedTaskKeys.isEmpty else {
             onSaved("Choose at least one task type.", true)
             return
         }
@@ -333,7 +346,11 @@ private struct QuickLogSection: View {
             dueAt: includeDueDate ? dueDate : nil,
             doctorName: trimmedDoctor,
             patientDisplayKey: trimmedPatient,
-            taskTypeKeys: selectedTaskTypes.map(\.rawValue).sorted(),
+            taskTypeKeys: selectedTaskKeys.sorted {
+                labSettings.displayName(forTaskKey: $0).localizedCaseInsensitiveCompare(
+                    labSettings.displayName(forTaskKey: $1)
+                ) == .orderedAscending
+            },
             statusKey: selectedStatus.rawValue,
             instructionNote: trimmedNote.isEmpty ? nil : trimmedNote,
             linkedCDLCaseNumber: trimmedLinkedCase.isEmpty ? nil : trimmedLinkedCase,
@@ -370,7 +387,7 @@ private struct QuickLogSection: View {
     private func resetAfterSave(keepDoctor: String) {
         doctorName = keepDoctor
         patientDisplayKey = ""
-        selectedTaskTypes = []
+        selectedTaskKeys = []
         selectedStatus = .received
         includeDueDate = false
         dueDate = .now
@@ -600,7 +617,7 @@ private struct LabWorkDetailView: View {
 
     @State private var doctorName: String
     @State private var patientDisplayKey: String
-    @State private var selectedTaskTypes: Set<LabWorkTaskType>
+    @State private var selectedTaskKeys: Set<String>
     @State private var selectedStatus: LabWorkStatus
     @State private var includeDueDate: Bool
     @State private var dueDate: Date
@@ -617,7 +634,7 @@ private struct LabWorkDetailView: View {
         self.onUpdated = onUpdated
         _doctorName = State(initialValue: row.doctorName)
         _patientDisplayKey = State(initialValue: row.patientDisplayKey)
-        _selectedTaskTypes = State(initialValue: Set(row.taskTypes))
+        _selectedTaskKeys = State(initialValue: Set(row.taskTypeKeys))
         _selectedStatus = State(initialValue: row.status)
         _includeDueDate = State(initialValue: row.dueAt != nil)
         _dueDate = State(initialValue: row.dueAt ?? row.receivedAt)
@@ -632,7 +649,7 @@ private struct LabWorkDetailView: View {
                 TextField("Patient display key", text: $patientDisplayKey)
                     .textInputAutocapitalization(.characters)
 
-                LabTaskTypeSelector(selectedTaskTypes: $selectedTaskTypes)
+                LabTaskTypeSelector(selectedTaskKeys: $selectedTaskKeys)
 
                 Picker("Status", selection: $selectedStatus) {
                     ForEach(LabWorkStatus.allCases) { status in
@@ -715,6 +732,14 @@ private struct LabWorkDetailView: View {
             }
         }
         .navigationTitle(row.patientDisplayKey)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    dismissKeyboard()
+                }
+            }
+        }
         .sheet(isPresented: $showCamera) {
             CameraImagePicker { image in
                 selectedPhotoImage = image
@@ -730,6 +755,7 @@ private struct LabWorkDetailView: View {
         .onAppear {
             refreshAuditEvents()
         }
+        .scrollDismissesKeyboard(.immediately)
     }
 
     private func saveChanges() {
@@ -746,7 +772,7 @@ private struct LabWorkDetailView: View {
             onUpdated("Patient display key is required.", true)
             return
         }
-        guard !selectedTaskTypes.isEmpty else {
+        guard !selectedTaskKeys.isEmpty else {
             onUpdated("Choose at least one task type.", true)
             return
         }
@@ -761,7 +787,13 @@ private struct LabWorkDetailView: View {
 
         row.doctorName = trimmedDoctor
         row.patientDisplayKey = trimmedPatient
-        row.setTaskTypes(Array(selectedTaskTypes).sorted { $0.displayName < $1.displayName })
+        row.setTaskTypes(
+            Array(selectedTaskKeys).sorted {
+                labSettings.displayName(forTaskKey: $0).localizedCaseInsensitiveCompare(
+                    labSettings.displayName(forTaskKey: $1)
+                ) == .orderedAscending
+            }
+        )
         row.dueAt = includeDueDate ? dueDate : nil
         row.instructionNote = trimmedInstructionNote.isEmpty ? nil : trimmedInstructionNote
         row.linkedCDLCaseNumber = trimmedLinkedCDLCaseNumber.isEmpty ? nil : trimmedLinkedCDLCaseNumber
@@ -834,37 +866,66 @@ private struct LabWorkDetailView: View {
     private func refreshAuditEvents() {
         auditEvents = LabWorkAuditService.events(for: row.id)
     }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
 }
 
 private struct LabTaskTypeSelector: View {
-    @Binding var selectedTaskTypes: Set<LabWorkTaskType>
+    @StateObject private var labSettings = LabSettingsService.shared
+    @Binding var selectedTaskKeys: Set<String>
 
     private let columns: [GridItem] = [
         GridItem(.adaptive(minimum: 140), spacing: 8)
     ]
 
     var body: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-            ForEach(LabWorkTaskType.allCases) { taskType in
-                Button {
-                    if selectedTaskTypes.contains(taskType) {
-                        selectedTaskTypes.remove(taskType)
-                    } else {
-                        selectedTaskTypes.insert(taskType)
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                ForEach(labSettings.taskCatalog) { task in
+                    let isSelected = selectedTaskKeys.contains(task.key)
+
+                    Button {
+                        if isSelected {
+                            selectedTaskKeys.remove(task.key)
+                        } else {
+                            selectedTaskKeys.insert(task.key)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                Text(task.displayName)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+
+                            Text("\(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+
+                            if !task.isBuiltIn {
+                                Text("Custom")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 4)
+                                    .background(Color.teal.opacity(0.14), in: Capsule())
+                                    .foregroundStyle(.teal)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(isSelected ? Color.indigo.opacity(0.15) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     }
-                } label: {
-                    HStack {
-                        Image(systemName: selectedTaskTypes.contains(taskType) ? "checkmark.circle.fill" : "circle")
-                        Text(taskType.displayName)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(selectedTaskTypes.contains(taskType) ? Color.indigo.opacity(0.15) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+
+            Text("Add or change lab task types in Settings -> In-House Lab.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 }

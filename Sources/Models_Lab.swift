@@ -216,8 +216,7 @@ final class LabWorkLog: Identifiable {
     }
 
     private static func normalizedTaskTypeKey(_ value: String?) -> String? {
-        guard let trimmed = trimmedValue(value) else { return nil }
-        return LabWorkTaskType(rawValue: trimmed)?.rawValue
+        trimmedValue(value)
     }
 
     private static func normalizedStatusKey(_ value: String) -> String {
@@ -238,7 +237,7 @@ final class LabWorkLog: Identifiable {
     }
 
     var taskLabels: [String] {
-        taskTypes.map(\.displayName)
+        taskTypeKeys.map { LabSettingsService.shared.displayName(forTaskKey: $0) }
     }
 
     var primaryTaskType: LabWorkTaskType? {
@@ -246,6 +245,13 @@ final class LabWorkLog: Identifiable {
             return LabWorkTaskType(rawValue: primaryTaskTypeKey)
         }
         return taskTypes.first
+    }
+
+    var primaryTaskLabel: String? {
+        if let primaryTaskTypeKey {
+            return LabSettingsService.shared.displayName(forTaskKey: primaryTaskTypeKey)
+        }
+        return taskLabels.first
     }
 
     var isCompleted: Bool {
@@ -279,11 +285,14 @@ final class LabWorkLog: Identifiable {
         }
     }
 
-    func setTaskTypes(_ values: [LabWorkTaskType]) {
-        let keys = values.map(\.rawValue)
-        taskTypeKeys = LabWorkLog.normalizedTaskTypeKeys(keys)
+    func setTaskTypes(_ values: [String]) {
+        taskTypeKeys = LabWorkLog.normalizedTaskTypeKeys(values)
         primaryTaskTypeKey = taskTypeKeys.first
         updatedAt = .now
+    }
+
+    func setTaskTypes(_ values: [LabWorkTaskType]) {
+        setTaskTypes(values.map(\.rawValue))
     }
 
     func removePhoto() {

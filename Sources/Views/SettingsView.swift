@@ -176,21 +176,52 @@ struct SettingsView: View {
                 TextField("Default technician name", text: $labSettings.defaultTechnicianName)
                 Toggle("Include combined operational report sections", isOn: $labSettings.combinedSectionsEnabled)
                 Toggle("Include lab quick logs in webhook export", isOn: $labSettings.labExportEnabled)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Lab task types")
+                        .font(.caption2.weight(.semibold))
+
+                    ForEach($labSettings.taskCatalog) { $task in
+                        let isBuiltIn = task.isBuiltIn
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(isBuiltIn ? "Built-in" : "Custom")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background((isBuiltIn ? Color.indigo : Color.teal).opacity(0.14), in: Capsule())
+                                    .foregroundStyle(isBuiltIn ? .indigo : .teal)
+                                Spacer()
+                            }
+
+                            TextField("Task name", text: $task.displayName)
+
+                            Stepper(value: $task.defaultTurnaroundDays, in: 1...10) {
+                                Text("Default turnaround: \(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(10)
+                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    Button("Add custom lab task type") {
+                        labSettings.addCustomTask()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
                 Button("Save") { labSettings.saveSettings() }
 
                 Text("Patient display key guidance: prefer chart number or masked internal ID, not full patient name.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Bench turnaround reference")
-                        .font(.caption2.weight(.semibold))
-                    ForEach(LabWorkTaskType.allCases) { taskType in
-                        Text("\(taskType.displayName): \(taskType.defaultTurnaroundDays) business day\(taskType.defaultTurnaroundDays == 1 ? "" : "s")")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                Text("Task changes update the Lab quick-log picker and bench turnaround reference after you save.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Daily lab report email") {

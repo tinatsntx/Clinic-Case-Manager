@@ -36,7 +36,6 @@ struct LabView: View {
     @State private var selectedTaskFilter: String = "All"
     @State private var queueSearchText: String = ""
     @State private var toastMessage: String?
-    @State private var toastIsError: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -97,6 +96,9 @@ struct LabView: View {
                 Text(toastMessage ?? "")
             }
             .scrollDismissesKeyboard(.immediately)
+            .onChange(of: selectedSection) { _, _ in
+                AppHaptics.selection()
+            }
         }
     }
 
@@ -181,7 +183,11 @@ struct LabView: View {
 
     private func handleQuickLogSaved(message: String, isError: Bool) {
         toastMessage = message
-        toastIsError = isError
+        if isError {
+            AppHaptics.error()
+        } else {
+            AppHaptics.success()
+        }
     }
 
     private func dismissKeyboard() {
@@ -216,6 +222,7 @@ private struct QuickLogSection: View {
                         ForEach(doctorOptions, id: \.self) { option in
                             Button(option) {
                                 doctorName = option
+                                AppHaptics.selection()
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
@@ -305,6 +312,9 @@ private struct QuickLogSection: View {
         }
         .task(id: selectedPhotoItem) {
             await loadSelectedPhoto()
+        }
+        .onChange(of: selectedStatus) { _, _ in
+            AppHaptics.selection()
         }
     }
 
@@ -482,6 +492,15 @@ private struct QueueSection: View {
                 }
             }
         }
+        .onChange(of: queueFilter) { _, _ in
+            AppHaptics.selection()
+        }
+        .onChange(of: selectedDoctorFilter) { _, _ in
+            AppHaptics.selection()
+        }
+        .onChange(of: selectedTaskFilter) { _, _ in
+            AppHaptics.selection()
+        }
     }
 
     private func update(row: LabWorkLog, to newStatus: LabWorkStatus, successMessage: String) {
@@ -537,6 +556,12 @@ private struct CompletedSection: View {
                     }
                 }
             }
+        }
+        .onChange(of: selectedDoctorFilter) { _, _ in
+            AppHaptics.selection()
+        }
+        .onChange(of: selectedTaskFilter) { _, _ in
+            AppHaptics.selection()
         }
     }
 }
@@ -756,6 +781,9 @@ private struct LabWorkDetailView: View {
             refreshAuditEvents()
         }
         .scrollDismissesKeyboard(.immediately)
+        .onChange(of: selectedStatus) { _, _ in
+            AppHaptics.selection()
+        }
     }
 
     private func saveChanges() {
@@ -892,6 +920,7 @@ private struct LabTaskTypeSelector: View {
                         } else {
                             selectedTaskKeys.insert(task.key)
                         }
+                        AppHaptics.selection()
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {

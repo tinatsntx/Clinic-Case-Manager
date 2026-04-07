@@ -542,7 +542,7 @@ struct CDLCaseDetailView: View {
         withAnimation {
             saveToast = message
         }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        AppHaptics.success()
         let work = DispatchWorkItem {
             withAnimation {
                 saveToast = nil
@@ -558,7 +558,7 @@ struct CDLCaseDetailView: View {
             try modelContext.save()
             return true
         } catch {
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            AppHaptics.error()
             persistErrorMessage = "\(message): \(error.localizedDescription)"
             return false
         }

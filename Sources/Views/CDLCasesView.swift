@@ -2397,14 +2397,14 @@ struct ImportPaperworkSheet: View {
             try modelContext.save()
             return true
         } catch {
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            AppHaptics.error()
             saveAlertMessage = "\(message): \(error.localizedDescription)"
             return false
         }
     }
 
     private func showSaveSuccess(_ message: String) {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        AppHaptics.success()
         if keepImporterOpenAfterSave {
             saveSuccessMessage = message
             resetImportDraft()
@@ -2903,7 +2903,7 @@ struct ReceiveCDLCaseSheet: View {
         do {
             try modelContext.save()
         } catch {
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            AppHaptics.error()
             receiveAlertMessage = "Failed to mark case received: \(error.localizedDescription)"
             return
         }
@@ -2914,7 +2914,7 @@ struct ReceiveCDLCaseSheet: View {
             details: summary.isEmpty ? disposition.auditSummary : summary
         )
         SheetsService.shared.autoPostIfEnabled(row: row)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        AppHaptics.success()
         receivedCountInSession += 1
         caseNumber = ""
         note = ""

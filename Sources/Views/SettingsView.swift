@@ -113,7 +113,7 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                 Toggle("Auto-post to Sheets on save", isOn: $sheets.autoPost)
-                Button("Save") { sheets.saveSettings() }
+                Button("Save") { saveSheetsWebhookSettings() }
                 if let webhookValidationMessage {
                     Text(webhookValidationMessage)
                         .font(.caption2)
@@ -130,7 +130,7 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                 Toggle("Enable AI fallback for Import Paperwork", isOn: $aiProxy.fallbackEnabled)
-                Button("Save") { aiProxy.saveSettings() }
+                Button("Save") { saveAIImportFallbackSettings() }
                 Button(aiConnectionTesting ? "Testing..." : "Test AI Connection") {
                     Task { await testAIConnection() }
                 }
@@ -207,13 +207,13 @@ struct SettingsView: View {
                     }
 
                     Button("Add custom lab task type") {
-                        labSettings.addCustomTask()
+                        addCustomLabTaskType()
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
 
-                Button("Save") { labSettings.saveSettings() }
+                Button("Save") { saveLabWorkflowSettings() }
 
                 Text("Patient display key guidance: prefer chart number or masked internal ID, not full patient name.")
                     .font(.caption2)
@@ -228,7 +228,7 @@ struct SettingsView: View {
                 TextField("Recipient email", text: $dailyLabDelivery.recipientEmail)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.emailAddress)
-                Button("Save") { dailyLabDelivery.saveSettings() }
+                Button("Save") { saveDailyLabRecipientSettings() }
 
                 if let dailyLabRecipientValidationMessage {
                     Text(dailyLabRecipientValidationMessage)
@@ -245,7 +245,7 @@ struct SettingsView: View {
                 TextField("Preferred From address", text: $doctorReportDelivery.fromAddress)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.emailAddress)
-                Button("Save") { doctorReportDelivery.saveSettings() }
+                Button("Save") { saveDoctorReportDeliverySettings() }
 
                 Text("Used as preferred sender in doctor report mail compose drafts.")
                     .font(.caption2)
@@ -262,7 +262,7 @@ struct SettingsView: View {
                 TextField("Your government email (copy)", text: $cdlLateCaseDelivery.reviewCopyEmail)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.emailAddress)
-                Button("Save") { cdlLateCaseDelivery.saveSettings() }
+                Button("Save") { saveLateCaseDeliverySettings() }
 
                 if let lateCaseReviewCopyValidationMessage {
                     Text(lateCaseReviewCopyValidationMessage)
@@ -478,6 +478,7 @@ struct SettingsView: View {
             DoctorContactEditorSheet(doctor: selectedDoctorForEdit) {
                 doctorContactMessageIsError = false
                 doctorContactMessage = "Doctor contact saved."
+                AppHaptics.success()
             }
         }
         .sheet(item: $activeDocumentSheet) { sheet in
@@ -550,9 +551,11 @@ struct SettingsView: View {
             backupMessageIsError = false
             backupMessage = "Backup bundle is ready. Choose where to save it."
             activeExportSheet = .backupExport
+            AppHaptics.success()
         } catch {
             backupMessageIsError = true
             backupMessage = "Backup failed: \(error.localizedDescription)"
+            AppHaptics.error()
         }
     }
 
@@ -570,15 +573,19 @@ struct SettingsView: View {
             let summary = try AppBackupService.restoreBackup(from: selectedRestoreURL, in: modelContext)
             backupMessageIsError = false
             backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.labWorkLogs) lab logs, \(summary.patients) patients, \(summary.images) photos."
+            AppHaptics.success()
         } catch AppBackupError.unsupportedSchema(let schemaVersion) {
             backupMessageIsError = true
             backupMessage = "Unsupported backup schema v\(schemaVersion)."
+            AppHaptics.error()
         } catch AppBackupError.invalidBackupPackage {
             backupMessageIsError = true
             backupMessage = "That backup bundle is missing its metadata file."
+            AppHaptics.error()
         } catch {
             backupMessageIsError = true
             backupMessage = "Restore failed: \(error.localizedDescription)"
+            AppHaptics.error()
         }
     }
 
@@ -615,9 +622,11 @@ struct SettingsView: View {
             casePhotoStorageMessageIsError = false
             casePhotoStorageMessage = "Choose where to create the managed photo folder."
             activeExportSheet = .photoStorageFolder
+            AppHaptics.selection()
         } catch {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Could not prepare photo storage export: \(error.localizedDescription)"
+            AppHaptics.error()
         }
     }
 
@@ -634,30 +643,35 @@ struct SettingsView: View {
         if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.hasExternalStorageFolder {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Create a cloud photo storage folder before switching photo storage to cloud."
+            AppHaptics.error()
             preparePhotoStorageFolderExport()
             return
         }
         if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.externalStorageFolderIsWritable() {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "The selected cloud photo folder is not writable. Create it again before saving."
+            AppHaptics.error()
             return
         }
         ImageStorageService.shared.storageLocation = casePhotoStorageLocation
         casePhotoStorageMessageIsError = false
         casePhotoStorageMessage = "Photo storage now set to \(casePhotoStorageLocation.title)."
         refreshCasePhotoStorageUsage()
+        AppHaptics.success()
     }
 
     private func migrateCasePhotosToSelectedLocation() {
         if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.hasExternalStorageFolder {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Create a cloud photo storage folder before moving photos to cloud storage."
+            AppHaptics.error()
             preparePhotoStorageFolderExport()
             return
         }
         if casePhotoStorageLocation == .externalFolder, !ImageStorageService.shared.externalStorageFolderIsWritable() {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "The selected cloud photo folder is not writable. Create it again before moving photos."
+            AppHaptics.error()
             return
         }
         let referenced = referencedCasePhotoFilenames()
@@ -665,9 +679,11 @@ struct SettingsView: View {
         if result.failed > 0 {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Moved \(result.moved) photos, but \(result.failed) failed."
+            AppHaptics.error()
         } else {
             casePhotoStorageMessageIsError = false
             casePhotoStorageMessage = "Moved \(result.moved) case photos to \(casePhotoStorageLocation.title)."
+            AppHaptics.success()
         }
         refreshCasePhotoStorageUsage()
     }
@@ -678,6 +694,7 @@ struct SettingsView: View {
         casePhotoStorageMessageIsError = false
         casePhotoStorageMessage = "Deleted \(deleted) unreferenced photo file\(deleted == 1 ? "" : "s")."
         refreshCasePhotoStorageUsage()
+        AppHaptics.success()
     }
 
     private func referencedCasePhotoFilenames() -> Set<String> {
@@ -714,9 +731,11 @@ struct SettingsView: View {
             ImageStorageService.shared.storageLocation = .externalFolder
             casePhotoStorageMessageIsError = false
             casePhotoStorageMessage = "Cloud photo folder saved. New case photos will use that Files location."
+            AppHaptics.success()
         } catch {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Could not use that folder: \(error.localizedDescription)"
+            AppHaptics.error()
         }
         refreshCasePhotoStorageUsage()
     }
@@ -727,6 +746,7 @@ struct SettingsView: View {
         casePhotoStorageMessageIsError = false
         casePhotoStorageMessage = "External photo folder cleared."
         refreshCasePhotoStorageUsage()
+        AppHaptics.success()
     }
 
     private func cleanupPreparedBackupIfNeeded() {
@@ -748,9 +768,11 @@ struct SettingsView: View {
             try modelContext.save()
             doctorContactMessageIsError = false
             doctorContactMessage = "Doctor contact deleted."
+            AppHaptics.success()
         } catch {
             doctorContactMessageIsError = true
             doctorContactMessage = "Could not delete doctor contact: \(error.localizedDescription)"
+            AppHaptics.error()
         }
     }
 
@@ -759,9 +781,11 @@ struct SettingsView: View {
             try DoctorContactDedupeService.merge(primary: primary, duplicate: duplicate, in: modelContext)
             doctorContactMessageIsError = false
             doctorContactMessage = "Merged duplicate doctor contacts."
+            AppHaptics.success()
         } catch {
             doctorContactMessageIsError = true
             doctorContactMessage = "Could not merge doctor contacts: \(error.localizedDescription)"
+            AppHaptics.error()
         }
     }
 
@@ -774,6 +798,7 @@ struct SettingsView: View {
         if let validation = aiProxy.endpointValidationMessage() {
             aiConnectionIsError = true
             aiConnectionMessage = validation
+            AppHaptics.error()
             return
         }
 
@@ -782,13 +807,51 @@ struct SettingsView: View {
             if status < 500 {
                 aiConnectionIsError = false
                 aiConnectionMessage = "AI proxy reachable (HTTP \(status))."
+                AppHaptics.success()
             } else {
                 aiConnectionIsError = true
                 aiConnectionMessage = "AI proxy responded with HTTP \(status). Check proxy health/logs."
+                AppHaptics.error()
             }
         } catch {
             aiConnectionIsError = true
             aiConnectionMessage = "Connection test failed: \(error.localizedDescription)"
+            AppHaptics.error()
         }
+    }
+
+    private func saveSheetsWebhookSettings() {
+        sheets.saveSettings()
+        AppHaptics.success()
+    }
+
+    private func saveAIImportFallbackSettings() {
+        aiProxy.saveSettings()
+        AppHaptics.success()
+    }
+
+    private func addCustomLabTaskType() {
+        labSettings.addCustomTask()
+        AppHaptics.selection()
+    }
+
+    private func saveLabWorkflowSettings() {
+        labSettings.saveSettings()
+        AppHaptics.success()
+    }
+
+    private func saveDailyLabRecipientSettings() {
+        dailyLabDelivery.saveSettings()
+        AppHaptics.success()
+    }
+
+    private func saveDoctorReportDeliverySettings() {
+        doctorReportDelivery.saveSettings()
+        AppHaptics.success()
+    }
+
+    private func saveLateCaseDeliverySettings() {
+        cdlLateCaseDelivery.saveSettings()
+        AppHaptics.success()
     }
 }

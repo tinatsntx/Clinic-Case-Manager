@@ -15,6 +15,7 @@ private enum CDLListFilter: String, CaseIterable, Identifiable {
     case open = "Open"
     case overdue = "Overdue"
     case review = "Review"
+    case receivedToday = "Received Today"
     case dueToday = "Due Today"
     case all = "All"
 
@@ -82,6 +83,10 @@ struct CDLCasesView: View {
         }.count
     }
 
+    private var receivedTodayCount: Int {
+        rows.filter(isReceivedToday).count
+    }
+
     private var walkoverCandidates: [CDLCaseLog] {
         rows.filter(CDLWalkoverBatchService.isEligibleForBatchSelection)
     }
@@ -141,10 +146,14 @@ struct CDLCasesView: View {
                 }
 
                 Section("At a glance") {
-                    HStack(spacing: 10) {
+                    LazyVGrid(columns: [
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10)
+                    ], spacing: 10) {
                         statCardButton(filter: .open, title: "Open", value: openCount, tint: .blue)
                         statCardButton(filter: .overdue, title: "Overdue", value: overdueCount, tint: .red)
                         statCardButton(filter: .review, title: "Review", value: reviewQueueCount, tint: .orange)
+                        statCardButton(filter: .receivedToday, title: "Received Today", value: receivedTodayCount, tint: .green)
                         statCardButton(filter: .dueToday, title: "Due Today", value: dueTodayCount, tint: .purple)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -221,6 +230,9 @@ struct CDLCasesView: View {
                                     }
 
                                      HStack(spacing: 8) {
+                                         if isReceivedToday(row) {
+                                             labelBadge("Received today", tint: .green)
+                                         }
                                          if row.isOverdueAtCDL {
                                              labelBadge("Overdue", tint: .red)
                                          }
@@ -598,6 +610,14 @@ struct CDLCasesView: View {
         _ rhs: CDLCaseLog,
         metadataByID: [UUID: CDLCaseListMetadata]
     ) -> Bool {
+        if selectedFilter == .receivedToday {
+            let leftReceivedAt = lhs.receivedFromCdlAt ?? lhs.updatedAt
+            let rightReceivedAt = rhs.receivedFromCdlAt ?? rhs.updatedAt
+            if leftReceivedAt != rightReceivedAt {
+                return leftReceivedAt > rightReceivedAt
+            }
+        }
+
         switch selectedSortMode {
         case .operational:
             let leftPriority = sortPriority(lhs)
@@ -634,6 +654,8 @@ struct CDLCasesView: View {
             return row.isOverdueAtCDL
         case .review:
             return needsReview
+        case .receivedToday:
+            return isReceivedToday(row)
         case .dueToday:
             guard row.status.lowercased() != "completed", let due = row.requestedReturnDate else {
                 return false
@@ -642,6 +664,11 @@ struct CDLCasesView: View {
         case .all:
             return true
         }
+    }
+
+    private func isReceivedToday(_ row: CDLCaseLog) -> Bool {
+        guard let receivedAt = row.receivedFromCdlAt else { return false }
+        return Calendar.current.isDateInToday(receivedAt)
     }
 
     private func sortPriority(_ row: CDLCaseLog) -> Int {

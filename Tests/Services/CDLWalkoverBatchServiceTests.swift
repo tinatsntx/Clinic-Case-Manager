@@ -146,4 +146,45 @@ final class CDLWalkoverBatchServiceTests: XCTestCase {
         XCTAssertFalse(CDLWalkoverBatchService.shouldShowInDefaultBatchList(row))
         XCTAssertFalse(CDLWalkoverBatchService.shouldPreselectForBatch(row))
     }
+
+    func testQueuedWalkoverOnlyShowsInDefaultListForMatchingHandoffDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let queueDate = Date(timeIntervalSince1970: 1_774_461_200) // 2026-03-25 08:00:00 UTC
+        let sameDayHandoff = Date(timeIntervalSince1970: 1_774_468_400) // 2026-03-25 10:00:00 UTC
+        let nextDayHandoff = Date(timeIntervalSince1970: 1_774_554_800) // 2026-03-26 10:00:00 UTC
+
+        let row = CDLCaseLog(
+            direction: "Outgoing",
+            status: "intake",
+            provider: "Dr Smith",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            digitalCase: false,
+            deliveryMode: "walk-over",
+            docCaseId: "CN885746-1",
+            nextWalkoverDate: queueDate
+        )
+
+        XCTAssertTrue(CDLWalkoverBatchService.shouldShowInDefaultBatchList(row, handoffAt: sameDayHandoff, calendar: calendar))
+        XCTAssertTrue(CDLWalkoverBatchService.shouldPreselectForBatch(row, handoffAt: sameDayHandoff, calendar: calendar))
+        XCTAssertFalse(CDLWalkoverBatchService.shouldShowInDefaultBatchList(row, handoffAt: nextDayHandoff, calendar: calendar))
+        XCTAssertFalse(CDLWalkoverBatchService.shouldPreselectForBatch(row, handoffAt: nextDayHandoff, calendar: calendar))
+        XCTAssertTrue(CDLWalkoverBatchService.isCarryoverQueuedWalkover(row, handoffAt: nextDayHandoff, calendar: calendar))
+    }
+
+    func testNonWalkoverCaseIsNotEligibleForWalkoverBatchSelection() {
+        let row = CDLCaseLog(
+            direction: "Outgoing",
+            status: "intake",
+            provider: "Dr Smith",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            digitalCase: true,
+            deliveryMode: "digital",
+            docCaseId: "CN885746-1"
+        )
+
+        XCTAssertFalse(CDLWalkoverBatchService.isEligibleForBatchSelection(row))
+    }
 }

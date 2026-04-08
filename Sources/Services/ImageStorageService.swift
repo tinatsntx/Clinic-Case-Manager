@@ -422,8 +422,12 @@ final class ImageStorageService {
 
     func save(image: UIImage, for caseId: UUID) -> String? {
         let filename = "\(caseId.uuidString)_\(UUID().uuidString).jpg"
-        guard let data = preparedJPEGData(for: image) else { return nil }
+        guard let data = managedJPEGData(for: image) else { return nil }
         return write(data: data, filename: filename) ? filename : nil
+    }
+
+    func managedJPEGData(for image: UIImage) -> Data? {
+        preparedJPEGData(for: image)
     }
 
     func load(filename: String) -> UIImage? {
@@ -454,7 +458,13 @@ final class ImageStorageService {
     @discardableResult
     func write(data: Data, filename: String) -> Bool {
         let location = storageLocation == .externalFolder && !hasExternalStorageFolder ? CasePhotoStorageLocation.documents : storageLocation
-        return write(data: data, filename: filename, to: location)
+        if write(data: data, filename: filename, to: location) {
+            return true
+        }
+
+        guard location == .externalFolder else { return false }
+        logger.error("Falling back to on-device photo storage after external photo write failed for \(filename, privacy: .public)")
+        return write(data: data, filename: filename, to: .documents)
     }
 
     @discardableResult

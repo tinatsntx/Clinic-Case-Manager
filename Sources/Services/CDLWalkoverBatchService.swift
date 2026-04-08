@@ -93,7 +93,11 @@ enum CDLWalkoverBatchService {
     }
 
     static func isEligibleForBatchSelection(_ row: CDLCaseLog) -> Bool {
-        row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed"
+        guard row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed" else {
+            return false
+        }
+        return (row.isWalkoverDelivery && !row.hasWalkoverProof)
+            || isPendingPhysicalWalkover(row)
     }
 
     static func isRecommendedForBatch(_ row: CDLCaseLog) -> Bool {
@@ -112,6 +116,34 @@ enum CDLWalkoverBatchService {
 
     static func shouldPreselectForBatch(_ row: CDLCaseLog) -> Bool {
         isRecommendedForBatch(row)
+    }
+
+    static func shouldShowInDefaultBatchList(
+        _ row: CDLCaseLog,
+        handoffAt: Date,
+        calendar: Calendar = .current
+    ) -> Bool {
+        guard isRecommendedForBatch(row) else { return false }
+        guard let nextWalkoverDate = row.nextWalkoverDate else { return false }
+        return calendar.isDate(nextWalkoverDate, inSameDayAs: handoffAt)
+    }
+
+    static func shouldPreselectForBatch(
+        _ row: CDLCaseLog,
+        handoffAt: Date,
+        calendar: Calendar = .current
+    ) -> Bool {
+        shouldShowInDefaultBatchList(row, handoffAt: handoffAt, calendar: calendar)
+    }
+
+    static func isCarryoverQueuedWalkover(
+        _ row: CDLCaseLog,
+        handoffAt: Date,
+        calendar: Calendar = .current
+    ) -> Bool {
+        guard isRecommendedForBatch(row) else { return false }
+        guard let nextWalkoverDate = row.nextWalkoverDate else { return false }
+        return calendar.startOfDay(for: nextWalkoverDate) < calendar.startOfDay(for: handoffAt)
     }
 
     static func batchLabelPreview(batchCode: String, caseCount: Int) -> String {
@@ -159,6 +191,9 @@ enum CDLWalkoverBatchService {
         let resolvedBatchCode = trimmed(batchCode) ?? makeBatchCode(for: handoffAt)
         let resolvedNote = trimmed(note)
         let now = Date()
+        guard let proofData = ImageStorageService.shared.managedJPEGData(for: proofImage) else {
+            throw CDLWalkoverBatchError.proofPhotoSaveFailed
+        }
 
         var snapshots: [UUID: Snapshot] = [:]
         var savedProofFiles: [String] = []
@@ -166,7 +201,8 @@ enum CDLWalkoverBatchService {
         do {
             for row in rows {
                 snapshots[row.id] = Snapshot(row: row)
-                guard let filename = ImageStorageService.shared.save(image: proofImage, for: row.id) else {
+                let filename = "\(row.id.uuidString)_\(UUID().uuidString).jpg"
+                guard ImageStorageService.shared.write(data: proofData, filename: filename) else {
                     throw CDLWalkoverBatchError.proofPhotoSaveFailed
                 }
                 savedProofFiles.append(filename)

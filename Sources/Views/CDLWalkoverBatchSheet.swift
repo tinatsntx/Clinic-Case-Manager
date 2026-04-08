@@ -28,7 +28,15 @@ struct CDLWalkoverBatchSheet: View {
     }
 
     private var recommendedRows: [CDLCaseLog] {
-        eligibleRows.filter(CDLWalkoverBatchService.isRecommendedForBatch)
+        eligibleRows.filter {
+            CDLWalkoverBatchService.shouldShowInDefaultBatchList($0, handoffAt: handoffAt)
+        }
+    }
+
+    private var carryoverRows: [CDLCaseLog] {
+        eligibleRows.filter {
+            CDLWalkoverBatchService.isCarryoverQueuedWalkover($0, handoffAt: handoffAt)
+        }
     }
 
     private var fallbackRows: [CDLCaseLog] {
@@ -38,6 +46,9 @@ struct CDLWalkoverBatchSheet: View {
     private var defaultRows: [CDLCaseLog] {
         if !recommendedRows.isEmpty {
             return recommendedRows
+        }
+        if !carryoverRows.isEmpty {
+            return carryoverRows
         }
         return fallbackRows
     }
@@ -172,7 +183,7 @@ struct CDLWalkoverBatchSheet: View {
             if selectedCaseIDs.isEmpty {
                 selectedCaseIDs = Set(
                     eligibleRows
-                        .filter(CDLWalkoverBatchService.shouldPreselectForBatch)
+                        .filter { CDLWalkoverBatchService.shouldPreselectForBatch($0, handoffAt: handoffAt) }
                         .map(\.id)
                 )
             }
@@ -231,9 +242,9 @@ struct CDLWalkoverBatchSheet: View {
     @ViewBuilder
     private var casesSection: some View {
         Section("Cases") {
-            TextField("Search any case", text: $search)
+            TextField("Search walkover cases", text: $search)
             if hasAdditionalEligibleRows {
-                Button(showAllCases ? "Show queued only" : "Show all active cases") {
+                Button(showAllCases ? "Show current batch suggestions" : "Show all pending walkover cases") {
                     showAllCases.toggle()
                 }
                 .font(.caption.weight(.semibold))
@@ -242,11 +253,13 @@ struct CDLWalkoverBatchSheet: View {
                 Button("Select suggested") {
                     selectedCaseIDs.formUnion(
                         recommendedRows
-                            .filter(CDLWalkoverBatchService.shouldPreselectForBatch)
+                            .filter { CDLWalkoverBatchService.shouldPreselectForBatch($0, handoffAt: handoffAt) }
                             .map(\.id)
                     )
                 }
-                .disabled(recommendedRows.filter(CDLWalkoverBatchService.shouldPreselectForBatch).isEmpty)
+                .disabled(recommendedRows.filter {
+                    CDLWalkoverBatchService.shouldPreselectForBatch($0, handoffAt: handoffAt)
+                }.isEmpty)
 
                 Button("Select all shown") {
                     selectedCaseIDs.formUnion(filteredRows.map(\.id))

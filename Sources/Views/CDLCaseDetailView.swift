@@ -182,7 +182,7 @@ struct CDLCaseDetailView: View {
             }
             if showsDeliveryProofSection {
                 Section("Delivery proof") {
-                    if let nextWalkoverDate = row.nextWalkoverDate, row.handoffDeliveredAt == nil {
+                    if row.isQueuedForWalkover, let nextWalkoverDate = row.nextWalkoverDate {
                         LabeledContent(
                             "Queued for",
                             value: nextWalkoverDate.formatted(date: .abbreviated, time: .shortened)
@@ -510,6 +510,10 @@ struct CDLCaseDetailView: View {
         // Only keep completed timestamp when status is explicitly completed.
         if status != "completed", row.completedAt != nil {
             row.completedAt = nil
+            changed = true
+        }
+
+        if CDLCaseWorkflowService.normalizeOperationalState(on: row) {
             changed = true
         }
 

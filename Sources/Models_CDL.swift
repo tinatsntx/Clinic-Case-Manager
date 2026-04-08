@@ -161,7 +161,11 @@ final class CDLCaseLog: Identifiable {
     }
 
     var isQueuedForWalkover: Bool {
-        isWalkoverDelivery && handoffDeliveredAt == nil && nextWalkoverDate != nil
+        isWalkoverDelivery
+            && sentToCdlAt == nil
+            && receivedFromCdlAt == nil
+            && handoffDeliveredAt == nil
+            && nextWalkoverDate != nil
     }
 
     var statusDisplayName: String {

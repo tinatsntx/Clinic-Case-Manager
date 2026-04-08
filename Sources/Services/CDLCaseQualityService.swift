@@ -46,6 +46,8 @@ enum CDLCaseQualityService {
         let queuedWalkover = isQueuedWalkover(
             deliveryMode: deliveryMode,
             nextWalkoverDate: nextWalkoverDate,
+            sentToCdlAt: sentToCdlAt,
+            receivedFromCdlAt: receivedFromCdlAt,
             handoffDeliveredAt: handoffDeliveredAt
         )
 
@@ -123,10 +125,14 @@ enum CDLCaseQualityService {
     private static func isQueuedWalkover(
         deliveryMode: String?,
         nextWalkoverDate: Date?,
+        sentToCdlAt: Date?,
+        receivedFromCdlAt: Date?,
         handoffDeliveredAt: Date?
     ) -> Bool {
         isWalkoverDeliveryMode(deliveryMode)
             && nextWalkoverDate != nil
+            && sentToCdlAt == nil
+            && receivedFromCdlAt == nil
             && handoffDeliveredAt == nil
     }
 }

@@ -312,6 +312,9 @@ struct CDLCasesView: View {
                 _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
                 var changed = false
                 for row in rows {
+                    if CDLCaseWorkflowService.normalizeOperationalState(on: row) {
+                        changed = true
+                    }
                     let prior = row.needsReview
                     CDLCaseQualityService.applyReviewFlag(to: row)
                     if row.needsReview != prior {

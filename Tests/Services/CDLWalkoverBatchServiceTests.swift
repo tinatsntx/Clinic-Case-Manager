@@ -187,4 +187,29 @@ final class CDLWalkoverBatchServiceTests: XCTestCase {
 
         XCTAssertFalse(CDLWalkoverBatchService.isEligibleForBatchSelection(row))
     }
+
+    func testSentWalkoverWithStaleQueueDateIsNotTreatedAsQueued() {
+        let sentAt = Date(timeIntervalSince1970: 1_774_468_400)
+        let queueDate = Date(timeIntervalSince1970: 1_774_461_200)
+        let row = CDLCaseLog(
+            direction: "Outgoing",
+            status: "intake",
+            provider: "Dr Smith",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            sentToCdlAt: sentAt,
+            digitalCase: false,
+            deliveryMode: "walk-over",
+            docCaseId: "CN885746-1",
+            nextWalkoverDate: queueDate
+        )
+
+        let issues = CDLCaseQualityService.issues(for: row)
+
+        XCTAssertFalse(row.isQueuedForWalkover)
+        XCTAssertTrue(issues.contains("Missing walkover batch ID"))
+        XCTAssertTrue(issues.contains("Missing walkover handoff time"))
+        XCTAssertTrue(issues.contains("Missing walkover recipient"))
+        XCTAssertTrue(issues.contains("Missing walkover proof photo"))
+    }
 }

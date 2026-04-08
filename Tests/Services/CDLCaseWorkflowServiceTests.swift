@@ -84,6 +84,36 @@ final class CDLCaseWorkflowServiceTests: XCTestCase {
         XCTAssertEqual(preview, String(repeating: "a", count: 20) + "...")
     }
 
+    func testNormalizeOperationalStateClearsStaleWalkoverQueueAndPromotesStatus() {
+        let sentAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let queuedAt = Date(timeIntervalSince1970: 1_699_900_000)
+        let row = CDLCaseLog(
+            direction: "Outgoing",
+            status: "intake",
+            provider: "Dr Smith",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            sentToCdlAt: sentAt,
+            receivedFromCdlAt: nil,
+            completedAt: nil,
+            notes: nil,
+            label: "SMITH J 1234",
+            digitalCase: false,
+            deliveryMode: "walk-over",
+            docCaseId: "CN870254-1",
+            product: "Zirconia Crown",
+            requestedReturnDate: Date(timeIntervalSince1970: 1_700_100_000),
+            nextWalkoverDate: queuedAt
+        )
+
+        let changed = CDLCaseWorkflowService.normalizeOperationalState(on: row)
+
+        XCTAssertTrue(changed)
+        XCTAssertEqual(row.status, "at-CDL")
+        XCTAssertNil(row.nextWalkoverDate)
+        XCTAssertFalse(row.isQueuedForWalkover)
+    }
+
     private func makeCase(
         status: String,
         receivedFromCdlAt: Date?,

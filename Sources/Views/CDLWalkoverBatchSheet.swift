@@ -344,7 +344,7 @@ struct CDLWalkoverBatchSheet: View {
     }
 
     private func queueLine(for row: CDLCaseLog) -> String? {
-        if let nextWalkoverDate = row.nextWalkoverDate {
+        if row.isQueuedForWalkover, let nextWalkoverDate = row.nextWalkoverDate {
             return "Queued for walkover \(nextWalkoverDate.formatted(date: .abbreviated, time: .shortened))"
         }
         if CDLWalkoverBatchService.isFallbackPendingPhysicalWalkover(row) {

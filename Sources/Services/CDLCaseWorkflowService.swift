@@ -83,6 +83,29 @@ enum CDLCaseWorkflowService {
         row.receivedFromCdlAt = receivedAt
         row.completedAt = disposition == .completed ? receivedAt : nil
         appendNote(note, to: row, prefix: disposition.notePrefix)
+        _ = normalizeOperationalState(on: row)
+    }
+
+    @discardableResult
+    static func normalizeOperationalState(on row: CDLCaseLog) -> Bool {
+        var changed = false
+        let normalizedDirection = normalizedDirection(row.direction)
+        let currentStatus = normalizedStatus(row.status)
+
+        if row.nextWalkoverDate != nil,
+           normalizedDirection == "incoming" || row.sentToCdlAt != nil || row.receivedFromCdlAt != nil || row.handoffDeliveredAt != nil {
+            row.nextWalkoverDate = nil
+            changed = true
+        }
+
+        if normalizedDirection == "outgoing",
+           row.sentToCdlAt != nil,
+           currentStatus == "intake" {
+            row.status = "at-CDL"
+            changed = true
+        }
+
+        return changed
     }
 
     static func suggestedStatusAfterDirectionChange(currentStatus: String, newDirection: String) -> String? {
@@ -121,6 +144,12 @@ enum CDLCaseWorkflowService {
     }
 
     private static func normalizedStatus(_ value: String) -> String {
+        value
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+    }
+
+    private static func normalizedDirection(_ value: String) -> String {
         value
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()

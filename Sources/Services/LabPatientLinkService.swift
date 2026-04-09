@@ -66,8 +66,8 @@ enum LabPatientLinkService {
         return "\(lastName), \(firstInitial)\(last4)"
     }
 
-    private static func exactPatientMatch(for canonicalPatientID: String, patients: [Patient]) -> Patient? {
-        let matches = patients.filter { canonicalPatientID(for: $0) == canonicalPatientID }
+    private static func exactPatientMatch(for canonicalID: String, patients: [Patient]) -> Patient? {
+        let matches = patients.filter { canonicalPatientID(for: $0) == canonicalID }
         guard matches.count == 1 else { return nil }
         return matches.first
     }

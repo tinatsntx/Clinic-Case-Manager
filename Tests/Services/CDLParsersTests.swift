@@ -34,4 +34,51 @@ final class CDLParsersTests: XCTestCase {
 
         XCTAssertNil(result.blockingIssue)
     }
+
+    func testParseExtractsPatientIdFromInlinePatientNameDigits() {
+        let result = CDLFreeTextParser.parse(text: """
+        RX Workticket
+        Patient's Name (Last, JOFFRION, JOHN 1980 First)
+        Doctor: Dr Tran
+        Product: Zirconia Crown
+        Requested Return: 04/10/2026
+        Case #: CN889906-1
+        """)
+
+        XCTAssertEqual(result.patientId, "JOFFRION, J1980")
+        XCTAssertEqual(result.patientFirstName, "JOHN")
+        XCTAssertEqual(result.label, "JOFFRION J 1980")
+    }
+
+    func testParseExtractsPatientIdFromNextLinePatientNameDigits() {
+        let result = CDLFreeTextParser.parse(text: """
+        RX Workticket
+        Patient's Name (Last, First)
+        JOFFRION, JOHN 1980
+        Doctor: Dr Tran
+        Product: Zirconia Crown
+        Requested Return: 04/10/2026
+        Case #: CN889906-1
+        """)
+
+        XCTAssertEqual(result.patientId, "JOFFRION, J1980")
+        XCTAssertEqual(result.patientFirstName, "JOHN")
+        XCTAssertEqual(result.label, "JOFFRION J 1980")
+    }
+
+    func testParseExtractsPatientIdFromDodLabelFallback() {
+        let result = CDLFreeTextParser.parse(text: """
+        RX Workticket
+        Patient's Name (Last, First)
+        JOFFRION, JOHN
+        DoD ID: 1234561980
+        Doctor: Dr Tran
+        Product: Zirconia Crown
+        Requested Return: 04/10/2026
+        Case #: CN889906-1
+        """)
+
+        XCTAssertEqual(result.patientId, "JOFFRION, J1980")
+        XCTAssertEqual(result.label, "JOFFRION J 1980")
+    }
 }

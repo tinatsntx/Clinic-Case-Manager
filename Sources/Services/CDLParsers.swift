@@ -41,7 +41,7 @@ enum CDLFreeTextParser {
 
         res.docCaseId = extractDocCaseId(from: normalized)
 
-        let last4 = extractLast4(from: normalized)
+        let last4 = extractLast4(from: normalized, lines: lines)
         if let (last, first) = extractPatientName(from: normalized, lines: lines) {
             let cleanLast = sanitizeName(last, forceUppercase: true)
             let cleanFirst = sanitizeName(first, forceUppercase: false)
@@ -154,17 +154,48 @@ enum CDLFreeTextParser {
         capture(text, pattern: #"(?i)\bdraft\b"#) != nil
     }
 
-    private static func extractLast4(from text: String) -> String? {
+    private static func extractLast4(from text: String, lines: [String]) -> String? {
         let patterns = [
             #"(?:\*{2,})(\d{4})"#,
+            #"(?i)\b(?:DoD|EDIPI|Patient(?:\s*ID)?)\s*(?:No\.?|Number|#)?\s*[:\-]?\s*(?:\*{0,12}|X{0,12})?(\d{4})\b"#,
             #"(?i)\b(?:DoD|Patient(?:\s*ID)?)\s*(?:No\.?|Number|#)?\s*[:\-]?\s*(?:\*{0,12})?(\d{4})\b"#,
-            #"(?i)\b(?:last\s*4|last4)\s*[:\-]?\s*(\d{4})\b"#
+            #"(?i)\b(?:last\s*4|last4)\s*[:\-]?\s*(\d{4})\b"#,
+            #"(?is)Patient'?s?\s+Nam[e]?\s*\(\s*Last\s*,\s*[A-Za-z][A-Za-z'\-]{1,}\s*,\s*[A-Za-z][A-Za-z'\-]{1,}\s+([0-9]{4})\s*First"#,
+            #"(?im)^\s*Patient'?s?\s+Nam[e]?[^\n\r]*\n+\s*[A-Za-z0-9'\-]{2,}\s*,\s*[A-Za-z0-9'\-]{1,}(?:\s+[A-Za-z0-9'\-]{1,})*\s+([0-9]{4})\s*$"#
         ]
         for pattern in patterns {
             if let m = capture(text, pattern: pattern) {
                 return m[0]
             }
         }
+
+        if let dodLast4 = DodIdParser.extractLast4(from: text) {
+            return dodLast4
+        }
+
+        for i in lines.indices {
+            let lower = lines[i].lowercased()
+            let hasExplicitNameLabel =
+                lower.contains("patient name")
+                || lower.contains("patient nam")
+                || lower.contains("patient's name")
+                || lower.contains("patient's nam")
+            guard hasExplicitNameLabel else { continue }
+
+            let upper = min(i + 3, lines.count - 1)
+            guard upper > i else { continue }
+            for j in (i + 1)...upper {
+                let candidate = lines[j]
+                if capture(
+                    candidate,
+                    pattern: #"(?i)^\s*[A-Za-z0-9'\-]{2,}\s*,\s*[A-Za-z0-9'\-]{1,}(?:\s+[A-Za-z0-9'\-]{1,})*\s+([0-9]{4})\s*$"#
+                ) != nil,
+                   let m = capture(candidate, pattern: #"(?i)\b([0-9]{4})\b"#), m.count >= 1 {
+                    return m[0]
+                }
+            }
+        }
+
         return nil
     }
 

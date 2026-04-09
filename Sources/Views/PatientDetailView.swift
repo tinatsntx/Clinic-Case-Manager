@@ -10,6 +10,7 @@ struct PatientDetailView: View {
     @Query private var allNotes: [CaseNote]
     @Query private var allAppts: [Appointment]
     @Query private var allCDLCases: [CDLCaseLog]
+    @Query private var allLabWork: [LabWorkLog]
 
     private var tasks: [TaskItem] {
         allTasks
@@ -33,6 +34,12 @@ struct PatientDetailView: View {
         allCDLCases
             .filter { PatientCaseLinker.matches($0, patient: patient) }
             .sorted { $0.date > $1.date }
+    }
+
+    private var labWork: [LabWorkLog] {
+        allLabWork
+            .filter { !$0.isArchived && LabPatientLinkService.matches($0, patient: patient) }
+            .sorted { $0.receivedAt > $1.receivedAt }
     }
 
     @State private var newNote: String = ""
@@ -63,6 +70,37 @@ struct PatientDetailView: View {
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                     }
+                                }
+                            }
+                            Divider()
+                        }
+                    }
+                }
+
+                GroupBox("In-House Lab") {
+                    if labWork.isEmpty {
+                        Text("No linked in-house lab work.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(labWork.prefix(12)) { row in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.taskLabels.joined(separator: " / "))
+                                    .bold()
+                                Text(row.statusDisplayName)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text("Received: \(row.receivedAt.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                if let dueAt = row.dueAt {
+                                    Text("Due: \(dueAt.formatted(date: .abbreviated, time: .omitted))")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let linkedCDLCaseNumber = row.linkedCDLCaseNumber, !linkedCDLCaseNumber.isEmpty {
+                                    Text(linkedCDLCaseNumber)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
                                 }
                             }
                             Divider()
@@ -224,6 +262,9 @@ struct PatientDetailView: View {
         }
         for appt in allAppts where appt.patientID == patient.id {
             modelContext.delete(appt)
+        }
+        for labRow in allLabWork where labRow.patientRecordID == patient.id {
+            labRow.patientRecordID = nil
         }
         modelContext.delete(patient)
         if persist("Failed to delete patient") {

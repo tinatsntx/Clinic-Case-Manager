@@ -149,6 +149,7 @@ final class LabWorkLog: Identifiable {
     var dueAt: Date?
     var doctorName: String
     var patientDisplayKey: String
+    var patientRecordID: UUID?
     var taskTypeKeys: [String]
     var primaryTaskTypeKey: String?
     var statusKey: String
@@ -170,6 +171,7 @@ final class LabWorkLog: Identifiable {
         dueAt: Date? = nil,
         doctorName: String,
         patientDisplayKey: String,
+        patientRecordID: UUID? = nil,
         taskTypeKeys: [String],
         primaryTaskTypeKey: String? = nil,
         statusKey: String = LabWorkStatus.received.rawValue,
@@ -190,6 +192,7 @@ final class LabWorkLog: Identifiable {
         self.dueAt = dueAt
         self.doctorName = LabWorkLog.trimmedValue(doctorName) ?? "Unknown Doctor"
         self.patientDisplayKey = LabWorkLog.trimmedValue(patientDisplayKey) ?? "UNKNOWN"
+        self.patientRecordID = patientRecordID
         let normalizedTaskTypeKeys = LabWorkLog.normalizedTaskTypeKeys(taskTypeKeys)
         self.taskTypeKeys = normalizedTaskTypeKeys
         self.primaryTaskTypeKey = LabWorkLog.normalizedTaskTypeKey(primaryTaskTypeKey) ?? normalizedTaskTypeKeys.first
@@ -252,6 +255,11 @@ final class LabWorkLog: Identifiable {
             return LabSettingsService.shared.displayName(forTaskKey: primaryTaskTypeKey)
         }
         return taskLabels.first
+    }
+
+    var canonicalPatientID: String? {
+        PatientIdentityFormatter.canonicalPatientID(from: patientDisplayKey)
+            ?? PatientIdentityFormatter.canonicalPatientIDFromLabel(patientDisplayKey)
     }
 
     var isCompleted: Bool {

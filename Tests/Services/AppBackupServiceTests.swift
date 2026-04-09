@@ -6,11 +6,14 @@ final class AppBackupServiceTests: XCTestCase {
     func testBackupRoundTripsLabWorkLogs() throws {
         let sourceContainer = try makeContainer()
         let sourceContext = ModelContext(sourceContainer)
+        let patient = Patient(firstName: "J", lastName: "SMITH", last4: "1234")
+        sourceContext.insert(patient)
         sourceContext.insert(
             LabWorkLog(
                 receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
                 doctorName: "Dr Backup",
                 patientDisplayKey: "SMITH, J1234",
+                patientRecordID: patient.id,
                 taskTypeKeys: [LabWorkTaskType.customTray.rawValue]
             )
         )
@@ -27,6 +30,7 @@ final class AppBackupServiceTests: XCTestCase {
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
         XCTAssertEqual(restoredRows.count, 1)
         XCTAssertEqual(restoredRows.first?.doctorName, "Dr Backup")
+        XCTAssertEqual(restoredRows.first?.patientRecordID, patient.id)
     }
 
     private func makeContainer() throws -> ModelContainer {

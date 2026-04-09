@@ -197,6 +197,7 @@ struct LabView: View {
 
 private struct QuickLogSection: View {
     @Environment(\.modelContext) private var modelContext
+    @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @StateObject private var labSettings = LabSettingsService.shared
     @State private var doctorName: String = ""
     @State private var patientDisplayKey: String = ""
@@ -234,7 +235,7 @@ private struct QuickLogSection: View {
             }
 
             TextField("Doctor", text: $doctorName)
-            TextField("Patient display key", text: $patientDisplayKey)
+            TextField("Patient ID", text: $patientDisplayKey)
                 .textInputAutocapitalization(.characters)
 
             VStack(alignment: .leading, spacing: 8) {
@@ -323,13 +324,13 @@ private struct QuickLogSection: View {
         let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNote = instructionNote.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedLinkedCase = linkedCDLCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let patientResolution = LabPatientLinkService.resolve(input: trimmedPatient, patients: patients) else {
+            onSaved("Patient ID is required.", true)
+            return
+        }
 
         guard !trimmedDoctor.isEmpty else {
             onSaved("Doctor is required.", true)
-            return
-        }
-        guard !trimmedPatient.isEmpty else {
-            onSaved("Patient display key is required.", true)
             return
         }
         guard !selectedTaskKeys.isEmpty else {
@@ -355,7 +356,8 @@ private struct QuickLogSection: View {
             receivedAt: receivedAt,
             dueAt: includeDueDate ? dueDate : nil,
             doctorName: trimmedDoctor,
-            patientDisplayKey: trimmedPatient,
+            patientDisplayKey: patientResolution.patientDisplayKey,
+            patientRecordID: patientResolution.patientRecordID,
             taskTypeKeys: selectedTaskKeys.sorted {
                 labSettings.displayName(forTaskKey: $0).localizedCaseInsensitiveCompare(
                     labSettings.displayName(forTaskKey: $1)
@@ -384,7 +386,12 @@ private struct QuickLogSection: View {
             }
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
             resetAfterSave(keepDoctor: trimmedDoctor)
-            onSaved("Lab quick log saved.", false)
+            onSaved(
+                patientResolution.matchedExistingPatient
+                    ? "Lab quick log saved and matched to existing patient."
+                    : "Lab quick log saved.",
+                false
+            )
         } catch {
             if let photoFilename {
                 ImageStorageService.shared.delete(filename: photoFilename)
@@ -635,6 +642,7 @@ private struct LabWorkRowView: View {
 
 private struct LabWorkDetailView: View {
     @Environment(\.modelContext) private var modelContext
+    @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @StateObject private var labSettings = LabSettingsService.shared
 
     let row: LabWorkLog
@@ -671,7 +679,7 @@ private struct LabWorkDetailView: View {
         Form {
             Section("Details") {
                 TextField("Doctor", text: $doctorName)
-                TextField("Patient display key", text: $patientDisplayKey)
+                TextField("Patient ID", text: $patientDisplayKey)
                     .textInputAutocapitalization(.characters)
 
                 LabTaskTypeSelector(selectedTaskKeys: $selectedTaskKeys)
@@ -791,13 +799,13 @@ private struct LabWorkDetailView: View {
         let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedLinkedCDLCaseNumber = linkedCDLCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedInstructionNote = instructionNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let patientResolution = LabPatientLinkService.resolve(input: trimmedPatient, patients: patients) else {
+            onUpdated("Patient ID is required.", true)
+            return
+        }
 
         guard !trimmedDoctor.isEmpty else {
             onUpdated("Doctor is required.", true)
-            return
-        }
-        guard !trimmedPatient.isEmpty else {
-            onUpdated("Patient display key is required.", true)
             return
         }
         guard !selectedTaskKeys.isEmpty else {
@@ -814,7 +822,8 @@ private struct LabWorkDetailView: View {
         }
 
         row.doctorName = trimmedDoctor
-        row.patientDisplayKey = trimmedPatient
+        row.patientDisplayKey = patientResolution.patientDisplayKey
+        row.patientRecordID = patientResolution.patientRecordID
         row.setTaskTypes(
             Array(selectedTaskKeys).sorted {
                 labSettings.displayName(forTaskKey: $0).localizedCaseInsensitiveCompare(
@@ -853,8 +862,14 @@ private struct LabWorkDetailView: View {
             markPhotoForRemoval = false
             selectedPhotoItem = nil
             selectedPhotoImage = nil
+            patientDisplayKey = patientResolution.patientDisplayKey
             refreshAuditEvents()
-            onUpdated("Lab work updated.", false)
+            onUpdated(
+                patientResolution.matchedExistingPatient
+                    ? "Lab work updated and matched to existing patient."
+                    : "Lab work updated.",
+                false
+            )
         } catch {
             if let replacementFilename {
                 ImageStorageService.shared.delete(filename: replacementFilename)

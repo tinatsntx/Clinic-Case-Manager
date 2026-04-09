@@ -574,6 +574,7 @@ private struct BackupPayload: Codable {
         var dueAt: Date?
         var doctorName: String
         var patientDisplayKey: String
+        var patientRecordID: UUID?
         var taskTypeKeys: [String]
         var primaryTaskTypeKey: String?
         var statusKey: String
@@ -595,6 +596,7 @@ private struct BackupPayload: Codable {
             dueAt = model.dueAt
             doctorName = model.doctorName
             patientDisplayKey = model.patientDisplayKey
+            patientRecordID = model.patientRecordID
             taskTypeKeys = model.taskTypeKeys
             primaryTaskTypeKey = model.primaryTaskTypeKey
             statusKey = model.statusKey
@@ -618,6 +620,7 @@ private struct BackupPayload: Codable {
                 dueAt: dueAt,
                 doctorName: doctorName,
                 patientDisplayKey: patientDisplayKey,
+                patientRecordID: patientRecordID,
                 taskTypeKeys: taskTypeKeys,
                 primaryTaskTypeKey: primaryTaskTypeKey,
                 statusKey: statusKey,

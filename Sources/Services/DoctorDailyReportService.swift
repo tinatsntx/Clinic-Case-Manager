@@ -151,7 +151,7 @@ enum DoctorDailyReportService {
     ) -> [DoctorDailyReportSnapshot] {
         let snapshots = doctors
             .filter { shouldSend(doctor: $0, reportDate: reportDate, logs: logs, resendOverride: resendOverride) }
-            .map { buildSnapshot(doctor: $0, cases: cases, labWorkLogs: labWorkLogs, reportDate: reportDate) }
+            .map { buildSnapshot(doctor: $0, cases: cases, labWorkLogs: labWorkLogs, reportDate: reportDate, allDoctors: doctors) }
             .filter(\.hasAnyCases)
         return dedupedSnapshots(snapshots)
             .sorted { $0.doctor.name < $1.doctor.name }
@@ -183,15 +183,16 @@ enum DoctorDailyReportService {
         doctor: DoctorContact,
         cases: [CDLCaseLog],
         labWorkLogs: [LabWorkLog] = [],
-        reportDate: Date
+        reportDate: Date,
+        allDoctors: [DoctorContact] = []
     ) -> DoctorDailyReportSnapshot {
         let timeZone = doctor.preferredTimeZoneValue
         let interval = dayInterval(for: reportDate, timeZone: timeZone)
         let asOf = interval.end.addingTimeInterval(-1)
-        let normalizedDoctor = doctorIdentityKey(doctor.name)
+        let comparisonDoctors = allDoctors.isEmpty ? [doctor] : allDoctors
 
         let doctorCases = deduped(cases.filter {
-            doctorIdentityKey($0.provider) == normalizedDoctor
+            caseMatchesDoctor(providerName: $0.provider, doctor: doctor, allDoctors: comparisonDoctors)
         })
 
         let receivedToday = doctorCases
@@ -326,6 +327,110 @@ enum DoctorDailyReportService {
         }
 
         return tokens.joined(separator: " ")
+    }
+
+    static func caseMatchesDoctor(providerName: String, doctor: DoctorContact, allDoctors: [DoctorContact]) -> Bool {
+        let comparisonDoctors = allDoctors.isEmpty ? [doctor] : allDoctors
+        let currentScore = doctorMatchScore(doctor.name, providerName)
+        guard currentScore > 0 else { return false }
+
+        let scoredDoctors = comparisonDoctors.compactMap { candidate -> (String, Int)? in
+            let score = doctorMatchScore(candidate.name, providerName)
+            guard score > 0 else { return nil }
+            return (doctorIdentityKey(candidate.name), score)
+        }
+
+        guard let bestScore = scoredDoctors.map(\.1).max() else { return false }
+        guard currentScore == bestScore else { return false }
+
+        let bestKeys = Set(
+            scoredDoctors
+                .filter { $0.1 == bestScore }
+                .map(\.0)
+        )
+
+        return bestKeys.count == 1 && bestKeys.contains(doctorIdentityKey(doctor.name))
+    }
+
+    static func doctorMatchScore(_ lhs: String, _ rhs: String) -> Int {
+        let lhsTokens = doctorIdentityTokens(lhs)
+        let rhsTokens = doctorIdentityTokens(rhs)
+
+        guard !lhsTokens.isEmpty, !rhsTokens.isEmpty else { return 0 }
+        if lhsTokens == rhsTokens {
+            return 100
+        }
+        if Set(lhsTokens) == Set(rhsTokens) {
+            return 90
+        }
+
+        let lhsLast = lhsTokens.last
+        let rhsLast = rhsTokens.last
+        if lhsLast == rhsLast {
+            if lhsTokens.count == 1 || rhsTokens.count == 1 {
+                return 70
+            }
+
+            let lhsCore = Array(lhsTokens.dropLast())
+            let rhsCore = Array(rhsTokens.dropLast())
+            if doctorCoreTokensCompatible(lhsCore, rhsCore) {
+                return 80
+            }
+        }
+
+        if lhsTokens.count == 1, rhsTokens.contains(lhsTokens[0]) {
+            return 60
+        }
+        if rhsTokens.count == 1, lhsTokens.contains(rhsTokens[0]) {
+            return 60
+        }
+
+        return 0
+    }
+
+    private static func doctorIdentityTokens(_ value: String) -> [String] {
+        let key = doctorIdentityKey(value)
+        guard !key.isEmpty else { return [] }
+        return key.split(separator: " ").map(String.init)
+    }
+
+    private static func doctorCoreTokensCompatible(_ lhs: [String], _ rhs: [String]) -> Bool {
+        guard !lhs.isEmpty, !rhs.isEmpty else {
+            return lhs.isEmpty && rhs.isEmpty
+        }
+
+        let shorter: [String]
+        let longer: [String]
+        if lhs.count <= rhs.count {
+            shorter = lhs
+            longer = rhs
+        } else {
+            shorter = rhs
+            longer = lhs
+        }
+
+        var shorterIndex = 0
+        for token in longer {
+            guard shorterIndex < shorter.count else { break }
+            if roughlyMatchingDoctorToken(shorter[shorterIndex], token) {
+                shorterIndex += 1
+            }
+        }
+
+        return shorterIndex == shorter.count
+    }
+
+    private static func roughlyMatchingDoctorToken(_ lhs: String, _ rhs: String) -> Bool {
+        if lhs == rhs {
+            return true
+        }
+        if lhs.count == 1 {
+            return rhs.hasPrefix(lhs)
+        }
+        if rhs.count == 1 {
+            return lhs.hasPrefix(rhs)
+        }
+        return lhs.hasPrefix(rhs) || rhs.hasPrefix(lhs)
     }
 
     static func dayInterval(for date: Date, timeZone: TimeZone) -> DateInterval {

@@ -142,9 +142,61 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertEqual(snapshot.atCDL.first?.patientInfo, "SMITH, J1234")
         XCTAssertTrue(snapshot.htmlBody.contains("Patient"))
         XCTAssertTrue(snapshot.htmlBody.contains("SMITH, J1234"))
-        XCTAssertTrue(snapshot.htmlBody.contains("CDL Daily Doctor Report"))
+        XCTAssertTrue(snapshot.htmlBody.contains(DoctorDailyReportService.reportTitle))
         XCTAssertTrue(snapshot.htmlBody.contains("data-label=\"Patient\""))
         XCTAssertTrue(snapshot.htmlBody.contains("@media (max-width: 720px)"))
+    }
+
+    func testBuildSnapshotMatchesSurnameOnlyProviderToFullDoctorName() {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 4, day: 9, hour: 8, minute: 0, timeZone: timeZone)
+        let doctor = DoctorContact(name: "Dr Phu Tran", emailTo: "tran@example.com", preferredTimezone: "America/Chicago")
+        let caseForTran = CDLCaseLog(
+            date: reportDate,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Tran",
+            patientId: "JOFFRION, J1980",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 8, hour: 10, minute: 0, timeZone: timeZone),
+            requestedReturnDate: makeDate(year: 2026, month: 4, day: 15, hour: 0, minute: 0, timeZone: timeZone),
+            docCaseId: "CN889906-1"
+        )
+
+        let snapshot = DoctorDailyReportService.buildSnapshot(
+            doctor: doctor,
+            cases: [caseForTran],
+            reportDate: reportDate,
+            allDoctors: [doctor]
+        )
+
+        XCTAssertEqual(snapshot.atCDL.map(\.caseNumber), ["CN889906-1"])
+    }
+
+    func testBuildSnapshotMatchesProviderWithMiddleInitialVariant() {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 4, day: 9, hour: 8, minute: 0, timeZone: timeZone)
+        let doctor = DoctorContact(name: "Phu Tran", emailTo: "tran@example.com", preferredTimezone: "America/Chicago")
+        let caseForTran = CDLCaseLog(
+            date: reportDate,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Phu T Tran",
+            patientId: "JOFFRION, J1980",
+            caseType: "Bridge",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 8, hour: 10, minute: 0, timeZone: timeZone),
+            requestedReturnDate: makeDate(year: 2026, month: 4, day: 15, hour: 0, minute: 0, timeZone: timeZone),
+            docCaseId: "CN889906-1"
+        )
+
+        let snapshot = DoctorDailyReportService.buildSnapshot(
+            doctor: doctor,
+            cases: [caseForTran],
+            reportDate: reportDate,
+            allDoctors: [doctor]
+        )
+
+        XCTAssertEqual(snapshot.atCDL.map(\.caseNumber), ["CN889906-1"])
     }
 
     func testGatingSkipsAlreadySentUnlessOverride() {

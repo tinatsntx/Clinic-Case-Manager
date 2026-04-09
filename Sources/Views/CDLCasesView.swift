@@ -92,7 +92,7 @@ struct CDLCasesView: View {
     }
 
     private var filtered: [CDLCaseLog] {
-        let normalizedSearch = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedSearch = CDLCaseSearchService.normalizedSearchText(search)
         let metadataByID = buildCaseListMetadata()
         return rows.filter { row in
             let textOK = normalizedSearch.isEmpty || (metadataByID[row.id]?.searchHaystack.contains(normalizedSearch) ?? false)
@@ -452,20 +452,7 @@ struct CDLCasesView: View {
             let patientLastName = resolvedPatientLastName(for: row, matchedPatient: matchedPatient)
             let patientFirstName = resolvedPatientFirstName(for: row, matchedPatient: matchedPatient)
             let patientSearchText = resolvedPatientSearchText(for: row, matchedPatient: matchedPatient)
-            let haystack = [
-                row.patientId,
-                row.label ?? "",
-                patientSearchText,
-                row.provider,
-                row.caseType,
-                row.product ?? "",
-                row.notes ?? "",
-                row.docCaseId ?? "",
-                row.handoffBatchCode ?? "",
-                row.handoffDeliveredTo ?? ""
-            ]
-            .joined(separator: " ")
-            .lowercased()
+            let haystack = CDLCaseSearchService.searchHaystack(for: row, patientSearchText: patientSearchText)
 
             metadataByID[row.id] = CDLCaseListMetadata(
                 searchHaystack: haystack,

@@ -57,7 +57,8 @@ struct DoctorDailyReportDispatchView: View {
                             doctor: doctor,
                             cases: rows,
                             labWorkLogs: labRows,
-                            reportDate: reportDate
+                            reportDate: reportDate,
+                            allDoctors: doctors
                         )
                         return snapshot.hasAnyCases ? snapshot : nil
                     }

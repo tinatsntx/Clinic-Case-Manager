@@ -17,6 +17,13 @@ test("normalizes patient id labels into LAST, I#### when possible", () => {
   assert.equal(output.patient_id, "DOE, J1234");
 });
 
+test("normalizes compact patient id labels into LAST, I#### when possible", () => {
+  const output = normalizeExtractionOutput({
+    patient_id: "doe j1234"
+  });
+  assert.equal(output.patient_id, "DOE, J1234");
+});
+
 test("uses draft patient hint when AI returns masked initial", () => {
   const output = normalizeExtractionOutput(
     {
@@ -31,6 +38,11 @@ test("uses draft patient hint when AI returns masked initial", () => {
 
 test("keeps masked last4 in draft patient hints", () => {
   const output = normalizeDraftField("patient_id", "doe, j????", 160);
+  assert.equal(output, "DOE, J????");
+});
+
+test("keeps compact masked last4 in draft patient hints", () => {
+  const output = normalizeDraftField("patient_id", "doe j????", 160);
   assert.equal(output, "DOE, J????");
 });
 

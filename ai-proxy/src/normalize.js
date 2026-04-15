@@ -32,6 +32,11 @@ function normalizePatientId(value, options = {}) {
     return `${match[1]}, ${match[2]}${match[3]}`;
   }
 
+  match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])([0-9]{4})\s*$/);
+  if (match) {
+    return `${match[1]}, ${match[2]}${match[3]}`;
+  }
+
   match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z][A-Z'\-]{1,})\s*([0-9]{4})\s*$/);
   if (match) {
     return `${match[1]}, ${match[2][0]}${match[3]}`;
@@ -44,6 +49,11 @@ function normalizePatientId(value, options = {}) {
     }
 
     match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])\s+(\?{4}|\*{4})\s*$/);
+    if (match) {
+      return `${match[1]}, ${match[2]}????`;
+    }
+
+    match = upper.match(/^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])(\?{4}|\*{4})\s*$/);
     if (match) {
       return `${match[1]}, ${match[2]}????`;
     }

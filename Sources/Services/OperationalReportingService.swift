@@ -13,6 +13,8 @@ struct ReportWorkItem: Identifiable, Equatable {
     let statusKey: String
     let taskLabels: [String]
     let caseTypeLabel: String?
+    let workUnitCount: Int?
+    let workUnitLabel: String?
     let linkedCDLCaseNumber: String?
     let createdBy: String?
     let completedBy: String?
@@ -52,10 +54,17 @@ struct ReportWorkItem: Identifiable, Equatable {
     }
 
     var taskSummary: String {
+        let baseSummary: String
         if !taskLabels.isEmpty {
-            return taskLabels.joined(separator: ", ")
+            baseSummary = taskLabels.joined(separator: ", ")
+        } else {
+            baseSummary = caseTypeLabel ?? "Unspecified"
         }
-        return caseTypeLabel ?? "Unspecified"
+
+        guard source == .inHouseLab else { return baseSummary }
+        let unitCount = workUnitCount ?? 1
+        let unitLabel = workUnitLabel ?? "unit"
+        return "\(baseSummary) • \(unitCount) \(LabWorkLog.pluralizedWorkUnitLabel(unitLabel, count: unitCount))"
     }
 }
 
@@ -89,6 +98,8 @@ extension CDLCaseLog: ReportWorkItemConvertible {
             statusKey: status,
             taskLabels: taskLabel.map { [$0] } ?? [],
             caseTypeLabel: caseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : caseType,
+            workUnitCount: nil,
+            workUnitLabel: nil,
             linkedCDLCaseNumber: caseNumber,
             createdBy: nil,
             completedBy: nil,
@@ -115,6 +126,8 @@ extension LabWorkLog: ReportWorkItemConvertible {
             statusKey: statusKey,
             taskLabels: taskLabels,
             caseTypeLabel: primaryTaskLabel,
+            workUnitCount: resolvedWorkUnitCount,
+            workUnitLabel: resolvedWorkUnitLabel,
             linkedCDLCaseNumber: linkedCDLCaseNumber,
             createdBy: createdByTech,
             completedBy: completedByTech,
@@ -166,6 +179,29 @@ struct DoctorLabOperationalSection {
     let overdueItems: [ReportWorkItem]
     let topTaskTypes: [NamedCount]
     let averageBenchTurnaroundDays: Double?
+}
+
+struct LabTimingAnalytics {
+    let totalCompletedCases: Int
+    let trackedCases: Int
+    let untrackedCompletedCases: Int
+    let totalWorkUnits: Int
+    let averageMinutesPerCase: Double?
+    let averageMinutesPerUnit: Double?
+    let taskRows: [LabTimingAnalyticsRow]
+}
+
+struct LabTimingAnalyticsRow: Identifiable, Equatable {
+    let taskKey: String
+    let taskLabel: String
+    let workUnitLabel: String
+    let trackedCases: Int
+    let totalWorkUnits: Int
+    let averageMinutesPerCase: Double
+    let averageMinutesPerUnit: Double
+    let totalTrackedMinutes: Double
+
+    var id: String { taskKey }
 }
 
 enum OperationalReportingService {
@@ -346,6 +382,66 @@ enum OperationalReportingService {
             }
             return lhs.doctorName < rhs.doctorName
         }
+    }
+
+    static func buildLabTimingAnalytics(
+        labRows: [LabWorkLog],
+        interval: DateInterval? = nil
+    ) -> LabTimingAnalytics {
+        let completedRows = labRows.filter { row in
+            guard !row.isArchived, row.status == .completed, let completedAt = row.completedAt else {
+                return false
+            }
+            guard let interval else { return true }
+            return completedAt >= interval.start && completedAt < interval.end
+        }
+
+        let trackedRows = completedRows.filter { $0.benchDurationMinutes != nil }
+        let totalTrackedMinutes = trackedRows.compactMap(\.benchDurationMinutes).reduce(0, +)
+        let totalWorkUnits = trackedRows.reduce(0) { $0 + $1.resolvedWorkUnitCount }
+
+        let groupedRows = Dictionary(grouping: trackedRows) { row in
+            row.primaryTaskKeyForAnalytics ?? row.taskTypeKeys.first ?? LabWorkTaskType.other.rawValue
+        }
+
+        let taskRows = groupedRows.map { key, rows -> LabTimingAnalyticsRow in
+            let trackedMinutes = rows.compactMap(\.benchDurationMinutes).reduce(0, +)
+            let trackedCases = rows.count
+            let workUnits = rows.reduce(0) { $0 + $1.resolvedWorkUnitCount }
+            let taskLabel = rows.first?.primaryTaskLabel
+                ?? LabSettingsService.shared.displayName(forTaskKey: key)
+            let workUnitLabel = rows.first?.resolvedWorkUnitLabel ?? LabSettingsService.shared.defaultWorkUnitLabel(forTaskKey: key)
+
+            return LabTimingAnalyticsRow(
+                taskKey: key,
+                taskLabel: taskLabel,
+                workUnitLabel: workUnitLabel,
+                trackedCases: trackedCases,
+                totalWorkUnits: workUnits,
+                averageMinutesPerCase: trackedMinutes / Double(trackedCases),
+                averageMinutesPerUnit: trackedMinutes / Double(max(workUnits, 1)),
+                totalTrackedMinutes: trackedMinutes
+            )
+        }
+        .sorted { lhs, rhs in
+            if lhs.trackedCases != rhs.trackedCases {
+                return lhs.trackedCases > rhs.trackedCases
+            }
+            return lhs.taskLabel < rhs.taskLabel
+        }
+
+        let averageMinutesPerCase = trackedRows.isEmpty ? nil : totalTrackedMinutes / Double(trackedRows.count)
+        let averageMinutesPerUnit = totalWorkUnits == 0 ? nil : totalTrackedMinutes / Double(totalWorkUnits)
+
+        return LabTimingAnalytics(
+            totalCompletedCases: completedRows.count,
+            trackedCases: trackedRows.count,
+            untrackedCompletedCases: max(0, completedRows.count - trackedRows.count),
+            totalWorkUnits: totalWorkUnits,
+            averageMinutesPerCase: averageMinutesPerCase,
+            averageMinutesPerUnit: averageMinutesPerUnit,
+            taskRows: taskRows
+        )
     }
 
     static func groupedCounts(_ values: [String], limit: Int = 5) -> [NamedCount] {

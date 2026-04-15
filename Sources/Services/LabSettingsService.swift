@@ -4,15 +4,67 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
     var key: String
     var displayName: String
     var defaultTurnaroundDays: Int
+    var defaultWorkUnitLabel: String
     var isBuiltIn: Bool
 
     var id: String { key }
+
+    private enum CodingKeys: String, CodingKey {
+        case key
+        case displayName
+        case defaultTurnaroundDays
+        case defaultWorkUnitLabel
+        case isBuiltIn
+    }
+
+    init(
+        key: String,
+        displayName: String,
+        defaultTurnaroundDays: Int,
+        defaultWorkUnitLabel: String,
+        isBuiltIn: Bool
+    ) {
+        self.key = key
+        self.displayName = displayName
+        self.defaultTurnaroundDays = defaultTurnaroundDays
+        self.defaultWorkUnitLabel = defaultWorkUnitLabel
+        self.isBuiltIn = isBuiltIn
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let key = try container.decode(String.self, forKey: .key)
+        let displayName = try container.decode(String.self, forKey: .displayName)
+        let defaultTurnaroundDays = try container.decode(Int.self, forKey: .defaultTurnaroundDays)
+        let isBuiltIn = try container.decode(Bool.self, forKey: .isBuiltIn)
+        let defaultWorkUnitLabel = try container.decodeIfPresent(String.self, forKey: .defaultWorkUnitLabel)
+            ?? (LabWorkTaskType(rawValue: key)?.defaultWorkUnitLabel ?? "unit")
+
+        self = LabTaskCatalogItem(
+            key: key,
+            displayName: displayName,
+            defaultTurnaroundDays: defaultTurnaroundDays,
+            defaultWorkUnitLabel: defaultWorkUnitLabel,
+            isBuiltIn: isBuiltIn
+        ).sanitized()
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(key, forKey: .key)
+        try container.encode(displayName, forKey: .displayName)
+        try container.encode(defaultTurnaroundDays, forKey: .defaultTurnaroundDays)
+        try container.encode(defaultWorkUnitLabel, forKey: .defaultWorkUnitLabel)
+        try container.encode(isBuiltIn, forKey: .isBuiltIn)
+    }
 
     func sanitized(defaultDisplayName: String? = nil) -> LabTaskCatalogItem {
         let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDefaultDisplayName = (defaultDisplayName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedWorkUnitLabel = LabTaskCatalogItem.normalizedWorkUnitLabel(defaultWorkUnitLabel)
         let fallbackName: String
+        let fallbackWorkUnitLabel: String
         if !trimmedDefaultDisplayName.isEmpty {
             fallbackName = trimmedDefaultDisplayName
         } else if isBuiltIn, let builtIn = LabWorkTaskType(rawValue: trimmedKey) {
@@ -20,10 +72,16 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
         } else {
             fallbackName = "Custom lab task"
         }
+        if isBuiltIn, let builtIn = LabWorkTaskType(rawValue: trimmedKey) {
+            fallbackWorkUnitLabel = builtIn.defaultWorkUnitLabel
+        } else {
+            fallbackWorkUnitLabel = "unit"
+        }
         return LabTaskCatalogItem(
             key: trimmedKey,
             displayName: trimmedName.isEmpty ? fallbackName : trimmedName,
             defaultTurnaroundDays: max(1, defaultTurnaroundDays),
+            defaultWorkUnitLabel: trimmedWorkUnitLabel.isEmpty ? fallbackWorkUnitLabel : trimmedWorkUnitLabel,
             isBuiltIn: isBuiltIn
         )
     }
@@ -33,6 +91,7 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
             key: type.rawValue,
             displayName: type.displayName,
             defaultTurnaroundDays: type.defaultTurnaroundDays,
+            defaultWorkUnitLabel: type.defaultWorkUnitLabel,
             isBuiltIn: true
         )
     }
@@ -42,8 +101,15 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
             key: key,
             displayName: "New lab task",
             defaultTurnaroundDays: 1,
+            defaultWorkUnitLabel: "unit",
             isBuiltIn: false
         )
+    }
+
+    private static func normalizedWorkUnitLabel(_ value: String) -> String {
+        value
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
     }
 }
 
@@ -131,6 +197,14 @@ final class LabSettingsService: ObservableObject {
         return LabWorkTaskType(rawValue: trimmedKey)?.defaultTurnaroundDays
     }
 
+    func defaultWorkUnitLabel(forTaskKey key: String) -> String {
+        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let item = taskCatalog.first(where: { $0.key == trimmedKey }) {
+            return item.defaultWorkUnitLabel
+        }
+        return LabWorkTaskType(rawValue: trimmedKey)?.defaultWorkUnitLabel ?? "unit"
+    }
+
     func addCustomTask() {
         taskCatalog.append(.custom())
     }
@@ -175,6 +249,7 @@ final class LabSettingsService: ObservableObject {
                     key: sanitized.key,
                     displayName: sanitized.displayName,
                     defaultTurnaroundDays: sanitized.defaultTurnaroundDays,
+                    defaultWorkUnitLabel: sanitized.defaultWorkUnitLabel,
                     isBuiltIn: true
                 )
                 continue
@@ -186,6 +261,7 @@ final class LabSettingsService: ObservableObject {
                     key: sanitized.key,
                     displayName: sanitized.displayName,
                     defaultTurnaroundDays: sanitized.defaultTurnaroundDays,
+                    defaultWorkUnitLabel: sanitized.defaultWorkUnitLabel,
                     isBuiltIn: false
                 )
             )

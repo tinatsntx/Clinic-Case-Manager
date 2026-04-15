@@ -202,6 +202,8 @@ private struct QuickLogSection: View {
     @State private var doctorName: String = ""
     @State private var patientDisplayKey: String = ""
     @State private var selectedTaskKeys: Set<String> = []
+    @State private var primaryTaskKey: String?
+    @State private var workUnitCount: Int = 1
     @State private var selectedStatus: LabWorkStatus = .received
     @State private var includeDueDate: Bool = false
     @State private var dueDate: Date = .now
@@ -211,6 +213,9 @@ private struct QuickLogSection: View {
     @State private var selectedPhotoImage: UIImage?
     @State private var showCamera: Bool = false
     @State private var isSaving: Bool = false
+    @State private var isScanningCaseCard: Bool = false
+    @State private var caseCardScanMessage: String?
+    @State private var caseCardScanMessageIsError: Bool = false
 
     let doctorOptions: [String]
     let onSaved: (String, Bool) -> Void
@@ -243,6 +248,11 @@ private struct QuickLogSection: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 LabTaskTypeSelector(selectedTaskKeys: $selectedTaskKeys)
+                LabWorkloadEditor(
+                    availableTaskKeys: sortedSelectedTaskKeys,
+                    primaryTaskKey: $primaryTaskKey,
+                    workUnitCount: $workUnitCount
+                )
             }
 
             Picker("Status", selection: $selectedStatus) {
@@ -293,8 +303,27 @@ private struct QuickLogSection: View {
                         Button("Remove photo", role: .destructive) {
                             selectedPhotoItem = nil
                             selectedPhotoImage = nil
+                            caseCardScanMessage = nil
                         }
                     }
+                }
+
+                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient") {
+                    guard let selectedPhotoImage else { return }
+                    Task {
+                        await scanCaseCard(using: selectedPhotoImage, overwriteExisting: true)
+                    }
+                }
+                .disabled(selectedPhotoImage == nil || isScanningCaseCard)
+
+                if let caseCardScanMessage {
+                    Text(caseCardScanMessage)
+                        .font(.caption2)
+                        .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
+                } else {
+                    Text("Use the case-card photo to fill the patient field automatically.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -307,6 +336,9 @@ private struct QuickLogSection: View {
             CameraImagePicker { image in
                 selectedPhotoImage = image
                 showCamera = false
+                Task {
+                    await scanCaseCard(using: image, overwriteExisting: false)
+                }
             } onCancel: {
                 showCamera = false
             }
@@ -314,8 +346,14 @@ private struct QuickLogSection: View {
         .task(id: selectedPhotoItem) {
             await loadSelectedPhoto()
         }
+        .onAppear {
+            syncPrimaryTaskSelection()
+        }
         .onChange(of: selectedStatus) { _, _ in
             AppHaptics.selection()
+        }
+        .onChange(of: selectedTaskKeys) { _, _ in
+            syncPrimaryTaskSelection()
         }
     }
 
@@ -363,6 +401,8 @@ private struct QuickLogSection: View {
                     labSettings.displayName(forTaskKey: $1)
                 ) == .orderedAscending
             },
+            primaryTaskTypeKey: primaryTaskKey,
+            workUnitCount: workUnitCount,
             statusKey: selectedStatus.rawValue,
             instructionNote: trimmedNote.isEmpty ? nil : trimmedNote,
             linkedCDLCaseNumber: trimmedLinkedCase.isEmpty ? nil : trimmedLinkedCase,
@@ -405,6 +445,8 @@ private struct QuickLogSection: View {
         doctorName = keepDoctor
         patientDisplayKey = ""
         selectedTaskKeys = []
+        primaryTaskKey = nil
+        workUnitCount = 1
         selectedStatus = .received
         includeDueDate = false
         dueDate = .now
@@ -412,6 +454,8 @@ private struct QuickLogSection: View {
         instructionNote = ""
         selectedPhotoItem = nil
         selectedPhotoImage = nil
+        caseCardScanMessage = nil
+        caseCardScanMessageIsError = false
     }
 
     @MainActor
@@ -420,6 +464,54 @@ private struct QuickLogSection: View {
         if let data = try? await selectedPhotoItem.loadTransferable(type: Data.self),
            let image = UIImage(data: data) {
             selectedPhotoImage = image
+            await scanCaseCard(using: image, overwriteExisting: false)
+        }
+    }
+
+    private var sortedSelectedTaskKeys: [String] {
+        Array(selectedTaskKeys).sorted {
+            labSettings.displayName(forTaskKey: $0).localizedCaseInsensitiveCompare(
+                labSettings.displayName(forTaskKey: $1)
+            ) == .orderedAscending
+        }
+    }
+
+    private func syncPrimaryTaskSelection() {
+        guard !sortedSelectedTaskKeys.isEmpty else {
+            primaryTaskKey = nil
+            workUnitCount = 1
+            return
+        }
+        if let primaryTaskKey, sortedSelectedTaskKeys.contains(primaryTaskKey) {
+            return
+        }
+        primaryTaskKey = sortedSelectedTaskKeys.first
+    }
+
+    @MainActor
+    private func scanCaseCard(using image: UIImage, overwriteExisting: Bool) async {
+        let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !overwriteExisting, !trimmedPatient.isEmpty {
+            return
+        }
+
+        isScanningCaseCard = true
+        defer { isScanningCaseCard = false }
+
+        do {
+            guard let resolution = try await LabCaseCardScanService.patientResolution(from: image, patients: patients) else {
+                caseCardScanMessageIsError = true
+                caseCardScanMessage = "Couldn't read a patient ID from the case card. You can type it manually."
+                return
+            }
+            patientDisplayKey = resolution.patientDisplayKey
+            caseCardScanMessageIsError = false
+            caseCardScanMessage = resolution.matchedExistingPatient
+                ? "Patient filled from case card and matched to an existing patient."
+                : "Patient filled from case card."
+        } catch {
+            caseCardScanMessageIsError = true
+            caseCardScanMessage = "Case-card scan failed: \(error.localizedDescription)"
         }
     }
 }
@@ -594,7 +686,7 @@ private struct LabWorkRowView: View {
                     .background(statusColor(for: row.status).opacity(0.18), in: Capsule())
             }
 
-            Text(row.taskLabels.joined(separator: " / "))
+            Text("\(row.taskLabels.joined(separator: " / ")) • \(row.workUnitSummary)")
                 .font(.caption)
 
             HStack(spacing: 10) {
@@ -651,6 +743,8 @@ private struct LabWorkDetailView: View {
     @State private var doctorName: String
     @State private var patientDisplayKey: String
     @State private var selectedTaskKeys: Set<String>
+    @State private var primaryTaskKey: String?
+    @State private var workUnitCount: Int
     @State private var selectedStatus: LabWorkStatus
     @State private var includeDueDate: Bool
     @State private var dueDate: Date
@@ -661,6 +755,9 @@ private struct LabWorkDetailView: View {
     @State private var markPhotoForRemoval: Bool = false
     @State private var showCamera: Bool = false
     @State private var auditEvents: [LabWorkAuditEvent] = []
+    @State private var isScanningCaseCard: Bool = false
+    @State private var caseCardScanMessage: String?
+    @State private var caseCardScanMessageIsError: Bool = false
 
     init(row: LabWorkLog, onUpdated: @escaping (String, Bool) -> Void) {
         self.row = row
@@ -668,6 +765,8 @@ private struct LabWorkDetailView: View {
         _doctorName = State(initialValue: row.doctorName)
         _patientDisplayKey = State(initialValue: row.patientDisplayKey)
         _selectedTaskKeys = State(initialValue: Set(row.taskTypeKeys))
+        _primaryTaskKey = State(initialValue: row.primaryTaskTypeKey ?? row.taskTypeKeys.first)
+        _workUnitCount = State(initialValue: row.resolvedWorkUnitCount)
         _selectedStatus = State(initialValue: row.status)
         _includeDueDate = State(initialValue: row.dueAt != nil)
         _dueDate = State(initialValue: row.dueAt ?? row.receivedAt)
@@ -683,6 +782,11 @@ private struct LabWorkDetailView: View {
                     .textInputAutocapitalization(.characters)
 
                 LabTaskTypeSelector(selectedTaskKeys: $selectedTaskKeys)
+                LabWorkloadEditor(
+                    availableTaskKeys: sortedSelectedTaskKeys,
+                    primaryTaskKey: $primaryTaskKey,
+                    workUnitCount: $workUnitCount
+                )
 
                 Picker("Status", selection: $selectedStatus) {
                     ForEach(LabWorkStatus.allCases) { status in
@@ -731,8 +835,27 @@ private struct LabWorkDetailView: View {
                             selectedPhotoImage = nil
                             selectedPhotoItem = nil
                             markPhotoForRemoval = true
+                            caseCardScanMessage = nil
                         }
                     }
+                }
+
+                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient") {
+                    guard let currentCardImage else { return }
+                    Task {
+                        await scanCaseCard(using: currentCardImage, overwriteExisting: true)
+                    }
+                }
+                .disabled(currentCardImage == nil || isScanningCaseCard)
+
+                if let caseCardScanMessage {
+                    Text(caseCardScanMessage)
+                        .font(.caption2)
+                        .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
+                } else {
+                    Text("Use the case-card photo to refill the patient field if needed.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -778,6 +901,9 @@ private struct LabWorkDetailView: View {
                 selectedPhotoImage = image
                 markPhotoForRemoval = false
                 showCamera = false
+                Task {
+                    await scanCaseCard(using: image, overwriteExisting: false)
+                }
             } onCancel: {
                 showCamera = false
             }
@@ -786,11 +912,15 @@ private struct LabWorkDetailView: View {
             await loadSelectedPhoto()
         }
         .onAppear {
+            syncPrimaryTaskSelection()
             refreshAuditEvents()
         }
         .scrollDismissesKeyboard(.immediately)
         .onChange(of: selectedStatus) { _, _ in
             AppHaptics.selection()
+        }
+        .onChange(of: selectedTaskKeys) { _, _ in
+            syncPrimaryTaskSelection()
         }
     }
 
@@ -831,6 +961,8 @@ private struct LabWorkDetailView: View {
                 ) == .orderedAscending
             }
         )
+        row.setPrimaryTaskTypeKey(primaryTaskKey)
+        row.setWorkUnitCount(workUnitCount)
         row.dueAt = includeDueDate ? dueDate : nil
         row.instructionNote = trimmedInstructionNote.isEmpty ? nil : trimmedInstructionNote
         row.linkedCDLCaseNumber = trimmedLinkedCDLCaseNumber.isEmpty ? nil : trimmedLinkedCDLCaseNumber
@@ -903,6 +1035,7 @@ private struct LabWorkDetailView: View {
            let image = UIImage(data: data) {
             selectedPhotoImage = image
             markPhotoForRemoval = false
+            await scanCaseCard(using: image, overwriteExisting: false)
         }
     }
 
@@ -912,6 +1045,64 @@ private struct LabWorkDetailView: View {
 
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private var sortedSelectedTaskKeys: [String] {
+        Array(selectedTaskKeys).sorted {
+            labSettings.displayName(forTaskKey: $0).localizedCaseInsensitiveCompare(
+                labSettings.displayName(forTaskKey: $1)
+            ) == .orderedAscending
+        }
+    }
+
+    private var currentCardImage: UIImage? {
+        if let selectedPhotoImage {
+            return selectedPhotoImage
+        }
+        guard !markPhotoForRemoval,
+              let filename = row.cardPhotoRelativePath else {
+            return nil
+        }
+        return ImageStorageService.shared.load(filename: filename)
+    }
+
+    private func syncPrimaryTaskSelection() {
+        guard !sortedSelectedTaskKeys.isEmpty else {
+            primaryTaskKey = nil
+            workUnitCount = 1
+            return
+        }
+        if let primaryTaskKey, sortedSelectedTaskKeys.contains(primaryTaskKey) {
+            return
+        }
+        primaryTaskKey = sortedSelectedTaskKeys.first
+    }
+
+    @MainActor
+    private func scanCaseCard(using image: UIImage, overwriteExisting: Bool) async {
+        let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !overwriteExisting, !trimmedPatient.isEmpty {
+            return
+        }
+
+        isScanningCaseCard = true
+        defer { isScanningCaseCard = false }
+
+        do {
+            guard let resolution = try await LabCaseCardScanService.patientResolution(from: image, patients: patients) else {
+                caseCardScanMessageIsError = true
+                caseCardScanMessage = "Couldn't read a patient ID from the case card. You can type it manually."
+                return
+            }
+            patientDisplayKey = resolution.patientDisplayKey
+            caseCardScanMessageIsError = false
+            caseCardScanMessage = resolution.matchedExistingPatient
+                ? "Patient filled from case card and matched to an existing patient."
+                : "Patient filled from case card."
+        } catch {
+            caseCardScanMessageIsError = true
+            caseCardScanMessage = "Case-card scan failed: \(error.localizedDescription)"
+        }
     }
 }
 
@@ -949,6 +1140,10 @@ private struct LabTaskTypeSelector: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
 
+                            Text("Track by \(task.defaultWorkUnitLabel)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+
                             if !task.isBuiltIn {
                                 Text("Custom")
                                     .font(.caption2.weight(.semibold))
@@ -971,5 +1166,51 @@ private struct LabTaskTypeSelector: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+private struct LabWorkloadEditor: View {
+    @StateObject private var labSettings = LabSettingsService.shared
+
+    let availableTaskKeys: [String]
+    @Binding var primaryTaskKey: String?
+    @Binding var workUnitCount: Int
+
+    var body: some View {
+        if !availableTaskKeys.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if availableTaskKeys.count > 1 {
+                    Picker("Primary task for averages", selection: selectedPrimaryTaskKey) {
+                        ForEach(availableTaskKeys, id: \.self) { key in
+                            Text(labSettings.displayName(forTaskKey: key)).tag(key)
+                        }
+                    }
+                }
+
+                Stepper(value: $workUnitCount, in: 1...24) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Workload: \(workUnitSummary)")
+                        Text("Count crowns, arches, trays, teeth, or other units so averages reflect the amount of work.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .onChange(of: primaryTaskKey) { _, _ in
+                AppHaptics.selection()
+            }
+        }
+    }
+
+    private var selectedPrimaryTaskKey: Binding<String> {
+        Binding(
+            get: { primaryTaskKey ?? availableTaskKeys.first ?? "" },
+            set: { primaryTaskKey = $0 }
+        )
+    }
+
+    private var workUnitSummary: String {
+        let unitLabel = labSettings.defaultWorkUnitLabel(forTaskKey: selectedPrimaryTaskKey.wrappedValue)
+        return "\(workUnitCount) \(LabWorkLog.pluralizedWorkUnitLabel(unitLabel, count: workUnitCount))"
     }
 }

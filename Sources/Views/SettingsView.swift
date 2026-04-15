@@ -195,12 +195,18 @@ struct SettingsView: View {
                             }
 
                             TextField("Task name", text: $task.displayName)
+                            TextField("Work unit label", text: $task.defaultWorkUnitLabel)
+                                .textInputAutocapitalization(.never)
 
                             Stepper(value: $task.defaultTurnaroundDays, in: 1...10) {
                                 Text("Default turnaround: \(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
+
+                            Text("Examples: crowns, arches, trays, teeth.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
                         .padding(10)
                         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
@@ -219,7 +225,7 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
-                Text("Task changes update the Lab quick-log picker and bench turnaround reference after you save.")
+                Text("Task changes update the Lab quick-log picker, workload labels, and bench turnaround reference after you save.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

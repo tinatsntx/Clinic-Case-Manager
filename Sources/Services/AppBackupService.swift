@@ -19,7 +19,7 @@ enum AppBackupError: Error {
 
 enum AppBackupService {
     private static let legacySchemaVersion = 1
-    private static let packageSchemaVersion = 3
+    private static let packageSchemaVersion = 4
     private static let packageExtension = "ccmbackup"
     private static let metadataFilename = "metadata.json"
     private static let imagesDirectoryName = "images"
@@ -156,7 +156,7 @@ enum AppBackupService {
     private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext) throws -> AppBackupSummary {
         let data = try Data(contentsOf: fileURL)
         let payload = try decodedPayload(from: data)
-        if (payload.schemaVersion == packageSchemaVersion || payload.schemaVersion == 2), fileURL.lastPathComponent == metadataFilename {
+                if ([packageSchemaVersion, 3, 2].contains(payload.schemaVersion)), fileURL.lastPathComponent == metadataFilename {
             return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context)
         }
         guard payload.schemaVersion == legacySchemaVersion else {
@@ -181,7 +181,7 @@ enum AppBackupService {
         }
 
         let payload = try decodedPayload(from: Data(contentsOf: metadataURL))
-        guard payload.schemaVersion == packageSchemaVersion || payload.schemaVersion == 2 else {
+        guard [packageSchemaVersion, 3, 2].contains(payload.schemaVersion) else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
         }
 
@@ -577,6 +577,7 @@ private struct BackupPayload: Codable {
         var patientRecordID: UUID?
         var taskTypeKeys: [String]
         var primaryTaskTypeKey: String?
+        var workUnitCount: Int?
         var statusKey: String
         var instructionNote: String?
         var linkedCDLCaseNumber: String?
@@ -599,6 +600,7 @@ private struct BackupPayload: Codable {
             patientRecordID = model.patientRecordID
             taskTypeKeys = model.taskTypeKeys
             primaryTaskTypeKey = model.primaryTaskTypeKey
+            workUnitCount = model.workUnitCount
             statusKey = model.statusKey
             instructionNote = model.instructionNote
             linkedCDLCaseNumber = model.linkedCDLCaseNumber
@@ -623,6 +625,7 @@ private struct BackupPayload: Codable {
                 patientRecordID: patientRecordID,
                 taskTypeKeys: taskTypeKeys,
                 primaryTaskTypeKey: primaryTaskTypeKey,
+                workUnitCount: workUnitCount,
                 statusKey: statusKey,
                 instructionNote: instructionNote,
                 linkedCDLCaseNumber: linkedCDLCaseNumber,

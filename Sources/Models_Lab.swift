@@ -80,6 +80,31 @@ enum LabWorkTaskType: String, Codable, CaseIterable, Identifiable {
             return 2
         }
     }
+
+    var defaultWorkUnitLabel: String {
+        switch self {
+        case .scanImpressionSendOut:
+            return "case"
+        case .pourUpCase:
+            return "arch"
+        case .luteCrownToImplantAbutment:
+            return "crown"
+        case .customTray:
+            return "tray"
+        case .basePlate:
+            return "arch"
+        case .basePlateBiteRim:
+            return "arch"
+        case .dentureRepair:
+            return "repair"
+        case .partialRepair:
+            return "repair"
+        case .addTooth:
+            return "tooth"
+        case .other:
+            return "unit"
+        }
+    }
 }
 
 enum LabWorkStatus: String, Codable, CaseIterable, Identifiable {
@@ -152,6 +177,7 @@ final class LabWorkLog: Identifiable {
     var patientRecordID: UUID?
     var taskTypeKeys: [String]
     var primaryTaskTypeKey: String?
+    var workUnitCount: Int?
     var statusKey: String
     var instructionNote: String?
     var linkedCDLCaseNumber: String?
@@ -174,6 +200,7 @@ final class LabWorkLog: Identifiable {
         patientRecordID: UUID? = nil,
         taskTypeKeys: [String],
         primaryTaskTypeKey: String? = nil,
+        workUnitCount: Int? = nil,
         statusKey: String = LabWorkStatus.received.rawValue,
         instructionNote: String? = nil,
         linkedCDLCaseNumber: String? = nil,
@@ -196,6 +223,7 @@ final class LabWorkLog: Identifiable {
         let normalizedTaskTypeKeys = LabWorkLog.normalizedTaskTypeKeys(taskTypeKeys)
         self.taskTypeKeys = normalizedTaskTypeKeys
         self.primaryTaskTypeKey = LabWorkLog.normalizedTaskTypeKey(primaryTaskTypeKey) ?? normalizedTaskTypeKeys.first
+        self.workUnitCount = LabWorkLog.normalizedWorkUnitCount(workUnitCount)
         self.statusKey = LabWorkLog.normalizedStatusKey(statusKey)
         self.instructionNote = LabWorkLog.trimmedValue(instructionNote)
         self.linkedCDLCaseNumber = LabWorkLog.trimmedValue(linkedCDLCaseNumber)
@@ -222,6 +250,11 @@ final class LabWorkLog: Identifiable {
         trimmedValue(value)
     }
 
+    private static func normalizedWorkUnitCount(_ value: Int?) -> Int? {
+        guard let value else { return nil }
+        return max(1, value)
+    }
+
     private static func normalizedStatusKey(_ value: String) -> String {
         LabWorkStatus(rawValue: value)?.rawValue ?? LabWorkStatus.received.rawValue
     }
@@ -243,6 +276,13 @@ final class LabWorkLog: Identifiable {
         taskTypeKeys.map { LabSettingsService.shared.displayName(forTaskKey: $0) }
     }
 
+    var primaryTaskKeyForAnalytics: String? {
+        if let primaryTaskTypeKey {
+            return primaryTaskTypeKey
+        }
+        return taskTypeKeys.first
+    }
+
     var primaryTaskType: LabWorkTaskType? {
         if let primaryTaskTypeKey {
             return LabWorkTaskType(rawValue: primaryTaskTypeKey)
@@ -255,6 +295,22 @@ final class LabWorkLog: Identifiable {
             return LabSettingsService.shared.displayName(forTaskKey: primaryTaskTypeKey)
         }
         return taskLabels.first
+    }
+
+    var resolvedWorkUnitCount: Int {
+        workUnitCount ?? 1
+    }
+
+    var resolvedWorkUnitLabel: String {
+        if let primaryTaskKeyForAnalytics {
+            return LabSettingsService.shared.defaultWorkUnitLabel(forTaskKey: primaryTaskKeyForAnalytics)
+        }
+        return LabWorkTaskType.other.defaultWorkUnitLabel
+    }
+
+    var workUnitSummary: String {
+        let count = resolvedWorkUnitCount
+        return "\(count) \(Self.pluralizedWorkUnitLabel(resolvedWorkUnitLabel, count: count))"
     }
 
     var canonicalPatientID: String? {
@@ -272,6 +328,16 @@ final class LabWorkLog: Identifiable {
 
     var statusDisplayName: String {
         status.displayName
+    }
+
+    var benchDurationMinutes: Double? {
+        guard let startedAt, let completedAt, completedAt > startedAt else { return nil }
+        return completedAt.timeIntervalSince(startedAt) / 60
+    }
+
+    var minutesPerWorkUnit: Double? {
+        guard let benchDurationMinutes else { return nil }
+        return benchDurationMinutes / Double(resolvedWorkUnitCount)
     }
 
     func updateStatus(_ newStatus: LabWorkStatus, actorName: String?, timestamp: Date = .now) {
@@ -295,12 +361,26 @@ final class LabWorkLog: Identifiable {
 
     func setTaskTypes(_ values: [String]) {
         taskTypeKeys = LabWorkLog.normalizedTaskTypeKeys(values)
-        primaryTaskTypeKey = taskTypeKeys.first
+        if let primaryTaskTypeKey, taskTypeKeys.contains(primaryTaskTypeKey) {
+            self.primaryTaskTypeKey = primaryTaskTypeKey
+        } else {
+            primaryTaskTypeKey = taskTypeKeys.first
+        }
         updatedAt = .now
     }
 
     func setTaskTypes(_ values: [LabWorkTaskType]) {
         setTaskTypes(values.map(\.rawValue))
+    }
+
+    func setPrimaryTaskTypeKey(_ value: String?) {
+        primaryTaskTypeKey = LabWorkLog.normalizedTaskTypeKey(value) ?? taskTypeKeys.first
+        updatedAt = .now
+    }
+
+    func setWorkUnitCount(_ value: Int) {
+        workUnitCount = max(1, value)
+        updatedAt = .now
     }
 
     func removePhoto() {
@@ -322,5 +402,32 @@ final class LabWorkLog: Identifiable {
     var sameDayCompletion: Bool {
         guard let completedAt else { return false }
         return Calendar.current.isDate(receivedAt, inSameDayAs: completedAt)
+    }
+
+    static func pluralizedWorkUnitLabel(_ label: String, count: Int) -> String {
+        guard count != 1 else { return label }
+
+        let lowercased = label.lowercased()
+        switch lowercased {
+        case "tooth":
+            return "teeth"
+        case "arch":
+            return "arches"
+        default:
+            break
+        }
+
+        if lowercased.hasSuffix("y"),
+           let previous = lowercased.dropLast().last,
+           !"aeiou".contains(previous) {
+            return String(label.dropLast()) + "ies"
+        }
+
+        if lowercased.hasSuffix("s") || lowercased.hasSuffix("x") || lowercased.hasSuffix("z")
+            || lowercased.hasSuffix("ch") || lowercased.hasSuffix("sh") {
+            return label + "es"
+        }
+
+        return label + "s"
     }
 }

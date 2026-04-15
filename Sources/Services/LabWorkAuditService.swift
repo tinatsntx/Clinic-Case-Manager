@@ -22,6 +22,8 @@ struct LabWorkSnapshot {
     let doctorName: String
     let patientDisplayKey: String
     let taskTypeKeys: [String]
+    let primaryTaskTypeKey: String?
+    let workUnitCount: Int
     let statusKey: String
     let dueAt: Date?
     let instructionNote: String?
@@ -33,6 +35,8 @@ struct LabWorkSnapshot {
         doctorName = row.doctorName
         patientDisplayKey = row.patientDisplayKey
         taskTypeKeys = row.taskTypeKeys
+        primaryTaskTypeKey = row.primaryTaskTypeKey
+        workUnitCount = row.resolvedWorkUnitCount
         statusKey = row.statusKey
         dueAt = row.dueAt
         instructionNote = row.instructionNote
@@ -95,6 +99,8 @@ enum LabWorkAuditService {
         add("doctor", before.doctorName, after.doctorName)
         add("patient", before.patientDisplayKey, after.patientDisplayKey)
         add("tasks", before.taskTypeKeys.joined(separator: ", "), after.taskTypeKeys.joined(separator: ", "))
+        add("primaryTask", before.primaryTaskTypeKey ?? "-", after.primaryTaskTypeKey ?? "-")
+        add("workUnits", "\(before.workUnitCount)", "\(after.resolvedWorkUnitCount)")
         add("status", before.statusKey, after.statusKey)
         addDate("dueAt", before.dueAt, after.dueAt)
         add("note", summarize(before.instructionNote), summarize(after.instructionNote))

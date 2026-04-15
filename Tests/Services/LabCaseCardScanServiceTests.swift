@@ -1,0 +1,32 @@
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class LabCaseCardScanServiceTests: XCTestCase {
+    func testPatientResolutionMatchesExistingPatientFromCaseCardOCR() {
+        let patient = Patient(firstName: "J", lastName: "SMITH", last4: "1234")
+        let ocrText = """
+        CASE CARD
+        PATIENT: SMITH, J1234
+        """
+
+        let resolution = LabCaseCardScanService.patientResolution(from: ocrText, patients: [patient])
+
+        XCTAssertEqual(resolution?.patientRecordID, patient.id)
+        XCTAssertEqual(resolution?.patientDisplayKey, patient.displayLabel)
+        XCTAssertEqual(resolution?.matchedExistingPatient, true)
+    }
+
+    func testPatientResolutionFallsBackToDisplayKeyWhenPatientIsUnknown() {
+        let ocrText = """
+        UPPER POUR UP
+        JONES B 5678
+        """
+
+        let resolution = LabCaseCardScanService.patientResolution(from: ocrText, patients: [])
+
+        XCTAssertEqual(resolution?.patientRecordID, nil)
+        XCTAssertEqual(resolution?.patientDisplayKey, "JONES B 5678")
+        XCTAssertEqual(resolution?.canonicalPatientID, "JONES, B5678")
+        XCTAssertEqual(resolution?.matchedExistingPatient, false)
+    }
+}

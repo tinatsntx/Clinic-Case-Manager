@@ -5,6 +5,39 @@ import UniformTypeIdentifiers
 import UIKit
 import MessageUI
 
+private enum LabTimingWindow: String, CaseIterable, Identifiable {
+    case last30Days = "30d"
+    case last90Days = "90d"
+    case allTime = "All"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .last30Days:
+            return "Last 30 days"
+        case .last90Days:
+            return "Last 90 days"
+        case .allTime:
+            return "All time"
+        }
+    }
+
+    func interval(referenceDate: Date, calendar: Calendar = .current) -> DateInterval? {
+        let end = referenceDate
+        switch self {
+        case .last30Days:
+            guard let start = calendar.date(byAdding: .day, value: -30, to: end) else { return nil }
+            return DateInterval(start: start, end: end)
+        case .last90Days:
+            guard let start = calendar.date(byAdding: .day, value: -90, to: end) else { return nil }
+            return DateInterval(start: start, end: end)
+        case .allTime:
+            return nil
+        }
+    }
+}
+
 struct DailySummaryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
@@ -32,6 +65,7 @@ struct DailySummaryView: View {
     @State private var showDoctorReportDispatch: Bool = false
     @State private var doctorReportAutoStart: Bool = false
     @State private var selectedSourceFilter: OperationalSourceFilter = .all
+    @State private var selectedLabTimingWindow: LabTimingWindow = .allTime
 
     private var executiveBriefText: String {
         ExecutiveReportPDFService.executiveBrief(
@@ -86,6 +120,13 @@ struct DailySummaryView: View {
             let avg = values.isEmpty ? 0.0 : (values.reduce(0, +) / Double(values.count))
             return (k, avg)
         }.sorted { $0.0 < $1.0 }
+    }
+
+    private var labTimingAnalytics: LabTimingAnalytics {
+        OperationalReportingService.buildLabTimingAnalytics(
+            labRows: labRows,
+            interval: selectedLabTimingWindow.interval(referenceDate: Date())
+        )
     }
 
     private var weekInterval: DateInterval {
@@ -365,6 +406,64 @@ struct DailySummaryView: View {
                     }
                 }
 
+                Section("Lab timing by task type") {
+                    Picker("Window", selection: $selectedLabTimingWindow) {
+                        ForEach(LabTimingWindow.allCases) { window in
+                            Text(window.rawValue).tag(window)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    if labTimingAnalytics.trackedCases == 0 {
+                        Text("No completed lab jobs with both Start and Complete times in this window yet.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        HStack {
+                            Text("Tracked completed jobs")
+                            Spacer()
+                            Text("\(labTimingAnalytics.trackedCases)")
+                        }
+                        HStack {
+                            Text("Completed without timing")
+                            Spacer()
+                            Text("\(labTimingAnalytics.untrackedCompletedCases)")
+                        }
+                        HStack {
+                            Text("Tracked work units")
+                            Spacer()
+                            Text("\(labTimingAnalytics.totalWorkUnits)")
+                        }
+                        HStack {
+                            Text("Avg time per case")
+                            Spacer()
+                            Text(minutesLabel(labTimingAnalytics.averageMinutesPerCase))
+                        }
+                        HStack {
+                            Text("Avg time per unit")
+                            Spacer()
+                            Text(minutesLabel(labTimingAnalytics.averageMinutesPerUnit))
+                        }
+
+                        ForEach(labTimingAnalytics.taskRows) { row in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.taskLabel)
+                                    .bold()
+                                Text("\(row.trackedCases) case\(row.trackedCases == 1 ? "" : "s") • \(row.totalWorkUnits) \(LabWorkLog.pluralizedWorkUnitLabel(row.workUnitLabel, count: row.totalWorkUnits))")
+                                    .font(.caption)
+                                Text("Avg \(minutesLabel(row.averageMinutesPerCase)) per case • \(minutesLabel(row.averageMinutesPerUnit)) per \(row.workUnitLabel)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if labTimingAnalytics.untrackedCompletedCases > 0 {
+                            Text("Only lab jobs with both Start and Complete timestamps are included in timing averages.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
                 Section("Avg turnaround by case type") {
                     if avgTurnaroundByCaseType.isEmpty {
                         Text("-").foregroundStyle(.secondary)
@@ -629,6 +728,14 @@ No case activity recorded this week.
         if let shifted {
             reportAnchorDate = shifted
         }
+    }
+
+    private func minutesLabel(_ value: Double?) -> String {
+        guard let value else { return "-" }
+        if value >= 120 {
+            return String(format: "%.1f hr", value / 60)
+        }
+        return String(format: "%.0f min", value)
     }
 }
 

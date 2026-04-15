@@ -14,7 +14,9 @@ final class AppBackupServiceTests: XCTestCase {
                 doctorName: "Dr Backup",
                 patientDisplayKey: "SMITH, J1234",
                 patientRecordID: patient.id,
-                taskTypeKeys: [LabWorkTaskType.customTray.rawValue]
+                taskTypeKeys: [LabWorkTaskType.customTray.rawValue],
+                primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+                workUnitCount: 2
             )
         )
         try sourceContext.save()
@@ -31,6 +33,8 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertEqual(restoredRows.count, 1)
         XCTAssertEqual(restoredRows.first?.doctorName, "Dr Backup")
         XCTAssertEqual(restoredRows.first?.patientRecordID, patient.id)
+        XCTAssertEqual(restoredRows.first?.primaryTaskTypeKey, LabWorkTaskType.customTray.rawValue)
+        XCTAssertEqual(restoredRows.first?.workUnitCount, 2)
     }
 
     private func makeContainer() throws -> ModelContainer {

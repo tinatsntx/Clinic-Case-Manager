@@ -9,6 +9,7 @@ final class LabOperationalReportingTests: XCTestCase {
             "Lute crown to implant abutment"
         )
         XCTAssertEqual(LabWorkTaskType.luteCrownToImplantAbutment.defaultTurnaroundDays, 1)
+        XCTAssertEqual(LabWorkTaskType.luteCrownToImplantAbutment.defaultWorkUnitLabel, "crown")
     }
 
     func testLabWorkLogPreservesCustomTaskKeys() {
@@ -38,6 +39,59 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(row.status, .completed)
         XCTAssertFalse(row.isOpen)
         XCTAssertNotNil(row.completedAt)
+    }
+
+    func testLabTimingAnalyticsUsesWorkUnits() {
+        let trackedStart = makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0)
+        let trackedEnd = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0)
+        let secondEnd = makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 20)
+
+        let threeCrowns = LabWorkLog(
+            receivedAt: trackedStart,
+            startedAt: trackedStart,
+            completedAt: trackedEnd,
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.luteCrownToImplantAbutment.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.luteCrownToImplantAbutment.rawValue,
+            workUnitCount: 3,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+        let oneCrown = LabWorkLog(
+            receivedAt: trackedStart,
+            startedAt: trackedStart,
+            completedAt: secondEnd,
+            doctorName: "Dr Lab",
+            patientDisplayKey: "JONES, B5678",
+            taskTypeKeys: [LabWorkTaskType.luteCrownToImplantAbutment.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.luteCrownToImplantAbutment.rawValue,
+            workUnitCount: 1,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+        let untracked = LabWorkLog(
+            receivedAt: trackedStart,
+            completedAt: trackedEnd,
+            doctorName: "Dr Lab",
+            patientDisplayKey: "BROWN, C2468",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue],
+            workUnitCount: 2,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+
+        let analytics = OperationalReportingService.buildLabTimingAnalytics(
+            labRows: [threeCrowns, oneCrown, untracked]
+        )
+        let luteRow = analytics.taskRows.first { $0.taskKey == LabWorkTaskType.luteCrownToImplantAbutment.rawValue }
+
+        XCTAssertEqual(analytics.totalCompletedCases, 3)
+        XCTAssertEqual(analytics.trackedCases, 2)
+        XCTAssertEqual(analytics.untrackedCompletedCases, 1)
+        XCTAssertEqual(analytics.totalWorkUnits, 4)
+        XCTAssertEqual(luteRow?.trackedCases, 2)
+        XCTAssertEqual(luteRow?.totalWorkUnits, 4)
+        XCTAssertEqual(luteRow?.workUnitLabel, "crown")
+        XCTAssertEqual(luteRow?.averageMinutesPerCase ?? 0, 40, accuracy: 0.001)
+        XCTAssertEqual(luteRow?.averageMinutesPerUnit ?? 0, 20, accuracy: 0.001)
     }
 
     func testDailySnapshotSupportsCombinedAndLabOnlyCounts() {

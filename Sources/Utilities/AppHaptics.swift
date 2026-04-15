@@ -1,6 +1,14 @@
 import UIKit
 
 enum AppHaptics {
+    static func tap() {
+        DispatchQueue.main.async {
+            let generator = UIImpactFeedbackGenerator(style: .light)
+            generator.prepare()
+            generator.impactOccurred()
+        }
+    }
+
     static func selection() {
         DispatchQueue.main.async {
             let generator = UISelectionFeedbackGenerator()

@@ -55,7 +55,7 @@ struct DoctorDailyReportSnapshot: Identifiable {
         lines.append("Summary")
         lines.append("- Total operational requests: \(receivedToday.count + atCDL.count + labReceivedToday.count + labOpenItems.count)")
         lines.append("- CDL requests: \(receivedToday.count + atCDL.count)")
-        lines.append("- Lab requests: \(labReceivedToday.count + labOpenItems.count)")
+        lines.append("- Bench requests: \(labReceivedToday.count + labOpenItems.count)")
         lines.append("- Completed today: \(receivedToday.count + labCompletedToday.count)")
         lines.append("- Open items: \(atCDL.count + labOpenItems.count)")
         lines.append("- Late cases: \(lateCases.count + labOverdueItems.count)")
@@ -89,7 +89,7 @@ struct DoctorDailyReportSnapshot: Identifiable {
         }
 
         if !labReceivedToday.isEmpty || !labCompletedToday.isEmpty || !labOpenItems.isEmpty {
-            lines.append("In-House Lab Activity")
+            lines.append("Bench Activity")
             lines.append("- Received today: \(labReceivedToday.count)")
             lines.append("- Completed today: \(labCompletedToday.count)")
             lines.append("- Open items: \(labOpenItems.count)")
@@ -708,7 +708,7 @@ enum DoctorDailyReportService {
                     <span class="value">\(snapshot.atCDL.count + snapshot.labOpenItems.count)</span>
                   </td>
                   <td>
-                    <span class="label">Lab Open</span>
+              <span class="label">Bench Open</span>
                     <span class="value">\(snapshot.labOpenItems.count)</span>
                   </td>
                 </tr>
@@ -804,7 +804,7 @@ enum DoctorDailyReportService {
 
         return """
         <div class="panel" style="border-top: 4px solid #7c3aed;">
-          <h3>In-House Lab Activity</h3>
+                <h3>Bench Activity</h3>
           <p class="subtitle">Received \(snapshot.labReceivedToday.count), completed \(snapshot.labCompletedToday.count), open \(snapshot.labOpenItems.count), overdue \(snapshot.labOverdueItems.count). Avg bench turnaround: \(htmlEscaped(avgTurnaround)). Top task types: \(htmlEscaped(topTasks)).</p>
           <table class="data">
             <thead>
@@ -820,7 +820,7 @@ enum DoctorDailyReportService {
               </tr>
             </thead>
             <tbody>
-              \(rows.isEmpty ? "<tr><td colspan=\"8\">No lab items.</td></tr>" : rows.joined(separator: "\n"))
+              \(rows.isEmpty ? "<tr><td colspan=\"8\">No bench items.</td></tr>" : rows.joined(separator: "\n"))
             </tbody>
           </table>
         </div>

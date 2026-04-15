@@ -35,7 +35,7 @@ struct RootView: View {
                 .tag(RootTab.cdlCases)
 
             LabView()
-                .tabItem { Label("Lab", systemImage: "cross.case") }
+                .tabItem { Label("Bench", systemImage: "hammer.fill") }
                 .tag(RootTab.lab)
 
             DailySummaryView()
@@ -78,6 +78,9 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             if appLockEnabled { isUnlocked = false }
+        }
+        .onChange(of: selectedTab) { _, _ in
+            AppHaptics.selection()
         }
         .fullScreenCover(isPresented: Binding(get: { appLockEnabled && !isUnlocked }, set: { _ in })) {
             AppLockView(isUnlocked: $isUnlocked)

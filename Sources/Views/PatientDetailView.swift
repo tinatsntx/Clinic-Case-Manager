@@ -77,9 +77,9 @@ struct PatientDetailView: View {
                     }
                 }
 
-                GroupBox("In-House Lab") {
-                    if labWork.isEmpty {
-                        Text("No linked in-house lab work.")
+            GroupBox("Bench Work") {
+                if labWork.isEmpty {
+                    Text("No linked bench work.")
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(labWork.prefix(12)) { row in

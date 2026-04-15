@@ -58,8 +58,6 @@ struct CDLCasesView: View {
     @State private var promptDailyDoctorReports: Bool = false
     @State private var showDoctorReportDispatch: Bool = false
     @State private var doctorReportAutoStart: Bool = false
-    @State private var caseStatusPrintoutURL: URL?
-    @State private var exportingCaseStatusPrintout: Bool = false
     @State private var listAlertMessage: String?
     @FocusState private var searchFieldFocused: Bool
 
@@ -114,6 +112,7 @@ struct CDLCasesView: View {
                             HStack(spacing: 8) {
                                 ForEach(CDLListFilter.allCases) { filter in
                                     Button(filter.rawValue) {
+                                        AppHaptics.selection()
                                         withAnimation(.easeInOut(duration: 0.15)) {
                                             selectedFilter = filter
                                         }
@@ -157,29 +156,6 @@ struct CDLCasesView: View {
                         statCardButton(filter: .dueToday, title: "Due Today", value: dueTodayCount, tint: .purple)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
-                }
-
-                Section("Coverage printout") {
-                    Text("Prints all cases sorted by patient name, with case number and sent/received status, so the doctors can look them up while you're gone.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    Button(exportingCaseStatusPrintout ? "Generating case list..." : "Generate doctor case list") {
-                        generateCaseStatusPrintout()
-                    }
-                    .disabled(exportingCaseStatusPrintout || rows.isEmpty)
-
-                    if let caseStatusPrintoutURL {
-                        ShareLink(item: caseStatusPrintoutURL) {
-                            Label("Share / Print doctor case list", systemImage: "square.and.arrow.up")
-                        }
-                        Button("Open Print Dialog") {
-                            printCaseStatusPrintout()
-                        }
-                        Text(caseStatusPrintoutURL.lastPathComponent)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
                 }
 
                 if filteredRows.isEmpty {
@@ -422,26 +398,6 @@ struct CDLCasesView: View {
         return fallback.isEmpty ? "UNKNOWN" : fallback
     }
 
-    private func buildCaseStatusPrintoutItems() -> [CaseStatusPrintoutItem] {
-        let metadataByID = buildCaseListMetadata()
-        let patientLookup = buildPatientLookup()
-
-        return rows.sorted { lhs, rhs in
-            sortRows(lhs, rhs, metadataByID: metadataByID)
-        }
-        .map { row in
-            let matchedPatient = matchedPatient(for: row, patientLookup: patientLookup)
-            return CaseStatusPrintoutItem(
-                caseNumber: DoctorDailyReportService.caseNumber(row),
-                patientName: resolvedPrintablePatientName(for: row, matchedPatient: matchedPatient),
-                provider: row.provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Unknown" : row.provider,
-                locationStatus: CaseStatusPrintoutPDFService.locationStatusLabel(for: row),
-                sentDate: row.sentToCdlAt,
-                receivedDate: row.receivedFromCdlAt
-            )
-        }
-    }
-
     private func buildCaseListMetadata() -> [UUID: CDLCaseListMetadata] {
         let patientLookup = buildPatientLookup()
         var metadataByID: [UUID: CDLCaseListMetadata] = [:]
@@ -557,44 +513,6 @@ struct CDLCasesView: View {
         return row.patientId
     }
 
-    private func resolvedPrintablePatientName(for row: CDLCaseLog, matchedPatient: Patient?) -> String {
-        if let matchedPatient {
-            let lastName = matchedPatient.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let firstName = matchedPatient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !lastName.isEmpty, !firstName.isEmpty {
-                return "\(lastName), \(firstName)"
-            }
-
-            let fullName = matchedPatient.fullName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !fullName.isEmpty {
-                return fullName
-            }
-        }
-
-        if let components = PatientCaseLinker.components(from: row) {
-            let lastName = components.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let firstInitial = components.firstInitial.trimmingCharacters(in: .whitespacesAndNewlines)
-            let last4 = components.last4.trimmingCharacters(in: .whitespacesAndNewlines)
-            let compactIdentifier = "\(lastName), \(firstInitial)\(last4)"
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !compactIdentifier.isEmpty {
-                return compactIdentifier
-            }
-        }
-
-        let patientID = row.patientId.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !patientID.isEmpty {
-            return patientID
-        }
-
-        let label = (row.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !label.isEmpty {
-            return label
-        }
-
-        return "Unknown patient"
-    }
-
     private func sortRows(
         _ lhs: CDLCaseLog,
         _ rhs: CDLCaseLog,
@@ -655,7 +573,6 @@ struct CDLCasesView: View {
             return true
         }
     }
-
     private func isReceivedToday(_ row: CDLCaseLog) -> Bool {
         guard let receivedAt = row.receivedFromCdlAt else { return false }
         return Calendar.current.isDateInToday(receivedAt)
@@ -694,36 +611,6 @@ struct CDLCasesView: View {
         }
     }
 
-    private func generateCaseStatusPrintout() {
-        exportingCaseStatusPrintout = true
-        defer { exportingCaseStatusPrintout = false }
-
-        do {
-            let url = try CaseStatusPrintoutPDFService.export(items: buildCaseStatusPrintoutItems())
-            if let previous = caseStatusPrintoutURL {
-                try? FileManager.default.removeItem(at: previous)
-            }
-            caseStatusPrintoutURL = url
-        } catch {
-            listAlertMessage = "Failed to generate doctor case list: \(error.localizedDescription)"
-        }
-    }
-
-    private func printCaseStatusPrintout() {
-        guard let caseStatusPrintoutURL else { return }
-        guard UIPrintInteractionController.isPrintingAvailable else {
-            listAlertMessage = "Printing is not available on this device."
-            return
-        }
-
-        let printController = UIPrintInteractionController.shared
-        let printInfo = UIPrintInfo.printInfo()
-        printInfo.outputType = .general
-        printInfo.jobName = "Doctor Case List"
-        printController.printInfo = printInfo
-        printController.printingItem = caseStatusPrintoutURL
-        printController.present(animated: true, completionHandler: nil)
-    }
 
     private func openReceiveSheet(prefillCaseNumber: String) {
         let trimmed = prefillCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -766,6 +653,7 @@ struct CDLCasesView: View {
     @ViewBuilder
     private func statCardButton(filter: CDLListFilter, title: String, value: Int, tint: Color) -> some View {
         Button {
+            AppHaptics.selection()
             withAnimation(.easeInOut(duration: 0.15)) {
                 selectedFilter = filter
             }

@@ -78,7 +78,7 @@ struct LabView: View {
                     )
                 }
             }
-            .navigationTitle("Lab")
+            .navigationTitle("Bench")
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -87,7 +87,7 @@ struct LabView: View {
                     }
                 }
             }
-            .alert("Lab", isPresented: Binding(
+            .alert("Bench", isPresented: Binding(
                 get: { toastMessage != nil },
                 set: { if !$0 { toastMessage = nil } }
             )) {
@@ -222,6 +222,56 @@ private struct QuickLogSection: View {
 
     var body: some View {
         Section("Quick Log") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Case card scan")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                if let selectedPhotoImage {
+                    Image(uiImage: selectedPhotoImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                HStack {
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Label(selectedPhotoImage == nil ? "Choose card photo" : "Replace card photo", systemImage: "photo")
+                    }
+
+                    Button("Take card photo") {
+                        showCamera = true
+                    }
+
+                    if selectedPhotoImage != nil {
+                        Button("Remove photo", role: .destructive) {
+                            selectedPhotoItem = nil
+                            selectedPhotoImage = nil
+                            caseCardScanMessage = nil
+                        }
+                    }
+                }
+
+                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient") {
+                    guard let selectedPhotoImage else { return }
+                    Task {
+                        await scanCaseCard(using: selectedPhotoImage, overwriteExisting: true)
+                    }
+                }
+                .disabled(selectedPhotoImage == nil || isScanningCaseCard)
+
+                if let caseCardScanMessage {
+                    Text(caseCardScanMessage)
+                        .font(.caption2)
+                        .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
+                } else {
+                    Text("Start here. Uses on-device OCR first, then AI handwriting assist if your proxy is enabled.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             if !doctorOptions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -275,56 +325,6 @@ private struct QuickLogSection: View {
                     .foregroundStyle(.secondary)
                 TextEditor(text: $instructionNote)
                     .frame(minHeight: 88)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Card photo")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                if let selectedPhotoImage {
-                    Image(uiImage: selectedPhotoImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-
-                HStack {
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                        Label(selectedPhotoImage == nil ? "Choose photo" : "Replace photo", systemImage: "photo")
-                    }
-
-                    Button("Take photo") {
-                        showCamera = true
-                    }
-
-                    if selectedPhotoImage != nil {
-                        Button("Remove photo", role: .destructive) {
-                            selectedPhotoItem = nil
-                            selectedPhotoImage = nil
-                            caseCardScanMessage = nil
-                        }
-                    }
-                }
-
-                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient") {
-                    guard let selectedPhotoImage else { return }
-                    Task {
-                        await scanCaseCard(using: selectedPhotoImage, overwriteExisting: true)
-                    }
-                }
-                .disabled(selectedPhotoImage == nil || isScanningCaseCard)
-
-                if let caseCardScanMessage {
-                    Text(caseCardScanMessage)
-                        .font(.caption2)
-                        .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
-                } else {
-                    Text("Use the case-card photo to fill the patient field automatically.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             Button(isSaving ? "Saving..." : "Save quick log") {
@@ -420,7 +420,7 @@ private struct QuickLogSection: View {
 
         do {
             try modelContext.save()
-            LabWorkAuditService.log(action: "created", row: row, details: "Created lab quick log")
+            LabWorkAuditService.log(action: "created", row: row, details: "Created bench quick log")
             if let photoFilename {
                 LabWorkAuditService.log(action: "photo-attached", row: row, details: "Attached card photo \(photoFilename)")
             }
@@ -428,8 +428,8 @@ private struct QuickLogSection: View {
             resetAfterSave(keepDoctor: trimmedDoctor)
             onSaved(
                 patientResolution.matchedExistingPatient
-                    ? "Lab quick log saved and matched to existing patient."
-                    : "Lab quick log saved.",
+                    ? "Bench quick log saved and matched to existing patient."
+                    : "Bench quick log saved.",
                 false
             )
         } catch {
@@ -437,7 +437,7 @@ private struct QuickLogSection: View {
                 ImageStorageService.shared.delete(filename: photoFilename)
             }
             labLogger.error("Failed to save quick log: \(error.localizedDescription, privacy: .public)")
-            onSaved("Could not save lab quick log: \(error.localizedDescription)", true)
+            onSaved("Could not save bench quick log: \(error.localizedDescription)", true)
         }
     }
 
@@ -502,16 +502,19 @@ private struct QuickLogSection: View {
             guard let resolution = try await LabCaseCardScanService.patientResolution(from: image, patients: patients) else {
                 caseCardScanMessageIsError = true
                 caseCardScanMessage = "Couldn't read a patient ID from the case card. You can type it manually."
+                AppHaptics.error()
                 return
             }
-            patientDisplayKey = resolution.patientDisplayKey
+            patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: resolution)
             caseCardScanMessageIsError = false
             caseCardScanMessage = resolution.matchedExistingPatient
                 ? "Patient filled from case card and matched to an existing patient."
-                : "Patient filled from case card."
+                : "Patient filled from case card in CDL format."
+            AppHaptics.success()
         } catch {
             caseCardScanMessageIsError = true
             caseCardScanMessage = "Case-card scan failed: \(error.localizedDescription)"
+            AppHaptics.error()
         }
     }
 }
@@ -550,7 +553,7 @@ private struct QueueSection: View {
 
         Section("Open Queue") {
             if rows.isEmpty {
-                Text("No open lab work matches the current filters.")
+                Text("No open bench work matches the current filters.")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(rows) { row in
@@ -613,7 +616,7 @@ private struct QueueSection: View {
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: LabSettingsService.shared.labExportEnabled)
             onUpdated(successMessage, false)
         } catch {
-            onUpdated("Could not update lab status: \(error.localizedDescription)", true)
+            onUpdated("Could not update bench status: \(error.localizedDescription)", true)
         }
     }
 }
@@ -644,7 +647,7 @@ private struct CompletedSection: View {
 
         Section("Completed") {
             if rows.isEmpty {
-                Text("No completed or cancelled lab work matches the current filters.")
+                Text("No completed or cancelled bench work matches the current filters.")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(rows) { row in
@@ -776,6 +779,59 @@ private struct LabWorkDetailView: View {
 
     var body: some View {
         Form {
+            Section("Case card") {
+                if let selectedPhotoImage {
+                    Image(uiImage: selectedPhotoImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                } else if !markPhotoForRemoval,
+                          let filename = row.cardPhotoRelativePath,
+                          let image = ImageStorageService.shared.load(filename: filename) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                HStack {
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Label(row.cardPhotoRelativePath == nil ? "Choose card photo" : "Replace card photo", systemImage: "photo")
+                    }
+                    Button("Take card photo") {
+                        showCamera = true
+                    }
+                    if row.cardPhotoRelativePath != nil || selectedPhotoImage != nil {
+                        Button("Remove photo", role: .destructive) {
+                            selectedPhotoImage = nil
+                            selectedPhotoItem = nil
+                            markPhotoForRemoval = true
+                            caseCardScanMessage = nil
+                        }
+                    }
+                }
+
+                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient") {
+                    guard let currentCardImage else { return }
+                    Task {
+                        await scanCaseCard(using: currentCardImage, overwriteExisting: true)
+                    }
+                }
+                .disabled(currentCardImage == nil || isScanningCaseCard)
+
+                if let caseCardScanMessage {
+                    Text(caseCardScanMessage)
+                        .font(.caption2)
+                        .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
+                } else {
+                    Text("Uses on-device OCR first, then AI handwriting assist if your proxy is enabled.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Details") {
                 TextField("Doctor", text: $doctorName)
                 TextField("Patient ID", text: $patientDisplayKey)
@@ -804,59 +860,6 @@ private struct LabWorkDetailView: View {
 
                 TextEditor(text: $instructionNote)
                     .frame(minHeight: 100)
-            }
-
-            Section("Photo") {
-                if let selectedPhotoImage {
-                    Image(uiImage: selectedPhotoImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                } else if !markPhotoForRemoval,
-                          let filename = row.cardPhotoRelativePath,
-                          let image = ImageStorageService.shared.load(filename: filename) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-
-                HStack {
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                        Label(row.cardPhotoRelativePath == nil ? "Choose photo" : "Replace photo", systemImage: "photo")
-                    }
-                    Button("Take photo") {
-                        showCamera = true
-                    }
-                    if row.cardPhotoRelativePath != nil || selectedPhotoImage != nil {
-                        Button("Remove photo", role: .destructive) {
-                            selectedPhotoImage = nil
-                            selectedPhotoItem = nil
-                            markPhotoForRemoval = true
-                            caseCardScanMessage = nil
-                        }
-                    }
-                }
-
-                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient") {
-                    guard let currentCardImage else { return }
-                    Task {
-                        await scanCaseCard(using: currentCardImage, overwriteExisting: true)
-                    }
-                }
-                .disabled(currentCardImage == nil || isScanningCaseCard)
-
-                if let caseCardScanMessage {
-                    Text(caseCardScanMessage)
-                        .font(.caption2)
-                        .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
-                } else {
-                    Text("Use the case-card photo to refill the patient field if needed.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             Section("Actions") {
@@ -989,7 +992,7 @@ private struct LabWorkDetailView: View {
                 LabWorkAuditService.log(action: "photo-attached", row: row, details: "Attached card photo \(replacementFilename)")
             }
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
-            LabWorkAuditService.log(action: "updated", row: row, details: summary.isEmpty ? "Updated lab work entry" : summary)
+            LabWorkAuditService.log(action: "updated", row: row, details: summary.isEmpty ? "Updated bench work entry" : summary)
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
             markPhotoForRemoval = false
             selectedPhotoItem = nil
@@ -998,15 +1001,15 @@ private struct LabWorkDetailView: View {
             refreshAuditEvents()
             onUpdated(
                 patientResolution.matchedExistingPatient
-                    ? "Lab work updated and matched to existing patient."
-                    : "Lab work updated.",
+                    ? "Bench work updated and matched to existing patient."
+                    : "Bench work updated.",
                 false
             )
         } catch {
             if let replacementFilename {
                 ImageStorageService.shared.delete(filename: replacementFilename)
             }
-            onUpdated("Could not update lab work: \(error.localizedDescription)", true)
+            onUpdated("Could not update bench work: \(error.localizedDescription)", true)
         }
     }
 
@@ -1018,10 +1021,10 @@ private struct LabWorkDetailView: View {
             LabWorkAuditService.log(
                 action: row.isArchived ? "archived" : "unarchived",
                 row: row,
-                details: row.isArchived ? "Archived lab work entry" : "Restored lab work entry"
+                details: row.isArchived ? "Archived bench work entry" : "Restored bench work entry"
             )
             refreshAuditEvents()
-            onUpdated(row.isArchived ? "Lab work archived." : "Lab work restored.", false)
+            onUpdated(row.isArchived ? "Bench work archived." : "Bench work restored.", false)
         } catch {
             row.isArchived.toggle()
             onUpdated("Could not update archive state: \(error.localizedDescription)", true)
@@ -1092,16 +1095,19 @@ private struct LabWorkDetailView: View {
             guard let resolution = try await LabCaseCardScanService.patientResolution(from: image, patients: patients) else {
                 caseCardScanMessageIsError = true
                 caseCardScanMessage = "Couldn't read a patient ID from the case card. You can type it manually."
+                AppHaptics.error()
                 return
             }
-            patientDisplayKey = resolution.patientDisplayKey
+            patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: resolution)
             caseCardScanMessageIsError = false
             caseCardScanMessage = resolution.matchedExistingPatient
                 ? "Patient filled from case card and matched to an existing patient."
-                : "Patient filled from case card."
+                : "Patient filled from case card in CDL format."
+            AppHaptics.success()
         } catch {
             caseCardScanMessageIsError = true
             caseCardScanMessage = "Case-card scan failed: \(error.localizedDescription)"
+            AppHaptics.error()
         }
     }
 }
@@ -1162,7 +1168,7 @@ private struct LabTaskTypeSelector: View {
                 }
             }
 
-            Text("Add or change lab task types in Settings -> In-House Lab.")
+            Text("Add or change bench task types in Settings -> Bench Workflow.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

@@ -40,6 +40,7 @@ private enum LabTimingWindow: String, CaseIterable, Identifiable {
 
 struct DailySummaryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @AppStorage("ExecutiveReportPeriodRawValue") private var storedExecutiveReportPeriodRawValue: String = ExecutiveReportPeriod.week.rawValue
@@ -54,9 +55,11 @@ struct DailySummaryView: View {
     @State private var generatedExecutiveAnchorDate: Date?
     @State private var reportURL: URL?
     @State private var dailyLabReportURL: URL?
+    @State private var caseCoveragePrintoutURL: URL?
     @State private var reportErrorMessage: String?
     @State private var exportingReport: Bool = false
     @State private var exportingDailyLabReport: Bool = false
+    @State private var exportingCaseCoveragePrintout: Bool = false
     @State private var showDailyLabMailComposer: Bool = false
     @State private var dailyLabMailAttachmentURL: URL?
     @State private var dailyLabMailRecipient: String = DailyLabReportDeliveryService.defaultRecipientEmail
@@ -303,28 +306,51 @@ struct DailySummaryView: View {
                     }
                 }
 
-                Section("Daily lab printout") {
+                Section("Daily bench printout") {
                     DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Generate report, auto-attach to email, and keep a printed copy in the lab.")
+                    Text("Generate report, auto-attach to email, and keep a printed copy at the bench.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text("Recipient: \(dailyLabDelivery.resolvedRecipientEmail())")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    Button(exportingDailyLabReport ? "Generating Daily Lab PDF..." : "Generate + Email Daily Lab Report") {
+                    Button(exportingDailyLabReport ? "Generating Daily Bench PDF..." : "Generate + Email Daily Bench Report") {
                         generateAndEmailDailyLabReport()
                     }
                     .disabled(exportingDailyLabReport)
 
                     if let dailyLabReportURL {
                         ShareLink(item: dailyLabReportURL) {
-                            Label("Share / Print Daily Lab Report", systemImage: "printer.fill")
+                            Label("Share / Print Daily Bench Report", systemImage: "printer.fill")
                         }
                         Button("Open Print Dialog") {
                             printDailyLabReport()
                         }
                         Text(dailyLabReportURL.lastPathComponent)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("Doctor coverage printout") {
+                    Text("Moved here from Cases. Print the doctor-facing case list when you need coverage while the app is unavailable.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    Button(exportingCaseCoveragePrintout ? "Generating case list..." : "Generate doctor case list") {
+                        generateCaseCoveragePrintout()
+                    }
+                    .disabled(exportingCaseCoveragePrintout || rows.isEmpty)
+
+                    if let caseCoveragePrintoutURL {
+                        ShareLink(item: caseCoveragePrintoutURL) {
+                            Label("Share / Print doctor case list", systemImage: "square.and.arrow.up")
+                        }
+                        Button("Open Print Dialog") {
+                            printCaseCoveragePrintout()
+                        }
+                        Text(caseCoveragePrintoutURL.lastPathComponent)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -379,7 +405,7 @@ struct DailySummaryView: View {
                     HStack { Text("Total Open Work"); Spacer(); Text("\(operationalSnapshot.totalOpenWork)") }
                     HStack { Text("Completed Today"); Spacer(); Text("\(operationalSnapshot.totalCompletedToday)") }
                     HStack { Text("CDL Open"); Spacer(); Text("\(operationalSnapshot.cdlOpen)") }
-                    HStack { Text("Lab Open"); Spacer(); Text("\(operationalSnapshot.labOpen)") }
+                    HStack { Text("Bench Open"); Spacer(); Text("\(operationalSnapshot.labOpen)") }
                     HStack { Text("Due Today"); Spacer(); Text("\(operationalSnapshot.dueToday)") }
                     HStack { Text("Overdue"); Spacer(); Text("\(operationalSnapshot.overdue)") }
                     HStack { Text("Incoming"); Spacer(); Text("\(incoming)") }
@@ -396,7 +422,7 @@ struct DailySummaryView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row.doctorName)
                                     .bold()
-                                Text("CDL \(row.cdlCount) | Lab \(row.labCount) | Combined \(row.combinedCount)")
+                                Text("CDL \(row.cdlCount) | Bench \(row.labCount) | Combined \(row.combinedCount)")
                                     .font(.caption)
                                 Text("Open \(row.openCount) | Completed today \(row.completedToday) | Overdue \(row.overdueCount)")
                                     .font(.caption2)
@@ -406,7 +432,7 @@ struct DailySummaryView: View {
                     }
                 }
 
-                Section("Lab timing by task type") {
+                Section("Bench timing by task type") {
                     Picker("Window", selection: $selectedLabTimingWindow) {
                         ForEach(LabTimingWindow.allCases) { window in
                             Text(window.rawValue).tag(window)
@@ -415,7 +441,7 @@ struct DailySummaryView: View {
                     .pickerStyle(.segmented)
 
                     if labTimingAnalytics.trackedCases == 0 {
-                        Text("No completed lab jobs with both Start and Complete times in this window yet.")
+                        Text("No completed bench jobs with both Start and Complete times in this window yet.")
                             .foregroundStyle(.secondary)
                     } else {
                         HStack {
@@ -457,7 +483,7 @@ struct DailySummaryView: View {
                         }
 
                         if labTimingAnalytics.untrackedCompletedCases > 0 {
-                            Text("Only lab jobs with both Start and Complete timestamps are included in timing averages.")
+                            Text("Only bench jobs with both Start and Complete timestamps are included in timing averages.")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -611,7 +637,7 @@ No case activity recorded this week.
             }
             dailyLabReportURL = url
         } catch {
-            reportErrorMessage = "Could not generate daily lab report: \(error.localizedDescription)"
+            reportErrorMessage = "Could not generate daily bench report: \(error.localizedDescription)"
         }
     }
 
@@ -628,7 +654,7 @@ No case activity recorded this week.
             return
         }
         guard MFMailComposeViewController.canSendMail() else {
-            reportErrorMessage = "Mail is not configured on this device. Use Share / Print Daily Lab Report instead."
+            reportErrorMessage = "Mail is not configured on this device. Use Share / Print Daily Bench Report instead."
             return
         }
         dailyLabMailRecipient = recipient
@@ -645,9 +671,45 @@ No case activity recorded this week.
         let printController = UIPrintInteractionController.shared
         let printInfo = UIPrintInfo.printInfo()
         printInfo.outputType = .general
-        printInfo.jobName = "Daily Lab Status \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
+        printInfo.jobName = "Daily Bench Status \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
         printController.printInfo = printInfo
         printController.printingItem = dailyLabReportURL
+        printController.present(animated: true, completionHandler: nil)
+    }
+
+    private func generateCaseCoveragePrintout() {
+        exportingCaseCoveragePrintout = true
+        defer { exportingCaseCoveragePrintout = false }
+
+        do {
+            let items = CaseCoveragePrintoutService.buildItems(rows: rows, patients: patients)
+            let url = try CaseStatusPrintoutPDFService.export(items: items)
+            if let previous = caseCoveragePrintoutURL {
+                try? FileManager.default.removeItem(at: previous)
+            }
+            caseCoveragePrintoutURL = url
+            AppHaptics.success()
+        } catch {
+            reportErrorMessage = "Could not generate doctor case list: \(error.localizedDescription)"
+            AppHaptics.error()
+        }
+    }
+
+    private func printCaseCoveragePrintout() {
+        guard let caseCoveragePrintoutURL else { return }
+        guard UIPrintInteractionController.isPrintingAvailable else {
+            reportErrorMessage = "Printing is not available on this device."
+            AppHaptics.error()
+            return
+        }
+
+        let printController = UIPrintInteractionController.shared
+        let printInfo = UIPrintInfo.printInfo()
+        printInfo.outputType = .general
+        printInfo.jobName = "Doctor Case List"
+        printController.printInfo = printInfo
+        printController.printingItem = caseCoveragePrintoutURL
+        AppHaptics.selection()
         printController.present(animated: true, completionHandler: nil)
     }
 
@@ -766,9 +828,9 @@ private struct DailyLabReportMailComposeView: UIViewControllerRepresentable {
         let controller = MFMailComposeViewController()
         controller.mailComposeDelegate = context.coordinator
         controller.setToRecipients([recipient])
-        controller.setSubject("Daily Lab Status Report - \(reportDate.formatted(date: .abbreviated, time: .omitted))")
+        controller.setSubject("Daily Bench Status Report - \(reportDate.formatted(date: .abbreviated, time: .omitted))")
         controller.setMessageBody(
-            "Attached is the daily lab status report generated from Clinic Case Manager.",
+            "Attached is the daily bench status report generated from Clinic Case Manager.",
             isHTML: false
         )
         if let data = try? Data(contentsOf: attachmentURL) {

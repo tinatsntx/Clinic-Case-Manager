@@ -172,7 +172,7 @@ final class LabOperationalReportingTests: XCTestCase {
 
         XCTAssertEqual(snapshot.labReceivedToday.count, 1)
         XCTAssertEqual(snapshot.labOpenItems.count, 1)
-        XCTAssertTrue(snapshot.htmlBody.contains("In-House Lab Activity"))
+        XCTAssertTrue(snapshot.htmlBody.contains("Bench Activity"))
     }
 
     func testExecutiveBriefMentionsLabAndCombinedOperations() {
@@ -201,7 +201,7 @@ final class LabOperationalReportingTests: XCTestCase {
             anchorDate: anchorDate
         )
 
-        XCTAssertTrue(brief.contains("Lab received"))
+        XCTAssertTrue(brief.contains("Bench received"))
         XCTAssertTrue(brief.contains("Combined operations"))
     }
 

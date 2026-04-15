@@ -125,11 +125,11 @@ struct SettingsView: View {
                 }
             }
 
-            Section("AI Import Fallback") {
+            Section("AI OCR Assist") {
                 TextField("AI Proxy URL or Endpoint", text: $aiProxy.endpointURL)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
-                Toggle("Enable AI fallback for Import Paperwork", isOn: $aiProxy.fallbackEnabled)
+                Toggle("Enable AI fallback for paperwork import and case-card scans", isOn: $aiProxy.fallbackEnabled)
                 Button("Save") { saveAIImportFallbackSettings() }
                 Button(aiConnectionTesting ? "Testing..." : "Test AI Connection") {
                     Task { await testAIConnection() }
@@ -171,14 +171,14 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("In-House Lab") {
+            Section("Bench Workflow") {
                 TextField("Doctor presets (comma or newline separated)", text: $labSettings.doctorPresetsText, axis: .vertical)
                 TextField("Default technician name", text: $labSettings.defaultTechnicianName)
                 Toggle("Include combined operational report sections", isOn: $labSettings.combinedSectionsEnabled)
-                Toggle("Include lab quick logs in webhook export", isOn: $labSettings.labExportEnabled)
+                Toggle("Include bench quick logs in webhook export", isOn: $labSettings.labExportEnabled)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Lab task types")
+                    Text("Bench task types")
                         .font(.caption2.weight(.semibold))
 
                     ForEach($labSettings.taskCatalog) { $task in
@@ -212,7 +212,7 @@ struct SettingsView: View {
                         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     }
 
-                    Button("Add custom lab task type") {
+                    Button("Add custom bench task type") {
                         addCustomLabTaskType()
                     }
                     .buttonStyle(.bordered)
@@ -225,12 +225,12 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
-                Text("Task changes update the Lab quick-log picker, workload labels, and bench turnaround reference after you save.")
+                Text("Task changes update the Bench quick-log picker, workload labels, and bench turnaround reference after you save.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
-            Section("Daily lab report email") {
+            Section("Daily bench report email") {
                 TextField("Recipient email", text: $dailyLabDelivery.recipientEmail)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.emailAddress)
@@ -241,7 +241,7 @@ struct SettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 } else {
-                    Text("Used by Reports -> Daily lab printout to auto-attach the report to email.")
+                    Text("Used by Reports -> Daily bench printout to auto-attach the report to email.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -442,7 +442,7 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
-                Text("Restore replaces all local CDL cases, lab logs, and managed case photos on this device.")
+                Text("Restore replaces all local CDL cases, bench logs, and managed case photos on this device.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
@@ -578,7 +578,7 @@ struct SettingsView: View {
         do {
             let summary = try AppBackupService.restoreBackup(from: selectedRestoreURL, in: modelContext)
             backupMessageIsError = false
-            backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.labWorkLogs) lab logs, \(summary.patients) patients, \(summary.images) photos."
+            backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.labWorkLogs) bench logs, \(summary.patients) patients, \(summary.images) photos."
             AppHaptics.success()
         } catch AppBackupError.unsupportedSchema(let schemaVersion) {
             backupMessageIsError = true

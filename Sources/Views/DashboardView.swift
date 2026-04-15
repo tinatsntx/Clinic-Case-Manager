@@ -60,7 +60,7 @@ struct DashboardView: View {
                 Section("Operations Snapshot") {
                     HStack(spacing: 10) {
                         Button {
-                            selectedTab = .patients
+                            openTab(.patients)
                         } label: {
                             DashboardMetricCard(
                                 title: "Patients",
@@ -73,7 +73,7 @@ struct DashboardView: View {
                         .buttonStyle(.plain)
 
                         Button {
-                            selectedTab = .tasks
+                            openTab(.tasks)
                         } label: {
                             DashboardMetricCard(
                                 title: "Open Tasks",
@@ -88,7 +88,7 @@ struct DashboardView: View {
 
                     HStack(spacing: 10) {
                         Button {
-                            selectedTab = .cdlCases
+                            openTab(.cdlCases)
                         } label: {
                             DashboardMetricCard(
                                 title: "Cases Open",
@@ -101,7 +101,7 @@ struct DashboardView: View {
                         .buttonStyle(.plain)
 
                         Button {
-                            selectedTab = .cdlCases
+                            openTab(.cdlCases)
                         } label: {
                             DashboardMetricCard(
                                 title: "Review Queue",
@@ -116,20 +116,20 @@ struct DashboardView: View {
 
                     HStack(spacing: 10) {
                         Button {
-                            selectedTab = .lab
+                            openTab(.lab)
                         } label: {
                             DashboardMetricCard(
-                                title: "Lab Queue",
+                                title: "Bench Queue",
                                 value: openLabRows.count,
                                 subtitle: "\(overdueLabRows.count) overdue",
                                 tint: .teal,
-                                symbol: "cross.case.fill"
+                                symbol: "hammer.fill"
                             )
                         }
                         .buttonStyle(.plain)
 
                         Button {
-                            selectedTab = .summary
+                            openTab(.summary)
                         } label: {
                             DashboardMetricCard(
                                 title: "Reports",
@@ -144,20 +144,20 @@ struct DashboardView: View {
                 }
 
                 Section("Quick Actions") {
-                    Button("Open Patients") { selectedTab = .patients }
-                    Button("Open Cases") { selectedTab = .cdlCases }
-                    Button("Open In-House Lab") { selectedTab = .lab }
-                    Button("Open Tasks") { selectedTab = .tasks }
-                    Button("Open Reports") { selectedTab = .summary }
+                    Button("Open Patients") { openTab(.patients) }
+                    Button("Open Cases") { openTab(.cdlCases) }
+                    Button("Open Bench") { openTab(.lab) }
+                    Button("Open Tasks") { openTab(.tasks) }
+                    Button("Open Reports") { openTab(.summary) }
                     NavigationLink("Open Doctors") {
                         DoctorsView()
                     }
-                    Button("Open Agent") { selectedTab = .agent }
+                    Button("Open Agent") { openTab(.agent) }
                 }
 
                 Section("Leadership Reporting") {
                     Button {
-                        selectedTab = .summary
+                        openTab(.summary)
                     } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             Label("Executive Reports and PDF", systemImage: "doc.richtext.fill")
@@ -169,7 +169,7 @@ struct DashboardView: View {
 
                             HStack(spacing: 8) {
                                 SnapshotBadge(text: "\(overdueCDLCases.count) overdue", tint: .red)
-                                SnapshotBadge(text: "\(openLabRows.count) lab open", tint: .teal)
+                                SnapshotBadge(text: "\(openLabRows.count) bench open", tint: .teal)
                                 SnapshotBadge(text: "\(reviewQueueCases.count) review queue", tint: .orange)
                                 SnapshotBadge(text: "\(openTasks.count) open tasks", tint: .blue)
                             }
@@ -198,12 +198,12 @@ struct DashboardView: View {
                                 .foregroundStyle(.secondary)
                             ForEach(overdueTasks.prefix(5)) { task in
                                 TaskRow(task: task, patientLabel: patientLabel(for: task), showStatusMenu: false)
-                                    .onTapGesture { selectedTab = .tasks }
+                                    .onTapGesture { openTab(.tasks) }
                             }
                         }
 
                         if !overdueCDLCases.isEmpty {
-                            Text("Overdue lab cases")
+                            Text("Overdue CDL cases")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             ForEach(overdueCDLCases.prefix(5)) { row in
@@ -224,7 +224,7 @@ struct DashboardView: View {
                                         .foregroundStyle(.red)
                                 }
                                 .contentShape(Rectangle())
-                                .onTapGesture { selectedTab = .cdlCases }
+                                .onTapGesture { openTab(.cdlCases) }
                             }
                         }
                     }
@@ -251,6 +251,11 @@ struct DashboardView: View {
     private func patientLabel(for task: TaskItem) -> String? {
         guard let patientID = task.patientID else { return nil }
         return patients.first(where: { $0.id == patientID })?.displayLabel
+    }
+
+    private func openTab(_ tab: RootTab) {
+        AppHaptics.tap()
+        selectedTab = tab
     }
 }
 

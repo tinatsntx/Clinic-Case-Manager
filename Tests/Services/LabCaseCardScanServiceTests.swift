@@ -29,4 +29,14 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(resolution?.canonicalPatientID, "JONES, B5678")
         XCTAssertEqual(resolution?.matchedExistingPatient, false)
     }
+
+    func testPatientResolutionHandlesCompactCDLStylePatientID() {
+        let patient = Patient(firstName: "J", lastName: "SMITH", last4: "1234")
+
+        let resolution = LabCaseCardScanService.patientResolution(from: "SMITH J1234", patients: [patient])
+
+        XCTAssertNotNil(resolution)
+        XCTAssertEqual(resolution?.patientRecordID, patient.id)
+        XCTAssertEqual(resolution.map { LabCaseCardScanService.preferredPatientFieldValue(from: $0) }, "SMITH, J1234")
+    }
 }

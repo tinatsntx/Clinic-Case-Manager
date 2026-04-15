@@ -37,6 +37,46 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertEqual(restoredRows.first?.workUnitCount, 2)
     }
 
+    func testRestoreBackupRoutesMetadataFileThroughPackageRestore() throws {
+        let sourceContainer = try makeContainer()
+        let sourceContext = ModelContext(sourceContainer)
+        let patient = Patient(firstName: "A", lastName: "BAKER", last4: "5678")
+        sourceContext.insert(patient)
+        try sourceContext.save()
+
+        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
+
+        let metadataURL = backupURL.appendingPathComponent("metadata.json", isDirectory: false)
+        let restoreContainer = try makeContainer()
+        let restoreContext = ModelContext(restoreContainer)
+
+        let summary = try AppBackupService.restoreBackup(from: metadataURL, in: restoreContext)
+
+        XCTAssertEqual(summary.patients, 1)
+        let restoredPatients = try restoreContext.fetch(FetchDescriptor<Patient>())
+        XCTAssertEqual(restoredPatients.count, 1)
+        XCTAssertEqual(restoredPatients.first?.lastName, "BAKER")
+    }
+
+    func testRestoreBackupRejectsPackageWithoutMetadata() throws {
+        let packageURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MissingMetadata-\(UUID().uuidString).ccmbackup", isDirectory: true)
+        try FileManager.default.createDirectory(at: packageURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: packageURL) }
+
+        let restoreContainer = try makeContainer()
+        let restoreContext = ModelContext(restoreContainer)
+
+        XCTAssertThrowsError(
+            try AppBackupService.restoreBackup(from: packageURL, in: restoreContext)
+        ) { error in
+            guard case AppBackupError.invalidBackupPackage = error else {
+                return XCTFail("Expected invalidBackupPackage, got \(error)")
+            }
+        }
+    }
+
     private func makeContainer() throws -> ModelContainer {
         try ModelContainer(
             for: Patient.self,

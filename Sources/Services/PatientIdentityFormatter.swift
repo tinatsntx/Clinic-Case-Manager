@@ -87,6 +87,13 @@ enum PatientIdentityFormatter {
 
         if let groups = firstMatchGroups(
             in: trimmed,
+            pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])([0-9]{4})\s*$"#
+        ), groups.count >= 3 {
+            return "\(groups[0].uppercased()), \(groups[1].uppercased())\(groups[2])"
+        }
+
+        if let groups = firstMatchGroups(
+            in: trimmed,
             pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,?\s*(?:\*{2,}|\?+)\s*([0-9]{4})\s*$"#
         ), groups.count >= 2,
            let recovered = recoveredInitial(from: fallback, expectedLastName: groups[0], expectedLast4: groups[1]) {
@@ -155,6 +162,17 @@ enum PatientIdentityFormatter {
         if let groups = firstMatchGroups(
             in: value,
             pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])\s+([0-9]{4}|\?{4}|\*{4})\s*$"#
+        ), groups.count >= 3 {
+            return PatientIdentityHint(
+                lastName: groups[0].uppercased(),
+                firstInitial: groups[1].uppercased(),
+                last4: normalizedLast4(groups[2])
+            )
+        }
+
+        if let groups = firstMatchGroups(
+            in: value,
+            pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])([0-9]{4}|\?{4}|\*{4})\s*$"#
         ), groups.count >= 3 {
             return PatientIdentityHint(
                 lastName: groups[0].uppercased(),

@@ -172,7 +172,9 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
         guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
-        guard let imageData = image.jpegData(compressionQuality: 0.72) else { throw AIProxyClientError.invalidImage }
+        guard let imageData = ImageStorageService.shared.managedJPEGData(for: image) else {
+            throw AIProxyClientError.invalidImage
+        }
 
         let payload = AIProxyRequestPayload(
             ocrText: ocrText,

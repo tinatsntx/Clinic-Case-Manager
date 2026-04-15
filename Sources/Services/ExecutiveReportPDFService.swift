@@ -79,7 +79,7 @@ enum ExecutiveReportPDFService {
         for line in highlights {
             lines.append("- \(line)")
         }
-        lines.append("- Lab received \(labSnapshot.receivedCount) items and completed \(labSnapshot.completedCount), with \(labSnapshot.openQueueCount) still open.")
+        lines.append("- Bench received \(labSnapshot.receivedCount) items and completed \(labSnapshot.completedCount), with \(labSnapshot.openQueueCount) still open.")
         lines.append("- Combined operations closed \(combinedSnapshot.totalCompleted) items and carry \(combinedSnapshot.totalOpenQueue) open work items.")
         lines.append("")
         lines.append("Recommended Actions")
@@ -202,22 +202,22 @@ enum ExecutiveReportPDFService {
                 )
             ])
 
-            builder.drawSectionTitle("In-House Lab Snapshot")
+            builder.drawSectionTitle("Bench Snapshot")
             builder.drawMetricCards([
                 MetricCard(
-                    title: "Lab Items Received",
+                    title: "Bench Items Received",
                     value: "\(labSnapshot.receivedCount)",
-                    subtitle: "New lab work logged in period"
+                    subtitle: "New bench work logged in period"
                 ),
                 MetricCard(
-                    title: "Lab Items Completed",
+                    title: "Bench Items Completed",
                     value: "\(labSnapshot.completedCount)",
                     subtitle: "Closed in-house bench work"
                 ),
                 MetricCard(
                     title: "Open Bench Queue",
                     value: "\(labSnapshot.openQueueCount)",
-                    subtitle: "\(labSnapshot.overdueCount) overdue lab items"
+                    subtitle: "\(labSnapshot.overdueCount) overdue bench items"
                 ),
                 MetricCard(
                     title: "Completion Rate",
@@ -227,7 +227,7 @@ enum ExecutiveReportPDFService {
                 MetricCard(
                     title: "Same-Day Completion",
                     value: percentString(labSnapshot.sameDayCompletionRate),
-                    subtitle: "Share of completed lab items"
+                    subtitle: "Share of completed bench items"
                 ),
                 MetricCard(
                     title: "Avg Bench Turnaround",
@@ -257,12 +257,12 @@ enum ExecutiveReportPDFService {
                     MetricCard(
                         title: "Total Operational Work",
                         value: "\(combinedSnapshot.totalWorkItems)",
-                        subtitle: "CDL created + lab received"
+                        subtitle: "CDL created + bench received"
                     ),
                     MetricCard(
                         title: "Total Completed",
                         value: "\(combinedSnapshot.totalCompleted)",
-                        subtitle: "CDL completed + lab completed"
+                        subtitle: "CDL completed + bench completed"
                     ),
                     MetricCard(
                         title: "Total Open Queue",
@@ -272,12 +272,12 @@ enum ExecutiveReportPDFService {
                     MetricCard(
                         title: "Total Overdue",
                         value: "\(combinedSnapshot.totalOverdue)",
-                        subtitle: "CDL and lab overdue items"
+                        subtitle: "CDL and bench overdue items"
                     ),
                     MetricCard(
                         title: "Technician Throughput",
                         value: "\(combinedSnapshot.technicianThroughput)",
-                        subtitle: "Lab completions this period"
+                        subtitle: "Bench completions this period"
                     ),
                     MetricCard(
                         title: "Provider Request Volume",
@@ -309,7 +309,7 @@ enum ExecutiveReportPDFService {
                     ]
                 }
                 builder.drawTable(
-                    headers: ["Doctor", "CDL In", "CDL Done", "Lab In", "Lab Done", "Open", "Overdue"],
+                    headers: ["Doctor", "CDL In", "CDL Done", "Bench In", "Bench Done", "Open", "Overdue"],
                     rows: rows,
                     columnWidths: [122, 58, 64, 58, 64, 60, 64]
                 )
@@ -334,13 +334,13 @@ enum ExecutiveReportPDFService {
             }
 
             if labTaskMix.isEmpty {
-                builder.drawParagraph("No in-house lab task activity recorded in this period.")
+                builder.drawParagraph("No bench task activity recorded in this period.")
             } else {
                 let rows = labTaskMix.map { item in
                     [item.name, "\(item.count)"]
                 }
                 builder.drawTable(
-                    headers: ["Lab Task Type", "Count"],
+                    headers: ["Bench Task Type", "Count"],
                     rows: rows,
                     columnWidths: [420, 112]
                 )
@@ -367,7 +367,7 @@ enum ExecutiveReportPDFService {
             }
 
             builder.drawFooter(
-                "Prepared by Clinic Case Manager. This report contains operational metrics derived from CDL case logs and in-house lab work logs."
+                "Prepared by Clinic Case Manager. This report contains operational metrics derived from CDL case logs and bench work logs."
             )
         }
 
@@ -509,7 +509,7 @@ enum ExecutiveReportPDFService {
                     ? "Confirm send-out status and linked CDL case number"
                     : "Review technician queue and close or escalate"
                 return RiskCase(
-                    sourceLabel: "LAB",
+                    sourceLabel: "BENCH",
                     referenceLabel: row.linkedCDLCaseNumber ?? row.patientDisplayKey,
                     doctorName: normalizeProvider(row.doctorName),
                     riskLabel: riskLabel,
@@ -562,7 +562,7 @@ enum ExecutiveReportPDFService {
             lines.append("Assign owners for \(current.reviewOpenCount) open quality-review cases and clear required data fields.")
         }
         if current.onTimeSamples > 0 && current.onTimeRate < 0.85 {
-            lines.append("On-time return performance is \(percentString(current.onTimeRate)); validate requested-return dates and lab handoff timing.")
+            lines.append("On-time return performance is \(percentString(current.onTimeRate)); validate requested-return dates and bench handoff timing.")
         }
         if completionRate + 0.03 < previousCompletionRate {
             lines.append("Completion rate declined \(percentagePointDelta(current: completionRate, previous: previousCompletionRate)); schedule extra closeout capacity for next \(period.rawValue.lowercased()).")
@@ -571,7 +571,7 @@ enum ExecutiveReportPDFService {
             lines.append("Intake exceeded closures by \(current.createdCount - current.completedCount) cases this period; rebalance work queues next cycle.")
         }
         if labSnapshot.overdueCount > 0 {
-            lines.append("Clear \(labSnapshot.overdueCount) overdue in-house lab item\(labSnapshot.overdueCount == 1 ? "" : "s") and review due-date discipline.")
+            lines.append("Clear \(labSnapshot.overdueCount) overdue bench item\(labSnapshot.overdueCount == 1 ? "" : "s") and review due-date discipline.")
         }
         if combinedSnapshot.totalOpenQueue > max(0, combinedSnapshot.totalCompleted) {
             lines.append("Combined open work exceeds completed work; rebalance staffing across CDL follow-up and bench work.")

@@ -34,12 +34,12 @@ enum DailyLabReportPDFService {
             sentToday: sentToday
         )
 
-        let filename = "Clinic-Daily-Lab-Status-\(timestampForFilename(dayStart)).pdf"
+        let filename = "Clinic-Daily-Bench-Status-\(timestampForFilename(dayStart)).pdf"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
         let pageRect = CGRect(x: 0, y: 0, width: 612, height: 792)
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = [
-            kCGPDFContextTitle as String: "Daily Lab Status",
+            kCGPDFContextTitle as String: "Daily Bench Status",
             kCGPDFContextAuthor as String: "Clinic Case Manager",
             kCGPDFContextCreator as String: "Clinic Case Manager iOS App"
         ]
@@ -73,7 +73,7 @@ enum DailyLabReportPDFService {
         lines.append("")
         lines.append(contentsOf: sentTodayLines(sentToday))
         lines.append("")
-        lines.append("Printed report for lab use. Keep at front desk or in the back lab binder.")
+        lines.append("Printed report for bench use. Keep at front desk or in the back bench binder.")
         lines.append("Date: \(dayLabel(dayStart))")
         return lines
     }
@@ -233,8 +233,8 @@ enum DailyLabReportPDFService {
         titleAttrs: [NSAttributedString.Key: Any],
         subtitleAttrs: [NSAttributedString.Key: Any]
     ) -> CGFloat {
-        let title = "Daily Lab Status Report"
-        let subtitle = "For quick back-lab visibility: case out vs returned"
+        let title = "Daily Bench Status Report"
+        let subtitle = "For quick bench visibility: case out vs returned"
         let pageLine = "Page \(pageNumber)"
         let topY = margin
 
@@ -270,7 +270,7 @@ enum DailyLabReportPDFService {
         margin: CGFloat,
         subtitleAttrs: [NSAttributedString.Key: Any]
     ) {
-        let footer = "Clinic Case Manager • Daily Lab Status • Page \(pageNumber)"
+        let footer = "Clinic Case Manager • Daily Bench Status • Page \(pageNumber)"
         NSString(string: footer).draw(
             in: CGRect(x: margin, y: pageRect.height - margin, width: pageRect.width - (margin * 2), height: 14),
             withAttributes: subtitleAttrs

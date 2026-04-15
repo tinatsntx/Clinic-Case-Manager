@@ -153,7 +153,7 @@ struct DoctorDailyReportDispatchView: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
 
-                                Text("CDL \(draft.snapshot.receivedToday.count + draft.snapshot.atCDL.count) | Lab \(draft.snapshot.labReceivedToday.count + draft.snapshot.labOpenItems.count) | Late \(draft.snapshot.lateCases.count + draft.snapshot.labOverdueItems.count)")
+                                Text("CDL \(draft.snapshot.receivedToday.count + draft.snapshot.atCDL.count) | Bench \(draft.snapshot.labReceivedToday.count + draft.snapshot.labOpenItems.count) | Late \(draft.snapshot.lateCases.count + draft.snapshot.labOverdueItems.count)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
 

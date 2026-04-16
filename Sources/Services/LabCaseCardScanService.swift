@@ -173,10 +173,8 @@ enum LabCaseCardScanService {
 
             let resolvedPatientResolution: LabPatientResolution?
             if let aiPatientID = normalizedAIValue(result.values[.patientID]) {
-                resolvedPatientResolution = patientCandidates(from: aiPatientID)
-                    .compactMap { patientResolution(from: $0, patients: patients) }
-                    .sorted(by: sortPatientCandidates)
-                    .first
+                resolvedPatientResolution =
+                    patientResolution(from: aiPatientID, patients: patients)
                     ?? localPatientResolution
             } else {
                 resolvedPatientResolution = localPatientResolution

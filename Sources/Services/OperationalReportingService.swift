@@ -396,7 +396,7 @@ enum OperationalReportingService {
             return completedAt >= interval.start && completedAt < interval.end
         }
 
-        let trackedRows = completedRows.filter { $0.benchDurationMinutes != nil }
+        let trackedRows = completedRows.filter { ($0.benchDurationMinutes ?? 0) >= 1 }
         let totalTrackedMinutes = trackedRows.compactMap(\.benchDurationMinutes).reduce(0, +)
         let totalWorkUnits = trackedRows.reduce(0) { $0 + $1.resolvedWorkUnitCount }
 

@@ -441,7 +441,7 @@ struct DailySummaryView: View {
                     .pickerStyle(.segmented)
 
                     if labTimingAnalytics.trackedCases == 0 {
-                        Text("No completed bench jobs with both Start and Complete times in this window yet.")
+                        Text("No completed bench jobs with tracked bench time in this window yet.")
                             .foregroundStyle(.secondary)
                     } else {
                         HStack {
@@ -483,7 +483,7 @@ struct DailySummaryView: View {
                         }
 
                         if labTimingAnalytics.untrackedCompletedCases > 0 {
-                            Text("Only bench jobs with both Start and Complete timestamps are included in timing averages.")
+                            Text("Timing averages use completed bench jobs with at least 1 minute of tracked bench time.")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }

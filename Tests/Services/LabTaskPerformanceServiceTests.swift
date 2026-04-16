@@ -1,0 +1,57 @@
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class LabTaskPerformanceServiceTests: XCTestCase {
+    func testMetricsUseTrackedBenchAveragesAndCompletedTurnaround() {
+        let firstRow = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 8, hour: 8, minute: 0),
+            completedAt: makeDate(year: 2026, month: 4, day: 8, hour: 10, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 2,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+        let secondRow = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 7, hour: 9, minute: 0),
+            completedAt: makeDate(year: 2026, month: 4, day: 7, hour: 10, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "JONES, B5678",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 1,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+
+        let metric = LabTaskPerformanceService.metric(
+            for: LabWorkTaskType.customTray.rawValue,
+            labRows: [firstRow, secondRow]
+        )
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago") ?? .current
+
+        XCTAssertNotNil(metric)
+        XCTAssertEqual(metric?.trackedCases, 2)
+        XCTAssertEqual(metric?.totalWorkUnits, 3)
+        XCTAssertEqual(metric?.averageMinutesPerCase ?? 0, 90, accuracy: 0.001)
+        XCTAssertEqual(metric?.averageMinutesPerUnit ?? 0, 60, accuracy: 0.001)
+        XCTAssertEqual(metric?.averageTurnaroundBusinessDays ?? 0, 1.5, accuracy: 0.001)
+        XCTAssertEqual(metric?.estimatedBenchMinutes(forWorkUnitCount: 3) ?? 0, 180, accuracy: 0.001)
+        XCTAssertEqual(
+            metric?.suggestedDueDate(
+                from: makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0),
+                calendar: calendar
+            ),
+            makeDate(year: 2026, month: 4, day: 8, hour: 0, minute: 0)
+        )
+    }
+
+    private func makeDate(year: Int, month: Int, day: Int, hour: Int, minute: Int) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago") ?? .current
+        return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)) ?? Date()
+    }
+}

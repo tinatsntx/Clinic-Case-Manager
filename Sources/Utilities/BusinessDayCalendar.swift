@@ -41,6 +41,23 @@ enum BusinessDayCalendar {
         return cursor
     }
 
+    static func addingBusinessDays(_ count: Int, to date: Date, calendar: Calendar = .current) -> Date {
+        let normalizedCount = max(0, count)
+        var cursor = nextBusinessDay(onOrAfter: date, calendar: calendar)
+        guard normalizedCount > 0 else { return cursor }
+
+        var added = 0
+        while added < normalizedCount {
+            guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
+            cursor = next
+            if isBusinessDay(cursor, calendar: calendar) {
+                added += 1
+            }
+        }
+
+        return nextBusinessDay(onOrAfter: cursor, calendar: calendar)
+    }
+
     private static func holidaysForRange(aroundYear year: Int, calendar: Calendar) -> Set<Date> {
         let years = [year - 1, year, year + 1]
         return years.reduce(into: Set<Date>()) { result, y in

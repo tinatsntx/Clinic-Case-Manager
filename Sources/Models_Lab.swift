@@ -171,6 +171,8 @@ final class LabWorkLog: Identifiable {
     var receivedAt: Date
     var startedAt: Date?
     var completedAt: Date?
+    var activeBenchStartedAt: Date?
+    var accumulatedBenchMinutes: Double
     var dueAt: Date?
     var doctorName: String
     var patientDisplayKey: String
@@ -194,6 +196,8 @@ final class LabWorkLog: Identifiable {
         receivedAt: Date = .now,
         startedAt: Date? = nil,
         completedAt: Date? = nil,
+        activeBenchStartedAt: Date? = nil,
+        accumulatedBenchMinutes: Double = 0,
         dueAt: Date? = nil,
         doctorName: String,
         patientDisplayKey: String,
@@ -216,6 +220,8 @@ final class LabWorkLog: Identifiable {
         self.receivedAt = receivedAt
         self.startedAt = startedAt
         self.completedAt = completedAt
+        self.activeBenchStartedAt = activeBenchStartedAt
+        self.accumulatedBenchMinutes = max(0, accumulatedBenchMinutes)
         self.dueAt = dueAt
         self.doctorName = LabWorkLog.trimmedValue(doctorName) ?? "Unknown Doctor"
         self.patientDisplayKey = LabWorkLog.trimmedValue(patientDisplayKey) ?? "UNKNOWN"
@@ -330,9 +336,19 @@ final class LabWorkLog: Identifiable {
         status.displayName
     }
 
+    var isTimerRunning: Bool {
+        status == .inProgress && activeBenchStartedAt != nil
+    }
+
+    var isTimerPaused: Bool {
+        status == .onHold
+            && activeBenchStartedAt == nil
+            && completedAt == nil
+            && (accumulatedBenchMinutes > 0 || startedAt != nil)
+    }
+
     var benchDurationMinutes: Double? {
-        guard let startedAt, let completedAt, completedAt > startedAt else { return nil }
-        return completedAt.timeIntervalSince(startedAt) / 60
+        currentBenchDurationMinutes(referenceDate: completedAt ?? .now)
     }
 
     var minutesPerWorkUnit: Double? {
@@ -340,22 +356,55 @@ final class LabWorkLog: Identifiable {
         return benchDurationMinutes / Double(resolvedWorkUnitCount)
     }
 
+    func currentBenchDurationMinutes(referenceDate: Date = .now) -> Double? {
+        if accumulatedBenchMinutes > 0 || activeBenchStartedAt != nil {
+            let activeMinutes = activeBenchMinutes(referenceDate: referenceDate)
+            let totalMinutes = accumulatedBenchMinutes + activeMinutes
+            return totalMinutes > 0 ? totalMinutes : nil
+        }
+
+        return legacyBenchDurationMinutes
+    }
+
     func updateStatus(_ newStatus: LabWorkStatus, actorName: String?, timestamp: Date = .now) {
         let trimmedActorName = LabWorkLog.trimmedValue(actorName)
+        let previousStatus = status
+
+        if accumulatedBenchMinutes <= 0,
+           activeBenchStartedAt == nil,
+           let legacyBenchDurationMinutes {
+            accumulatedBenchMinutes = legacyBenchDurationMinutes
+        }
+
+        if previousStatus == newStatus {
+            updatedAt = timestamp
+            return
+        }
+
         status = newStatus
         updatedAt = timestamp
 
         switch newStatus {
         case .inProgress:
-            startedAt = startedAt ?? timestamp
+            if previousStatus == .completed || previousStatus == .cancelled {
+                completedAt = nil
+                completedByTech = nil
+            }
+            resumeBenchTimer(at: timestamp)
         case .completed:
-            startedAt = startedAt ?? inferredStartTimestamp(forCompletionAt: timestamp)
-            completedAt = timestamp
-            completedByTech = trimmedActorName ?? completedByTech
+            completeBenchTimer(actorName: trimmedActorName, at: timestamp)
         case .cancelled:
+            pauseBenchTimer(at: timestamp)
             completedAt = completedAt ?? timestamp
-        case .received, .sentOut, .onHold:
-            break
+            completedByTech = trimmedActorName ?? completedByTech
+        case .onHold, .sentOut:
+            pauseBenchTimer(at: timestamp)
+        case .received:
+            pauseBenchTimer(at: timestamp)
+            if previousStatus == .completed || previousStatus == .cancelled {
+                completedAt = nil
+                completedByTech = nil
+            }
         }
     }
 
@@ -366,6 +415,45 @@ final class LabWorkLog: Identifiable {
             .sorted()
 
         return inferredCandidates.first ?? timestamp
+    }
+
+    private var legacyBenchDurationMinutes: Double? {
+        guard let startedAt, let completedAt, completedAt > startedAt else { return nil }
+        return completedAt.timeIntervalSince(startedAt) / 60
+    }
+
+    private func activeBenchMinutes(referenceDate: Date) -> Double {
+        guard let activeBenchStartedAt, referenceDate > activeBenchStartedAt else { return 0 }
+        return referenceDate.timeIntervalSince(activeBenchStartedAt) / 60
+    }
+
+    private func resumeBenchTimer(at timestamp: Date) {
+        startedAt = startedAt ?? timestamp
+        activeBenchStartedAt = activeBenchStartedAt ?? timestamp
+    }
+
+    private func pauseBenchTimer(at timestamp: Date) {
+        guard let activeBenchStartedAt else { return }
+        if timestamp > activeBenchStartedAt {
+            accumulatedBenchMinutes += timestamp.timeIntervalSince(activeBenchStartedAt) / 60
+        }
+        self.activeBenchStartedAt = nil
+    }
+
+    private func completeBenchTimer(actorName: String?, at timestamp: Date) {
+        if activeBenchStartedAt != nil {
+            pauseBenchTimer(at: timestamp)
+        } else if accumulatedBenchMinutes <= 0 {
+            let inferredStart = inferredStartTimestamp(forCompletionAt: timestamp)
+            startedAt = startedAt ?? inferredStart
+            if timestamp > inferredStart {
+                accumulatedBenchMinutes = timestamp.timeIntervalSince(inferredStart) / 60
+            }
+        }
+
+        completedAt = timestamp
+        completedByTech = actorName ?? completedByTech
+        activeBenchStartedAt = nil
     }
 
     func setTaskTypes(_ values: [String]) {

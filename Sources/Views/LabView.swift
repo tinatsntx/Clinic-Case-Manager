@@ -25,6 +25,28 @@ private enum LabQueueFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private func labDurationLabel(_ value: Double?) -> String {
+    guard let value else { return "-" }
+    if value > 0, value < 1 {
+        return "<1 min"
+    }
+    if value >= 120 {
+        return String(format: "%.1f hr", value / 60)
+    }
+    return String(format: "%.0f min", value)
+}
+
+private func labBusinessDayLabel(_ value: Double) -> String {
+    let roundedValue: String
+    if abs(value.rounded() - value) < 0.05 {
+        roundedValue = String(format: "%.0f", value.rounded())
+    } else {
+        roundedValue = String(format: "%.1f", value)
+    }
+    let numericValue = Double(roundedValue) ?? value
+    return "\(roundedValue) business day\(abs(numericValue - 1) < 0.05 ? "" : "s")"
+}
+
 struct LabView: View {
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
@@ -199,6 +221,7 @@ struct LabView: View {
 private struct QuickLogSection: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
+    @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @StateObject private var labSettings = LabSettingsService.shared
     @State private var doctorName: String = ""
     @State private var patientDisplayKey: String = ""
@@ -217,9 +240,23 @@ private struct QuickLogSection: View {
     @State private var isScanningCaseCard: Bool = false
     @State private var caseCardScanMessage: String?
     @State private var caseCardScanMessageIsError: Bool = false
+    @State private var usesSuggestedDueDate: Bool = true
 
     let doctorOptions: [String]
     let onSaved: (String, Bool) -> Void
+
+    private var taskPerformanceByKey: [String: LabTaskPerformanceMetrics] {
+        LabTaskPerformanceService.metricsByTask(labRows: labRows)
+    }
+
+    private var selectedTaskPerformance: LabTaskPerformanceMetrics? {
+        guard let primaryTaskKey else { return nil }
+        return taskPerformanceByKey[primaryTaskKey]
+    }
+
+    private var suggestedDueDateForSelection: Date? {
+        selectedTaskPerformance?.suggestedDueDate(from: Date())
+    }
 
     var body: some View {
         Section("Quick Log") {
@@ -298,12 +335,29 @@ private struct QuickLogSection: View {
                 Text("Task types")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                LabTaskTypeSelector(selectedTaskKeys: $selectedTaskKeys)
+                LabTaskTypeSelector(
+                    selectedTaskKeys: $selectedTaskKeys,
+                    taskPerformanceByKey: taskPerformanceByKey
+                )
                 LabWorkloadEditor(
                     availableTaskKeys: sortedSelectedTaskKeys,
                     primaryTaskKey: $primaryTaskKey,
-                    workUnitCount: $workUnitCount
+                    workUnitCount: $workUnitCount,
+                    taskPerformanceByKey: taskPerformanceByKey
                 )
+                if let selectedTaskPerformance {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let estimatedBenchMinutes = selectedTaskPerformance.estimatedBenchMinutes(forWorkUnitCount: workUnitCount) {
+                            Text("Estimated bench time: \(labDurationLabel(estimatedBenchMinutes))")
+                        }
+                        Text("Turnaround estimate: \(labBusinessDayLabel(selectedTaskPerformance.suggestedTurnaroundBusinessDays))")
+                        if let suggestedDueDateForSelection {
+                            Text("Suggested due: \(suggestedDueDateForSelection.formatted(date: .abbreviated, time: .omitted))")
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
             }
 
             Picker("Status", selection: $selectedStatus) {
@@ -315,6 +369,11 @@ private struct QuickLogSection: View {
             Toggle("Due date", isOn: $includeDueDate)
             if includeDueDate {
                 DatePicker("Needed by", selection: $dueDate, displayedComponents: [.date])
+                if usesSuggestedDueDate, let suggestedDueDateForSelection {
+                    Text("Auto-updating from current task averages.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             TextField("Linked CDL case number (optional)", text: $linkedCDLCaseNumber)
@@ -349,12 +408,30 @@ private struct QuickLogSection: View {
         }
         .onAppear {
             syncPrimaryTaskSelection()
+            syncSuggestedDueDateIfNeeded()
         }
         .onChange(of: selectedStatus) { _, _ in
             AppHaptics.selection()
         }
         .onChange(of: selectedTaskKeys) { _, _ in
             syncPrimaryTaskSelection()
+            syncSuggestedDueDateIfNeeded()
+        }
+        .onChange(of: primaryTaskKey) { _, _ in
+            syncSuggestedDueDateIfNeeded()
+        }
+        .onChange(of: workUnitCount) { _, _ in
+            syncSuggestedDueDateIfNeeded()
+        }
+        .onChange(of: includeDueDate) { _, isEnabled in
+            if isEnabled {
+                usesSuggestedDueDate = true
+                syncSuggestedDueDateIfNeeded()
+            }
+        }
+        .onChange(of: dueDate) { _, newValue in
+            guard includeDueDate, let suggestedDueDateForSelection else { return }
+            usesSuggestedDueDate = Calendar.current.isDate(newValue, inSameDayAs: suggestedDueDateForSelection)
         }
     }
 
@@ -393,7 +470,7 @@ private struct QuickLogSection: View {
             createdAt: receivedAt,
             updatedAt: receivedAt,
             receivedAt: receivedAt,
-            dueAt: includeDueDate ? dueDate : nil,
+            dueAt: includeDueDate ? Calendar.current.startOfDay(for: dueDate) : nil,
             doctorName: trimmedDoctor,
             patientDisplayKey: patientResolution.patientDisplayKey,
             patientRecordID: patientResolution.patientRecordID,
@@ -451,6 +528,7 @@ private struct QuickLogSection: View {
         selectedStatus = .received
         includeDueDate = false
         dueDate = .now
+        usesSuggestedDueDate = true
         linkedCDLCaseNumber = ""
         instructionNote = ""
         selectedPhotoItem = nil
@@ -487,6 +565,11 @@ private struct QuickLogSection: View {
             return
         }
         primaryTaskKey = sortedSelectedTaskKeys.first
+    }
+
+    private func syncSuggestedDueDateIfNeeded() {
+        guard includeDueDate, usesSuggestedDueDate, let suggestedDueDateForSelection else { return }
+        dueDate = suggestedDueDateForSelection
     }
 
     @MainActor
@@ -600,11 +683,22 @@ private struct QueueSection: View {
                         LabWorkRowView(row: row)
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        if row.status != .inProgress {
+                        if row.status == .inProgress {
                             Button {
-                                update(row: row, to: .inProgress, successMessage: "Marked in progress.")
+                                update(row: row, to: .onHold, successMessage: "Paused bench timer.")
                             } label: {
-                                Label("Start", systemImage: "play.fill")
+                                Label("Pause", systemImage: "pause.fill")
+                            }
+                            .tint(.yellow)
+                        } else {
+                            Button {
+                                update(
+                                    row: row,
+                                    to: .inProgress,
+                                    successMessage: row.status == .onHold ? "Resumed bench timer." : "Marked in progress."
+                                )
+                            } label: {
+                                Label(row.status == .onHold ? "Resume" : "Start", systemImage: "play.fill")
                             }
                             .tint(.blue)
                         }
@@ -729,6 +823,15 @@ private struct LabWorkRowView: View {
             Text("\(row.taskLabels.joined(separator: " / ")) • \(row.workUnitSummary)")
                 .font(.caption)
 
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                if let timingSummary = timingSummary(referenceDate: context.date) {
+                    Text(timingSummary)
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             HStack(spacing: 10) {
                 Text("Received \(row.receivedAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption2)
@@ -751,6 +854,27 @@ private struct LabWorkRowView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
+        }
+    }
+
+    private func timingSummary(referenceDate: Date) -> String? {
+        if row.isTimerRunning {
+            let runningDuration = row.currentBenchDurationMinutes(referenceDate: referenceDate)
+            if runningDuration == nil {
+                return "Timer running"
+            }
+            return "Timer running • \(labDurationLabel(runningDuration)) tracked"
+        }
+
+        guard let duration = row.benchDurationMinutes else { return nil }
+
+        switch row.status {
+        case .onHold, .sentOut:
+            return "Timer paused • \(labDurationLabel(duration)) tracked"
+        case .completed:
+            return "Bench time \(labDurationLabel(duration))"
+        default:
+            return "Tracked \(labDurationLabel(duration))"
         }
     }
 
@@ -801,6 +925,7 @@ private struct LabWorkDetailView: View {
     @State private var isScanningCaseCard: Bool = false
     @State private var caseCardScanMessage: String?
     @State private var caseCardScanMessageIsError: Bool = false
+    @State private var usesSuggestedDueDate: Bool = false
 
     private var doctorOptions: [String] {
         LabDoctorRankingService.rankedDoctorNames(
@@ -809,6 +934,19 @@ private struct LabWorkDetailView: View {
             cdlRows: cdlRows,
             presets: labSettings.doctorPresets
         )
+    }
+
+    private var taskPerformanceByKey: [String: LabTaskPerformanceMetrics] {
+        LabTaskPerformanceService.metricsByTask(labRows: labRows)
+    }
+
+    private var selectedTaskPerformance: LabTaskPerformanceMetrics? {
+        guard let primaryTaskKey else { return nil }
+        return taskPerformanceByKey[primaryTaskKey]
+    }
+
+    private var suggestedDueDateForSelection: Date? {
+        selectedTaskPerformance?.suggestedDueDate(from: row.receivedAt)
     }
 
     init(row: LabWorkLog, onUpdated: @escaping (String, Bool) -> Void) {
@@ -886,12 +1024,29 @@ private struct LabWorkDetailView: View {
                 TextField("Patient ID", text: $patientDisplayKey)
                     .textInputAutocapitalization(.characters)
 
-                LabTaskTypeSelector(selectedTaskKeys: $selectedTaskKeys)
+                LabTaskTypeSelector(
+                    selectedTaskKeys: $selectedTaskKeys,
+                    taskPerformanceByKey: taskPerformanceByKey
+                )
                 LabWorkloadEditor(
                     availableTaskKeys: sortedSelectedTaskKeys,
                     primaryTaskKey: $primaryTaskKey,
-                    workUnitCount: $workUnitCount
+                    workUnitCount: $workUnitCount,
+                    taskPerformanceByKey: taskPerformanceByKey
                 )
+                if let selectedTaskPerformance {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let estimatedBenchMinutes = selectedTaskPerformance.estimatedBenchMinutes(forWorkUnitCount: workUnitCount) {
+                            Text("Estimated bench time: \(labDurationLabel(estimatedBenchMinutes))")
+                        }
+                        Text("Turnaround estimate: \(labBusinessDayLabel(selectedTaskPerformance.suggestedTurnaroundBusinessDays))")
+                        if let suggestedDueDateForSelection {
+                            Text("Suggested due: \(suggestedDueDateForSelection.formatted(date: .abbreviated, time: .omitted))")
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
 
                 Picker("Status", selection: $selectedStatus) {
                     ForEach(LabWorkStatus.allCases) { status in
@@ -902,6 +1057,11 @@ private struct LabWorkDetailView: View {
                 Toggle("Due date", isOn: $includeDueDate)
                 if includeDueDate {
                     DatePicker("Needed by", selection: $dueDate, displayedComponents: [.date])
+                    if usesSuggestedDueDate, let suggestedDueDateForSelection {
+                        Text("Auto-updating from current task averages.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 TextField("Linked CDL case number", text: $linkedCDLCaseNumber)
@@ -909,6 +1069,82 @@ private struct LabWorkDetailView: View {
 
                 TextEditor(text: $instructionNote)
                     .frame(minHeight: 100)
+            }
+
+            Section("Bench timing") {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    HStack {
+                        Text("Tracked bench time")
+                        Spacer()
+                        Text(labDurationLabel(row.currentBenchDurationMinutes(referenceDate: context.date)))
+                            .monospacedDigit()
+                    }
+                }
+
+                if let startedAt = row.startedAt {
+                    HStack {
+                        Text("Started")
+                        Spacer()
+                        Text(startedAt.formatted(date: .abbreviated, time: .shortened))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let completedAt = row.completedAt {
+                    HStack {
+                        Text("Completed")
+                        Spacer()
+                        Text(completedAt.formatted(date: .abbreviated, time: .shortened))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Text(timingStatusMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    switch row.status {
+                    case .inProgress:
+                        Button("Pause timer") {
+                            saveChanges(statusOverride: .onHold, successMessage: "Paused bench timer.")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.yellow)
+
+                        Button("Complete now") {
+                            saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
+                        }
+                        .buttonStyle(.bordered)
+                    case .onHold, .sentOut:
+                        Button("Resume timer") {
+                            saveChanges(statusOverride: .inProgress, successMessage: "Resumed bench timer.")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+
+                        Button("Complete now") {
+                            saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
+                        }
+                        .buttonStyle(.bordered)
+                    case .received:
+                        Button("Start timer") {
+                            saveChanges(statusOverride: .inProgress, successMessage: "Started bench timer.")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+
+                        Button("Complete now") {
+                            saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
+                        }
+                        .buttonStyle(.bordered)
+                    case .completed, .cancelled:
+                        Button("Reopen and resume") {
+                            saveChanges(statusOverride: .inProgress, successMessage: "Reopened and resumed bench timer.")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
             }
 
             Section("Actions") {
@@ -965,6 +1201,8 @@ private struct LabWorkDetailView: View {
         }
         .onAppear {
             syncPrimaryTaskSelection()
+            syncSuggestedDueDatePreference()
+            syncSuggestedDueDateIfNeeded()
             refreshAuditEvents()
         }
         .scrollDismissesKeyboard(.immediately)
@@ -973,10 +1211,29 @@ private struct LabWorkDetailView: View {
         }
         .onChange(of: selectedTaskKeys) { _, _ in
             syncPrimaryTaskSelection()
+            syncSuggestedDueDateIfNeeded()
+        }
+        .onChange(of: primaryTaskKey) { _, _ in
+            syncSuggestedDueDateIfNeeded()
+        }
+        .onChange(of: workUnitCount) { _, _ in
+            syncSuggestedDueDateIfNeeded()
+        }
+        .onChange(of: includeDueDate) { _, isEnabled in
+            if isEnabled {
+                usesSuggestedDueDate = true
+                syncSuggestedDueDateIfNeeded()
+            } else {
+                usesSuggestedDueDate = false
+            }
+        }
+        .onChange(of: dueDate) { _, newValue in
+            guard includeDueDate, let suggestedDueDateForSelection else { return }
+            usesSuggestedDueDate = Calendar.current.isDate(newValue, inSameDayAs: suggestedDueDateForSelection)
         }
     }
 
-    private func saveChanges() {
+    private func saveChanges(statusOverride: LabWorkStatus? = nil, successMessage: String? = nil) {
         let trimmedDoctor = doctorName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedLinkedCDLCaseNumber = linkedCDLCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1015,10 +1272,14 @@ private struct LabWorkDetailView: View {
         )
         row.setPrimaryTaskTypeKey(primaryTaskKey)
         row.setWorkUnitCount(workUnitCount)
-        row.dueAt = includeDueDate ? dueDate : nil
+        row.dueAt = includeDueDate ? Calendar.current.startOfDay(for: dueDate) : nil
         row.instructionNote = trimmedInstructionNote.isEmpty ? nil : trimmedInstructionNote
         row.linkedCDLCaseNumber = trimmedLinkedCDLCaseNumber.isEmpty ? nil : trimmedLinkedCDLCaseNumber
-        row.updateStatus(selectedStatus, actorName: labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName))
+        let resolvedStatus = statusOverride ?? selectedStatus
+        row.updateStatus(
+            resolvedStatus,
+            actorName: labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+        )
 
         if markPhotoForRemoval {
             row.cardPhotoRelativePath = nil
@@ -1047,11 +1308,15 @@ private struct LabWorkDetailView: View {
             selectedPhotoItem = nil
             selectedPhotoImage = nil
             patientDisplayKey = patientResolution.patientDisplayKey
+            selectedStatus = row.status
+            syncSuggestedDueDatePreference()
             refreshAuditEvents()
             onUpdated(
-                patientResolution.matchedExistingPatient
-                    ? "Bench work updated and matched to existing patient."
-                    : "Bench work updated.",
+                successMessage ?? (
+                    patientResolution.matchedExistingPatient
+                        ? "Bench work updated and matched to existing patient."
+                        : "Bench work updated."
+                ),
                 false
             )
         } catch {
@@ -1130,6 +1395,36 @@ private struct LabWorkDetailView: View {
         primaryTaskKey = sortedSelectedTaskKeys.first
     }
 
+    private func syncSuggestedDueDateIfNeeded() {
+        guard includeDueDate, usesSuggestedDueDate, let suggestedDueDateForSelection else { return }
+        dueDate = suggestedDueDateForSelection
+    }
+
+    private func syncSuggestedDueDatePreference() {
+        guard includeDueDate, let suggestedDueDateForSelection else {
+            usesSuggestedDueDate = false
+            return
+        }
+        usesSuggestedDueDate = Calendar.current.isDate(dueDate, inSameDayAs: suggestedDueDateForSelection)
+    }
+
+    private var timingStatusMessage: String {
+        switch row.status {
+        case .received:
+            return "Start the timer when bench work begins. Pauses stay out of the report averages."
+        case .inProgress:
+            return "Timer is running. Pause it when a doctor interrupts this case."
+        case .onHold:
+            return "Timer is paused. Resume it when you are back on this case."
+        case .sentOut:
+            return "Timer is paused while this case is sent out."
+        case .completed:
+            return "Completed rows feed the Bench timing report and learned turnaround estimates automatically."
+        case .cancelled:
+            return "Cancelled rows keep any time already logged, but you can reopen if needed."
+        }
+    }
+
     @MainActor
     private func scanCaseCard(using image: UIImage, overwriteExisting: Bool) async {
         let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1200,6 +1495,7 @@ private struct LabWorkDetailView: View {
 private struct LabTaskTypeSelector: View {
     @StateObject private var labSettings = LabSettingsService.shared
     @Binding var selectedTaskKeys: Set<String>
+    let taskPerformanceByKey: [String: LabTaskPerformanceMetrics]
 
     private let columns: [GridItem] = [
         GridItem(.adaptive(minimum: 140), spacing: 8)
@@ -1219,6 +1515,23 @@ private struct LabTaskTypeSelector: View {
                         }
                         AppHaptics.selection()
                     } label: {
+                        let metrics = taskPerformanceByKey[task.key]
+                        let turnaroundText: String
+                        if let metrics {
+                            turnaroundText = "Avg \(labBusinessDayLabel(metrics.suggestedTurnaroundBusinessDays))"
+                        } else {
+                            turnaroundText = "\(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")"
+                        }
+
+                        let workloadText: String
+                        if let metrics, let averageMinutesPerUnit = metrics.averageMinutesPerUnit {
+                            workloadText = "Avg \(labDurationLabel(averageMinutesPerUnit)) per \(metrics.workUnitLabel)"
+                        } else if let metrics, let averageMinutesPerCase = metrics.averageMinutesPerCase {
+                            workloadText = "Avg \(labDurationLabel(averageMinutesPerCase)) per case"
+                        } else {
+                            workloadText = "Track by \(task.defaultWorkUnitLabel)"
+                        }
+
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -1227,11 +1540,11 @@ private struct LabTaskTypeSelector: View {
                                 Spacer(minLength: 0)
                             }
 
-                            Text("\(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")")
+                            Text(turnaroundText)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
 
-                            Text("Track by \(task.defaultWorkUnitLabel)")
+                            Text(workloadText)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
 
@@ -1266,6 +1579,7 @@ private struct LabWorkloadEditor: View {
     let availableTaskKeys: [String]
     @Binding var primaryTaskKey: String?
     @Binding var workUnitCount: Int
+    let taskPerformanceByKey: [String: LabTaskPerformanceMetrics]
 
     var body: some View {
         if !availableTaskKeys.isEmpty {
@@ -1284,6 +1598,11 @@ private struct LabWorkloadEditor: View {
                         Text("Count crowns, arches, trays, teeth, or other units so averages reflect the amount of work.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                        if let selectedMetrics, let estimatedBenchMinutes = selectedMetrics.estimatedBenchMinutes(forWorkUnitCount: workUnitCount) {
+                            Text("Current average: \(labDurationLabel(estimatedBenchMinutes)) for this workload.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -1301,7 +1620,14 @@ private struct LabWorkloadEditor: View {
     }
 
     private var workUnitSummary: String {
-        let unitLabel = labSettings.defaultWorkUnitLabel(forTaskKey: selectedPrimaryTaskKey.wrappedValue)
+        let unitLabel = selectedMetrics?.workUnitLabel
+            ?? labSettings.defaultWorkUnitLabel(forTaskKey: selectedPrimaryTaskKey.wrappedValue)
         return "\(workUnitCount) \(LabWorkLog.pluralizedWorkUnitLabel(unitLabel, count: workUnitCount))"
+    }
+
+    private var selectedMetrics: LabTaskPerformanceMetrics? {
+        let key = selectedPrimaryTaskKey.wrappedValue
+        guard !key.isEmpty else { return nil }
+        return taskPerformanceByKey[key]
     }
 }

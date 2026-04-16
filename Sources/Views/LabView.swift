@@ -683,22 +683,15 @@ private struct QueueSection: View {
                         LabWorkRowView(row: row)
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        if row.status == .inProgress {
-                            Button {
-                                update(row: row, to: .onHold, successMessage: "Paused bench timer.")
-                            } label: {
-                                Label("Pause", systemImage: "pause.fill")
-                            }
-                            .tint(.yellow)
-                        } else {
+                        if row.status != .inProgress {
                             Button {
                                 update(
                                     row: row,
                                     to: .inProgress,
-                                    successMessage: row.status == .onHold ? "Resumed bench timer." : "Marked in progress."
+                                    successMessage: "Marked in progress."
                                 )
                             } label: {
-                                Label(row.status == .onHold ? "Resume" : "Start", systemImage: "play.fill")
+                                Label("Start", systemImage: "play.fill")
                             }
                             .tint(.blue)
                         }
@@ -866,11 +859,16 @@ private struct LabWorkRowView: View {
             return "Timer running • \(labDurationLabel(runningDuration)) tracked"
         }
 
+        if row.status == .onHold {
+            return "On hold"
+        }
+        if row.status == .sentOut {
+            return "Sent out"
+        }
+
         guard let duration = row.benchDurationMinutes else { return nil }
 
         switch row.status {
-        case .onHold, .sentOut:
-            return "Timer paused • \(labDurationLabel(duration)) tracked"
         case .completed:
             return "Bench time \(labDurationLabel(duration))"
         default:
@@ -1106,21 +1104,16 @@ private struct LabWorkDetailView: View {
                 HStack {
                     switch row.status {
                     case .inProgress:
-                        Button("Pause timer") {
-                            saveChanges(statusOverride: .onHold, successMessage: "Paused bench timer.")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.yellow)
-
                         Button("Complete now") {
                             saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
                         }
-                        .buttonStyle(.bordered)
-                    case .onHold, .sentOut:
-                        Button("Resume timer") {
-                            saveChanges(statusOverride: .inProgress, successMessage: "Resumed bench timer.")
-                        }
                         .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                    case .onHold, .sentOut:
+                        Button("Mark in progress") {
+                            saveChanges(statusOverride: .inProgress, successMessage: "Marked in progress.")
+                        }
+                        .buttonStyle(.bordered)
                         .tint(.indigo)
 
                         Button("Complete now") {
@@ -1139,8 +1132,8 @@ private struct LabWorkDetailView: View {
                         }
                         .buttonStyle(.bordered)
                     case .completed, .cancelled:
-                        Button("Reopen and resume") {
-                            saveChanges(statusOverride: .inProgress, successMessage: "Reopened and resumed bench timer.")
+                        Button("Reopen and start") {
+                            saveChanges(statusOverride: .inProgress, successMessage: "Reopened and marked in progress.")
                         }
                         .buttonStyle(.bordered)
                     }
@@ -1411,17 +1404,17 @@ private struct LabWorkDetailView: View {
     private var timingStatusMessage: String {
         switch row.status {
         case .received:
-            return "Start the timer when bench work begins. Pauses stay out of the report averages."
+            return "Start the timer when bench work begins."
         case .inProgress:
-            return "Timer is running. Pause it when a doctor interrupts this case."
+            return "Timer is running."
         case .onHold:
-            return "Timer is paused. Resume it when you are back on this case."
+            return "This case is on hold."
         case .sentOut:
-            return "Timer is paused while this case is sent out."
+            return "This case is marked as sent out."
         case .completed:
             return "Completed rows feed the Bench timing report and learned turnaround estimates automatically."
         case .cancelled:
-            return "Cancelled rows keep any time already logged, but you can reopen if needed."
+            return "Cancelled rows can be reopened if needed."
         }
     }
 

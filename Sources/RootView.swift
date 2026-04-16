@@ -30,40 +30,44 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            TabView(selection: $selectedTab) {
-                DashboardView(selectedTab: $selectedTab)
-                    .tabItem { Label("Home", systemImage: "rectangle.3.group") }
-                    .tag(RootTab.home)
+            if let launchWarning {
+                DataStoreUnavailableView(message: launchWarning)
+            } else {
+                TabView(selection: $selectedTab) {
+                    DashboardView(selectedTab: $selectedTab)
+                        .tabItem { Label("Home", systemImage: "rectangle.3.group") }
+                        .tag(RootTab.home)
 
-                CDLCasesView()
-                    .tabItem { Label("Cases", systemImage: "briefcase") }
-                    .tag(RootTab.cdlCases)
+                    CDLCasesView()
+                        .tabItem { Label("Cases", systemImage: "briefcase") }
+                        .tag(RootTab.cdlCases)
 
-                LabView()
-                    .tabItem { Label("Bench", systemImage: "hammer.fill") }
-                    .tag(RootTab.lab)
+                    LabView()
+                        .tabItem { Label("Bench", systemImage: "hammer.fill") }
+                        .tag(RootTab.lab)
 
-                DailySummaryView()
-                    .tabItem { Label("Reports", systemImage: "calendar") }
-                    .tag(RootTab.summary)
+                    DailySummaryView()
+                        .tabItem { Label("Reports", systemImage: "calendar") }
+                        .tag(RootTab.summary)
 
-                PatientsView()
-                    .tabItem { Label("Patients", systemImage: "person.3") }
-                    .tag(RootTab.patients)
+                    PatientsView()
+                        .tabItem { Label("Patients", systemImage: "person.3") }
+                        .tag(RootTab.patients)
 
-                TasksView()
-                    .tabItem { Label("Tasks", systemImage: "checklist") }
-                    .tag(RootTab.tasks)
+                    TasksView()
+                        .tabItem { Label("Tasks", systemImage: "checklist") }
+                        .tag(RootTab.tasks)
 
-                AgentView(agent: agent)
-                    .tabItem { Label("Agent", systemImage: "sparkles") }
-                    .tag(RootTab.agent)
+                    AgentView(agent: agent)
+                        .tabItem { Label("Agent", systemImage: "sparkles") }
+                        .tag(RootTab.agent)
 
-                SettingsView()
-                    .tabItem { Label("Settings", systemImage: "gearshape") }
-                    .tag(RootTab.settings)
+                    SettingsView()
+                        .tabItem { Label("Settings", systemImage: "gearshape") }
+                        .tag(RootTab.settings)
+                }
+                .allowsHitTesting(!lockIsActive)
             }
-            .allowsHitTesting(!lockIsActive)
 
             if lockIsActive {
                 Color(uiColor: .systemBackground)
@@ -71,11 +75,13 @@ struct RootView: View {
             }
         }
         .onAppear {
-            Seed.ensureSampleDataIfNeeded(in: modelContext)
-            Seed.scrubPatientsIfNeeded(in: modelContext)
-            _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
-            _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
-            _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
+            if launchWarning == nil {
+                Seed.ensureSampleDataIfNeeded(in: modelContext)
+                Seed.scrubPatientsIfNeeded(in: modelContext)
+                _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
+                _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
+                _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
+            }
             FileProtection.apply()
             if appLockEnabled {
                 isUnlocked = false
@@ -122,6 +128,31 @@ struct LaunchWarningBanner: View {
         .background(.ultraThickMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding()
+    }
+}
+
+struct DataStoreUnavailableView: View {
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Image(systemName: "externaldrive.badge.exclamationmark")
+                .font(.system(size: 40))
+                .foregroundStyle(.orange)
+
+            Text("Saved data is unavailable in this session.")
+                .font(.title3.weight(.semibold))
+
+            Text(message)
+                .font(.body)
+
+            Text("For safety, sample data and editing are disabled until the persistent store loads normally again.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            Spacer()
+        }
+        .padding(24)
     }
 }
 

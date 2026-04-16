@@ -62,7 +62,7 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(analytics.averageMinutesPerCase ?? 0, 150, accuracy: 0.001)
     }
 
-    func testLabWorkLogPauseAndResumeExcludesInterruptedTime() {
+    func testLabWorkLogOnHoldKeepsStartedTimestampWithoutCompleting() {
         let row = LabWorkLog(
             receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
             doctorName: "Dr Lab",
@@ -72,13 +72,11 @@ final class LabOperationalReportingTests: XCTestCase {
 
         row.updateStatus(.inProgress, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0))
         row.updateStatus(.onHold, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 30))
-        row.updateStatus(.inProgress, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0))
-        row.updateStatus(.completed, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 20))
 
         XCTAssertEqual(row.startedAt, makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0))
-        XCTAssertNil(row.activeBenchStartedAt)
-        XCTAssertEqual(row.accumulatedBenchMinutes, 50, accuracy: 0.001)
-        XCTAssertEqual(row.benchDurationMinutes ?? 0, 50, accuracy: 0.001)
+        XCTAssertNil(row.completedAt)
+        XCTAssertEqual(row.status, .onHold)
+        XCTAssertNil(row.benchDurationMinutes)
     }
 
     func testLabWorkLogUnchangedStatusDoesNotRewriteBenchTiming() {

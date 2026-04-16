@@ -44,7 +44,7 @@ private enum AppContainerBootstrap {
                     DoctorDailyReportLog.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
-                let warning = "Data store failed to load. Running in temporary memory mode for this launch."
+                let warning = "The saved data store could not be opened. This launch is in temporary memory mode only."
                 return (fallback, warning)
             } catch {
                 fatalError("Failed to create ModelContainer. Persistent + fallback init both failed: \(error)")

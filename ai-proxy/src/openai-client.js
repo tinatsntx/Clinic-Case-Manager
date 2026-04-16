@@ -228,6 +228,9 @@ function buildPrompt({ ocrText, draftFields, requiredFields, structuredOutput })
     : "Return a single JSON object only (no prose, no markdown).";
   return [
     "Extract CDL case fields from the OCR text and image.",
+    "Use both the OCR text and the image. If the OCR text is noisy, inspect the handwriting in the image directly.",
+    "For handwritten case cards, prioritize identifying the patient and doctor/provider lines even when the OCR text is imperfect.",
+    "If a field appears handwritten, prefer the most plausible canonical value instead of copying obvious OCR noise.",
     jsonInstruction,
     "Do not output prose.",
     "Unknown values must be null.",

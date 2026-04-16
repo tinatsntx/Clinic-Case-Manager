@@ -41,6 +41,27 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertNotNil(row.completedAt)
     }
 
+    func testLabWorkLogCompletionBackfillsStartTimeFromReceivedAt() {
+        let receivedAt = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0)
+        let completedAt = makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 30)
+        let row = LabWorkLog(
+            receivedAt: receivedAt,
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.pourUpCase.rawValue]
+        )
+
+        row.updateStatus(.completed, actorName: "Tech A", timestamp: completedAt)
+
+        XCTAssertEqual(row.startedAt, receivedAt)
+        XCTAssertEqual(row.benchDurationMinutes ?? 0, 150, accuracy: 0.001)
+
+        let analytics = OperationalReportingService.buildLabTimingAnalytics(labRows: [row])
+        XCTAssertEqual(analytics.trackedCases, 1)
+        XCTAssertEqual(analytics.untrackedCompletedCases, 0)
+        XCTAssertEqual(analytics.averageMinutesPerCase ?? 0, 150, accuracy: 0.001)
+    }
+
     func testLabTimingAnalyticsUsesWorkUnits() {
         let trackedStart = makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0)
         let trackedEnd = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0)

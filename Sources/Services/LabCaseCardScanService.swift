@@ -1,21 +1,80 @@
 import Foundation
 import UIKit
 
-enum LabCaseCardScanService {
-    static func patientResolution(from image: UIImage, patients: [Patient]) async throws -> LabPatientResolution? {
-        let text = try await OcrParser.recognizeText(in: image)
-        let localResolution = patientResolution(from: text, patients: patients)
+struct LabCaseCardScanResult: Equatable {
+    let patientResolution: LabPatientResolution?
+    let doctorName: String?
+    let matchedKnownDoctor: Bool
+}
 
-        if let aiResolution = await aiEnhancedPatientResolution(
+enum LabCaseCardScanService {
+    private struct ScoredCandidate {
+        let sourceText: String
+        let resolution: LabPatientResolution
+        let score: Int
+    }
+
+    private struct DoctorResolution: Equatable {
+        let recognizedText: String
+        let matchedDoctorName: String?
+
+        var fieldValue: String {
+            matchedDoctorName ?? recognizedText
+        }
+
+        var matchedKnownDoctor: Bool {
+            matchedDoctorName != nil
+        }
+    }
+
+    private struct ScoredDoctorResolution {
+        let resolution: DoctorResolution
+        let score: Int
+    }
+
+    static func scanResult(
+        from image: UIImage,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) async throws -> LabCaseCardScanResult {
+        let text = try await OcrParser.recognizeText(in: image)
+        let local = localScanResult(from: text, patients: patients, knownDoctors: knownDoctors)
+
+        if let aiEnhanced = await aiEnhancedScanResult(
             ocrText: text,
             image: image,
             patients: patients,
-            localResolution: localResolution
+            knownDoctors: knownDoctors,
+            localPatientResolution: local.patientResolution,
+            localDoctorResolution: local.doctorResolution
         ) {
-            return aiResolution
+            return makeScanResult(
+                patientResolution: aiEnhanced.patientResolution,
+                doctorResolution: aiEnhanced.doctorResolution
+            )
         }
 
-        return localResolution
+        return makeScanResult(
+            patientResolution: local.patientResolution,
+            doctorResolution: local.doctorResolution
+        )
+    }
+
+    static func scanResult(
+        from ocrText: String,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) -> LabCaseCardScanResult {
+        let local = localScanResult(from: ocrText, patients: patients, knownDoctors: knownDoctors)
+        return makeScanResult(
+            patientResolution: local.patientResolution,
+            doctorResolution: local.doctorResolution
+        )
+    }
+
+    static func patientResolution(from image: UIImage, patients: [Patient]) async throws -> LabPatientResolution? {
+        let result = try await scanResult(from: image, patients: patients, knownDoctors: [])
+        return result.patientResolution
     }
 
     static func patientResolution(from ocrText: String, patients: [Patient]) -> LabPatientResolution? {
@@ -24,7 +83,9 @@ enum LabCaseCardScanService {
             guard let resolution = LabPatientLinkService.resolve(input: candidate, patients: patients) else {
                 return nil
             }
-            guard resolution.canonicalPatientID != nil || resolution.matchedExistingPatient || looksLikePatientDisplayKey(resolution.patientDisplayKey) else {
+            guard resolution.canonicalPatientID != nil
+                || resolution.matchedExistingPatient
+                || looksLikePatientDisplayKey(resolution.patientDisplayKey) else {
                 return nil
             }
             return ScoredCandidate(
@@ -34,77 +95,430 @@ enum LabCaseCardScanService {
             )
         }
 
-        return scored
-            .sorted { lhs, rhs in
-                if lhs.score != rhs.score {
-                    return lhs.score > rhs.score
-                }
-                if lhs.sourceText.count != rhs.sourceText.count {
-                    return lhs.sourceText.count < rhs.sourceText.count
-                }
-                return lhs.sourceText < rhs.sourceText
-            }
+        if let bestResolution = scored
+            .sorted(by: sortPatientCandidates)
             .first?
-            .resolution
+            .resolution {
+            return bestResolution
+        }
+
+        return existingPatientResolution(from: ocrText, patients: patients)
     }
 
     static func preferredPatientFieldValue(from resolution: LabPatientResolution) -> String {
         resolution.canonicalPatientID ?? resolution.patientDisplayKey
     }
 
-    private struct ScoredCandidate {
-        let sourceText: String
-        let resolution: LabPatientResolution
-        let score: Int
+    private static func localScanResult(
+        from ocrText: String,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) -> (patientResolution: LabPatientResolution?, doctorResolution: DoctorResolution?) {
+        (
+            patientResolution: patientResolution(from: ocrText, patients: patients),
+            doctorResolution: doctorResolution(from: ocrText, knownDoctors: knownDoctors)
+        )
     }
 
-    private static func aiEnhancedPatientResolution(
+    private static func makeScanResult(
+        patientResolution: LabPatientResolution?,
+        doctorResolution: DoctorResolution?
+    ) -> LabCaseCardScanResult {
+        LabCaseCardScanResult(
+            patientResolution: patientResolution,
+            doctorName: doctorResolution?.fieldValue,
+            matchedKnownDoctor: doctorResolution?.matchedKnownDoctor ?? false
+        )
+    }
+
+    private static func aiEnhancedScanResult(
         ocrText: String,
         image: UIImage,
         patients: [Patient],
-        localResolution: LabPatientResolution?
-    ) async -> LabPatientResolution? {
-        if let localResolution,
-           localResolution.matchedExistingPatient,
-           localResolution.canonicalPatientID != nil {
-            return localResolution
-        }
+        knownDoctors: [String],
+        localPatientResolution: LabPatientResolution?,
+        localDoctorResolution: DoctorResolution?
+    ) async -> (patientResolution: LabPatientResolution?, doctorResolution: DoctorResolution?)? {
+        let needsPatient = !hasReliableLocalPatientResolution(localPatientResolution)
+        let needsDoctor = localDoctorResolution?.matchedKnownDoctor != true
+        guard needsPatient || needsDoctor else { return nil }
 
         let aiProxy = AIProxyClient.shared
         guard aiProxy.fallbackEnabled else { return nil }
         guard aiProxy.endpointValidationMessage() == nil else { return nil }
         guard !aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
+        var requiredFields: [AIExtractionField] = []
+        if needsPatient {
+            requiredFields.append(.patientID)
+        }
+        if needsDoctor {
+            requiredFields.append(.doctor)
+        }
+
         do {
             let result = try await aiProxy.extractFields(
                 ocrText: ocrText,
                 image: image,
                 draftFields: AIExtractionDraftFields(
-                    patientID: localResolution.flatMap(preferredPatientFieldValue(from:)),
-                    doctor: nil,
+                    patientID: localPatientResolution.flatMap(preferredPatientFieldValue(from:)),
+                    doctor: localDoctorResolution?.fieldValue,
                     product: nil,
                     caseType: nil,
                     tooth: nil,
                     shade: nil
                 ),
-                requiredFields: [.patientID]
+                requiredFields: requiredFields
             )
 
-            let aiPatientID = (result.values[.patientID] ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !aiPatientID.isEmpty else { return nil }
+            let patientResolution: LabPatientResolution?
+            if let aiPatientID = normalizedAIValue(result.values[.patientID]) {
+                patientResolution = patientCandidates(from: aiPatientID)
+                    .compactMap { patientResolution(from: $0, patients: patients) }
+                    .sorted(by: sortPatientCandidates)
+                    .first
+                    ?? localPatientResolution
+            } else {
+                patientResolution = localPatientResolution
+            }
 
-            return patientCandidates(from: aiPatientID)
-                .compactMap { patientResolution(from: $0, patients: patients) }
-                .sorted { lhs, rhs in
-                    score(for: lhs, sourceText: preferredPatientFieldValue(from: lhs))
-                        > score(for: rhs, sourceText: preferredPatientFieldValue(from: rhs))
-                }
-                .first
-                ?? localResolution
+            let doctorResolution: DoctorResolution?
+            if let aiDoctor = normalizedAIValue(result.values[.doctor]) {
+                doctorResolution =
+                    doctorResolution(from: aiDoctor, knownDoctors: knownDoctors)
+                    ?? rawDoctorResolution(from: aiDoctor)
+                    ?? localDoctorResolution
+            } else {
+                doctorResolution = localDoctorResolution
+            }
+
+            return (patientResolution, doctorResolution)
         } catch {
             return nil
         }
+    }
+
+    private static func hasReliableLocalPatientResolution(_ resolution: LabPatientResolution?) -> Bool {
+        guard let resolution else { return false }
+        return resolution.matchedExistingPatient && resolution.canonicalPatientID != nil
+    }
+
+    private static func existingPatientResolution(from ocrText: String, patients: [Patient]) -> LabPatientResolution? {
+        let normalizedText = normalizedPatientSearchText(ocrText)
+        guard !normalizedText.isEmpty else { return nil }
+
+        let scored = patients.compactMap { patient -> (patient: Patient, score: Int)? in
+            let score = patientMatchScore(patient, normalizedText: normalizedText)
+            guard score > 0 else { return nil }
+            return (patient, score)
+        }
+        .sorted { lhs, rhs in
+            if lhs.score != rhs.score {
+                return lhs.score > rhs.score
+            }
+            return lhs.patient.displayLabel < rhs.patient.displayLabel
+        }
+
+        guard let best = scored.first else { return nil }
+        let runnerUpScore = scored.dropFirst().first?.score ?? 0
+        guard best.score >= 100 || (best.score >= 85 && best.score >= runnerUpScore + 20) else {
+            return nil
+        }
+        guard best.score > runnerUpScore else { return nil }
+
+        return LabPatientLinkService.resolve(input: best.patient.displayLabel, patients: patients)
+    }
+
+    private static func patientMatchScore(_ patient: Patient, normalizedText: String) -> Int {
+        let displayLabel = normalizedPatientSearchText(patient.displayLabel)
+        let fullName = normalizedPatientSearchText(patient.fullName)
+        let reversedFullName = normalizedPatientSearchText("\(patient.lastName) \(patient.firstName)")
+        let lastName = normalizedPatientSearchText(patient.lastName)
+        let firstInitial = String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+        let last4 = patient.last4.filter(\.isNumber)
+
+        if !displayLabel.isEmpty, normalizedText.contains(displayLabel) {
+            return 170
+        }
+        if !fullName.isEmpty, normalizedText.contains(fullName) {
+            return 130
+        }
+        if !reversedFullName.isEmpty, normalizedText.contains(reversedFullName) {
+            return 125
+        }
+        if !lastName.isEmpty, !last4.isEmpty, normalizedText.contains("\(lastName) \(last4)") {
+            return 110
+        }
+        if !lastName.isEmpty, !firstInitial.isEmpty, normalizedText.contains("\(lastName) \(firstInitial)") {
+            return 90
+        }
+        return 0
+    }
+
+    private static func normalizedPatientSearchText(_ value: String) -> String {
+        value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func sortPatientCandidates(_ lhs: ScoredCandidate, _ rhs: ScoredCandidate) -> Bool {
+        if lhs.score != rhs.score {
+            return lhs.score > rhs.score
+        }
+        if lhs.sourceText.count != rhs.sourceText.count {
+            return lhs.sourceText.count < rhs.sourceText.count
+        }
+        return lhs.sourceText < rhs.sourceText
+    }
+
+    private static func doctorResolution(from ocrText: String, knownDoctors: [String]) -> DoctorResolution? {
+        let candidates = doctorCandidateInputs(from: ocrText)
+        let scored = candidates.compactMap { candidate -> ScoredDoctorResolution? in
+            let matchedDoctorName = bestMatchingDoctor(for: candidate, knownDoctors: knownDoctors)
+            let normalizedCandidate = normalizedDoctorCandidate(candidate) ?? normalizedDoctorSearchText(candidate)
+
+            let resolution: DoctorResolution?
+            if let matchedDoctorName {
+                resolution = DoctorResolution(recognizedText: candidate, matchedDoctorName: matchedDoctorName)
+            } else if !normalizedCandidate.isEmpty {
+                resolution = rawDoctorResolution(from: candidate)
+            } else {
+                resolution = nil
+            }
+
+            guard let resolution else { return nil }
+            let score = matchedDoctorName == nil
+                ? doctorRecognitionScore(for: resolution.fieldValue)
+                : max(doctorRecognitionScore(for: candidate), 90)
+            return ScoredDoctorResolution(resolution: resolution, score: score)
+        }
+
+        return scored
+            .sorted { lhs, rhs in
+                if lhs.score != rhs.score {
+                    return lhs.score > rhs.score
+                }
+                if lhs.resolution.matchedKnownDoctor != rhs.resolution.matchedKnownDoctor {
+                    return lhs.resolution.matchedKnownDoctor && !rhs.resolution.matchedKnownDoctor
+                }
+                return lhs.resolution.fieldValue < rhs.resolution.fieldValue
+            }
+            .first?
+            .resolution
+    }
+
+    private static func bestMatchingDoctor(for candidate: String, knownDoctors: [String]) -> String? {
+        let trimmedCandidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedCandidate.isEmpty else { return nil }
+
+        let scoredDoctors = knownDoctors.compactMap { doctorName -> (doctorName: String, key: String, score: Int)? in
+            let trimmedDoctorName = doctorName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = DoctorDailyReportService.doctorIdentityKey(trimmedDoctorName)
+            guard !trimmedDoctorName.isEmpty, !key.isEmpty else { return nil }
+            let score = max(
+                DoctorDailyReportService.doctorMatchScore(trimmedCandidate, trimmedDoctorName),
+                DoctorDailyReportService.doctorMatchScore(normalizedDoctorSearchText(trimmedCandidate), trimmedDoctorName)
+            )
+            guard score >= 60 else { return nil }
+            return (trimmedDoctorName, key, score)
+        }
+
+        guard let bestScore = scoredDoctors.map(\.score).max() else { return nil }
+        let bestMatches = scoredDoctors.filter { $0.score == bestScore }
+        let bestKeys = Set(bestMatches.map(\.key))
+        guard bestKeys.count == 1 else { return nil }
+        return bestMatches.first?.doctorName
+    }
+
+    private static func doctorCandidateInputs(from ocrText: String) -> [String] {
+        let normalizedText = ocrText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+
+        let lines = normalizedText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        var ordered: [String] = []
+        var seen: Set<String> = []
+
+        func append(_ value: String?) {
+            guard let value else { return }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            let key = normalizedDoctorSearchText(trimmed)
+            guard !key.isEmpty, seen.insert(key).inserted else { return }
+            ordered.append(trimmed)
+        }
+
+        append(valueAfterDoctorLabel(in: lines))
+
+        for line in lines {
+            append(doctorFromLabeledLine(line))
+        }
+
+        append(doctorFromHonorific(in: lines))
+
+        for match in regexMatches(
+            pattern: #"(?i)\bDr\.?\s+[A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*){0,3}\b"#,
+            in: normalizedText
+        ) {
+            append(match)
+        }
+
+        return ordered
+    }
+
+    private static func valueAfterDoctorLabel(in lines: [String]) -> String? {
+        for index in lines.indices {
+            let currentLine = lines[index]
+            let lowercased = currentLine.lowercased()
+            let labelOnly = ["doctor", "provider", "dentist"].contains(lowercased)
+            let labelPrefix = ["doctor", "provider", "dentist"].contains { label in
+                lowercased.hasPrefix(label + ":") || lowercased.hasPrefix(label + " -")
+            }
+
+            guard labelOnly || labelPrefix else { continue }
+
+            if let inline = doctorFromLabeledLine(currentLine) {
+                return inline
+            }
+
+            guard index < lines.index(before: lines.endIndex) else { continue }
+            let upperBound = min(index + 4, lines.count - 1)
+            for nextIndex in (index + 1)...upperBound {
+                let candidate = lines[nextIndex]
+                let normalized = normalizedDoctorCandidate(candidate)
+                if normalized != nil {
+                    return normalized
+                }
+                if looksLikeDoctorFragment(candidate) {
+                    return candidate
+                }
+            }
+        }
+
+        return nil
+    }
+
+    private static func doctorFromLabeledLine(_ line: String) -> String? {
+        guard let raw = firstMatchGroups(
+            in: line,
+            pattern: #"(?i)^\s*(?:(?:Doctor|Provider|Dentist)|(?:Prescribing|Attending)\s+(?:Doctor|Provider|Dentist))\s*[:\-]?\s*(.+)$"#
+        )?.first else {
+            return nil
+        }
+
+        return normalizedDoctorCandidate(raw) ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func doctorFromHonorific(in lines: [String]) -> String? {
+        for line in lines {
+            guard let rawName = firstMatchGroups(
+                in: line,
+                pattern: #"(?i)\bDr\.?\s+([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*){0,3})\b"#
+            )?.first else {
+                continue
+            }
+
+            let candidate = "Dr \(rawName)"
+            if let normalized = normalizedDoctorCandidate(candidate) {
+                return normalized
+            }
+            return candidate
+        }
+
+        return nil
+    }
+
+    private static func normalizedDoctorCandidate(_ raw: String) -> String? {
+        let compact = raw
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !compact.isEmpty else { return nil }
+
+        let stopTokens: Set<String> = [
+            "ENCLOSURES", "PATIENT", "SHIP", "DATE", "ESTIMATED", "ARRIVE", "REQUESTED", "RETURN",
+            "DIGITAL", "CASE", "CLASS", "DOCUMENTS", "ATTACHED", "CHARTING", "NOTES",
+            "PRODUCT", "TOOTH", "SHADE", "SIGNATURE", "LICENSE", "FROM", "TO",
+            "DDS", "DMD", "MD", "DO", "NPI", "DEA"
+        ]
+
+        var tokens: [String] = []
+        for token in compact.split(separator: " ") {
+            let cleaned = String(token)
+                .replacingOccurrences(of: #"[^\p{L}'\-]"#, with: "", options: .regularExpression)
+            guard !cleaned.isEmpty else { continue }
+            if stopTokens.contains(cleaned.uppercased()) {
+                break
+            }
+            tokens.append(cleaned)
+            if tokens.count >= 5 {
+                break
+            }
+        }
+
+        guard !tokens.isEmpty else { return nil }
+        let candidate = tokens.joined(separator: " ")
+        if tokens.count == 1 {
+            return looksLikeDoctorFragment(candidate) ? candidate : nil
+        }
+        return isLikelyDoctorName(candidate) ? candidate : nil
+    }
+
+    private static func rawDoctorResolution(from rawValue: String) -> DoctorResolution? {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let normalized = normalizedDoctorCandidate(trimmed) ?? trimmed
+        return DoctorResolution(recognizedText: normalized, matchedDoctorName: nil)
+    }
+
+    private static func doctorRecognitionScore(for value: String) -> Int {
+        let normalized = normalizedDoctorSearchText(value)
+        guard !normalized.isEmpty else { return 0 }
+
+        let tokenCount = normalized.split(separator: " ").count
+        let doctorPrefixBonus = normalized.hasPrefix("DR ") ? 20 : 0
+        let baseScore = min(tokenCount * 20, 80)
+        return baseScore + doctorPrefixBonus
+    }
+
+    private static func isLikelyDoctorName(_ value: String) -> Bool {
+        let normalized = normalizedDoctorSearchText(value)
+        guard !normalized.isEmpty else { return false }
+        let tokens = normalized.split(separator: " ")
+        guard !tokens.isEmpty else { return false }
+        if tokens.count == 1 {
+            return looksLikeDoctorFragment(String(tokens[0]))
+        }
+        return tokens.count <= 4
+    }
+
+    private static func looksLikeDoctorFragment(_ value: String) -> Bool {
+        let normalized = normalizedDoctorSearchText(value)
+        guard !normalized.isEmpty else { return false }
+        let tokens = normalized.split(separator: " ")
+        guard !tokens.isEmpty else { return false }
+        return tokens.allSatisfy { token in
+            let text = String(token)
+            return text.count >= 2 && !text.allSatisfy(\.isNumber)
+        }
+    }
+
+    private static func normalizedDoctorSearchText(_ value: String) -> String {
+        value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalizedAIValue(_ value: String?) -> String? {
+        let normalized = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return normalized.isEmpty ? nil : normalized
     }
 
     private static func candidateInputs(from ocrText: String) -> [String] {

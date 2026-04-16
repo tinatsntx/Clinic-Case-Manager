@@ -39,4 +39,39 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(resolution?.patientRecordID, patient.id)
         XCTAssertEqual(resolution.map { LabCaseCardScanService.preferredPatientFieldValue(from: $0) }, "SMITH, J1234")
     }
+
+    func testScanResultMatchesExistingPatientFromFullNameFallback() {
+        let patient = Patient(firstName: "John", lastName: "Smith", last4: "1234")
+        let ocrText = """
+        CASE CARD
+        Patient: John Smith
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [patient],
+            knownDoctors: []
+        )
+
+        XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, patient.displayLabel)
+        XCTAssertEqual(result.patientResolution?.matchedExistingPatient, true)
+    }
+
+    func testScanResultSelectsKnownDoctorWhenDoctorIsRecognized() {
+        let ocrText = """
+        CASE CARD
+        Doctor: Dr Smith
+        Patient: SMITH, J1234
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Dr Alice Smith", "Dr Bob Jones"]
+        )
+
+        XCTAssertEqual(result.doctorName, "Dr Alice Smith")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
 }

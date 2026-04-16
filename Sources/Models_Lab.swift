@@ -349,7 +349,7 @@ final class LabWorkLog: Identifiable {
         case .inProgress:
             startedAt = startedAt ?? timestamp
         case .completed:
-            startedAt = startedAt ?? timestamp
+            startedAt = startedAt ?? inferredStartTimestamp(forCompletionAt: timestamp)
             completedAt = timestamp
             completedByTech = trimmedActorName ?? completedByTech
         case .cancelled:
@@ -357,6 +357,15 @@ final class LabWorkLog: Identifiable {
         case .received, .sentOut, .onHold:
             break
         }
+    }
+
+    private func inferredStartTimestamp(forCompletionAt timestamp: Date) -> Date {
+        let inferredCandidates = [startedAt, receivedAt, createdAt]
+            .compactMap { $0 }
+            .filter { $0 < timestamp }
+            .sorted()
+
+        return inferredCandidates.first ?? timestamp
     }
 
     func setTaskTypes(_ values: [String]) {

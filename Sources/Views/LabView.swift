@@ -27,6 +27,7 @@ private enum LabQueueFilter: String, CaseIterable, Identifiable {
 
 struct LabView: View {
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @StateObject private var labSettings = LabSettingsService.shared
 
@@ -103,12 +104,12 @@ struct LabView: View {
     }
 
     private var doctorOptions: [String] {
-        let doctorNames = doctorContacts.map(\.name)
-        let labDoctorNames = labRows.map(\.doctorName)
-        return Array(Set(labSettings.doctorPresets + doctorNames + labDoctorNames))
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .sorted()
+        LabDoctorRankingService.rankedDoctorNames(
+            doctorContacts: doctorContacts,
+            labRows: labRows,
+            cdlRows: cdlRows,
+            presets: labSettings.doctorPresets
+        )
     }
 
     private var doctorFilterOptions: [String] {
@@ -253,7 +254,7 @@ private struct QuickLogSection: View {
                     }
                 }
 
-                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient") {
+                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient and doctor") {
                     guard let selectedPhotoImage else { return }
                     Task {
                         await scanCaseCard(using: selectedPhotoImage, overwriteExisting: true)
@@ -491,7 +492,8 @@ private struct QuickLogSection: View {
     @MainActor
     private func scanCaseCard(using image: UIImage, overwriteExisting: Bool) async {
         let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !overwriteExisting, !trimmedPatient.isEmpty {
+        let trimmedDoctor = doctorName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !overwriteExisting, !trimmedPatient.isEmpty, !trimmedDoctor.isEmpty {
             return
         }
 
@@ -499,23 +501,58 @@ private struct QuickLogSection: View {
         defer { isScanningCaseCard = false }
 
         do {
-            guard let resolution = try await LabCaseCardScanService.patientResolution(from: image, patients: patients) else {
+            let result = try await LabCaseCardScanService.scanResult(
+                from: image,
+                patients: patients,
+                knownDoctors: doctorOptions
+            )
+
+            guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
-                caseCardScanMessage = "Couldn't read a patient ID from the case card. You can type it manually."
+                caseCardScanMessage = "Couldn't read a patient ID or doctor from the case card. You can type them manually."
                 AppHaptics.error()
                 return
             }
-            patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: resolution)
+
+            if let patientResolution = result.patientResolution,
+               overwriteExisting || trimmedPatient.isEmpty {
+                patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
+            }
+            if let scannedDoctorName = result.doctorName,
+               overwriteExisting || trimmedDoctor.isEmpty {
+                doctorName = scannedDoctorName
+            }
+
             caseCardScanMessageIsError = false
-            caseCardScanMessage = resolution.matchedExistingPatient
-                ? "Patient filled from case card and matched to an existing patient."
-                : "Patient filled from case card in CDL format."
+            caseCardScanMessage = caseCardScanSuccessMessage(result)
             AppHaptics.success()
         } catch {
             caseCardScanMessageIsError = true
             caseCardScanMessage = "Case-card scan failed: \(error.localizedDescription)"
             AppHaptics.error()
         }
+    }
+
+    private func caseCardScanSuccessMessage(_ result: LabCaseCardScanResult) -> String {
+        var parts: [String] = []
+
+        if let patientResolution = result.patientResolution {
+            parts.append(
+                patientResolution.matchedExistingPatient
+                    ? "Patient matched to an existing patient."
+                    : "Patient filled in CDL format."
+            )
+        }
+
+        if result.doctorName != nil {
+            parts.append(
+                result.matchedKnownDoctor
+                    ? "Doctor selected from your saved list."
+                    : "Doctor filled from the case card."
+            )
+        }
+
+        return parts.isEmpty ? "Case card scanned." : parts.joined(separator: " ")
     }
 }
 
@@ -738,6 +775,9 @@ private struct LabWorkRowView: View {
 private struct LabWorkDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
+    @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @StateObject private var labSettings = LabSettingsService.shared
 
     let row: LabWorkLog
@@ -761,6 +801,15 @@ private struct LabWorkDetailView: View {
     @State private var isScanningCaseCard: Bool = false
     @State private var caseCardScanMessage: String?
     @State private var caseCardScanMessageIsError: Bool = false
+
+    private var doctorOptions: [String] {
+        LabDoctorRankingService.rankedDoctorNames(
+            doctorContacts: doctorContacts,
+            labRows: labRows,
+            cdlRows: cdlRows,
+            presets: labSettings.doctorPresets
+        )
+    }
 
     init(row: LabWorkLog, onUpdated: @escaping (String, Bool) -> Void) {
         self.row = row
@@ -813,7 +862,7 @@ private struct LabWorkDetailView: View {
                     }
                 }
 
-                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient") {
+                Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient and doctor") {
                     guard let currentCardImage else { return }
                     Task {
                         await scanCaseCard(using: currentCardImage, overwriteExisting: true)
@@ -1084,7 +1133,8 @@ private struct LabWorkDetailView: View {
     @MainActor
     private func scanCaseCard(using image: UIImage, overwriteExisting: Bool) async {
         let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !overwriteExisting, !trimmedPatient.isEmpty {
+        let trimmedDoctor = doctorName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !overwriteExisting, !trimmedPatient.isEmpty, !trimmedDoctor.isEmpty {
             return
         }
 
@@ -1092,23 +1142,58 @@ private struct LabWorkDetailView: View {
         defer { isScanningCaseCard = false }
 
         do {
-            guard let resolution = try await LabCaseCardScanService.patientResolution(from: image, patients: patients) else {
+            let result = try await LabCaseCardScanService.scanResult(
+                from: image,
+                patients: patients,
+                knownDoctors: doctorOptions
+            )
+
+            guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
-                caseCardScanMessage = "Couldn't read a patient ID from the case card. You can type it manually."
+                caseCardScanMessage = "Couldn't read a patient ID or doctor from the case card. You can type them manually."
                 AppHaptics.error()
                 return
             }
-            patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: resolution)
+
+            if let patientResolution = result.patientResolution,
+               overwriteExisting || trimmedPatient.isEmpty {
+                patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
+            }
+            if let scannedDoctorName = result.doctorName,
+               overwriteExisting || trimmedDoctor.isEmpty {
+                doctorName = scannedDoctorName
+            }
+
             caseCardScanMessageIsError = false
-            caseCardScanMessage = resolution.matchedExistingPatient
-                ? "Patient filled from case card and matched to an existing patient."
-                : "Patient filled from case card in CDL format."
+            caseCardScanMessage = caseCardScanSuccessMessage(result)
             AppHaptics.success()
         } catch {
             caseCardScanMessageIsError = true
             caseCardScanMessage = "Case-card scan failed: \(error.localizedDescription)"
             AppHaptics.error()
         }
+    }
+
+    private func caseCardScanSuccessMessage(_ result: LabCaseCardScanResult) -> String {
+        var parts: [String] = []
+
+        if let patientResolution = result.patientResolution {
+            parts.append(
+                patientResolution.matchedExistingPatient
+                    ? "Patient matched to an existing patient."
+                    : "Patient filled in CDL format."
+            )
+        }
+
+        if result.doctorName != nil {
+            parts.append(
+                result.matchedKnownDoctor
+                    ? "Doctor selected from your saved list."
+                    : "Doctor filled from the case card."
+            )
+        }
+
+        return parts.isEmpty ? "Case card scanned." : parts.joined(separator: " ")
     }
 }
 

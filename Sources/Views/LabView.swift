@@ -1515,23 +1515,6 @@ private struct LabTaskTypeSelector: View {
                         }
                         AppHaptics.selection()
                     } label: {
-                        let metrics = taskPerformanceByKey[task.key]
-                        let turnaroundText: String
-                        if let metrics {
-                            turnaroundText = "Avg \(labBusinessDayLabel(metrics.suggestedTurnaroundBusinessDays))"
-                        } else {
-                            turnaroundText = "\(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")"
-                        }
-
-                        let workloadText: String
-                        if let metrics, let averageMinutesPerUnit = metrics.averageMinutesPerUnit {
-                            workloadText = "Avg \(labDurationLabel(averageMinutesPerUnit)) per \(metrics.workUnitLabel)"
-                        } else if let metrics, let averageMinutesPerCase = metrics.averageMinutesPerCase {
-                            workloadText = "Avg \(labDurationLabel(averageMinutesPerCase)) per case"
-                        } else {
-                            workloadText = "Track by \(task.defaultWorkUnitLabel)"
-                        }
-
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -1540,11 +1523,11 @@ private struct LabTaskTypeSelector: View {
                                 Spacer(minLength: 0)
                             }
 
-                            Text(turnaroundText)
+                            Text(turnaroundText(for: task))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
 
-                            Text(workloadText)
+                            Text(workloadText(for: task))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
 
@@ -1570,6 +1553,26 @@ private struct LabTaskTypeSelector: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private func turnaroundText(for task: LabTaskCatalogItem) -> String {
+        guard let metrics = taskPerformanceByKey[task.key] else {
+            return "\(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")"
+        }
+        return "Avg \(labBusinessDayLabel(metrics.suggestedTurnaroundBusinessDays))"
+    }
+
+    private func workloadText(for task: LabTaskCatalogItem) -> String {
+        guard let metrics = taskPerformanceByKey[task.key] else {
+            return "Track by \(task.defaultWorkUnitLabel)"
+        }
+        if let averageMinutesPerUnit = metrics.averageMinutesPerUnit {
+            return "Avg \(labDurationLabel(averageMinutesPerUnit)) per \(metrics.workUnitLabel)"
+        }
+        if let averageMinutesPerCase = metrics.averageMinutesPerCase {
+            return "Avg \(labDurationLabel(averageMinutesPerCase)) per case"
+        }
+        return "Track by \(task.defaultWorkUnitLabel)"
     }
 }
 

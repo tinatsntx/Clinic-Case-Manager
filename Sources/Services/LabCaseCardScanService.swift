@@ -171,28 +171,28 @@ enum LabCaseCardScanService {
                 requiredFields: requiredFields
             )
 
-            let patientResolution: LabPatientResolution?
+            let resolvedPatientResolution: LabPatientResolution?
             if let aiPatientID = normalizedAIValue(result.values[.patientID]) {
-                patientResolution = patientCandidates(from: aiPatientID)
+                resolvedPatientResolution = patientCandidates(from: aiPatientID)
                     .compactMap { patientResolution(from: $0, patients: patients) }
                     .sorted(by: sortPatientCandidates)
                     .first
                     ?? localPatientResolution
             } else {
-                patientResolution = localPatientResolution
+                resolvedPatientResolution = localPatientResolution
             }
 
-            let doctorResolution: DoctorResolution?
+            let resolvedDoctorResolution: DoctorResolution?
             if let aiDoctor = normalizedAIValue(result.values[.doctor]) {
-                doctorResolution =
+                resolvedDoctorResolution =
                     doctorResolution(from: aiDoctor, knownDoctors: knownDoctors)
                     ?? rawDoctorResolution(from: aiDoctor)
                     ?? localDoctorResolution
             } else {
-                doctorResolution = localDoctorResolution
+                resolvedDoctorResolution = localDoctorResolution
             }
 
-            return (patientResolution, doctorResolution)
+            return (resolvedPatientResolution, resolvedDoctorResolution)
         } catch {
             return nil
         }

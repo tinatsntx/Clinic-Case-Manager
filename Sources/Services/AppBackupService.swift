@@ -15,6 +15,7 @@ struct AppBackupSummary {
 enum AppBackupError: Error {
     case unsupportedSchema(Int)
     case invalidBackupPackage
+    case duplicateLegacyImageFilename(String)
 }
 
 enum AppBackupService {
@@ -163,15 +164,21 @@ enum AppBackupService {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
         }
 
-        let legacyImages = Dictionary(
-            uniqueKeysWithValues: (payload.images ?? []).map { image in
-                (image.filename, image.data)
-            }
-        )
+        let legacyImages = try validatedLegacyImages(payload.images ?? [])
 
         return try replaceLocalData(with: payload, in: context) { filename in
             legacyImages[filename]
         }
+    }
+
+    private static func validatedLegacyImages(_ images: [BackupPayload.ImageBlob]) throws -> [String: Data] {
+        var lookup: [String: Data] = [:]
+        for image in images {
+            if lookup.updateValue(image.data, forKey: image.filename) != nil {
+                throw AppBackupError.duplicateLegacyImageFilename(image.filename)
+            }
+        }
+        return lookup
     }
 
     private static func restoreBackupPackage(from packageURL: URL, in context: ModelContext) throws -> AppBackupSummary {

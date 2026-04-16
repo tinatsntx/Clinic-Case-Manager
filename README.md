@@ -76,6 +76,7 @@ Case photo storage controls:
 2. Copy env template and set your server-side key:
    - `cp .env.example .env`
    - set `OPENAI_API_KEY=...`
+   - set `AI_PROXY_BEARER_TOKEN=...` for any shared or internet-exposed deployment
    - optional `OPENAI_MODEL` override (default `gpt-5.2`)
    - optional payload limits: `MAX_IMAGE_BYTES` (default `8388608`), `MAX_BODY_BYTES` (default `16777216`)
 3. Start service:
@@ -93,7 +94,8 @@ In the iOS app:
 1. `Settings` -> `AI Import Fallback`
 2. Set `AI Proxy URL or Endpoint` to your hosted URL.
    - Base URL is accepted (example: `https://<your-host>`), and the app will append `/v1/cdl/extract-fields`.
-3. Leave fallback toggle enabled and tap `Save`
+3. If your proxy requires auth, set the matching bearer token in the same settings section.
+4. Leave fallback toggle enabled and tap `Save`
 
 Do not place API keys in the app bundle.
 

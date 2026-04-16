@@ -16,47 +16,59 @@ enum RootTab: Hashable {
 
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
-    @AppStorage("appLockEnabled") private var appLockEnabled: Bool = false
+    @AppStorage(AppLockConfiguration.enabledDefaultsKey) private var appLockEnabled: Bool = false
     let launchWarning: String?
-    @State private var isUnlocked: Bool = true
+    @State private var isUnlocked: Bool = !UserDefaults.standard.bool(forKey: AppLockConfiguration.enabledDefaultsKey)
     @State private var showSeedBanner: Bool = true
     @State private var showLaunchWarning: Bool = true
     @StateObject private var agent = RuleBasedAgentService()
     @State private var selectedTab: RootTab = .home
 
+    private var lockIsActive: Bool {
+        appLockEnabled && !isUnlocked
+    }
+
     var body: some View {
-        TabView(selection: $selectedTab) {
-            DashboardView(selectedTab: $selectedTab)
-                .tabItem { Label("Home", systemImage: "rectangle.3.group") }
-                .tag(RootTab.home)
+        ZStack {
+            TabView(selection: $selectedTab) {
+                DashboardView(selectedTab: $selectedTab)
+                    .tabItem { Label("Home", systemImage: "rectangle.3.group") }
+                    .tag(RootTab.home)
 
-            CDLCasesView()
-                .tabItem { Label("Cases", systemImage: "briefcase") }
-                .tag(RootTab.cdlCases)
+                CDLCasesView()
+                    .tabItem { Label("Cases", systemImage: "briefcase") }
+                    .tag(RootTab.cdlCases)
 
-            LabView()
-                .tabItem { Label("Bench", systemImage: "hammer.fill") }
-                .tag(RootTab.lab)
+                LabView()
+                    .tabItem { Label("Bench", systemImage: "hammer.fill") }
+                    .tag(RootTab.lab)
 
-            DailySummaryView()
-                .tabItem { Label("Reports", systemImage: "calendar") }
-                .tag(RootTab.summary)
+                DailySummaryView()
+                    .tabItem { Label("Reports", systemImage: "calendar") }
+                    .tag(RootTab.summary)
 
-            PatientsView()
-                .tabItem { Label("Patients", systemImage: "person.3") }
-                .tag(RootTab.patients)
+                PatientsView()
+                    .tabItem { Label("Patients", systemImage: "person.3") }
+                    .tag(RootTab.patients)
 
-            TasksView()
-                .tabItem { Label("Tasks", systemImage: "checklist") }
-                .tag(RootTab.tasks)
+                TasksView()
+                    .tabItem { Label("Tasks", systemImage: "checklist") }
+                    .tag(RootTab.tasks)
 
-            AgentView(agent: agent)
-                .tabItem { Label("Agent", systemImage: "sparkles") }
-                .tag(RootTab.agent)
+                AgentView(agent: agent)
+                    .tabItem { Label("Agent", systemImage: "sparkles") }
+                    .tag(RootTab.agent)
 
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(RootTab.settings)
+                SettingsView()
+                    .tabItem { Label("Settings", systemImage: "gearshape") }
+                    .tag(RootTab.settings)
+            }
+            .allowsHitTesting(!lockIsActive)
+
+            if lockIsActive {
+                Color(uiColor: .systemBackground)
+                    .ignoresSafeArea()
+            }
         }
         .onAppear {
             Seed.ensureSampleDataIfNeeded(in: modelContext)
@@ -65,24 +77,30 @@ struct RootView: View {
             _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
             _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
             FileProtection.apply()
+            if appLockEnabled {
+                isUnlocked = false
+            }
         }
         .overlay(alignment: .top) {
-            if showLaunchWarning, let launchWarning {
+            if !lockIsActive, showLaunchWarning, let launchWarning {
                 LaunchWarningBanner(message: launchWarning, show: $showLaunchWarning)
             }
         }
         .overlay(alignment: .top) {
-            if showSeedBanner && Seed.shouldShowSeedBanner(in: modelContext) {
+            if !lockIsActive, showSeedBanner && Seed.shouldShowSeedBanner(in: modelContext) {
                 SeedBanner(show: $showSeedBanner)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             if appLockEnabled { isUnlocked = false }
         }
+        .onChange(of: appLockEnabled) { _, newValue in
+            isUnlocked = !newValue
+        }
         .onChange(of: selectedTab) { _, _ in
             AppHaptics.selection()
         }
-        .fullScreenCover(isPresented: Binding(get: { appLockEnabled && !isUnlocked }, set: { _ in })) {
+        .fullScreenCover(isPresented: Binding(get: { lockIsActive }, set: { _ in })) {
             AppLockView(isUnlocked: $isUnlocked)
         }
     }

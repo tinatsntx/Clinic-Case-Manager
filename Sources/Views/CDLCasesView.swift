@@ -2163,6 +2163,8 @@ struct ImportPaperworkSheet: View {
             case let .badStatus(status):
                 if status == 404 {
                     detail = "AI endpoint not found (HTTP 404). Verify URL ends with /v1/cdl/extract-fields."
+                } else if status == 401 || status == 403 {
+                    detail = "AI proxy authentication failed. Update the bearer token in Settings."
                 } else if status == 503 {
                     detail = "AI proxy unavailable (HTTP 503). Check Render service and OPENAI_API_KEY."
                 } else {
@@ -2171,6 +2173,8 @@ struct ImportPaperworkSheet: View {
             case let .badStatusWithMessage(status, serverMessage):
                 if status == 404 {
                     detail = "AI endpoint not found (HTTP 404). Verify URL ends with /v1/cdl/extract-fields."
+                } else if status == 401 || status == 403 {
+                    detail = "AI proxy authentication failed. Update the bearer token in Settings."
                 } else if status == 503 {
                     detail = "AI proxy unavailable (HTTP 503). Check Render service and OPENAI_API_KEY."
                 } else {
@@ -2186,6 +2190,8 @@ struct ImportPaperworkSheet: View {
                 detail = "Secure connection to AI proxy failed."
             case .invalidResponse:
                 detail = "AI proxy returned an invalid response."
+            case .authenticationFailed:
+                detail = "AI proxy authentication failed. Update the bearer token in Settings."
             }
         } else {
             detail = error.localizedDescription

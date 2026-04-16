@@ -46,7 +46,9 @@
   - `cd ai-proxy`
   - `npm install`
   - `cp .env.example .env`
-  - Set `OPENAI_API_KEY` in `.env` (and optionally `OPENAI_MODEL`, `MAX_IMAGE_BYTES`, `MAX_BODY_BYTES`)
+  - Set `OPENAI_API_KEY` in `.env`
+  - Set `AI_PROXY_BEARER_TOKEN` in `.env` for shared or internet-exposed deployments
+  - Optionally set `OPENAI_MODEL`, `MAX_IMAGE_BYTES`, `MAX_BODY_BYTES`
   - `npm test`
   - `npm start`
   - Verify health: `curl http://localhost:8787/health`
@@ -57,6 +59,7 @@
 - Optional external integration: Google Sheets webhook (configured in Settings at runtime).
 - Optional external integration: AI extraction proxy endpoint for import fallback (`/v1/cdl/extract-fields`).
   - Configure in app: `Settings` -> `AI Import Fallback` -> `AI Proxy Endpoint URL`.
+  - Configure matching bearer token in the same settings section when the proxy enforces auth.
   - Keep provider/API keys only on the proxy backend; never in the iOS app bundle.
   - Backend env var required: `OPENAI_API_KEY` (set on server host such as Render).
 

@@ -1,6 +1,10 @@
 import SwiftUI
 import LocalAuthentication
 
+enum AppLockConfiguration {
+    static let enabledDefaultsKey = "appLockEnabled"
+}
+
 struct AppLockView: View {
     @Binding var isUnlocked: Bool
     @State private var errorText: String? = nil
@@ -56,7 +60,7 @@ struct AppLockView: View {
 }
 
 struct AppLockSettingsView: View {
-    @AppStorage("appLockEnabled") private var appLockEnabled: Bool = false
+    @AppStorage(AppLockConfiguration.enabledDefaultsKey) private var appLockEnabled: Bool = false
     var body: some View {
         Form {
             Toggle("Require Face ID / Touch ID", isOn: $appLockEnabled)

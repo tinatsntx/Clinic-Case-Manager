@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import Security
 import UIKit
 
 enum AIProxyClientError: LocalizedError {
@@ -14,6 +15,7 @@ enum AIProxyClientError: LocalizedError {
     case insecureTransportBlocked
     case secureConnectionFailed
     case invalidResponse
+    case authenticationFailed
 
     var errorDescription: String? {
         switch self {
@@ -39,6 +41,68 @@ enum AIProxyClientError: LocalizedError {
             return "Secure connection to AI proxy failed."
         case .invalidResponse:
             return "AI proxy returned an invalid response."
+        case .authenticationFailed:
+            return "AI proxy authentication failed."
+        }
+    }
+}
+
+private enum AIProxyTokenStoreError: LocalizedError {
+    case unexpectedStatus(OSStatus)
+
+    var errorDescription: String? {
+        switch self {
+        case let .unexpectedStatus(status):
+            return "Secure token storage failed (OSStatus \(status))."
+        }
+    }
+}
+
+private enum AIProxyTokenStore {
+    private static let service = "com.tinatsntx.cliniccasemanageragent"
+    private static let account = "ai-import-proxy-bearer-token"
+
+    private static var baseQuery: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+    }
+
+    static func load() throws -> String {
+        var query = baseQuery
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        query[kSecReturnData as String] = true
+
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        switch status {
+        case errSecSuccess:
+            guard let data = item as? Data else { return "" }
+            return String(data: data, encoding: .utf8) ?? ""
+        case errSecItemNotFound:
+            return ""
+        default:
+            throw AIProxyTokenStoreError.unexpectedStatus(status)
+        }
+    }
+
+    static func save(_ token: String) throws {
+        let normalized = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let deleteStatus = SecItemDelete(baseQuery as CFDictionary)
+        guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
+            throw AIProxyTokenStoreError.unexpectedStatus(deleteStatus)
+        }
+        guard !normalized.isEmpty else { return }
+
+        var item = baseQuery
+        item[kSecValueData as String] = Data(normalized.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+
+        let addStatus = SecItemAdd(item as CFDictionary, nil)
+        guard addStatus == errSecSuccess else {
+            throw AIProxyTokenStoreError.unexpectedStatus(addStatus)
         }
     }
 }
@@ -100,12 +164,21 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
 
     @Published var endpointURL: String
     @Published var fallbackEnabled: Bool
+    @Published var bearerToken: String
+    @Published private(set) var tokenStorageMessage: String?
 
     private let session: URLSession
 
     private init() {
         endpointURL = UserDefaults.standard.string(forKey: Self.endpointURLKey) ?? ""
         fallbackEnabled = UserDefaults.standard.object(forKey: Self.fallbackEnabledKey) as? Bool ?? true
+        do {
+            bearerToken = try AIProxyTokenStore.load()
+            tokenStorageMessage = nil
+        } catch {
+            bearerToken = ""
+            tokenStorageMessage = "Saved AI proxy token could not be read. Re-enter it and save again."
+        }
 
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = Self.timeoutSeconds
@@ -115,10 +188,13 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         session = URLSession(configuration: configuration)
     }
 
-    func saveSettings() {
+    func saveSettings() throws {
         endpointURL = normalizedEndpointString(from: endpointURL)
+        bearerToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        try AIProxyTokenStore.save(bearerToken)
         UserDefaults.standard.set(endpointURL, forKey: Self.endpointURLKey)
         UserDefaults.standard.set(fallbackEnabled, forKey: Self.fallbackEnabledKey)
+        tokenStorageMessage = nil
     }
 
     func endpointValidationMessage() -> String? {
@@ -146,12 +222,16 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         request.httpMethod = "POST"
         request.timeoutInterval = min(Self.timeoutSeconds, 15)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        applyAuthorizationHeader(to: &request)
         request.httpBody = Data("{}".utf8)
 
         do {
             let (_, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 throw AIProxyClientError.invalidResponse
+            }
+            if http.statusCode == 401 || http.statusCode == 403 {
+                throw AIProxyClientError.authenticationFailed
             }
             return http.statusCode
         } catch {
@@ -192,6 +272,7 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue("none", forHTTPHeaderField: "X-Data-Retention")
+        applyAuthorizationHeader(to: &request)
         request.httpBody = try JSONEncoder().encode(payload)
 
         let response = try await execute(request: request, attemptsRemaining: Self.maxAttempts)
@@ -233,11 +314,20 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
     }
 
+    private func applyAuthorizationHeader(to request: inout URLRequest) {
+        let token = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { return }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+
     private func execute(request: URLRequest, attemptsRemaining: Int) async throws -> AIProxyResponsePayload {
         do {
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 200
             guard status < 300 else {
+                if status == 401 || status == 403 {
+                    throw AIProxyClientError.authenticationFailed
+                }
                 if shouldRetry(statusCode: status), attemptsRemaining > 1 {
                     try await pauseBeforeRetry()
                     return try await execute(request: request, attemptsRemaining: attemptsRemaining - 1)

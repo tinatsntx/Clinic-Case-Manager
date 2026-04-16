@@ -8,6 +8,7 @@ Reference implementation in this repo: `ai-proxy/`.
 - Method: `POST`
 - Path: `/v1/cdl/extract-fields`
 - Content-Type: `application/json`
+- Header when configured: `Authorization: Bearer <token>`
 
 ## Request JSON
 
@@ -64,6 +65,7 @@ Notes:
 - Do not persist OCR text payloads.
 - Redact logs; never log PHI-bearing request bodies.
 - Keep AI provider API keys server-side only.
+- Require a bearer token or equivalent auth boundary for internet-exposed deployments.
 - Use TLS (`https`) in production.
 - Configure provider retention/training off when available.
 

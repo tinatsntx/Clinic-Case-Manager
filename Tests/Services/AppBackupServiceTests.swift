@@ -77,6 +77,45 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
+    func testRestoreBackupRejectsLegacyPayloadWithDuplicateImageFilenames() throws {
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LegacyDuplicateImages-\(UUID().uuidString).json", isDirectory: false)
+        let payload = """
+        {
+          "schemaVersion": 1,
+          "exportedAt": "2026-04-16T12:00:00Z",
+          "patients": [],
+          "caseRecords": [],
+          "tasks": [],
+          "notes": [],
+          "appointments": [],
+          "cdlCases": [],
+          "labWorkLogs": [],
+          "doctorContacts": [],
+          "doctorReportLogs": [],
+          "imageFilenames": null,
+          "images": [
+            { "filename": "duplicate.jpg", "data": "cHJvYmU=" },
+            { "filename": "duplicate.jpg", "data": "cHJvYmUy" }
+          ]
+        }
+        """
+        try Data(payload.utf8).write(to: fileURL, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+
+        let restoreContainer = try makeContainer()
+        let restoreContext = ModelContext(restoreContainer)
+
+        XCTAssertThrowsError(
+            try AppBackupService.restoreBackup(from: fileURL, in: restoreContext)
+        ) { error in
+            guard case let AppBackupError.duplicateLegacyImageFilename(filename) = error else {
+                return XCTFail("Expected duplicateLegacyImageFilename, got \(error)")
+            }
+            XCTAssertEqual(filename, "duplicate.jpg")
+        }
+    }
+
     private func makeContainer() throws -> ModelContainer {
         try ModelContainer(
             for: Patient.self,

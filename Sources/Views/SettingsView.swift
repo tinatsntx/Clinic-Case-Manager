@@ -129,6 +129,9 @@ struct SettingsView: View {
                 TextField("AI Proxy URL or Endpoint", text: $aiProxy.endpointURL)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
+                SecureField("Bearer token (optional)", text: $aiProxy.bearerToken)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                 Toggle("Enable AI fallback for paperwork import and case-card scans", isOn: $aiProxy.fallbackEnabled)
                 Button("Save") { saveAIImportFallbackSettings() }
                 Button(aiConnectionTesting ? "Testing..." : "Test AI Connection") {
@@ -153,6 +156,16 @@ struct SettingsView: View {
                 Text("Privacy mode: app sends OCR text + photo only to your configured proxy and requests no retention.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+
+                Text("If your proxy requires authentication, this token is stored securely on-device and sent as an Authorization bearer token.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                if let tokenStorageMessage = aiProxy.tokenStorageMessage {
+                    Text(tokenStorageMessage)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
 
                 if let aiConnectionMessage {
                     Text(aiConnectionMessage)
@@ -810,7 +823,11 @@ struct SettingsView: View {
 
         do {
             let status = try await aiProxy.testConnectivity()
-            if status < 500 {
+            if status == 401 || status == 403 {
+                aiConnectionIsError = true
+                aiConnectionMessage = "AI proxy rejected credentials (HTTP \(status)). Update the bearer token and save again."
+                AppHaptics.error()
+            } else if status < 500 {
                 aiConnectionIsError = false
                 aiConnectionMessage = "AI proxy reachable (HTTP \(status))."
                 AppHaptics.success()
@@ -821,7 +838,12 @@ struct SettingsView: View {
             }
         } catch {
             aiConnectionIsError = true
-            aiConnectionMessage = "Connection test failed: \(error.localizedDescription)"
+            if let proxyError = error as? AIProxyClientError,
+               case .authenticationFailed = proxyError {
+                aiConnectionMessage = "AI proxy rejected credentials. Update the bearer token and save again."
+            } else {
+                aiConnectionMessage = "Connection test failed: \(error.localizedDescription)"
+            }
             AppHaptics.error()
         }
     }
@@ -832,8 +854,16 @@ struct SettingsView: View {
     }
 
     private func saveAIImportFallbackSettings() {
-        aiProxy.saveSettings()
-        AppHaptics.success()
+        do {
+            try aiProxy.saveSettings()
+            aiConnectionIsError = false
+            aiConnectionMessage = "Saved AI proxy settings."
+            AppHaptics.success()
+        } catch {
+            aiConnectionIsError = true
+            aiConnectionMessage = "Could not save AI proxy settings: \(error.localizedDescription)"
+            AppHaptics.error()
+        }
     }
 
     private func addCustomLabTaskType() {

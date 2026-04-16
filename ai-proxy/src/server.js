@@ -1,14 +1,12 @@
 import http from "node:http";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { pathToFileURL } from "node:url";
 
 import { getConfig } from "./config.js";
 import { createLogger } from "./logging.js";
 import { normalizeExtractionOutput } from "./normalize.js";
 import { extractFieldsViaOpenAI } from "./openai-client.js";
 import { HttpError, readJsonBody, validateExtractionRequest } from "./validate.js";
-
-const config = getConfig();
-const logger = createLogger(config.logLevel);
 
 function writeJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
@@ -26,14 +24,56 @@ function errorResponse(res, statusCode, message, requestId) {
   });
 }
 
+function unauthorizedResponse(res, requestId) {
+  const body = JSON.stringify({
+    error: "Unauthorized.",
+    request_id: requestId
+  });
+  res.writeHead(401, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "WWW-Authenticate": 'Bearer realm="clinic-case-manager-ai-proxy"'
+  });
+  res.end(body);
+}
+
 function isJsonRequest(req) {
   const header = String(req.headers["content-type"] ?? "").toLowerCase();
   return header.includes("application/json");
 }
 
-async function handleExtract(req, res, requestId) {
+function readBearerToken(req) {
+  const authorization = String(req.headers.authorization ?? "");
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : "";
+}
+
+function constantTimeEqual(left, right) {
+  const leftBuffer = Buffer.from(String(left ?? ""), "utf8");
+  const rightBuffer = Buffer.from(String(right ?? ""), "utf8");
+  if (leftBuffer.length !== rightBuffer.length || leftBuffer.length === 0) {
+    return false;
+  }
+  return timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+function isAuthorized(req, config) {
+  if (!config.aiProxyBearerToken) {
+    return true;
+  }
+  return constantTimeEqual(readBearerToken(req), config.aiProxyBearerToken);
+}
+
+async function handleExtract(req, res, requestId, config, logger) {
   const startedAt = Date.now();
 
+  if (!isAuthorized(req, config)) {
+    logger.warn("extract.unauthorized", {
+      requestId
+    });
+    unauthorizedResponse(res, requestId);
+    return;
+  }
   if (!config.aiFallbackEnabled) {
     errorResponse(res, 503, "AI import fallback is disabled.", requestId);
     return;
@@ -92,38 +132,51 @@ async function handleExtract(req, res, requestId) {
   }
 }
 
-const server = http.createServer(async (req, res) => {
-  const requestId = randomUUID();
-  res.setHeader("X-Request-Id", requestId);
+export function createServer({ config = getConfig(), logger = createLogger(config.logLevel) } = {}) {
+  return http.createServer(async (req, res) => {
+    const requestId = randomUUID();
+    res.setHeader("X-Request-Id", requestId);
 
-  if (!req.url || !req.method) {
-    errorResponse(res, 400, "Invalid request.", requestId);
-    return;
-  }
+    if (!req.url || !req.method) {
+      errorResponse(res, 400, "Invalid request.", requestId);
+      return;
+    }
 
-  const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
-  if (req.method === "GET" && url.pathname === "/health") {
-    writeJson(res, 200, {
-      ok: true,
-      service: "cdl-ai-proxy",
-      ai_fallback_enabled: config.aiFallbackEnabled,
-      has_openai_key: Boolean(config.openAIApiKey),
-      timestamp: new Date().toISOString()
-    });
-    return;
-  }
+    const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
+    if (req.method === "GET" && url.pathname === "/health") {
+      writeJson(res, 200, {
+        ok: true,
+        service: "cdl-ai-proxy",
+        timestamp: new Date().toISOString()
+      });
+      return;
+    }
 
-  if (req.method === "POST" && url.pathname === "/v1/cdl/extract-fields") {
-    await handleExtract(req, res, requestId);
-    return;
-  }
+    if (req.method === "POST" && url.pathname === "/v1/cdl/extract-fields") {
+      await handleExtract(req, res, requestId, config, logger);
+      return;
+    }
 
-  errorResponse(res, 404, "Not found.", requestId);
-});
-
-server.listen(config.port, () => {
-  logger.info("server.started", {
-    port: config.port,
-    aiFallbackEnabled: config.aiFallbackEnabled
+    errorResponse(res, 404, "Not found.", requestId);
   });
-});
+}
+
+function isMainModule() {
+  if (!process.argv[1]) {
+    return false;
+  }
+  return import.meta.url === pathToFileURL(process.argv[1]).href;
+}
+
+if (isMainModule()) {
+  const config = getConfig();
+  const logger = createLogger(config.logLevel);
+  const server = createServer({ config, logger });
+
+  server.listen(config.port, () => {
+    logger.info("server.started", {
+      port: config.port,
+      aiFallbackEnabled: config.aiFallbackEnabled
+    });
+  });
+}

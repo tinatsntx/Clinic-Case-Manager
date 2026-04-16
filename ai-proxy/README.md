@@ -12,6 +12,7 @@ This service implements the backend endpoint used by the iOS app's AI fallback i
 1. Copy env template:
    - `cp .env.example .env`
 2. Set `OPENAI_API_KEY` in `.env`.
+   - Set `AI_PROXY_BEARER_TOKEN` in `.env` for any non-local or shared deployment.
    - Optional: set `OPENAI_MODEL` (default is `gpt-5.2`).
    - Optional limits: `MAX_IMAGE_BYTES` (default 8388608) and `MAX_BODY_BYTES` (default 16777216).
 3. Start:
@@ -26,6 +27,7 @@ Service default port is `8787` and should be configured in app settings as:
 - Logs only include operational metadata (counts, durations, status codes).
 - Raw OCR text and image bytes are never logged.
 - OpenAI calls set `store: false`.
+- When `AI_PROXY_BEARER_TOKEN` is configured, callers must send `Authorization: Bearer <token>`.
 
 ## Contract
 
@@ -41,6 +43,7 @@ Deploy flow:
 1. Push this repository to GitHub.
 2. In Render: New -> Blueprint -> select this repo.
 3. Set `OPENAI_API_KEY` in the created service environment variables.
-4. Deploy.
-5. Copy service URL and append `/v1/cdl/extract-fields`.
-6. Paste that URL in app `Settings` -> `AI Import Fallback`.
+4. Set `AI_PROXY_BEARER_TOKEN` in the created service environment variables.
+5. Deploy.
+6. Copy service URL and append `/v1/cdl/extract-fields`.
+7. Paste that URL in app `Settings` -> `AI Import Fallback`, then enter the same bearer token in the app settings.

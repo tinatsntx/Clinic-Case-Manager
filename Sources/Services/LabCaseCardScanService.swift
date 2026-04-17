@@ -38,7 +38,7 @@ enum LabCaseCardScanService {
         knownDoctors: [String]
     ) async throws -> LabCaseCardScanResult {
         let text = try await OcrParser.recognizeText(in: image)
-        let local = localScanResult(from: text, patients: patients, knownDoctors: knownDoctors)
+        let local = seededScanResult(from: text, patients: patients, knownDoctors: knownDoctors)
 
         if let aiEnhanced = await aiEnhancedScanResult(
             ocrText: text,
@@ -65,7 +65,7 @@ enum LabCaseCardScanService {
         patients: [Patient],
         knownDoctors: [String]
     ) -> LabCaseCardScanResult {
-        let local = localScanResult(from: ocrText, patients: patients, knownDoctors: knownDoctors)
+        let local = seededScanResult(from: ocrText, patients: patients, knownDoctors: knownDoctors)
         return makeScanResult(
             patientResolution: local.patientResolution,
             doctorResolution: local.doctorResolution
@@ -109,7 +109,27 @@ enum LabCaseCardScanService {
         resolution.canonicalPatientID ?? resolution.patientDisplayKey
     }
 
-    private static func localScanResult(
+    private static func seededScanResult(
+        from ocrText: String,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) -> (patientResolution: LabPatientResolution?, doctorResolution: DoctorResolution?) {
+        let heuristic = heuristicScanResult(from: ocrText, patients: patients, knownDoctors: knownDoctors)
+        let parser = parserScanResult(from: ocrText, patients: patients, knownDoctors: knownDoctors)
+
+        return (
+            patientResolution: preferredPatientResolution([
+                heuristic.patientResolution,
+                parser.patientResolution
+            ]),
+            doctorResolution: preferredDoctorResolution([
+                heuristic.doctorResolution,
+                parser.doctorResolution
+            ])
+        )
+    }
+
+    private static func heuristicScanResult(
         from ocrText: String,
         patients: [Patient],
         knownDoctors: [String]
@@ -117,6 +137,18 @@ enum LabCaseCardScanService {
         (
             patientResolution: patientResolution(from: ocrText, patients: patients),
             doctorResolution: doctorResolution(from: ocrText, knownDoctors: knownDoctors)
+        )
+    }
+
+    private static func parserScanResult(
+        from ocrText: String,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) -> (patientResolution: LabPatientResolution?, doctorResolution: DoctorResolution?) {
+        let parsed = CDLFreeTextParser.parse(text: ocrText)
+        return (
+            patientResolution: parserPatientResolution(from: parsed, patients: patients),
+            doctorResolution: parserDoctorResolution(from: parsed, knownDoctors: knownDoctors)
         )
     }
 
@@ -199,6 +231,133 @@ enum LabCaseCardScanService {
     private static func hasReliableLocalPatientResolution(_ resolution: LabPatientResolution?) -> Bool {
         guard let resolution else { return false }
         return resolution.matchedExistingPatient && resolution.canonicalPatientID != nil
+    }
+
+    private static func parserPatientResolution(
+        from parsed: CDLParseResult,
+        patients: [Patient]
+    ) -> LabPatientResolution? {
+        let hint =
+            PatientIdentityFormatter.hint(
+                fromPatientID: parsed.patientId,
+                patientFirstName: parsed.patientFirstName
+            )
+            ?? PatientIdentityFormatter.hint(
+                fromLabel: parsed.label,
+                patientFirstName: parsed.patientFirstName
+            )
+
+        let directCandidates = [parsed.patientId, parsed.label].compactMap { candidate -> LabPatientResolution? in
+            guard let candidate = normalizedAIValue(candidate) else { return nil }
+            return patientResolution(from: candidate, patients: patients)
+                ?? LabPatientLinkService.resolve(input: candidate, patients: patients)
+        }
+
+        let hintedCandidate = hint.flatMap { hintedPatientResolution(from: $0, patients: patients) }
+        return preferredPatientResolution(directCandidates.map { Optional($0) } + [hintedCandidate])
+    }
+
+    private static func parserDoctorResolution(
+        from parsed: CDLParseResult,
+        knownDoctors: [String]
+    ) -> DoctorResolution? {
+        guard let doctor = normalizedAIValue(parsed.doctor) else { return nil }
+        return doctorResolution(from: doctor, knownDoctors: knownDoctors)
+            ?? rawDoctorResolution(from: doctor)
+    }
+
+    private static func preferredPatientResolution(
+        _ candidates: [LabPatientResolution?]
+    ) -> LabPatientResolution? {
+        candidates
+            .compactMap { $0 }
+            .sorted(by: sortPatientResolutions)
+            .first
+    }
+
+    private static func sortPatientResolutions(_ lhs: LabPatientResolution, _ rhs: LabPatientResolution) -> Bool {
+        let lhsScore = patientResolutionQualityScore(lhs)
+        let rhsScore = patientResolutionQualityScore(rhs)
+        if lhsScore != rhsScore {
+            return lhsScore > rhsScore
+        }
+        if lhs.patientDisplayKey.count != rhs.patientDisplayKey.count {
+            return lhs.patientDisplayKey.count < rhs.patientDisplayKey.count
+        }
+        return lhs.patientDisplayKey < rhs.patientDisplayKey
+    }
+
+    private static func patientResolutionQualityScore(_ resolution: LabPatientResolution) -> Int {
+        var score = 0
+        if resolution.matchedExistingPatient {
+            score += 300
+        }
+        if resolution.canonicalPatientID != nil {
+            score += 150
+        }
+        if looksLikePatientDisplayKey(resolution.patientDisplayKey) {
+            score += 25
+        }
+        if resolution.patientDisplayKey.range(of: #"[0-9]{4}"#, options: .regularExpression) != nil {
+            score += 20
+        }
+        if resolution.patientDisplayKey.contains("?") {
+            score -= 20
+        }
+        return score
+    }
+
+    private static func hintedPatientResolution(
+        from hint: PatientIdentityHint,
+        patients: [Patient]
+    ) -> LabPatientResolution? {
+        let expectedLastName = normalizedPatientNameToken(hint.lastName)
+        let expectedInitial = hint.firstInitial?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let expectedLast4 = hint.last4?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard let expectedLastName, !expectedLastName.isEmpty else { return nil }
+
+        let matches = patients.filter { patient in
+            guard let patientLastName = normalizedPatientNameToken(patient.lastName),
+                  patientLastName == expectedLastName else {
+                return false
+            }
+
+            if let expectedInitial {
+                let patientInitial = String(
+                    patient.firstName
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .prefix(1)
+                ).uppercased()
+                guard patientInitial == expectedInitial else { return false }
+            }
+
+            if let expectedLast4, !expectedLast4.isEmpty {
+                let patientLast4 = String(patient.last4.filter(\.isNumber).prefix(4))
+                guard patientLast4 == expectedLast4 else { return false }
+            }
+
+            return true
+        }
+
+        guard matches.count == 1, let patient = matches.first else { return nil }
+        return matchedPatientResolution(for: patient)
+    }
+
+    private static func matchedPatientResolution(for patient: Patient) -> LabPatientResolution {
+        LabPatientResolution(
+            patientRecordID: patient.id,
+            patientDisplayKey: patient.displayLabel,
+            canonicalPatientID: LabPatientLinkService.canonicalPatientID(for: patient),
+            matchedExistingPatient: true
+        )
+    }
+
+    private static func normalizedPatientNameToken(_ value: String?) -> String? {
+        let normalized = (value ?? "")
+            .uppercased()
+            .replacingOccurrences(of: #"[^\p{L}]"#, with: "", options: .regularExpression)
+        return normalized.isEmpty ? nil : normalized
     }
 
     private static func existingPatientResolution(from ocrText: String, patients: [Patient]) -> LabPatientResolution? {
@@ -305,6 +464,38 @@ enum LabCaseCardScanService {
             }
             .first?
             .resolution
+    }
+
+    private static func preferredDoctorResolution(
+        _ candidates: [DoctorResolution?]
+    ) -> DoctorResolution? {
+        candidates
+            .compactMap { $0 }
+            .sorted(by: sortDoctorResolutions)
+            .first
+    }
+
+    private static func sortDoctorResolutions(_ lhs: DoctorResolution, _ rhs: DoctorResolution) -> Bool {
+        let lhsScore = doctorResolutionQualityScore(lhs)
+        let rhsScore = doctorResolutionQualityScore(rhs)
+        if lhsScore != rhsScore {
+            return lhsScore > rhsScore
+        }
+        if lhs.fieldValue.count != rhs.fieldValue.count {
+            return lhs.fieldValue.count < rhs.fieldValue.count
+        }
+        return lhs.fieldValue < rhs.fieldValue
+    }
+
+    private static func doctorResolutionQualityScore(_ resolution: DoctorResolution) -> Int {
+        var score = doctorRecognitionScore(for: resolution.fieldValue)
+        if resolution.matchedKnownDoctor {
+            score += 200
+        }
+        if normalizedDoctorSearchText(resolution.fieldValue).hasPrefix("DR ") {
+            score += 10
+        }
+        return score
     }
 
     private static func bestMatchingDoctor(for candidate: String, knownDoctors: [String]) -> String? {

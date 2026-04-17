@@ -74,4 +74,43 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(result.doctorName, "Dr Alice Smith")
         XCTAssertTrue(result.matchedKnownDoctor)
     }
+
+    func testScanResultUsesPaperworkParserFallbackForSeparatedDodDigits() {
+        let ocrText = """
+        RX Workticket
+        Patient's Name (Last, First)
+        JOFFRION, JOHN
+        DoD ID: 1234561980
+        Doctor: Dr Tran
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Dr Van Tran"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "JOFFRION, J1980")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "JOFFRION J 1980")
+        XCTAssertEqual(result.doctorName, "Dr Van Tran")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testScanResultUsesPaperworkParserFallbackForInlinePatientNameDigits() {
+        let ocrText = """
+        RX Workticket
+        Patient's Name (Last, JOFFRION, JOHN 1980 First)
+        Doctor: Dr Tran
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: []
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "JOFFRION, J1980")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "JOFFRION J 1980")
+        XCTAssertEqual(result.doctorName, "Dr Tran")
+    }
 }

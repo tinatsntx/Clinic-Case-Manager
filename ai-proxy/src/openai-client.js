@@ -229,6 +229,7 @@ function buildPrompt({ ocrText, draftFields, requiredFields, structuredOutput })
   return [
     "Extract CDL case fields from the OCR text and image.",
     "Use both the OCR text and the image. If the OCR text is noisy, inspect the handwriting in the image directly.",
+    "The image may be a handwritten lab case card or a standard RX workticket with labels such as Patient's Name, Doctor, Provider, Product, Tooth, Shade, and Requested Return.",
     "For handwritten case cards, prioritize identifying the patient and doctor/provider lines even when the OCR text is imperfect.",
     "If a field appears handwritten, prefer the most plausible canonical value instead of copying obvious OCR noise.",
     jsonInstruction,

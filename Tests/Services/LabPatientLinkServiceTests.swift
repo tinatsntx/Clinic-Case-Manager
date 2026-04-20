@@ -29,6 +29,20 @@ final class LabPatientLinkServiceTests: XCTestCase {
         XCTAssertEqual(resolution?.matchedExistingPatient, true)
     }
 
+    func testResolveFallsBackToUniqueLastNameAndLast4WhenFirstInitialIsMisread() {
+        let patient = Patient(firstName: "Riley", lastName: "SMITH", last4: "1234")
+
+        let resolution = LabPatientLinkService.resolve(
+            input: "SMITH, I1234",
+            patients: [patient]
+        )
+
+        XCTAssertEqual(resolution?.patientRecordID, patient.id)
+        XCTAssertEqual(resolution?.patientDisplayKey, patient.displayLabel)
+        XCTAssertEqual(resolution?.canonicalPatientID, "SMITH, R1234")
+        XCTAssertEqual(resolution?.matchedExistingPatient, true)
+    }
+
     func testMatchesFallsBackToCanonicalPatientIdentityForOlderRows() {
         let patient = Patient(firstName: "J", lastName: "JOFFRION", last4: "1980")
         let row = LabWorkLog(

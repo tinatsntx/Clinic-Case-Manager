@@ -73,15 +73,30 @@ enum LabPatientLinkService {
     }
 
     private static func hintedPatientMatch(for hint: PatientIdentityHint, patients: [Patient]) -> Patient? {
-        guard let firstInitial = hint.firstInitial?.uppercased(),
-              let last4 = hint.last4,
+        guard let last4 = hint.last4,
               last4.count == 4 else {
             return nil
         }
 
-        let primaryCandidates = patients.filter { patient in
+        let last4Matches = patients.filter { patient in
+            String(patient.last4.filter(\.isNumber).prefix(4)) == last4
+        }
+
+        if let expectedLastName = normalizedLastName(hint.lastName) {
+            let surnameMatches = last4Matches.filter {
+                normalizedLastName($0.lastName) == expectedLastName
+            }
+            if surnameMatches.count == 1 {
+                return surnameMatches.first
+            }
+        }
+
+        guard let firstInitial = hint.firstInitial?.uppercased() else {
+            return nil
+        }
+
+        let primaryCandidates = last4Matches.filter { patient in
             String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased() == firstInitial
-                && String(patient.last4.filter(\.isNumber).prefix(4)) == last4
         }
 
         if primaryCandidates.count == 1 {
@@ -92,12 +107,12 @@ enum LabPatientLinkService {
             return nil
         }
 
-        let surnameMatches = primaryCandidates.filter {
+        let narrowedSurnameMatches = primaryCandidates.filter {
             normalizedLastName($0.lastName) == expectedLastName
         }
 
-        guard surnameMatches.count == 1 else { return nil }
-        return surnameMatches.first
+        guard narrowedSurnameMatches.count == 1 else { return nil }
+        return narrowedSurnameMatches.first
     }
 
     private static func matchedResolution(for patient: Patient) -> LabPatientResolution {

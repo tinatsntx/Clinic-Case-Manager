@@ -58,6 +58,25 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(result.patientResolution?.matchedExistingPatient, true)
     }
 
+    func testScanResultMatchesExistingPatientWhenFirstInitialIsMisreadButLast4IsCorrect() {
+        let patient = Patient(firstName: "Riley", lastName: "Smith", last4: "1234")
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Patient: SMITH, I1234
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [patient],
+            knownDoctors: []
+        )
+
+        XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, patient.displayLabel)
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "SMITH, R1234")
+        XCTAssertTrue(result.patientResolution?.matchedExistingPatient == true)
+    }
+
     func testScanResultSelectsKnownDoctorWhenDoctorIsRecognized() {
         let ocrText = """
         CASE CARD
@@ -112,5 +131,21 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(result.patientResolution?.canonicalPatientID, "JOFFRION, J1980")
         XCTAssertEqual(result.patientResolution?.patientDisplayKey, "JOFFRION J 1980")
         XCTAssertEqual(result.doctorName, "Dr Tran")
+    }
+
+    func testScanResultMatchesKnownDoctorFromDentistInitialsInEmbeddedField() {
+        let ocrText = """
+        DENTAL LABORATORY CARD Patient Name SSN Dentist BV
+        Patient: SMITH, J1234
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Dr Bhavani Venkatachalam", "Dr Bob Jones"]
+        )
+
+        XCTAssertEqual(result.doctorName, "Dr Bhavani Venkatachalam")
+        XCTAssertTrue(result.matchedKnownDoctor)
     }
 }

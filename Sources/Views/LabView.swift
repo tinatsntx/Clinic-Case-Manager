@@ -299,12 +299,20 @@ private struct QuickLogSection: View {
                 }
                 .disabled(selectedPhotoImage == nil || isScanningCaseCard)
 
-                if let caseCardScanMessage {
+                if isScanningCaseCard {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(caseCardScanMessage ?? LabCaseCardScanProgress.readingText.message)
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                } else if let caseCardScanMessage {
                     Text(caseCardScanMessage)
                         .font(.caption2)
                         .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
                 } else {
-                    Text("Start here. Uses on-device OCR first, then AI handwriting assist if your proxy is enabled.")
+                    Text("Start here. The scanner reads the visible card first, then shows when AI handwriting assist is checking the image.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -397,7 +405,7 @@ private struct QuickLogSection: View {
                 selectedPhotoImage = image
                 showCamera = false
                 Task {
-                    await scanCaseCard(using: image, overwriteExisting: false)
+                    await scanCaseCard(using: image, overwriteExisting: true)
                 }
             } onCancel: {
                 showCamera = false
@@ -543,7 +551,7 @@ private struct QuickLogSection: View {
         if let data = try? await selectedPhotoItem.loadTransferable(type: Data.self),
            let image = UIImage(data: data) {
             selectedPhotoImage = image
-            await scanCaseCard(using: image, overwriteExisting: false)
+            await scanCaseCard(using: image, overwriteExisting: true)
         }
     }
 
@@ -581,13 +589,19 @@ private struct QuickLogSection: View {
         }
 
         isScanningCaseCard = true
+        caseCardScanMessageIsError = false
+        caseCardScanMessage = LabCaseCardScanProgress.readingText.message
         defer { isScanningCaseCard = false }
 
         do {
             let result = try await LabCaseCardScanService.scanResult(
                 from: image,
                 patients: patients,
-                knownDoctors: doctorOptions
+                knownDoctors: doctorOptions,
+                progress: { progress in
+                    caseCardScanMessageIsError = false
+                    caseCardScanMessage = progress.message
+                }
             )
 
             guard result.patientResolution != nil || result.doctorName != nil else {

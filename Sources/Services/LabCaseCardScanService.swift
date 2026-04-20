@@ -7,6 +7,23 @@ struct LabCaseCardScanResult: Equatable {
     let matchedKnownDoctor: Bool
 }
 
+enum LabCaseCardScanProgress: Equatable {
+    case readingText
+    case matchingSavedData
+    case checkingAIHandwriting
+
+    var message: String {
+        switch self {
+        case .readingText:
+            return "Reading case card text..."
+        case .matchingSavedData:
+            return "Matching patient and doctor..."
+        case .checkingAIHandwriting:
+            return "Using AI handwriting assist..."
+        }
+    }
+}
+
 enum LabCaseCardScanService {
     private struct ScoredCandidate {
         let sourceText: String
@@ -35,10 +52,20 @@ enum LabCaseCardScanService {
     static func scanResult(
         from image: UIImage,
         patients: [Patient],
-        knownDoctors: [String]
+        knownDoctors: [String],
+        progress: (@MainActor (LabCaseCardScanProgress) -> Void)? = nil
     ) async throws -> LabCaseCardScanResult {
+        await publishProgress(.readingText, progress: progress)
         let text = try await OcrParser.recognizeText(in: image)
+        await publishProgress(.matchingSavedData, progress: progress)
         let local = seededScanResult(from: text, patients: patients, knownDoctors: knownDoctors)
+
+        if shouldAttemptAIEnhancement(
+            localPatientResolution: local.patientResolution,
+            localDoctorResolution: local.doctorResolution
+        ) {
+            await publishProgress(.checkingAIHandwriting, progress: progress)
+        }
 
         if let aiEnhanced = await aiEnhancedScanResult(
             ocrText: text,
@@ -171,14 +198,17 @@ enum LabCaseCardScanService {
         localPatientResolution: LabPatientResolution?,
         localDoctorResolution: DoctorResolution?
     ) async -> (patientResolution: LabPatientResolution?, doctorResolution: DoctorResolution?)? {
+        let aiProxy = AIProxyClient.shared
+        guard shouldAttemptAIEnhancement(
+            localPatientResolution: localPatientResolution,
+            localDoctorResolution: localDoctorResolution,
+            aiProxy: aiProxy
+        ) else {
+            return nil
+        }
+
         let needsPatient = !hasReliableLocalPatientResolution(localPatientResolution)
         let needsDoctor = localDoctorResolution?.matchedKnownDoctor != true
-        guard needsPatient || needsDoctor else { return nil }
-
-        let aiProxy = AIProxyClient.shared
-        guard aiProxy.fallbackEnabled else { return nil }
-        guard aiProxy.endpointValidationMessage() == nil else { return nil }
-        guard !aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
         var requiredFields: [AIExtractionField] = []
         if needsPatient {
@@ -231,6 +261,19 @@ enum LabCaseCardScanService {
     private static func hasReliableLocalPatientResolution(_ resolution: LabPatientResolution?) -> Bool {
         guard let resolution else { return false }
         return resolution.matchedExistingPatient && resolution.canonicalPatientID != nil
+    }
+
+    private static func shouldAttemptAIEnhancement(
+        localPatientResolution: LabPatientResolution?,
+        localDoctorResolution: DoctorResolution?,
+        aiProxy: AIProxyClient = .shared
+    ) -> Bool {
+        let needsPatient = !hasReliableLocalPatientResolution(localPatientResolution)
+        let needsDoctor = localDoctorResolution?.matchedKnownDoctor != true
+        guard needsPatient || needsDoctor else { return false }
+        guard aiProxy.fallbackEnabled else { return false }
+        guard aiProxy.endpointValidationMessage() == nil else { return false }
+        return !aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private static func parserPatientResolution(
@@ -594,14 +637,35 @@ enum LabCaseCardScanService {
     }
 
     private static func doctorFromLabeledLine(_ line: String) -> String? {
-        guard let raw = firstMatchGroups(
+        if let raw = firstMatchGroups(
             in: line,
             pattern: #"(?i)^\s*(?:(?:Doctor|Provider|Dentist)|(?:Prescribing|Attending)\s+(?:Doctor|Provider|Dentist))\s*[:\-]?\s*(.+)$"#
+        )?.first {
+            if let normalized = normalizedDoctorCandidate(raw) {
+                return normalized
+            }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.count <= 4, looksLikeDoctorFragment(trimmed) {
+                return trimmed
+            }
+            return nil
+        }
+
+        guard let embeddedRaw = firstMatchGroups(
+            in: line,
+            pattern: #"(?i)\b(?:Doctor|Provider|Dentist)\b\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*){0,4}|[A-Za-z]{2,4})\s*$"#
         )?.first else {
             return nil
         }
 
-        return normalizedDoctorCandidate(raw) ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let normalized = normalizedDoctorCandidate(embeddedRaw) {
+            return normalized
+        }
+        let trimmed = embeddedRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count <= 4, looksLikeDoctorFragment(trimmed) {
+            return trimmed
+        }
+        return nil
     }
 
     private static func doctorFromHonorific(in lines: [String]) -> String? {
@@ -863,5 +927,13 @@ enum LabCaseCardScanService {
             value += 6
         }
         return value
+    }
+
+    private static func publishProgress(
+        _ state: LabCaseCardScanProgress,
+        progress: (@MainActor (LabCaseCardScanProgress) -> Void)?
+    ) async {
+        guard let progress else { return }
+        await progress(state)
     }
 }

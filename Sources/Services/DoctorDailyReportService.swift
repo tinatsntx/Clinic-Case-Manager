@@ -355,6 +355,8 @@ enum DoctorDailyReportService {
     static func doctorMatchScore(_ lhs: String, _ rhs: String) -> Int {
         let lhsTokens = doctorIdentityTokens(lhs)
         let rhsTokens = doctorIdentityTokens(rhs)
+        let lhsInitialism = doctorInitialism(lhsTokens)
+        let rhsInitialism = doctorInitialism(rhsTokens)
 
         guard !lhsTokens.isEmpty, !rhsTokens.isEmpty else { return 0 }
         if lhsTokens == rhsTokens {
@@ -362,6 +364,12 @@ enum DoctorDailyReportService {
         }
         if Set(lhsTokens) == Set(rhsTokens) {
             return 90
+        }
+        if !lhsInitialism.isEmpty, lhsInitialism == rhsInitialism {
+            if lhsTokens.count == 1 || rhsTokens.count == 1 {
+                return 85
+            }
+            return 75
         }
 
         let lhsLast = lhsTokens.last
@@ -386,6 +394,14 @@ enum DoctorDailyReportService {
         }
 
         return 0
+    }
+
+    private static func doctorInitialism(_ tokens: [String]) -> String {
+        guard !tokens.isEmpty else { return "" }
+        if tokens.count == 1 {
+            return tokens[0]
+        }
+        return tokens.compactMap(\.first).map(String.init).joined()
     }
 
     private static func doctorIdentityTokens(_ value: String) -> [String] {

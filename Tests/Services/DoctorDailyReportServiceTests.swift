@@ -116,7 +116,7 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertEqual(snapshot.receivedToday.map(\.caseNumber), ["CN222222-1"])
     }
 
-    func testReportOmitsPatientInfoFromEmailBody() {
+    func testReportIncludesPatientInfoInEmailBody() {
         let timeZone = TimeZone(identifier: "America/Chicago")!
         let reportDate = makeDate(year: 2026, month: 2, day: 27, hour: 12, minute: 0, timeZone: timeZone)
         let doctor = DoctorContact(name: "Dr Patient", emailTo: "patient@example.com", preferredTimezone: "America/Chicago")
@@ -140,11 +140,12 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         )
 
         XCTAssertEqual(snapshot.atCDL.first?.patientInfo, "SMITH, J1234")
-        XCTAssertFalse(snapshot.htmlBody.contains("SMITH, J1234"))
+        XCTAssertTrue(snapshot.htmlBody.contains("SMITH, J1234"))
         XCTAssertTrue(snapshot.htmlBody.contains(DoctorDailyReportService.reportTitle))
-        XCTAssertFalse(snapshot.htmlBody.contains("data-label=\"Patient\""))
+        XCTAssertTrue(snapshot.htmlBody.contains("data-label=\"Patient\""))
         XCTAssertTrue(snapshot.htmlBody.contains("@media (max-width: 720px)"))
-        XCTAssertFalse(snapshot.textBody.contains("SMITH, J1234"))
+        XCTAssertTrue(snapshot.textBody.contains("SMITH, J1234"))
+        XCTAssertTrue(snapshot.textBody.contains("Case # | Patient | Status"))
     }
 
     func testBuildSnapshotMatchesSurnameOnlyProviderToFullDoctorName() {

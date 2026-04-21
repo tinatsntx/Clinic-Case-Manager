@@ -138,7 +138,7 @@ Send flow:
 - Audit logs are stored with `sent` / `failed` status and error text.
 
 Privacy:
-- Doctor report emails include case identifier, status, and dates only (no patient identifiers).
+- Doctor report emails include patient identifiers because doctors use them to reconcile daily case status. Verify recipients before sending from iOS Mail.
 
 ## Release Smoke Checklist
 

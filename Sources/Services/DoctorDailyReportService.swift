@@ -573,16 +573,17 @@ enum DoctorDailyReportService {
     }
 
     fileprivate static func tableHeader() -> String {
-        "Case # | Status | Sent | Due | Received | Late"
+        "Case # | Patient | Status | Sent | Due | Received | Late"
     }
 
     fileprivate static func labTableHeader() -> String {
-        "Item # | Work | Status | Received | Due | Completed | Late"
+        "Item # | Patient | Work | Status | Received | Due | Completed | Late"
     }
 
     fileprivate static func tableRow(_ item: DoctorReportCaseItem, timeZone: TimeZone) -> String {
         [
             item.caseNumber,
+            item.patientInfo,
             item.status,
             dayLabel(item.sentAt, timeZone: timeZone),
             dayLabel(item.dueAt, timeZone: timeZone),
@@ -594,6 +595,7 @@ enum DoctorDailyReportService {
     fileprivate static func labTableRow(_ item: DoctorReportCaseItem, timeZone: TimeZone) -> String {
         [
             item.caseNumber,
+            item.patientInfo,
             item.workSummary,
             item.status,
             dayLabel(item.receivedAt, timeZone: timeZone),
@@ -755,6 +757,7 @@ enum DoctorDailyReportService {
             return """
             <tr style="background: \(background);">
               <td data-label="Case #">\(htmlEscaped(item.caseNumber))</td>
+              <td data-label="Patient">\(htmlEscaped(item.patientInfo))</td>
               <td data-label="Status">\(htmlEscaped(item.status))</td>
               <td data-label="Sent">\(htmlEscaped(dayLabel(item.sentAt, timeZone: timeZone)))</td>
               <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: timeZone)))</td>
@@ -772,6 +775,7 @@ enum DoctorDailyReportService {
             <thead>
               <tr>
                 <th>Case #</th>
+                <th>Patient</th>
                 <th>Status</th>
                 <th>Sent</th>
                 <th>Due</th>
@@ -780,7 +784,7 @@ enum DoctorDailyReportService {
               </tr>
             </thead>
             <tbody>
-              \(rows.isEmpty ? "<tr><td colspan=\"6\">No cases.</td></tr>" : rows.joined(separator: "\n"))
+              \(rows.isEmpty ? "<tr><td colspan=\"7\">No cases.</td></tr>" : rows.joined(separator: "\n"))
             </tbody>
           </table>
         </div>
@@ -798,6 +802,7 @@ enum DoctorDailyReportService {
             return """
             <tr style="background: \(background);">
               <td data-label="Item #">\(htmlEscaped(item.caseNumber))</td>
+              <td data-label="Patient">\(htmlEscaped(item.patientInfo))</td>
               <td data-label="Work">\(htmlEscaped(item.workSummary))</td>
               <td data-label="Status">\(htmlEscaped(item.status))</td>
               <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: snapshot.timeZone)))</td>
@@ -821,6 +826,7 @@ enum DoctorDailyReportService {
             <thead>
               <tr>
                 <th>Item #</th>
+                <th>Patient</th>
                 <th>Work</th>
                 <th>Status</th>
                 <th>Received</th>
@@ -830,7 +836,7 @@ enum DoctorDailyReportService {
               </tr>
             </thead>
             <tbody>
-              \(rows.isEmpty ? "<tr><td colspan=\"7\">No bench items.</td></tr>" : rows.joined(separator: "\n"))
+              \(rows.isEmpty ? "<tr><td colspan=\"8\">No bench items.</td></tr>" : rows.joined(separator: "\n"))
             </tbody>
           </table>
         </div>

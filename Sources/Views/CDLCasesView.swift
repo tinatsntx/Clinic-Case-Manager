@@ -2360,6 +2360,11 @@ struct ReceiveCDLCaseSheet: View {
         case note
     }
 
+    private struct QueuedReceiveScan {
+        let value: String
+        let source: String
+    }
+
     var initialCaseNumber: String = ""
     var onFinishReceiving: (_ receivedCount: Int) -> Void = { _ in }
 
@@ -2380,7 +2385,9 @@ struct ReceiveCDLCaseSheet: View {
     @State private var scanDebugLine: String?
     @State private var keyboardScanCapture = ReceiveKeyboardScanCapture()
     @State private var pendingKeyboardFinalizeTask: Task<Void, Never>?
-    @State private var suppressedCaseNumberValue: String?
+    @State private var scannerFocusToken: Int = 0
+    @State private var pendingRecognizedScans: [QueuedReceiveScan] = []
+    @State private var isProcessingScanQueue: Bool = false
     @State private var receivedCountInSession: Int = 0
     @FocusState private var focusedField: ReceiveFocusField?
 
@@ -2432,6 +2439,9 @@ struct ReceiveCDLCaseSheet: View {
         .onDisappear {
             pendingKeyboardFinalizeTask?.cancel()
             pendingKeyboardFinalizeTask = nil
+            pendingRecognizedScans.removeAll()
+            isProcessingScanQueue = false
+            keyboardScanCapture.reset()
         }
     }
 
@@ -2447,27 +2457,26 @@ struct ReceiveCDLCaseSheet: View {
     @ViewBuilder
     private var receiveLookupSection: some View {
         Section("Lookup") {
-            TextField("Case # (e.g. CN870254-1)", text: $caseNumber)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .focused($focusedField, equals: .caseNumber)
-                .onSubmit {
-                    handleCaseNumberSubmit()
-                }
-                .onChange(of: caseNumber) { oldValue, newValue in
-                    if let suppressedCaseNumberValue, suppressedCaseNumberValue == newValue {
-                        self.suppressedCaseNumberValue = nil
-                        return
-                    }
+            ReceiveScannerTextField(
+                placeholder: "Case # (e.g. CN870254-1)",
+                text: $caseNumber,
+                focusToken: scannerFocusToken,
+                onTextChange: { oldValue, newValue in
                     handleCaseNumberTextChange(oldValue: oldValue, newValue: newValue)
-                }
+                },
+                onSubmit: handleCaseNumberSubmit,
+                onTerminatedInput: handleCaseNumberTerminatedInput
+            )
+            .frame(minHeight: 36)
             Button {
                 presentBarcodeScanner()
             } label: {
                 Label("Scan case barcode", systemImage: "barcode.viewfinder")
             }
             Text("Workflow: take photo, scan top barcode, then mark received.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(isProcessingScanQueue || !pendingRecognizedScans.isEmpty ? "Processing barcode scan..." : "Ready for scanner input.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             if receivedCountInSession > 0 {
@@ -2573,14 +2582,24 @@ struct ReceiveCDLCaseSheet: View {
     private var receiveCameraUnavailablePresented: Binding<Bool> {
         Binding(
             get: { cameraAlertMessage != nil },
-            set: { if !$0 { cameraAlertMessage = nil } }
+            set: {
+                if !$0 {
+                    cameraAlertMessage = nil
+                    restoreScannerFocus()
+                }
+            }
         )
     }
 
     private var receiveUpdatePresented: Binding<Bool> {
         Binding(
             get: { receiveAlertMessage != nil },
-            set: { if !$0 { receiveAlertMessage = nil } }
+            set: {
+                if !$0 {
+                    receiveAlertMessage = nil
+                    restoreScannerFocus()
+                }
+            }
         )
     }
 
@@ -2597,7 +2616,7 @@ struct ReceiveCDLCaseSheet: View {
                 caseNumber = compactCaseCode(trimmed)
             }
             keyboardScanCapture.reset()
-            focusedField = .caseNumber
+            restoreScannerFocus()
         }
     }
 
@@ -2614,10 +2633,11 @@ struct ReceiveCDLCaseSheet: View {
 #if canImport(VisionKit)
     private var receiveBarcodeScannerSheetView: some View {
         CaseBarcodeScannerSheet { scannedValue in
-            handleRecognizedScan(rawValue: scannedValue, source: "camera")
+            enqueueRecognizedScan(value: scannedValue, source: "camera")
             showBarcodeScanner = false
         } onClose: {
             showBarcodeScanner = false
+            restoreScannerFocus()
         }
     }
 #endif
@@ -2632,8 +2652,10 @@ struct ReceiveCDLCaseSheet: View {
         CameraImagePicker { image in
             showCamera = false
             proofImage = image
+            restoreScannerFocus()
         } onCancel: {
             showCamera = false
+            restoreScannerFocus()
         }
         .ignoresSafeArea()
     }
@@ -2672,6 +2694,13 @@ struct ReceiveCDLCaseSheet: View {
         handleKeyboardCaptureEvent(event)
     }
 
+    private func handleCaseNumberTerminatedInput(_ rawValue: String) {
+        pendingKeyboardFinalizeTask?.cancel()
+        pendingKeyboardFinalizeTask = nil
+        let event = keyboardScanCapture.handleTextChange(previous: "", current: rawValue, now: Date().timeIntervalSinceReferenceDate)
+        handleKeyboardCaptureEvent(event)
+    }
+
     private func scheduleKeyboardFinalize() {
         pendingKeyboardFinalizeTask?.cancel()
         let delayNanos = UInt64((keyboardScanCapture.config.idleFinalizeThreshold + 0.02) * 1_000_000_000)
@@ -2690,13 +2719,17 @@ struct ReceiveCDLCaseSheet: View {
             return
         case let .recognized(value, diagnostics):
             logScanDiagnostics("recognized", diagnostics: diagnostics)
-            handleRecognizedScan(rawValue: value, source: "keyboard-\(diagnostics.reason)")
+            enqueueRecognizedScan(value: value, source: "keyboard-\(diagnostics.reason)")
         case let .duplicate(_, diagnostics):
             logScanDiagnostics("duplicate-ignored", diagnostics: diagnostics)
+            caseNumber = ""
+            receiveAlertMessage = "Duplicate scan ignored."
+            restoreScannerFocus()
         case let .unknownBarcode(diagnostics):
             logScanDiagnostics("unknown-barcode", diagnostics: diagnostics)
+            caseNumber = ""
             receiveAlertMessage = "Unknown barcode. Scan again or type the case number manually."
-            focusedField = .caseNumber
+            restoreScannerFocus()
         }
     }
 
@@ -2707,19 +2740,55 @@ struct ReceiveCDLCaseSheet: View {
         scanDebugLine = line
         logger.debug("[ReceiveScan] \(line, privacy: .public)")
     }
-    private func handleRecognizedScan(rawValue: String, source: String, allowNumericFallback: Bool = true) {
+
+    private func enqueueRecognizedScan(value: String, source: String) {
+        pendingKeyboardFinalizeTask?.cancel()
+        pendingKeyboardFinalizeTask = nil
+        let normalized = normalizedScannedCaseInput(value, allowNumericFallback: true)
+        guard !normalized.isEmpty else {
+            caseNumber = ""
+            receiveAlertMessage = "Unknown barcode. Scan again or type the case number manually."
+            restoreScannerFocus()
+            return
+        }
+
+        pendingRecognizedScans.append(QueuedReceiveScan(value: normalized, source: source))
+        caseNumber = ""
+        restoreScannerFocus()
+        drainRecognizedScanQueue()
+    }
+
+    private func drainRecognizedScanQueue() {
+        guard !isProcessingScanQueue else { return }
+        isProcessingScanQueue = true
+        defer {
+            isProcessingScanQueue = false
+            restoreScannerFocus()
+        }
+
+        while !pendingRecognizedScans.isEmpty {
+            let scan = pendingRecognizedScans.removeFirst()
+            let completed = handleRecognizedScan(rawValue: scan.value, source: scan.source)
+            if !completed {
+                pendingRecognizedScans.removeAll()
+                return
+            }
+        }
+    }
+
+    @discardableResult
+    private func handleRecognizedScan(rawValue: String, source: String, allowNumericFallback: Bool = true) -> Bool {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         keyboardScanCapture.reset()
         let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: allowNumericFallback)
         guard !normalized.isEmpty else {
             receiveAlertMessage = "Unknown barcode. Scan again or type the case number manually."
-            focusedField = .caseNumber
-            return
+            restoreScannerFocus()
+            return false
         }
-        suppressedCaseNumberValue = normalized
         caseNumber = normalized
-        focusedField = .caseNumber
+        restoreScannerFocus()
         let openMatches = openResolvedMatches(for: normalized)
         if openMatches.isEmpty {
             if !receivedExactMatches(for: normalized).isEmpty {
@@ -2727,21 +2796,22 @@ struct ReceiveCDLCaseSheet: View {
             } else {
                 receiveAlertMessage = "Unknown barcode. No open case found for \(normalized)."
             }
-            return
+            return false
         }
         if openMatches.count > 1 {
             receiveAlertMessage = "Multiple open cases matched \(normalized). Select a row below."
-            return
+            return false
         }
-        guard let row = openMatches.first else { return }
+        guard let row = openMatches.first else { return false }
         if receivePhotoRequired(for: row), !hasReceivePhoto {
             receiveAlertMessage = "Case found (\(normalized)). Add a receive photo, then mark received."
-            return
+            return false
         }
         if scanDebugEnabled {
             logger.debug("[ReceiveScan] source=\(source, privacy: .public) auto-mark-received")
         }
         markReceived(row: row)
+        return true
     }
 
     private func openExactMatches(for value: String) -> [CDLCaseLog] {
@@ -2781,6 +2851,7 @@ struct ReceiveCDLCaseSheet: View {
     private func markReceived(row: CDLCaseLog) {
         if receivePhotoRequired(for: row), proofImage == nil {
             receiveAlertMessage = "Take a case photo before marking this case received."
+            restoreScannerFocus()
             return
         }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2816,6 +2887,7 @@ struct ReceiveCDLCaseSheet: View {
         } catch {
             AppHaptics.error()
             receiveAlertMessage = "Failed to mark case received: \(error.localizedDescription)"
+            restoreScannerFocus()
             return
         }
         let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
@@ -2834,7 +2906,7 @@ struct ReceiveCDLCaseSheet: View {
         proofImage = nil
         receivedAt = .now
         receiveAlertMessage = disposition.successMessage
-        focusedField = .caseNumber
+        restoreScannerFocus()
     }
 
     private func finishReceiving() {
@@ -2846,17 +2918,20 @@ struct ReceiveCDLCaseSheet: View {
 #if canImport(VisionKit)
         guard DataScannerViewController.isSupported, DataScannerViewController.isAvailable else {
             receiveAlertMessage = "Live barcode scanning is unavailable on this device. Enter case number manually."
+            restoreScannerFocus()
             return
         }
         showBarcodeScanner = true
 #else
         receiveAlertMessage = "Barcode scanning is unavailable in this build. Enter case number manually."
+        restoreScannerFocus()
 #endif
     }
 
     private func presentCamera() {
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             cameraAlertMessage = "This device does not have an available camera."
+            restoreScannerFocus()
             return
         }
         showCamera = true
@@ -2867,11 +2942,120 @@ struct ReceiveCDLCaseSheet: View {
         if let data = try? await pickedProofPhoto.loadTransferable(type: Data.self),
            let image = UIImage(data: data) {
             proofImage = image
+            restoreScannerFocus()
         }
     }
 
     private func receivePhotoRequired(for _: CDLCaseLog) -> Bool {
         true
+    }
+
+    private func restoreScannerFocus() {
+        focusedField = nil
+        scannerFocusToken += 1
+    }
+}
+
+private struct ReceiveScannerTextField: UIViewRepresentable {
+    var placeholder: String
+    @Binding var text: String
+    var focusToken: Int
+    var onTextChange: (_ oldValue: String, _ newValue: String) -> Void
+    var onSubmit: () -> Void
+    var onTerminatedInput: (_ rawValue: String) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> UITextField {
+        let textField = UITextField(frame: .zero)
+        textField.placeholder = placeholder
+        textField.borderStyle = .roundedRect
+        textField.autocapitalizationType = .allCharacters
+        textField.autocorrectionType = .no
+        textField.spellCheckingType = .no
+        textField.smartDashesType = .no
+        textField.smartQuotesType = .no
+        textField.keyboardType = .asciiCapable
+        textField.returnKeyType = .done
+        textField.textContentType = nil
+        textField.delegate = context.coordinator
+        textField.addTarget(context.coordinator, action: #selector(Coordinator.editingChanged(_:)), for: .editingChanged)
+        return textField
+    }
+
+    func updateUIView(_ uiView: UITextField, context: Context) {
+        context.coordinator.parent = self
+        if uiView.placeholder != placeholder {
+            uiView.placeholder = placeholder
+        }
+        if uiView.text != text {
+            uiView.text = text
+            context.coordinator.lastText = text
+        }
+        context.coordinator.restoreFocusIfNeeded(uiView, focusToken: focusToken)
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: ReceiveScannerTextField
+        var lastText: String
+        private var lastFocusToken: Int?
+
+        init(_ parent: ReceiveScannerTextField) {
+            self.parent = parent
+            self.lastText = parent.text
+        }
+
+        @objc func editingChanged(_ textField: UITextField) {
+            let newValue = textField.text ?? ""
+            let oldValue = lastText
+            lastText = newValue
+            parent.text = newValue
+            parent.onTextChange(oldValue, newValue)
+        }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            let newValue = textField.text ?? ""
+            lastText = newValue
+            parent.text = newValue
+            parent.onSubmit()
+            return false
+        }
+
+        func textField(
+            _ textField: UITextField,
+            shouldChangeCharactersIn range: NSRange,
+            replacementString string: String
+        ) -> Bool {
+            guard containsTerminator(string) else { return true }
+            let existing = textField.text ?? ""
+            guard let textRange = Range(range, in: existing) else { return false }
+            let proposed = existing.replacingCharacters(in: textRange, with: string)
+            let sanitized = proposed
+                .replacingOccurrences(of: "\r", with: "")
+                .replacingOccurrences(of: "\n", with: "")
+                .replacingOccurrences(of: "\t", with: "")
+
+            textField.text = sanitized
+            lastText = sanitized
+            parent.text = sanitized
+            parent.onTerminatedInput(proposed)
+            return false
+        }
+
+        func restoreFocusIfNeeded(_ textField: UITextField, focusToken: Int) {
+            guard lastFocusToken != focusToken else { return }
+            lastFocusToken = focusToken
+            DispatchQueue.main.async {
+                guard textField.window != nil, !textField.isFirstResponder else { return }
+                textField.becomeFirstResponder()
+            }
+        }
+
+        private func containsTerminator(_ value: String) -> Bool {
+            value.contains("\n") || value.contains("\r") || value.contains("\t")
+        }
     }
 }
 

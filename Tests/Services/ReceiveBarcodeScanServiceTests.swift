@@ -2,9 +2,22 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class ReceiveBarcodeScanServiceTests: XCTestCase {
+    func testDefaultCaptureThresholdsMatchHardwareScannerBehavior() {
+        let config = ReceiveScanCaptureConfig()
+
+        XCTAssertEqual(config.rapidInterKeyThreshold, 0.05, accuracy: 0.001)
+        XCTAssertEqual(config.idleFinalizeThreshold, 0.09, accuracy: 0.001)
+        XCTAssertEqual(config.duplicateWindow, 0.75, accuracy: 0.001)
+    }
+
     func testNormalizerCompactsCaseCode() {
         let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput(" cn 870254 - 1 ")
         XCTAssertEqual(normalized, "CN870254-1")
+    }
+
+    func testNormalizerPreservesLeadingZeroes() {
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput(" cn 001234 - 01 "), "CN001234-01")
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("000123456"), "000123456")
     }
 
     func testNormalizerStripsAIMPrefixAndControlCharacters() {
@@ -70,6 +83,38 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
             XCTFail("Second scan should be suppressed as duplicate")
             return
         }
+    }
+
+    func testDuplicateSuppressionAllowsRepeatAfterWindow() {
+        var engine = ReceiveKeyboardScanCapture()
+        let first = engine.handleSubmit(current: "CN870254-1", now: 200)
+        let duplicate = engine.handleSubmit(current: "CN870254-1", now: 200.4)
+        let repeatAfterWindow = engine.handleSubmit(current: "CN870254-1", now: 200.8)
+
+        guard case .recognized = first else {
+            XCTFail("First scan should be recognized")
+            return
+        }
+        guard case .duplicate = duplicate else {
+            XCTFail("Second scan should be suppressed as duplicate")
+            return
+        }
+        guard case .recognized = repeatAfterWindow else {
+            XCTFail("Repeat after duplicate window should be recognized")
+            return
+        }
+    }
+
+    func testTerminatorSuffixRecognizesAndStripsScan() {
+        var engine = ReceiveKeyboardScanCapture()
+        let event = engine.handleTextChange(previous: "", current: "CN001234-01\t", now: 300)
+
+        guard case let .recognized(value, diagnostics) = event else {
+            XCTFail("Expected scan recognition from tab suffix, got \(event)")
+            return
+        }
+        XCTAssertEqual(value, "CN001234-01")
+        XCTAssertEqual(diagnostics.reason, "suffix")
     }
 
     func testCameraSelectorKeepsNumericFallbackValuesForManualSelection() {

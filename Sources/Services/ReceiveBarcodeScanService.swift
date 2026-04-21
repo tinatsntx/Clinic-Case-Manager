@@ -115,11 +115,13 @@ enum ReceiveBarcodeNormalizer {
     }
 }
 
+/// Defaults match keyboard-wedge scanners: fast key gaps, sub-100ms idle flush,
+/// and a short duplicate window for accidental repeated suffix events.
 struct ReceiveScanCaptureConfig: Equatable {
     var rapidInterKeyThreshold: TimeInterval = 0.05
-    var idleFinalizeThreshold: TimeInterval = 0.16
+    var idleFinalizeThreshold: TimeInterval = 0.09
     var minimumLength: Int = 6
-    var duplicateWindow: TimeInterval = 0.9
+    var duplicateWindow: TimeInterval = 0.75
 }
 
 struct ReceiveScanDiagnostics: Equatable {

@@ -577,6 +577,8 @@ private struct BackupPayload: Codable {
         var updatedAt: Date
         var receivedAt: Date
         var startedAt: Date?
+        var pausedAt: Date?
+        var pausedDurationSeconds: Double?
         var completedAt: Date?
         var dueAt: Date?
         var doctorName: String
@@ -600,6 +602,8 @@ private struct BackupPayload: Codable {
             updatedAt = model.updatedAt
             receivedAt = model.receivedAt
             startedAt = model.startedAt
+            pausedAt = model.pausedAt
+            pausedDurationSeconds = model.pausedDurationSeconds
             completedAt = model.completedAt
             dueAt = model.dueAt
             doctorName = model.doctorName
@@ -625,6 +629,8 @@ private struct BackupPayload: Codable {
                 updatedAt: updatedAt,
                 receivedAt: receivedAt,
                 startedAt: startedAt,
+                pausedAt: pausedAt,
+                pausedDurationSeconds: pausedDurationSeconds,
                 completedAt: completedAt,
                 dueAt: dueAt,
                 doctorName: doctorName,

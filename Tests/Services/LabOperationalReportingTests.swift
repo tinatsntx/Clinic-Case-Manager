@@ -79,6 +79,45 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertNil(row.benchDurationMinutes)
     }
 
+    func testLabWorkLogPauseFreezesCurrentBenchDuration() {
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 14, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue]
+        )
+
+        row.updateStatus(.inProgress, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 14, minute: 0))
+        row.updateStatus(.onHold, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 15, minute: 15))
+
+        XCTAssertEqual(
+            row.currentBenchDurationMinutes(referenceDate: makeDate(year: 2026, month: 4, day: 3, hour: 16, minute: 0)) ?? 0,
+            75,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(row.pausedAt, makeDate(year: 2026, month: 4, day: 3, hour: 15, minute: 15))
+    }
+
+    func testLabWorkLogCompletedDurationExcludesPausedTimeAcrossDays() {
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 14, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.basePlate.rawValue]
+        )
+
+        row.updateStatus(.inProgress, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 14, minute: 0))
+        row.updateStatus(.onHold, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 15, minute: 15))
+        row.updateStatus(.inProgress, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 4, hour: 9, minute: 0))
+        row.updateStatus(.completed, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 4, hour: 9, minute: 30))
+
+        XCTAssertNil(row.pausedAt)
+        XCTAssertEqual(row.benchDurationMinutes ?? 0, 105, accuracy: 0.001)
+
+        let analytics = OperationalReportingService.buildLabTimingAnalytics(labRows: [row])
+        XCTAssertEqual(analytics.averageMinutesPerCase ?? 0, 105, accuracy: 0.001)
+    }
+
     func testLabWorkLogUnchangedStatusDoesNotRewriteBenchTiming() {
         let startedAt = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0)
         let completedAt = makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0)

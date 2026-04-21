@@ -116,6 +116,36 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
+    func testBackupRoundTripsPausedLabTimingFields() throws {
+        let sourceContainer = try makeContainer()
+        let sourceContext = ModelContext(sourceContainer)
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 14, minute: 0),
+            doctorName: "Dr Pause",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.basePlate.rawValue]
+        )
+        row.updateStatus(.inProgress, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 14, minute: 0))
+        row.updateStatus(.onHold, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 15, minute: 15))
+        row.updateStatus(.inProgress, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 4, hour: 9, minute: 0))
+        row.updateStatus(.completed, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 4, hour: 9, minute: 30))
+        sourceContext.insert(row)
+        try sourceContext.save()
+
+        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
+
+        let restoreContainer = try makeContainer()
+        let restoreContext = ModelContext(restoreContainer)
+        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
+
+        XCTAssertEqual(restoredRows.count, 1)
+        XCTAssertNil(restoredRows.first?.pausedAt)
+        XCTAssertNotNil(restoredRows.first?.pausedDurationSeconds)
+        XCTAssertEqual(restoredRows.first?.benchDurationMinutes ?? 0, 105, accuracy: 0.001)
+    }
+
     private func makeContainer() throws -> ModelContainer {
         try ModelContainer(
             for: Patient.self,

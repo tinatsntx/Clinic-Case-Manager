@@ -170,6 +170,8 @@ final class LabWorkLog: Identifiable {
     var updatedAt: Date
     var receivedAt: Date
     var startedAt: Date?
+    var pausedAt: Date?
+    var pausedDurationSeconds: Double?
     var completedAt: Date?
     var dueAt: Date?
     var doctorName: String
@@ -193,6 +195,8 @@ final class LabWorkLog: Identifiable {
         updatedAt: Date = .now,
         receivedAt: Date = .now,
         startedAt: Date? = nil,
+        pausedAt: Date? = nil,
+        pausedDurationSeconds: Double? = nil,
         completedAt: Date? = nil,
         dueAt: Date? = nil,
         doctorName: String,
@@ -215,6 +219,8 @@ final class LabWorkLog: Identifiable {
         self.updatedAt = updatedAt
         self.receivedAt = receivedAt
         self.startedAt = startedAt
+        self.pausedAt = pausedAt
+        self.pausedDurationSeconds = pausedDurationSeconds.map { max(0, $0) }
         self.completedAt = completedAt
         self.dueAt = dueAt
         self.doctorName = LabWorkLog.trimmedValue(doctorName) ?? "Unknown Doctor"
@@ -340,7 +346,7 @@ final class LabWorkLog: Identifiable {
 
     var benchDurationMinutes: Double? {
         guard let startedAt, let completedAt, completedAt > startedAt else { return nil }
-        return completedAt.timeIntervalSince(startedAt) / 60
+        return max(0, completedAt.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
     }
 
     var minutesPerWorkUnit: Double? {
@@ -351,10 +357,14 @@ final class LabWorkLog: Identifiable {
     func currentBenchDurationMinutes(referenceDate: Date = .now) -> Double? {
         guard let startedAt else { return nil }
         if let completedAt, completedAt > startedAt {
-            return completedAt.timeIntervalSince(startedAt) / 60
+            return benchDurationMinutes
+        }
+        if status == .onHold {
+            guard let pausedAt, pausedAt > startedAt else { return nil }
+            return max(0, pausedAt.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
         }
         guard status == .inProgress, referenceDate > startedAt else { return nil }
-        return referenceDate.timeIntervalSince(startedAt) / 60
+        return max(0, referenceDate.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
     }
 
     func updateStatus(_ newStatus: LabWorkStatus, actorName: String?, timestamp: Date = .now) {
@@ -362,8 +372,15 @@ final class LabWorkLog: Identifiable {
         let previousStatus = status
 
         if previousStatus == newStatus {
+            if newStatus == .onHold, startedAt != nil, pausedAt == nil {
+                pausedAt = timestamp
+            }
             updatedAt = timestamp
             return
+        }
+
+        if previousStatus == .onHold, newStatus != .onHold {
+            closePausedInterval(at: timestamp)
         }
 
         status = newStatus
@@ -375,6 +392,8 @@ final class LabWorkLog: Identifiable {
                 completedAt = nil
                 completedByTech = nil
                 startedAt = timestamp
+                pausedAt = nil
+                pausedDurationSeconds = nil
             }
             startedAt = startedAt ?? timestamp
         case .completed:
@@ -385,14 +404,28 @@ final class LabWorkLog: Identifiable {
             completedAt = completedAt ?? timestamp
             completedByTech = trimmedActorName ?? completedByTech
         case .onHold, .sentOut:
-            break
-        case .received:
-            if previousStatus == .completed || previousStatus == .cancelled {
-                completedAt = nil
-                completedByTech = nil
-                startedAt = nil
+            if newStatus == .onHold, previousStatus == .inProgress, startedAt != nil, pausedAt == nil {
+                pausedAt = timestamp
             }
+        case .received:
+            completedAt = nil
+            completedByTech = nil
+            startedAt = nil
+            pausedAt = nil
+            pausedDurationSeconds = nil
         }
+    }
+
+    private var resolvedPausedDurationSeconds: Double {
+        max(0, pausedDurationSeconds ?? 0)
+    }
+
+    private func closePausedInterval(at timestamp: Date) {
+        guard let pausedAt else { return }
+        if timestamp > pausedAt {
+            pausedDurationSeconds = resolvedPausedDurationSeconds + timestamp.timeIntervalSince(pausedAt)
+        }
+        self.pausedAt = nil
     }
 
     private func inferredStartTimestamp(forCompletionAt timestamp: Date) -> Date {

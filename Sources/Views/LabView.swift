@@ -48,6 +48,7 @@ private func labBusinessDayLabel(_ value: Double) -> String {
 }
 
 struct LabView: View {
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
@@ -103,6 +104,13 @@ struct LabView: View {
             }
             .navigationTitle("Bench")
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    if !runningBenchRows.isEmpty {
+                        Button("Pause timers") {
+                            pauseRunningBenchTimers()
+                        }
+                    }
+                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("Done") {
@@ -201,6 +209,37 @@ struct LabView: View {
                 return lhs.receivedAt > rhs.receivedAt
             }
             return lhs.updatedAt > rhs.updatedAt
+        }
+    }
+
+    private var runningBenchRows: [LabWorkLog] {
+        labRows.filter { $0.isTimerRunning && !$0.isArchived }
+    }
+
+    private func pauseRunningBenchTimers() {
+        let rows = runningBenchRows
+        guard !rows.isEmpty else {
+            toastMessage = "No running bench timers to pause."
+            return
+        }
+
+        let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+        let timestamp = Date()
+        for row in rows {
+            row.updateStatus(.onHold, actorName: actorName, timestamp: timestamp)
+        }
+
+        do {
+            try modelContext.save()
+            for row in rows {
+                LabWorkAuditService.log(action: "paused", row: row, details: "Paused bench timer")
+            }
+            handleQuickLogSaved(
+                message: "Paused \(rows.count) running bench timer\(rows.count == 1 ? "" : "s").",
+                isError: false
+            )
+        } catch {
+            handleQuickLogSaved(message: "Could not pause bench timers: \(error.localizedDescription)", isError: true)
         }
     }
 
@@ -1111,6 +1150,15 @@ private struct LabWorkDetailView: View {
                     }
                 }
 
+                if row.isTimerPaused, let pausedAt = row.pausedAt {
+                    HStack {
+                        Text("Paused")
+                        Spacer()
+                        Text(pausedAt.formatted(date: .abbreviated, time: .shortened))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Text(timingStatusMessage)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -1118,12 +1166,29 @@ private struct LabWorkDetailView: View {
                 HStack {
                     switch row.status {
                     case .inProgress:
+                        Button("Pause timer") {
+                            saveChanges(statusOverride: .onHold, successMessage: "Paused bench timer.")
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.orange)
+
                         Button("Complete now") {
                             saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
-                    case .onHold, .sentOut:
+                    case .onHold:
+                        Button("Resume timer") {
+                            saveChanges(statusOverride: .inProgress, successMessage: "Resumed bench timer.")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+
+                        Button("Complete now") {
+                            saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
+                        }
+                        .buttonStyle(.bordered)
+                    case .sentOut:
                         Button("Mark in progress") {
                             saveChanges(statusOverride: .inProgress, successMessage: "Marked in progress.")
                         }
@@ -1420,9 +1485,9 @@ private struct LabWorkDetailView: View {
         case .received:
             return "Start the timer when bench work begins."
         case .inProgress:
-            return "Timer is running."
+            return "Timer is running. Pause it if you are interrupted or leaving for the day."
         case .onHold:
-            return "This case is on hold."
+            return "Timer is paused. Resume when work restarts; paused time will not count."
         case .sentOut:
             return "This case is marked as sent out."
         case .completed:

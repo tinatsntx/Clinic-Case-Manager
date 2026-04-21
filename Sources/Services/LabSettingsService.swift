@@ -122,6 +122,8 @@ final class LabSettingsService: ObservableObject {
         static let combinedSectionsEnabled = "LabCombinedSectionsEnabled"
         static let labExportEnabled = "LabExportEnabled"
         static let taskCatalog = "LabTaskCatalog"
+        static let autoPauseEnabled = "LabAutoPauseEnabled"
+        static let autoPauseCutoffMinutes = "LabAutoPauseCutoffMinutes"
     }
 
     @Published var doctorPresetsText: String
@@ -129,6 +131,8 @@ final class LabSettingsService: ObservableObject {
     @Published var combinedSectionsEnabled: Bool
     @Published var labExportEnabled: Bool
     @Published var taskCatalog: [LabTaskCatalogItem]
+    @Published var autoPauseEnabled: Bool
+    @Published var autoPauseCutoffMinutesAfterMidnight: Int
 
     private init() {
         doctorPresetsText = UserDefaults.standard.string(forKey: Keys.doctorPresets) ?? ""
@@ -142,6 +146,18 @@ final class LabSettingsService: ObservableObject {
             labExportEnabled = true
         } else {
             labExportEnabled = UserDefaults.standard.bool(forKey: Keys.labExportEnabled)
+        }
+        if UserDefaults.standard.object(forKey: Keys.autoPauseEnabled) == nil {
+            autoPauseEnabled = true
+        } else {
+            autoPauseEnabled = UserDefaults.standard.bool(forKey: Keys.autoPauseEnabled)
+        }
+        if UserDefaults.standard.object(forKey: Keys.autoPauseCutoffMinutes) == nil {
+            autoPauseCutoffMinutesAfterMidnight = LabTimerAutoPauseService.defaultCutoffMinutesAfterMidnight
+        } else {
+            autoPauseCutoffMinutesAfterMidnight = Self.normalizedCutoffMinutes(
+                UserDefaults.standard.integer(forKey: Keys.autoPauseCutoffMinutes)
+            )
         }
         taskCatalog = Self.loadTaskCatalog()
     }
@@ -169,6 +185,26 @@ final class LabSettingsService: ObservableObject {
         }
         let fallbackValue = (fallback ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return fallbackValue.isEmpty ? nil : fallbackValue
+    }
+
+    var autoPauseCutoffDate: Date {
+        let calendar = Calendar.current
+        return LabTimerAutoPauseService.cutoffDate(
+            on: Date(),
+            cutoffMinutesAfterMidnight: autoPauseCutoffMinutesAfterMidnight,
+            calendar: calendar
+        )
+    }
+
+    var autoPauseCutoffLabel: String {
+        autoPauseCutoffDate.formatted(date: .omitted, time: .shortened)
+    }
+
+    func setAutoPauseCutoff(from date: Date) {
+        let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let hour = max(0, min(components.hour ?? 15, 23))
+        let minute = max(0, min(components.minute ?? 15, 59))
+        autoPauseCutoffMinutesAfterMidnight = Self.normalizedCutoffMinutes((hour * 60) + minute)
     }
 
     func displayName(forTaskKey key: String) -> String {
@@ -218,6 +254,11 @@ final class LabSettingsService: ObservableObject {
         UserDefaults.standard.set(defaultTechnicianName, forKey: Keys.defaultTechnicianName)
         UserDefaults.standard.set(combinedSectionsEnabled, forKey: Keys.combinedSectionsEnabled)
         UserDefaults.standard.set(labExportEnabled, forKey: Keys.labExportEnabled)
+        UserDefaults.standard.set(autoPauseEnabled, forKey: Keys.autoPauseEnabled)
+        UserDefaults.standard.set(
+            Self.normalizedCutoffMinutes(autoPauseCutoffMinutesAfterMidnight),
+            forKey: Keys.autoPauseCutoffMinutes
+        )
 
         if let data = try? JSONEncoder().encode(taskCatalog) {
             UserDefaults.standard.set(data, forKey: Keys.taskCatalog)
@@ -269,5 +310,9 @@ final class LabSettingsService: ObservableObject {
 
         let builtIns = builtInOrder.compactMap { builtInsByKey[$0] }
         return builtIns + customTasks
+    }
+
+    private static func normalizedCutoffMinutes(_ value: Int) -> Int {
+        max(0, min(value, (24 * 60) - 1))
     }
 }

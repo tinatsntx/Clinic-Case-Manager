@@ -340,13 +340,13 @@ enum DoctorDailyReportService {
             return (doctorIdentityKey(candidate.name), score)
         }
 
-        guard let bestScore = scoredDoctors.map(\.1).max() else { return false }
+        guard let bestScore = scoredDoctors.map({ $0.1 }).max() else { return false }
         guard currentScore == bestScore else { return false }
 
         let bestKeys = Set(
             scoredDoctors
                 .filter { $0.1 == bestScore }
-                .map(\.0)
+                .map { $0.0 }
         )
 
         return bestKeys.count == 1 && bestKeys.contains(doctorIdentityKey(doctor.name))

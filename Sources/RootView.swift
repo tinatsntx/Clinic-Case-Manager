@@ -2,6 +2,9 @@ import SwiftUI
 import SwiftData
 import LocalAuthentication
 import UIKit
+import os
+
+private let rootLogger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "RootView")
 
 enum RootTab: Hashable {
     case home
@@ -16,13 +19,16 @@ enum RootTab: Hashable {
 
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppLockConfiguration.enabledDefaultsKey) private var appLockEnabled: Bool = false
     let launchWarning: String?
     @State private var isUnlocked: Bool = !UserDefaults.standard.bool(forKey: AppLockConfiguration.enabledDefaultsKey)
     @State private var showSeedBanner: Bool = true
     @State private var showLaunchWarning: Bool = true
     @StateObject private var agent = RuleBasedAgentService()
+    @StateObject private var labSettings = LabSettingsService.shared
     @State private var selectedTab: RootTab = .home
+    @State private var autoPauseTask: Task<Void, Never>?
 
     private var lockIsActive: Bool {
         appLockEnabled && !isUnlocked
@@ -81,6 +87,7 @@ struct RootView: View {
                 _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
                 _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
                 _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
+                refreshAutomaticBenchPause()
             }
             FileProtection.apply()
             if appLockEnabled {
@@ -103,11 +110,73 @@ struct RootView: View {
         .onChange(of: appLockEnabled) { _, newValue in
             isUnlocked = !newValue
         }
+        .onChange(of: scenePhase) { _, newValue in
+            if newValue == .active {
+                refreshAutomaticBenchPause()
+            }
+        }
         .onChange(of: selectedTab) { _, _ in
             AppHaptics.selection()
         }
+        .onReceive(labSettings.$autoPauseEnabled) { _ in
+            refreshAutomaticBenchPause()
+        }
+        .onReceive(labSettings.$autoPauseCutoffMinutesAfterMidnight) { _ in
+            refreshAutomaticBenchPause()
+        }
         .fullScreenCover(isPresented: Binding(get: { lockIsActive }, set: { _ in })) {
             AppLockView(isUnlocked: $isUnlocked)
+        }
+    }
+
+    private func refreshAutomaticBenchPause() {
+        runAutomaticBenchPauseIfNeeded()
+        scheduleAutomaticBenchPause()
+    }
+
+    private func scheduleAutomaticBenchPause() {
+        autoPauseTask?.cancel()
+        autoPauseTask = nil
+        guard launchWarning == nil, labSettings.autoPauseEnabled else { return }
+
+        let nextCutoff = LabTimerAutoPauseService.nextCutoffDate(
+            after: Date(),
+            cutoffMinutesAfterMidnight: labSettings.autoPauseCutoffMinutesAfterMidnight
+        )
+        let delaySeconds = max(1, nextCutoff.timeIntervalSinceNow)
+        autoPauseTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                runAutomaticBenchPauseIfNeeded(referenceDate: Date())
+                scheduleAutomaticBenchPause()
+            }
+        }
+    }
+
+    private func runAutomaticBenchPauseIfNeeded(referenceDate: Date = Date()) {
+        guard launchWarning == nil, labSettings.autoPauseEnabled else { return }
+        do {
+            let rows = try modelContext.fetch(FetchDescriptor<LabWorkLog>())
+            let result = LabTimerAutoPauseService.pauseEligibleRows(
+                rows,
+                referenceDate: referenceDate,
+                cutoffMinutesAfterMidnight: labSettings.autoPauseCutoffMinutesAfterMidnight,
+                actorName: labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+            )
+            guard result.pausedCount > 0 else { return }
+            try modelContext.save()
+
+            for entry in result.pausedEntries {
+                let cutoffLabel = entry.cutoffDate.formatted(date: .abbreviated, time: .shortened)
+                LabWorkAuditService.log(
+                    action: "auto-paused",
+                    row: entry.row,
+                    details: "Auto-paused bench timer at \(cutoffLabel)"
+                )
+            }
+        } catch {
+            rootLogger.error("Automatic bench timer pause failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

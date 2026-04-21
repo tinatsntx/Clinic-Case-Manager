@@ -56,6 +56,13 @@ struct SettingsView: View {
         return "App version: \(shortVersion) (\(buildNumber))"
     }
 
+    private var autoPauseCutoffBinding: Binding<Date> {
+        Binding(
+            get: { labSettings.autoPauseCutoffDate },
+            set: { labSettings.setAutoPauseCutoff(from: $0) }
+        )
+    }
+
     private var webhookValidationMessage: String? {
         let trimmed = sheets.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -189,6 +196,17 @@ struct SettingsView: View {
                 TextField("Default technician name", text: $labSettings.defaultTechnicianName)
                 Toggle("Include combined operational report sections", isOn: $labSettings.combinedSectionsEnabled)
                 Toggle("Include bench quick logs in webhook export", isOn: $labSettings.labExportEnabled)
+                Toggle("Auto-pause running timers daily", isOn: $labSettings.autoPauseEnabled)
+                if labSettings.autoPauseEnabled {
+                    DatePicker(
+                        "Auto-pause at",
+                        selection: autoPauseCutoffBinding,
+                        displayedComponents: .hourAndMinute
+                    )
+                    Text("Default is 3:15 PM. Timers still running at this time are paused at the cutoff so time away from the bench does not inflate averages.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Bench task types")

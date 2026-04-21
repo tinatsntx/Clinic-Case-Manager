@@ -193,35 +193,34 @@ final class ImageStorageService {
         }
     }
 
-    private func resolvedDirectory(for location: CasePhotoStorageLocation) -> ResolvedDirectory? {
+    private func resolvedDirectories(for location: CasePhotoStorageLocation) -> [ResolvedDirectory] {
         switch location {
         case .documents:
-            guard let documentsDirectory else { return nil }
-            return ResolvedDirectory(accessURL: nil, storageURL: documentsDirectory)
+            guard let documentsDirectory else { return [] }
+            return [ResolvedDirectory(accessURL: nil, storageURL: documentsDirectory)]
         case .caches:
-            guard let cachesDirectory else { return nil }
-            return ResolvedDirectory(accessURL: nil, storageURL: cachesDirectory)
+            guard let cachesDirectory else { return [] }
+            return [ResolvedDirectory(accessURL: nil, storageURL: cachesDirectory)]
         case .externalFolder:
-            guard let baseFolder = resolveExternalBaseFolder() else { return nil }
-            return ResolvedDirectory(
-                accessURL: baseFolder,
-                storageURL: resolvedExternalStorageDirectory(from: baseFolder)
-            )
+            guard let baseFolder = resolveExternalBaseFolder() else { return [] }
+            return resolvedExternalStorageDirectories(from: baseFolder).map { storageURL in
+                ResolvedDirectory(accessURL: baseFolder, storageURL: storageURL)
+            }
         }
     }
 
-    private func resolvedExternalStorageDirectory(from baseFolder: URL) -> URL {
+    private func resolvedExternalStorageDirectories(from baseFolder: URL) -> [URL] {
         let legacyFolder = baseFolder.appendingPathComponent(Self.legacyExternalFolderName, isDirectory: true)
         let baseHasManagedFiles = directoryContainsManagedFiles(at: baseFolder)
         let legacyHasManagedFiles = directoryContainsManagedFiles(at: legacyFolder)
 
         // Older builds stored cloud photos in a managed child folder under the selected location.
-        // Keep using that folder when it already contains images so existing data stays in place.
+        // Keep writing there when it already contains images, but always keep both locations readable.
         if legacyHasManagedFiles && !baseHasManagedFiles {
-            return legacyFolder
+            return [legacyFolder, baseFolder]
         }
 
-        return baseFolder
+        return [baseFolder, legacyFolder]
     }
 
     private func directoryContainsManagedFiles(at directory: URL) -> Bool {
@@ -250,17 +249,45 @@ final class ImageStorageService {
         createIfNeeded: Bool = false,
         _ body: (URL) throws -> T?
     ) rethrows -> T? {
-        guard let resolved = resolvedDirectory(for: location) else { return nil }
-        let accessed = resolved.accessURL?.startAccessingSecurityScopedResource() ?? false
-        defer {
-            if accessed {
-                resolved.accessURL?.stopAccessingSecurityScopedResource()
+        for resolved in resolvedDirectories(for: location) {
+            let accessed = resolved.accessURL?.startAccessingSecurityScopedResource() ?? false
+            defer {
+                if accessed {
+                    resolved.accessURL?.stopAccessingSecurityScopedResource()
+                }
+            }
+            if createIfNeeded, !ensureDirectoryExists(resolved.storageURL, coordinated: location == .externalFolder) {
+                continue
+            }
+            if let result = try body(resolved.storageURL) {
+                return result
             }
         }
-        if createIfNeeded, !ensureDirectoryExists(resolved.storageURL, coordinated: location == .externalFolder) {
-            return nil
+        return nil
+    }
+
+    @discardableResult
+    private func forEachResolvedDirectory(
+        for location: CasePhotoStorageLocation,
+        createIfNeeded: Bool = false,
+        _ body: (URL) throws -> Bool
+    ) rethrows -> Bool {
+        var didApply = false
+        for resolved in resolvedDirectories(for: location) {
+            let accessed = resolved.accessURL?.startAccessingSecurityScopedResource() ?? false
+            defer {
+                if accessed {
+                    resolved.accessURL?.stopAccessingSecurityScopedResource()
+                }
+            }
+            if createIfNeeded, !ensureDirectoryExists(resolved.storageURL, coordinated: location == .externalFolder) {
+                continue
+            }
+            if try body(resolved.storageURL) {
+                didApply = true
+            }
         }
-        return try body(resolved.storageURL)
+        return didApply
     }
 
     private func ensureDirectoryExists(_ directory: URL, coordinated: Bool = false) -> Bool {
@@ -409,9 +436,9 @@ final class ImageStorageService {
     private func firstExistingLocation(for filename: String) -> CasePhotoStorageLocation? {
         guard sanitizedFilename(filename) != nil else { return nil }
         for location in allConfiguredLocations {
-            let exists = withResolvedDirectory(for: location) { directory in
-                guard let fileURL = fileURL(for: filename, in: directory) else { return false }
-                return FileManager.default.fileExists(atPath: fileURL.path)
+            let exists = withResolvedDirectory(for: location) { directory -> Bool? in
+                guard let fileURL = fileURL(for: filename, in: directory) else { return nil }
+                return FileManager.default.fileExists(atPath: fileURL.path) ? true : nil
             }
             if exists == true {
                 return location
@@ -439,12 +466,14 @@ final class ImageStorageService {
         guard sanitizedFilename(filename) != nil else { return nil }
         for location in allConfiguredLocations {
             let data: Data? = withResolvedDirectory(for: location) { directory -> Data? in
-                guard let fileURL = fileURL(for: filename, in: directory),
-                      FileManager.default.fileExists(atPath: fileURL.path) else {
+                guard let fileURL = fileURL(for: filename, in: directory) else {
                     return nil
                 }
                 if location == .externalFolder {
                     return coordinatedRead(from: fileURL)
+                }
+                guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                    return nil
                 }
                 return try? Data(contentsOf: fileURL)
             }
@@ -488,18 +517,7 @@ final class ImageStorageService {
     func delete(filename: String) {
         guard sanitizedFilename(filename) != nil else { return }
         for location in allConfiguredLocations {
-            _ = withResolvedDirectory(for: location) { directory in
-                if location == .externalFolder {
-                    guard let safeName = sanitizedFilename(filename) else { return false }
-                    return coordinatedDeleteItem(named: safeName, in: directory)
-                }
-                guard let fileURL = fileURL(for: filename, in: directory),
-                      FileManager.default.fileExists(atPath: fileURL.path) else {
-                    return false
-                }
-                try? FileManager.default.removeItem(at: fileURL)
-                return true
-            }
+            deleteFromLocation(location, filename: filename)
         }
     }
 
@@ -550,13 +568,13 @@ final class ImageStorageService {
         var deletedCount = 0
 
         for location in allConfiguredLocations {
-            let deletedForLocation = withResolvedDirectory(for: location) { directory in
+            _ = forEachResolvedDirectory(for: location) { directory in
                 guard let files = try? FileManager.default.contentsOfDirectory(
                     at: directory,
                     includingPropertiesForKeys: [.isRegularFileKey],
                     options: [.skipsHiddenFiles]
                 ) else {
-                    return 0
+                    return false
                 }
 
                 var localDeletedCount = 0
@@ -564,6 +582,12 @@ final class ImageStorageService {
                     let filename = fileURL.lastPathComponent
                     guard isManagedImageFilename(filename) else { continue }
                     guard !references.contains(filename) else { continue }
+                    if location == .externalFolder {
+                        if coordinatedDeleteItem(named: filename, in: directory) {
+                            localDeletedCount += 1
+                        }
+                        continue
+                    }
                     do {
                         try FileManager.default.removeItem(at: fileURL)
                         localDeletedCount += 1
@@ -571,10 +595,9 @@ final class ImageStorageService {
                         logger.error("Error deleting unreferenced photo \(filename, privacy: .public): \(error, privacy: .public)")
                     }
                 }
-                return localDeletedCount
-            } ?? 0
-
-            deletedCount += deletedForLocation
+                deletedCount += localDeletedCount
+                return localDeletedCount > 0
+            }
         }
 
         return deletedCount
@@ -609,7 +632,7 @@ final class ImageStorageService {
 
     private func deleteFromLocation(_ location: CasePhotoStorageLocation, filename: String) {
         guard sanitizedFilename(filename) != nil else { return }
-        _ = withResolvedDirectory(for: location) { directory in
+        _ = forEachResolvedDirectory(for: location) { directory in
             if location == .externalFolder {
                 guard let safeName = sanitizedFilename(filename) else { return false }
                 return coordinatedDeleteItem(named: safeName, in: directory)

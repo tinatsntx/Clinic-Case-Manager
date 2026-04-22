@@ -182,6 +182,11 @@ struct RootView: View {
         do {
             let rows = try modelContext.fetch(FetchDescriptor<LabWorkLog>())
             let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+            let repairResult = LabTimerAutoPauseService.repairCompletedRowsMissingAutomaticPauses(
+                rows,
+                cutoffMinutesAfterMidnight: labSettings.autoPauseCutoffMinutesAfterMidnight,
+                resumeMinutesAfterMidnight: labSettings.autoResumeMinutesAfterMidnight
+            )
             let result = LabTimerAutoPauseService.applyEligibleTransitions(
                 rows,
                 referenceDate: referenceDate,
@@ -192,9 +197,20 @@ struct RootView: View {
             if result.reachedCycleLimit {
                 rootLogger.error("Automatic bench timer catch-up reached its cycle limit")
             }
-            guard result.changedCount > 0 else { return }
+            guard result.changedCount > 0 || repairResult.repairedCount > 0 else { return }
             try modelContext.save()
 
+            for entry in repairResult.repairedEntries {
+                let previousMinutes = entry.previousPausedDurationSeconds / 60
+                let repairedMinutes = entry.repairedPausedDurationSeconds / 60
+                let previousLabel = String(format: "%.1f", previousMinutes)
+                let repairedLabel = String(format: "%.1f", repairedMinutes)
+                LabWorkAuditService.log(
+                    action: "timer-repaired",
+                    row: entry.row,
+                    details: "Adjusted completed bench timer off-hours pause from \(previousLabel) min to \(repairedLabel) min"
+                )
+            }
             for entry in result.resumedEntries {
                 let resumeLabel = entry.resumeDate.formatted(date: .abbreviated, time: .shortened)
                 LabWorkAuditService.log(

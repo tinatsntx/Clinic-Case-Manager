@@ -37,6 +37,18 @@ struct LabTimerAutomationResult {
     }
 }
 
+struct LabTimerCompletedRepairResult {
+    let repairedEntries: [LabTimerCompletedRepairEntry]
+
+    var repairedCount: Int { repairedEntries.count }
+}
+
+struct LabTimerCompletedRepairEntry {
+    let row: LabWorkLog
+    let previousPausedDurationSeconds: Double
+    let repairedPausedDurationSeconds: Double
+}
+
 enum LabTimerAutoPauseService {
     static let defaultCutoffMinutesAfterMidnight = (15 * 60) + 15
     static let defaultResumeMinutesAfterMidnight = 8 * 60
@@ -83,6 +95,31 @@ enum LabTimerAutoPauseService {
             pausedEntries: pausedEntries,
             resumedEntries: resumedEntries,
             reachedCycleLimit: true
+        )
+    }
+
+    static func applyEligibleTransitionsBeforeStatusChange(
+        for row: LabWorkLog,
+        targetStatus: LabWorkStatus,
+        referenceDate: Date = Date(),
+        cutoffMinutesAfterMidnight: Int = defaultCutoffMinutesAfterMidnight,
+        resumeMinutesAfterMidnight: Int = defaultResumeMinutesAfterMidnight,
+        calendar: Calendar = .current,
+        actorName: String?
+    ) -> LabTimerAutomationResult {
+        guard targetStatus != .inProgress,
+              targetStatus != .received,
+              row.isTimerRunning || (row.isTimerPaused && row.autoResumeAt != nil) else {
+            return LabTimerAutomationResult(pausedEntries: [], resumedEntries: [], reachedCycleLimit: false)
+        }
+
+        return applyEligibleTransitions(
+            [row],
+            referenceDate: referenceDate,
+            cutoffMinutesAfterMidnight: cutoffMinutesAfterMidnight,
+            resumeMinutesAfterMidnight: resumeMinutesAfterMidnight,
+            calendar: calendar,
+            actorName: actorName
         )
     }
 
@@ -151,6 +188,83 @@ enum LabTimerAutoPauseService {
         return LabTimerAutoResumeResult(
             resumedEntries: eligibleRows.map { LabTimerAutoResumeEntry(row: $0.0, resumeDate: $0.1) }
         )
+    }
+
+    static func repairCompletedRowsMissingAutomaticPauses(
+        _ rows: [LabWorkLog],
+        cutoffMinutesAfterMidnight: Int = defaultCutoffMinutesAfterMidnight,
+        resumeMinutesAfterMidnight: Int = defaultResumeMinutesAfterMidnight,
+        calendar: Calendar = .current
+    ) -> LabTimerCompletedRepairResult {
+        var repairedEntries: [LabTimerCompletedRepairEntry] = []
+
+        for row in rows {
+            guard row.status == .completed,
+                  !row.isArchived,
+                  let startedAt = row.startedAt,
+                  let completedAt = row.completedAt,
+                  completedAt > startedAt else {
+                continue
+            }
+
+            let currentPausedDuration = max(0, row.pausedDurationSeconds ?? 0)
+            let repairedPausedDuration = scheduledAutomaticPauseDurationSeconds(
+                from: startedAt,
+                to: completedAt,
+                cutoffMinutesAfterMidnight: cutoffMinutesAfterMidnight,
+                resumeMinutesAfterMidnight: resumeMinutesAfterMidnight,
+                calendar: calendar
+            )
+
+            guard repairedPausedDuration > currentPausedDuration + 1 else { continue }
+            row.pausedDurationSeconds = repairedPausedDuration
+            row.autoResumeAt = nil
+            repairedEntries.append(
+                LabTimerCompletedRepairEntry(
+                    row: row,
+                    previousPausedDurationSeconds: currentPausedDuration,
+                    repairedPausedDurationSeconds: repairedPausedDuration
+                )
+            )
+        }
+
+        return LabTimerCompletedRepairResult(repairedEntries: repairedEntries)
+    }
+
+    static func scheduledAutomaticPauseDurationSeconds(
+        from startedAt: Date,
+        to endedAt: Date,
+        cutoffMinutesAfterMidnight: Int = defaultCutoffMinutesAfterMidnight,
+        resumeMinutesAfterMidnight: Int = defaultResumeMinutesAfterMidnight,
+        calendar: Calendar = .current
+    ) -> Double {
+        guard endedAt > startedAt else { return 0 }
+
+        var totalPausedDuration: Double = 0
+        var activeSegmentStart = startedAt
+
+        for _ in 0..<maxCatchUpCycles {
+            let cutoff = nextCutoff(
+                afterOrOn: activeSegmentStart,
+                cutoffMinutesAfterMidnight: cutoffMinutesAfterMidnight,
+                calendar: calendar
+            )
+            guard endedAt > cutoff else { break }
+
+            let resume = nextBusinessResumeDate(
+                after: cutoff,
+                resumeMinutesAfterMidnight: resumeMinutesAfterMidnight,
+                calendar: calendar
+            )
+            let pauseEnd = min(endedAt, resume)
+            if pauseEnd > cutoff {
+                totalPausedDuration += pauseEnd.timeIntervalSince(cutoff)
+            }
+            guard endedAt > resume else { break }
+            activeSegmentStart = resume
+        }
+
+        return totalPausedDuration
     }
 
     static func cutoffDateToApply(

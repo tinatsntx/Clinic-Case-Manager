@@ -784,7 +784,17 @@ private struct QueueSection: View {
 
     private func update(row: LabWorkLog, to newStatus: LabWorkStatus, successMessage: String) {
         let before = LabWorkSnapshot(row: row)
-        row.updateStatus(newStatus, actorName: LabSettingsService.shared.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName))
+        let settings = LabSettingsService.shared
+        let actorName = settings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+        let timestamp = Date()
+        applyAutomaticTimerCatchUpIfNeeded(
+            row: row,
+            targetStatus: newStatus,
+            timestamp: timestamp,
+            actorName: actorName,
+            settings: settings
+        )
+        row.updateStatus(newStatus, actorName: actorName, timestamp: timestamp)
 
         do {
             try modelContext.save()
@@ -795,6 +805,24 @@ private struct QueueSection: View {
         } catch {
             onUpdated("Could not update bench status: \(error.localizedDescription)", true)
         }
+    }
+
+    private func applyAutomaticTimerCatchUpIfNeeded(
+        row: LabWorkLog,
+        targetStatus: LabWorkStatus,
+        timestamp: Date,
+        actorName: String?,
+        settings: LabSettingsService
+    ) {
+        guard settings.autoPauseEnabled else { return }
+        _ = LabTimerAutoPauseService.applyEligibleTransitionsBeforeStatusChange(
+            for: row,
+            targetStatus: targetStatus,
+            referenceDate: timestamp,
+            cutoffMinutesAfterMidnight: settings.autoPauseCutoffMinutesAfterMidnight,
+            resumeMinutesAfterMidnight: settings.autoResumeMinutesAfterMidnight,
+            actorName: actorName
+        )
     }
 }
 
@@ -1356,10 +1384,10 @@ private struct LabWorkDetailView: View {
         row.instructionNote = trimmedInstructionNote.isEmpty ? nil : trimmedInstructionNote
         row.linkedCDLCaseNumber = trimmedLinkedCDLCaseNumber.isEmpty ? nil : trimmedLinkedCDLCaseNumber
         let resolvedStatus = statusOverride ?? selectedStatus
-        row.updateStatus(
-            resolvedStatus,
-            actorName: labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
-        )
+        let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+        let timestamp = Date()
+        applyAutomaticTimerCatchUpIfNeeded(targetStatus: resolvedStatus, timestamp: timestamp, actorName: actorName)
+        row.updateStatus(resolvedStatus, actorName: actorName, timestamp: timestamp)
 
         if markPhotoForRemoval {
             row.cardPhotoRelativePath = nil
@@ -1405,6 +1433,22 @@ private struct LabWorkDetailView: View {
             }
             onUpdated("Could not update bench work: \(error.localizedDescription)", true)
         }
+    }
+
+    private func applyAutomaticTimerCatchUpIfNeeded(
+        targetStatus: LabWorkStatus,
+        timestamp: Date,
+        actorName: String?
+    ) {
+        guard labSettings.autoPauseEnabled else { return }
+        _ = LabTimerAutoPauseService.applyEligibleTransitionsBeforeStatusChange(
+            for: row,
+            targetStatus: targetStatus,
+            referenceDate: timestamp,
+            cutoffMinutesAfterMidnight: labSettings.autoPauseCutoffMinutesAfterMidnight,
+            resumeMinutesAfterMidnight: labSettings.autoResumeMinutesAfterMidnight,
+            actorName: actorName
+        )
     }
 
     private func toggleArchive() {

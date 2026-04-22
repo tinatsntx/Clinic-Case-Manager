@@ -130,6 +130,57 @@ final class LabTimerAutoPauseServiceTests: XCTestCase {
         XCTAssertEqual(row.autoResumeAt, makeDate(year: 2026, month: 4, day: 22, hour: 7, minute: 30))
     }
 
+    func testCompletionAfterMissedAutoPauseUsesBusinessWindow() {
+        let row = runningRow(startedAt: makeDate(year: 2026, month: 4, day: 21, hour: 13, minute: 12))
+        let completedAt = makeDate(year: 2026, month: 4, day: 22, hour: 8, minute: 6)
+
+        let catchUp = LabTimerAutoPauseService.applyEligibleTransitionsBeforeStatusChange(
+            for: row,
+            targetStatus: .completed,
+            referenceDate: completedAt,
+            calendar: testCalendar,
+            actorName: "Tech A"
+        )
+        row.updateStatus(.completed, actorName: "Tech A", timestamp: completedAt)
+
+        XCTAssertEqual(catchUp.pausedEntries.count, 1)
+        XCTAssertEqual(catchUp.resumedEntries.count, 1)
+        XCTAssertEqual(row.status, .completed)
+        XCTAssertNil(row.pausedAt)
+        XCTAssertNil(row.autoResumeAt)
+        XCTAssertEqual(row.benchDurationMinutes ?? 0, 129, accuracy: 0.001)
+    }
+
+    func testRepairCompletedRowAddsMissingAutomaticPauseDuration() {
+        let row = runningRow(startedAt: makeDate(year: 2026, month: 4, day: 21, hour: 13, minute: 12))
+        row.updateStatus(.completed, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 22, hour: 8, minute: 6))
+
+        XCTAssertEqual(row.benchDurationMinutes ?? 0, 1_134.0, accuracy: 0.001)
+
+        let result = LabTimerAutoPauseService.repairCompletedRowsMissingAutomaticPauses(
+            [row],
+            calendar: testCalendar
+        )
+
+        XCTAssertEqual(result.repairedCount, 1)
+        XCTAssertEqual(row.pausedDurationSeconds ?? 0, Double(1_005 * 60), accuracy: 0.001)
+        XCTAssertEqual(row.benchDurationMinutes ?? 0, 129, accuracy: 0.001)
+    }
+
+    func testRepairCompletedRowKeepsExistingLongerManualPause() {
+        let row = runningRow(startedAt: makeDate(year: 2026, month: 4, day: 21, hour: 13, minute: 12))
+        row.pausedDurationSeconds = Double(1_100 * 60)
+        row.updateStatus(.completed, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 22, hour: 8, minute: 6))
+
+        let result = LabTimerAutoPauseService.repairCompletedRowsMissingAutomaticPauses(
+            [row],
+            calendar: testCalendar
+        )
+
+        XCTAssertEqual(result.repairedCount, 0)
+        XCTAssertEqual(row.pausedDurationSeconds ?? 0, Double(1_100 * 60), accuracy: 0.001)
+    }
+
     func testAutoPauseAllowsIntentionalResumeAfterCutoffUntilNextDayCutoff() {
         let row = runningRow(startedAt: makeDate(year: 2026, month: 4, day: 21, hour: 14, minute: 0))
         row.updateStatus(.onHold, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 21, hour: 15, minute: 15))

@@ -12,7 +12,7 @@ enum WorkSource: String, Codable, CaseIterable, Identifiable {
         case .cdl:
             return "CDL"
         case .inHouseLab:
-            return "Bench"
+            return "In-House Lab"
         }
     }
 }
@@ -147,7 +147,7 @@ enum LabWorkStatus: String, Codable, CaseIterable, Identifiable {
 enum OperationalSourceFilter: String, CaseIterable, Identifiable {
     case all = "All"
     case cdl = "CDL"
-    case lab = "Bench"
+    case lab = "Lab"
 
     var id: String { rawValue }
 

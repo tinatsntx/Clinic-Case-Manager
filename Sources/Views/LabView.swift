@@ -102,7 +102,7 @@ struct LabView: View {
                     )
                 }
             }
-            .navigationTitle("Bench")
+            .navigationTitle("In-House Lab")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     if !runningBenchRows.isEmpty {
@@ -118,7 +118,7 @@ struct LabView: View {
                     }
                 }
             }
-            .alert("Bench", isPresented: Binding(
+            .alert("In-House Lab", isPresented: Binding(
                 get: { toastMessage != nil },
                 set: { if !$0 { toastMessage = nil } }
             )) {
@@ -219,7 +219,7 @@ struct LabView: View {
     private func pauseRunningBenchTimers() {
         let rows = runningBenchRows
         guard !rows.isEmpty else {
-            toastMessage = "No running bench timers to pause."
+            toastMessage = "No running lab timers to pause."
             return
         }
 
@@ -232,14 +232,14 @@ struct LabView: View {
         do {
             try modelContext.save()
             for row in rows {
-                LabWorkAuditService.log(action: "paused", row: row, details: "Paused bench timer")
+                LabWorkAuditService.log(action: "paused", row: row, details: "Paused lab timer")
             }
             handleQuickLogSaved(
-                message: "Paused \(rows.count) running bench timer\(rows.count == 1 ? "" : "s").",
+                message: "Paused \(rows.count) running lab timer\(rows.count == 1 ? "" : "s").",
                 isError: false
             )
         } catch {
-            handleQuickLogSaved(message: "Could not pause bench timers: \(error.localizedDescription)", isError: true)
+            handleQuickLogSaved(message: "Could not pause lab timers: \(error.localizedDescription)", isError: true)
         }
     }
 
@@ -395,7 +395,7 @@ private struct QuickLogSection: View {
                 if let selectedTaskPerformance {
                     VStack(alignment: .leading, spacing: 4) {
                         if let estimatedBenchMinutes = selectedTaskPerformance.estimatedBenchMinutes(forWorkUnitCount: workUnitCount) {
-                            Text("Estimated bench time: \(labDurationLabel(estimatedBenchMinutes))")
+                            Text("Estimated lab time: \(labDurationLabel(estimatedBenchMinutes))")
                         }
                         Text("Turnaround estimate: \(labBusinessDayLabel(selectedTaskPerformance.suggestedTurnaroundBusinessDays))")
                         if let suggestedDueDateForSelection {
@@ -545,7 +545,7 @@ private struct QuickLogSection: View {
 
         do {
             try modelContext.save()
-            LabWorkAuditService.log(action: "created", row: row, details: "Created bench quick log")
+            LabWorkAuditService.log(action: "created", row: row, details: "Created lab quick log")
             if let photoFilename {
                 LabWorkAuditService.log(action: "photo-attached", row: row, details: "Attached card photo \(photoFilename)")
             }
@@ -553,8 +553,8 @@ private struct QuickLogSection: View {
             resetAfterSave(keepDoctor: trimmedDoctor)
             onSaved(
                 patientResolution.matchedExistingPatient
-                    ? "Bench quick log saved and matched to existing patient."
-                    : "Bench quick log saved.",
+                    ? "Lab quick log saved and matched to existing patient."
+                    : "Lab quick log saved.",
                 false
             )
         } catch {
@@ -562,7 +562,7 @@ private struct QuickLogSection: View {
                 ImageStorageService.shared.delete(filename: photoFilename)
             }
             labLogger.error("Failed to save quick log: \(error.localizedDescription, privacy: .public)")
-            onSaved("Could not save bench quick log: \(error.localizedDescription)", true)
+            onSaved("Could not save lab quick log: \(error.localizedDescription)", true)
         }
     }
 
@@ -726,7 +726,7 @@ private struct QueueSection: View {
 
         Section("Open Queue") {
             if rows.isEmpty {
-                Text("No open bench work matches the current filters.")
+                Text("No open lab work matches the current filters.")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(rows) { row in
@@ -803,7 +803,7 @@ private struct QueueSection: View {
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: LabSettingsService.shared.labExportEnabled)
             onUpdated(successMessage, false)
         } catch {
-            onUpdated("Could not update bench status: \(error.localizedDescription)", true)
+            onUpdated("Could not update lab status: \(error.localizedDescription)", true)
         }
     }
 
@@ -852,7 +852,7 @@ private struct CompletedSection: View {
 
         Section("Completed") {
             if rows.isEmpty {
-                Text("No completed or cancelled bench work matches the current filters.")
+                Text("No completed or cancelled lab work matches the current filters.")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(rows) { row in
@@ -951,7 +951,7 @@ private struct LabWorkRowView: View {
 
         switch row.status {
         case .completed:
-            return "Bench time \(labDurationLabel(duration))"
+            return "Lab time \(labDurationLabel(duration))"
         default:
             return "Tracked \(labDurationLabel(duration))"
         }
@@ -1124,7 +1124,7 @@ private struct LabWorkDetailView: View {
                 if let selectedTaskPerformance {
                     VStack(alignment: .leading, spacing: 4) {
                         if let estimatedBenchMinutes = selectedTaskPerformance.estimatedBenchMinutes(forWorkUnitCount: workUnitCount) {
-                            Text("Estimated bench time: \(labDurationLabel(estimatedBenchMinutes))")
+                            Text("Estimated lab time: \(labDurationLabel(estimatedBenchMinutes))")
                         }
                         Text("Turnaround estimate: \(labBusinessDayLabel(selectedTaskPerformance.suggestedTurnaroundBusinessDays))")
                         if let suggestedDueDateForSelection {
@@ -1158,10 +1158,10 @@ private struct LabWorkDetailView: View {
                     .frame(minHeight: 100)
             }
 
-            Section("Bench timing") {
+            Section("Lab timing") {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     HStack {
-                        Text("Tracked bench time")
+                        Text("Tracked lab time")
                         Spacer()
                         Text(labDurationLabel(row.currentBenchDurationMinutes(referenceDate: context.date)))
                             .monospacedDigit()
@@ -1211,7 +1211,7 @@ private struct LabWorkDetailView: View {
                     switch row.status {
                     case .inProgress:
                         Button("Pause timer") {
-                            saveChanges(statusOverride: .onHold, successMessage: "Paused bench timer.")
+                            saveChanges(statusOverride: .onHold, successMessage: "Paused lab timer.")
                         }
                         .buttonStyle(.bordered)
                         .tint(.orange)
@@ -1223,7 +1223,7 @@ private struct LabWorkDetailView: View {
                         .tint(.green)
                     case .onHold:
                         Button("Resume timer") {
-                            saveChanges(statusOverride: .inProgress, successMessage: "Resumed bench timer.")
+                            saveChanges(statusOverride: .inProgress, successMessage: "Resumed lab timer.")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.indigo)
@@ -1245,7 +1245,7 @@ private struct LabWorkDetailView: View {
                         .buttonStyle(.bordered)
                     case .received:
                         Button("Start timer") {
-                            saveChanges(statusOverride: .inProgress, successMessage: "Started bench timer.")
+                            saveChanges(statusOverride: .inProgress, successMessage: "Started lab timer.")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.indigo)
@@ -1418,7 +1418,7 @@ private struct LabWorkDetailView: View {
                 LabWorkAuditService.log(action: "photo-attached", row: row, details: "Attached card photo \(replacementFilename)")
             }
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
-            LabWorkAuditService.log(action: "updated", row: row, details: summary.isEmpty ? "Updated bench work entry" : summary)
+            LabWorkAuditService.log(action: "updated", row: row, details: summary.isEmpty ? "Updated lab work entry" : summary)
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
             markPhotoForRemoval = false
             selectedPhotoItem = nil
@@ -1430,8 +1430,8 @@ private struct LabWorkDetailView: View {
             onUpdated(
                 successMessage ?? (
                     patientResolution.matchedExistingPatient
-                        ? "Bench work updated and matched to existing patient."
-                        : "Bench work updated."
+                        ? "Lab work updated and matched to existing patient."
+                        : "Lab work updated."
                 ),
                 false
             )
@@ -1439,7 +1439,7 @@ private struct LabWorkDetailView: View {
             if let replacementFilename {
                 ImageStorageService.shared.delete(filename: replacementFilename)
             }
-            onUpdated("Could not update bench work: \(error.localizedDescription)", true)
+            onUpdated("Could not update lab work: \(error.localizedDescription)", true)
         }
     }
 
@@ -1467,10 +1467,10 @@ private struct LabWorkDetailView: View {
             LabWorkAuditService.log(
                 action: row.isArchived ? "archived" : "unarchived",
                 row: row,
-                details: row.isArchived ? "Archived bench work entry" : "Restored bench work entry"
+                details: row.isArchived ? "Archived lab work entry" : "Restored lab work entry"
             )
             refreshAuditEvents()
-            onUpdated(row.isArchived ? "Bench work archived." : "Bench work restored.", false)
+            onUpdated(row.isArchived ? "Lab work archived." : "Lab work restored.", false)
         } catch {
             row.isArchived.toggle()
             onUpdated("Could not update archive state: \(error.localizedDescription)", true)
@@ -1543,7 +1543,7 @@ private struct LabWorkDetailView: View {
     private var timingStatusMessage: String {
         switch row.status {
         case .received:
-            return "Start the timer when bench work begins."
+            return "Start the timer when lab work begins."
         case .inProgress:
             return "Timer is running. Pause it if you are interrupted or leaving for the day."
         case .onHold:
@@ -1551,7 +1551,7 @@ private struct LabWorkDetailView: View {
         case .sentOut:
             return "This case is marked as sent out."
         case .completed:
-            return "Completed rows feed the Bench timing report and learned turnaround estimates automatically."
+            return "Completed rows feed the Lab timing report and learned turnaround estimates automatically."
         case .cancelled:
             return "Cancelled rows can be reopened if needed."
         }
@@ -1687,7 +1687,7 @@ private struct LabTaskTypeSelector: View {
                 }
             }
 
-            Text("Add or change bench task types in Settings -> Bench Workflow.")
+            Text("Add or change lab task types in Settings -> In-House Lab Workflow.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

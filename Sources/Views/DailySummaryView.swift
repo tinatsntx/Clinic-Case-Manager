@@ -306,23 +306,23 @@ struct DailySummaryView: View {
                     }
                 }
 
-                Section("Daily bench printout") {
+                Section("Daily lab printout") {
                     DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Generate report, auto-attach to email, and keep a printed copy at the bench.")
+                    Text("Generate report, auto-attach to email, and keep a printed copy at the lab.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text("Recipient: \(dailyLabDelivery.resolvedRecipientEmail())")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    Button(exportingDailyLabReport ? "Generating Daily Bench PDF..." : "Generate + Email Daily Bench Report") {
+                    Button(exportingDailyLabReport ? "Generating Daily Lab PDF..." : "Generate + Email Daily Lab Report") {
                         generateAndEmailDailyLabReport()
                     }
                     .disabled(exportingDailyLabReport)
 
                     if let dailyLabReportURL {
                         ShareLink(item: dailyLabReportURL) {
-                            Label("Share / Print Daily Bench Report", systemImage: "printer.fill")
+                            Label("Share / Print Daily Lab Report", systemImage: "printer.fill")
                         }
                         Button("Open Print Dialog") {
                             printDailyLabReport()
@@ -405,7 +405,7 @@ struct DailySummaryView: View {
                     HStack { Text("Total Open Work"); Spacer(); Text("\(operationalSnapshot.totalOpenWork)") }
                     HStack { Text("Completed Today"); Spacer(); Text("\(operationalSnapshot.totalCompletedToday)") }
                     HStack { Text("CDL Open"); Spacer(); Text("\(operationalSnapshot.cdlOpen)") }
-                    HStack { Text("Bench Open"); Spacer(); Text("\(operationalSnapshot.labOpen)") }
+                    HStack { Text("Lab Open"); Spacer(); Text("\(operationalSnapshot.labOpen)") }
                     HStack { Text("Due Today"); Spacer(); Text("\(operationalSnapshot.dueToday)") }
                     HStack { Text("Overdue"); Spacer(); Text("\(operationalSnapshot.overdue)") }
                     HStack { Text("Incoming"); Spacer(); Text("\(incoming)") }
@@ -422,7 +422,7 @@ struct DailySummaryView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row.doctorName)
                                     .bold()
-                                Text("CDL \(row.cdlCount) | Bench \(row.labCount) | Combined \(row.combinedCount)")
+                                Text("CDL \(row.cdlCount) | Lab \(row.labCount) | Combined \(row.combinedCount)")
                                     .font(.caption)
                                 Text("Open \(row.openCount) | Completed today \(row.completedToday) | Overdue \(row.overdueCount)")
                                     .font(.caption2)
@@ -432,7 +432,7 @@ struct DailySummaryView: View {
                     }
                 }
 
-                Section("Bench timing by task type") {
+                Section("Lab timing by task type") {
                     Picker("Window", selection: $selectedLabTimingWindow) {
                         ForEach(LabTimingWindow.allCases) { window in
                             Text(window.rawValue).tag(window)
@@ -441,7 +441,7 @@ struct DailySummaryView: View {
                     .pickerStyle(.segmented)
 
                     if labTimingAnalytics.trackedCases == 0 {
-                        Text("No completed bench jobs with tracked bench time in this window yet.")
+                        Text("No completed lab jobs with tracked lab time in this window yet.")
                             .foregroundStyle(.secondary)
                     } else {
                         HStack {
@@ -483,11 +483,11 @@ struct DailySummaryView: View {
                         }
 
                         if labTimingAnalytics.untrackedCompletedCases > 0 {
-                            Text("Timing averages use completed bench jobs with at least 1 minute of tracked bench time.")
+                            Text("Timing averages use completed lab jobs with at least 1 minute of tracked lab time.")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
-                        Text("Multi-part bench jobs split tracked time across selected task types using learned single-task averages when available, otherwise by work units.")
+                        Text("Multi-part lab jobs split tracked time across selected task types using learned single-task averages when available, otherwise by work units.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -640,7 +640,7 @@ No case activity recorded this week.
             }
             dailyLabReportURL = url
         } catch {
-            reportErrorMessage = "Could not generate daily bench report: \(error.localizedDescription)"
+            reportErrorMessage = "Could not generate daily lab report: \(error.localizedDescription)"
         }
     }
 
@@ -657,7 +657,7 @@ No case activity recorded this week.
             return
         }
         guard MFMailComposeViewController.canSendMail() else {
-            reportErrorMessage = "Mail is not configured on this device. Use Share / Print Daily Bench Report instead."
+            reportErrorMessage = "Mail is not configured on this device. Use Share / Print Daily Lab Report instead."
             return
         }
         dailyLabMailRecipient = recipient
@@ -674,7 +674,7 @@ No case activity recorded this week.
         let printController = UIPrintInteractionController.shared
         let printInfo = UIPrintInfo.printInfo()
         printInfo.outputType = .general
-        printInfo.jobName = "Daily Bench Status \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
+        printInfo.jobName = "Daily Lab Status \(selectedDay.formatted(date: .abbreviated, time: .omitted))"
         printController.printInfo = printInfo
         printController.printingItem = dailyLabReportURL
         printController.present(animated: true, completionHandler: nil)
@@ -831,9 +831,9 @@ private struct DailyLabReportMailComposeView: UIViewControllerRepresentable {
         let controller = MFMailComposeViewController()
         controller.mailComposeDelegate = context.coordinator
         controller.setToRecipients([recipient])
-        controller.setSubject("Daily Bench Status Report - \(reportDate.formatted(date: .abbreviated, time: .omitted))")
+        controller.setSubject("Daily Lab Status Report - \(reportDate.formatted(date: .abbreviated, time: .omitted))")
         controller.setMessageBody(
-            "Attached is the daily bench status report generated from Clinic Case Manager.",
+            "Attached is the daily lab status report generated from Clinic Case Manager.",
             isHTML: false
         )
         if let data = try? Data(contentsOf: attachmentURL) {

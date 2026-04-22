@@ -49,7 +49,7 @@ struct RootView: View {
                         .tag(RootTab.cdlCases)
 
                     LabView()
-                        .tabItem { Label("Bench", systemImage: "hammer.fill") }
+                        .tabItem { Label("Lab", image: "InHouseLabTabIcon") }
                         .tag(RootTab.lab)
 
                     DailySummaryView()
@@ -172,7 +172,7 @@ struct RootView: View {
             guard let nextResume else { return nextCutoff }
             return min(nextCutoff, nextResume)
         } catch {
-            rootLogger.error("Automatic bench timer schedule failed: \(error.localizedDescription, privacy: .public)")
+            rootLogger.error("Automatic lab timer schedule failed: \(error.localizedDescription, privacy: .public)")
             return nextCutoff
         }
     }
@@ -195,7 +195,7 @@ struct RootView: View {
                 actorName: actorName
             )
             if result.reachedCycleLimit {
-                rootLogger.error("Automatic bench timer catch-up reached its cycle limit")
+                rootLogger.error("Automatic lab timer catch-up reached its cycle limit")
             }
             guard result.changedCount > 0 || repairResult.repairedCount > 0 else { return }
             try modelContext.save()
@@ -208,7 +208,7 @@ struct RootView: View {
                 LabWorkAuditService.log(
                     action: "timer-repaired",
                     row: entry.row,
-                    details: "Adjusted completed bench timer off-hours pause from \(previousLabel) min to \(repairedLabel) min"
+                    details: "Adjusted completed lab timer off-hours pause from \(previousLabel) min to \(repairedLabel) min"
                 )
             }
             for entry in result.resumedEntries {
@@ -216,7 +216,7 @@ struct RootView: View {
                 LabWorkAuditService.log(
                     action: "auto-resumed",
                     row: entry.row,
-                    details: "Auto-resumed bench timer at \(resumeLabel)"
+                    details: "Auto-resumed lab timer at \(resumeLabel)"
                 )
             }
             for entry in result.pausedEntries {
@@ -224,11 +224,11 @@ struct RootView: View {
                 LabWorkAuditService.log(
                     action: "auto-paused",
                     row: entry.row,
-                    details: "Auto-paused bench timer at \(cutoffLabel)"
+                    details: "Auto-paused lab timer at \(cutoffLabel)"
                 )
             }
         } catch {
-            rootLogger.error("Automatic bench timer pause failed: \(error.localizedDescription, privacy: .public)")
+            rootLogger.error("Automatic lab timer pause failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

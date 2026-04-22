@@ -1,0 +1,34 @@
+{
+  "images": [
+    {
+      "filename": "in_house_lab_icon.pdf",
+      "idiom": "universal",
+      "template-rendering-intent": "template"
+    },
+    {
+      "filename": "in_house_lab_icon_1x.png",
+      "idiom": "universal",
+      "scale": "1x",
+      "template-rendering-intent": "template"
+    },
+    {
+      "filename": "in_house_lab_icon_2x.png",
+      "idiom": "universal",
+      "scale": "2x",
+      "template-rendering-intent": "template"
+    },
+    {
+      "filename": "in_house_lab_icon_3x.png",
+      "idiom": "universal",
+      "scale": "3x",
+      "template-rendering-intent": "template"
+    }
+  ],
+  "info": {
+    "author": "OpenAI",
+    "version": 1
+  },
+  "properties": {
+    "preserves-vector-representation": true
+  }
+}

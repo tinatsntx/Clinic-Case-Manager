@@ -119,11 +119,11 @@ struct DashboardView: View {
                             openTab(.lab)
                         } label: {
                             DashboardMetricCard(
-                                title: "Bench Queue",
+                                title: "In-House Lab",
                                 value: openLabRows.count,
                                 subtitle: "\(overdueLabRows.count) overdue",
                                 tint: .teal,
-                                symbol: "hammer.fill"
+                                icon: .asset("InHouseLabTabIcon")
                             )
                         }
                         .buttonStyle(.plain)
@@ -146,7 +146,7 @@ struct DashboardView: View {
                 Section("Quick Actions") {
                     Button("Open Patients") { openTab(.patients) }
                     Button("Open Cases") { openTab(.cdlCases) }
-                    Button("Open Bench") { openTab(.lab) }
+                    Button("Open Lab") { openTab(.lab) }
                     Button("Open Tasks") { openTab(.tasks) }
                     Button("Open Reports") { openTab(.summary) }
                     NavigationLink("Open Doctors") {
@@ -169,7 +169,7 @@ struct DashboardView: View {
 
                             HStack(spacing: 8) {
                                 SnapshotBadge(text: "\(overdueCDLCases.count) overdue", tint: .red)
-                                SnapshotBadge(text: "\(openLabRows.count) bench open", tint: .teal)
+                                SnapshotBadge(text: "\(openLabRows.count) lab open", tint: .teal)
                                 SnapshotBadge(text: "\(reviewQueueCases.count) review queue", tint: .orange)
                                 SnapshotBadge(text: "\(openTasks.count) open tasks", tint: .blue)
                             }
@@ -278,12 +278,40 @@ private struct DashboardMetricCard: View {
     let value: Int
     let subtitle: String
     let tint: Color
-    let symbol: String
+    let icon: DashboardMetricIcon
+
+    init(
+        title: String,
+        value: Int,
+        subtitle: String,
+        tint: Color,
+        symbol: String
+    ) {
+        self.title = title
+        self.value = value
+        self.subtitle = subtitle
+        self.tint = tint
+        self.icon = .system(symbol)
+    }
+
+    init(
+        title: String,
+        value: Int,
+        subtitle: String,
+        tint: Color,
+        icon: DashboardMetricIcon
+    ) {
+        self.title = title
+        self.value = value
+        self.subtitle = subtitle
+        self.tint = tint
+        self.icon = icon
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: symbol)
+                icon.image
                 Text(title)
                     .font(.caption.weight(.semibold))
             }
@@ -310,6 +338,25 @@ private struct DashboardMetricCard: View {
                     )
                 )
         )
+    }
+}
+
+private enum DashboardMetricIcon {
+    case system(String)
+    case asset(String)
+
+    @ViewBuilder
+    var image: some View {
+        switch self {
+        case .system(let name):
+            Image(systemName: name)
+        case .asset(let name):
+            Image(name)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 17, height: 17)
+        }
     }
 }
 

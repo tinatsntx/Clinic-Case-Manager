@@ -146,6 +146,34 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertEqual(restoredRows.first?.benchDurationMinutes ?? 0, 105, accuracy: 0.001)
     }
 
+    func testBackupRoundTripsAutoResumeMarker() throws {
+        let sourceContainer = try makeContainer()
+        let sourceContext = ModelContext(sourceContainer)
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 14, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 3, hour: 14, minute: 0),
+            pausedAt: makeDate(year: 2026, month: 4, day: 3, hour: 15, minute: 15),
+            autoResumeAt: makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0),
+            doctorName: "Dr Auto Resume",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.basePlate.rawValue],
+            statusKey: LabWorkStatus.onHold.rawValue
+        )
+        sourceContext.insert(row)
+        try sourceContext.save()
+
+        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
+
+        let restoreContainer = try makeContainer()
+        let restoreContext = ModelContext(restoreContainer)
+        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
+
+        XCTAssertEqual(restoredRows.count, 1)
+        XCTAssertEqual(restoredRows.first?.autoResumeAt, makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0))
+    }
+
     private func makeContainer() throws -> ModelContainer {
         try ModelContainer(
             for: Patient.self,

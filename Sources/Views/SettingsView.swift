@@ -63,6 +63,13 @@ struct SettingsView: View {
         )
     }
 
+    private var autoResumeTimeBinding: Binding<Date> {
+        Binding(
+            get: { labSettings.autoResumeDate },
+            set: { labSettings.setAutoResumeTime(from: $0) }
+        )
+    }
+
     private var webhookValidationMessage: String? {
         let trimmed = sheets.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -203,7 +210,12 @@ struct SettingsView: View {
                         selection: autoPauseCutoffBinding,
                         displayedComponents: .hourAndMinute
                     )
-                    Text("Default is 3:15 PM. Timers still running at this time are paused at the cutoff so time away from the bench does not inflate averages.")
+                    DatePicker(
+                        "Auto-resume next business day at",
+                        selection: autoResumeTimeBinding,
+                        displayedComponents: .hourAndMinute
+                    )
+                    Text("Default is pause at 3:15 PM and resume at 8:00 AM on the next weekday that is not a federal holiday. Set resume to 7:30 AM if you want timers to restart at business opening.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

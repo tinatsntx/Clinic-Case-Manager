@@ -124,6 +124,9 @@ struct RootView: View {
         .onReceive(labSettings.$autoPauseCutoffMinutesAfterMidnight) { _ in
             refreshAutomaticBenchPause()
         }
+        .onReceive(labSettings.$autoResumeMinutesAfterMidnight) { _ in
+            refreshAutomaticBenchPause()
+        }
         .fullScreenCover(isPresented: Binding(get: { lockIsActive }, set: { _ in })) {
             AppLockView(isUnlocked: $isUnlocked)
         }
@@ -139,11 +142,8 @@ struct RootView: View {
         autoPauseTask = nil
         guard launchWarning == nil, labSettings.autoPauseEnabled else { return }
 
-        let nextCutoff = LabTimerAutoPauseService.nextCutoffDate(
-            after: Date(),
-            cutoffMinutesAfterMidnight: labSettings.autoPauseCutoffMinutesAfterMidnight
-        )
-        let delaySeconds = max(1, nextCutoff.timeIntervalSinceNow)
+        let nextEventDate = nextAutomaticBenchTimerEventDate()
+        let delaySeconds = max(1, nextEventDate.timeIntervalSinceNow)
         autoPauseTask = Task {
             try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
@@ -154,19 +154,55 @@ struct RootView: View {
         }
     }
 
+    private func nextAutomaticBenchTimerEventDate(referenceDate: Date = Date()) -> Date {
+        let nextCutoff = LabTimerAutoPauseService.nextCutoffDate(
+            after: referenceDate,
+            cutoffMinutesAfterMidnight: labSettings.autoPauseCutoffMinutesAfterMidnight
+        )
+        do {
+            let rows = try modelContext.fetch(FetchDescriptor<LabWorkLog>())
+            let nextResume = rows.compactMap { row -> Date? in
+                guard row.isTimerPaused,
+                      let autoResumeAt = row.autoResumeAt,
+                      autoResumeAt > referenceDate else {
+                    return nil
+                }
+                return autoResumeAt
+            }.min()
+            guard let nextResume else { return nextCutoff }
+            return min(nextCutoff, nextResume)
+        } catch {
+            rootLogger.error("Automatic bench timer schedule failed: \(error.localizedDescription, privacy: .public)")
+            return nextCutoff
+        }
+    }
+
     private func runAutomaticBenchPauseIfNeeded(referenceDate: Date = Date()) {
         guard launchWarning == nil, labSettings.autoPauseEnabled else { return }
         do {
             let rows = try modelContext.fetch(FetchDescriptor<LabWorkLog>())
-            let result = LabTimerAutoPauseService.pauseEligibleRows(
+            let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+            let result = LabTimerAutoPauseService.applyEligibleTransitions(
                 rows,
                 referenceDate: referenceDate,
                 cutoffMinutesAfterMidnight: labSettings.autoPauseCutoffMinutesAfterMidnight,
-                actorName: labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+                resumeMinutesAfterMidnight: labSettings.autoResumeMinutesAfterMidnight,
+                actorName: actorName
             )
-            guard result.pausedCount > 0 else { return }
+            if result.reachedCycleLimit {
+                rootLogger.error("Automatic bench timer catch-up reached its cycle limit")
+            }
+            guard result.changedCount > 0 else { return }
             try modelContext.save()
 
+            for entry in result.resumedEntries {
+                let resumeLabel = entry.resumeDate.formatted(date: .abbreviated, time: .shortened)
+                LabWorkAuditService.log(
+                    action: "auto-resumed",
+                    row: entry.row,
+                    details: "Auto-resumed bench timer at \(resumeLabel)"
+                )
+            }
             for entry in result.pausedEntries {
                 let cutoffLabel = entry.cutoffDate.formatted(date: .abbreviated, time: .shortened)
                 LabWorkAuditService.log(

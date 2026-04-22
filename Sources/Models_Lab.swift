@@ -172,6 +172,7 @@ final class LabWorkLog: Identifiable {
     var startedAt: Date?
     var pausedAt: Date?
     var pausedDurationSeconds: Double?
+    var autoResumeAt: Date?
     var completedAt: Date?
     var dueAt: Date?
     var doctorName: String
@@ -197,6 +198,7 @@ final class LabWorkLog: Identifiable {
         startedAt: Date? = nil,
         pausedAt: Date? = nil,
         pausedDurationSeconds: Double? = nil,
+        autoResumeAt: Date? = nil,
         completedAt: Date? = nil,
         dueAt: Date? = nil,
         doctorName: String,
@@ -221,6 +223,7 @@ final class LabWorkLog: Identifiable {
         self.startedAt = startedAt
         self.pausedAt = pausedAt
         self.pausedDurationSeconds = pausedDurationSeconds.map { max(0, $0) }
+        self.autoResumeAt = autoResumeAt
         self.completedAt = completedAt
         self.dueAt = dueAt
         self.doctorName = LabWorkLog.trimmedValue(doctorName) ?? "Unknown Doctor"
@@ -375,6 +378,9 @@ final class LabWorkLog: Identifiable {
             if newStatus == .onHold, startedAt != nil, pausedAt == nil {
                 pausedAt = timestamp
             }
+            if newStatus != .onHold {
+                autoResumeAt = nil
+            }
             updatedAt = timestamp
             return
         }
@@ -385,6 +391,9 @@ final class LabWorkLog: Identifiable {
 
         status = newStatus
         updatedAt = timestamp
+        if newStatus != .onHold {
+            autoResumeAt = nil
+        }
 
         switch newStatus {
         case .inProgress:
@@ -394,6 +403,7 @@ final class LabWorkLog: Identifiable {
                 startedAt = timestamp
                 pausedAt = nil
                 pausedDurationSeconds = nil
+                autoResumeAt = nil
             }
             startedAt = startedAt ?? timestamp
         case .completed:
@@ -413,6 +423,7 @@ final class LabWorkLog: Identifiable {
             startedAt = nil
             pausedAt = nil
             pausedDurationSeconds = nil
+            autoResumeAt = nil
         }
     }
 

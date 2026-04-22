@@ -124,6 +124,7 @@ final class LabSettingsService: ObservableObject {
         static let taskCatalog = "LabTaskCatalog"
         static let autoPauseEnabled = "LabAutoPauseEnabled"
         static let autoPauseCutoffMinutes = "LabAutoPauseCutoffMinutes"
+        static let autoResumeMinutes = "LabAutoResumeMinutes"
     }
 
     @Published var doctorPresetsText: String
@@ -133,6 +134,7 @@ final class LabSettingsService: ObservableObject {
     @Published var taskCatalog: [LabTaskCatalogItem]
     @Published var autoPauseEnabled: Bool
     @Published var autoPauseCutoffMinutesAfterMidnight: Int
+    @Published var autoResumeMinutesAfterMidnight: Int
 
     private init() {
         doctorPresetsText = UserDefaults.standard.string(forKey: Keys.doctorPresets) ?? ""
@@ -157,6 +159,13 @@ final class LabSettingsService: ObservableObject {
         } else {
             autoPauseCutoffMinutesAfterMidnight = Self.normalizedCutoffMinutes(
                 UserDefaults.standard.integer(forKey: Keys.autoPauseCutoffMinutes)
+            )
+        }
+        if UserDefaults.standard.object(forKey: Keys.autoResumeMinutes) == nil {
+            autoResumeMinutesAfterMidnight = LabTimerAutoPauseService.defaultResumeMinutesAfterMidnight
+        } else {
+            autoResumeMinutesAfterMidnight = Self.normalizedCutoffMinutes(
+                UserDefaults.standard.integer(forKey: Keys.autoResumeMinutes)
             )
         }
         taskCatalog = Self.loadTaskCatalog()
@@ -200,11 +209,31 @@ final class LabSettingsService: ObservableObject {
         autoPauseCutoffDate.formatted(date: .omitted, time: .shortened)
     }
 
+    var autoResumeDate: Date {
+        let calendar = Calendar.current
+        return LabTimerAutoPauseService.resumeDate(
+            on: Date(),
+            resumeMinutesAfterMidnight: autoResumeMinutesAfterMidnight,
+            calendar: calendar
+        )
+    }
+
+    var autoResumeLabel: String {
+        autoResumeDate.formatted(date: .omitted, time: .shortened)
+    }
+
     func setAutoPauseCutoff(from date: Date) {
         let components = Calendar.current.dateComponents([.hour, .minute], from: date)
         let hour = max(0, min(components.hour ?? 15, 23))
         let minute = max(0, min(components.minute ?? 15, 59))
         autoPauseCutoffMinutesAfterMidnight = Self.normalizedCutoffMinutes((hour * 60) + minute)
+    }
+
+    func setAutoResumeTime(from date: Date) {
+        let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let hour = max(0, min(components.hour ?? 8, 23))
+        let minute = max(0, min(components.minute ?? 0, 59))
+        autoResumeMinutesAfterMidnight = Self.normalizedCutoffMinutes((hour * 60) + minute)
     }
 
     func displayName(forTaskKey key: String) -> String {
@@ -258,6 +287,10 @@ final class LabSettingsService: ObservableObject {
         UserDefaults.standard.set(
             Self.normalizedCutoffMinutes(autoPauseCutoffMinutesAfterMidnight),
             forKey: Keys.autoPauseCutoffMinutes
+        )
+        UserDefaults.standard.set(
+            Self.normalizedCutoffMinutes(autoResumeMinutesAfterMidnight),
+            forKey: Keys.autoResumeMinutes
         )
 
         if let data = try? JSONEncoder().encode(taskCatalog) {

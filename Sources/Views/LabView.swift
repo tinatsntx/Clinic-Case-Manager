@@ -1157,6 +1157,14 @@ private struct LabWorkDetailView: View {
                         Text(pausedAt.formatted(date: .abbreviated, time: .shortened))
                             .foregroundStyle(.secondary)
                     }
+                    if let autoResumeAt = row.autoResumeAt {
+                        HStack {
+                            Text("Auto-resumes")
+                            Spacer()
+                            Text(autoResumeAt.formatted(date: .abbreviated, time: .shortened))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
 
                 Text(timingStatusMessage)

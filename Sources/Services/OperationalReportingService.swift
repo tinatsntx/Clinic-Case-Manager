@@ -204,6 +204,12 @@ struct LabTimingAnalyticsRow: Identifiable, Equatable {
     var id: String { taskKey }
 }
 
+private struct LabTimingContribution {
+    let taskKey: String
+    let trackedMinutes: Double
+    let workUnits: Int
+}
+
 enum OperationalReportingService {
     static func loadReportItems(
         from startDate: Date,
@@ -398,19 +404,24 @@ enum OperationalReportingService {
 
         let trackedRows = completedRows.filter { ($0.benchDurationMinutes ?? 0) >= 1 }
         let totalTrackedMinutes = trackedRows.compactMap(\.benchDurationMinutes).reduce(0, +)
-        let totalWorkUnits = trackedRows.reduce(0) { $0 + $1.resolvedWorkUnitCount }
-
-        let groupedRows = Dictionary(grouping: trackedRows) { row in
-            row.primaryTaskKeyForAnalytics ?? row.taskTypeKeys.first ?? LabWorkTaskType.other.rawValue
+        let baselineMinutesPerUnit = baselineMinutesPerUnitByTaskKey(from: trackedRows)
+        let fallbackMinutesPerUnit = median(Array(baselineMinutesPerUnit.values)) ?? 1
+        let contributions = trackedRows.flatMap {
+            timingContributions(
+                for: $0,
+                baselineMinutesPerUnit: baselineMinutesPerUnit,
+                fallbackMinutesPerUnit: fallbackMinutesPerUnit
+            )
         }
+        let totalWorkUnits = contributions.reduce(0) { $0 + $1.workUnits }
+        let groupedContributions = Dictionary(grouping: contributions, by: \.taskKey)
 
-        let taskRows = groupedRows.map { key, rows -> LabTimingAnalyticsRow in
-            let trackedMinutes = rows.compactMap(\.benchDurationMinutes).reduce(0, +)
-            let trackedCases = rows.count
-            let workUnits = rows.reduce(0) { $0 + $1.resolvedWorkUnitCount }
-            let taskLabel = rows.first?.primaryTaskLabel
-                ?? LabSettingsService.shared.displayName(forTaskKey: key)
-            let workUnitLabel = rows.first?.resolvedWorkUnitLabel ?? LabSettingsService.shared.defaultWorkUnitLabel(forTaskKey: key)
+        let taskRows = groupedContributions.map { key, taskContributions -> LabTimingAnalyticsRow in
+            let trackedMinutes = taskContributions.reduce(0) { $0 + $1.trackedMinutes }
+            let trackedCases = taskContributions.count
+            let workUnits = taskContributions.reduce(0) { $0 + $1.workUnits }
+            let taskLabel = LabSettingsService.shared.displayName(forTaskKey: key)
+            let workUnitLabel = LabSettingsService.shared.defaultWorkUnitLabel(forTaskKey: key)
 
             return LabTimingAnalyticsRow(
                 taskKey: key,
@@ -442,6 +453,67 @@ enum OperationalReportingService {
             averageMinutesPerUnit: averageMinutesPerUnit,
             taskRows: taskRows
         )
+    }
+
+    private static func baselineMinutesPerUnitByTaskKey(from trackedRows: [LabWorkLog]) -> [String: Double] {
+        let singleTaskRows = trackedRows.filter { $0.taskKeysForTimingAnalytics.count == 1 }
+        let groupedRows = Dictionary(grouping: singleTaskRows) { row in
+            row.taskKeysForTimingAnalytics.first ?? LabWorkTaskType.other.rawValue
+        }
+
+        return groupedRows.reduce(into: [:]) { result, entry in
+            let rows = entry.value
+            let totalMinutes = rows.compactMap(\.benchDurationMinutes).reduce(0, +)
+            let totalUnits = rows.reduce(0) { $0 + $1.resolvedWorkUnitCount }
+            guard totalMinutes > 0, totalUnits > 0 else { return }
+            result[entry.key] = totalMinutes / Double(totalUnits)
+        }
+    }
+
+    private static func timingContributions(
+        for row: LabWorkLog,
+        baselineMinutesPerUnit: [String: Double],
+        fallbackMinutesPerUnit: Double
+    ) -> [LabTimingContribution] {
+        guard let trackedMinutes = row.benchDurationMinutes, trackedMinutes >= 1 else { return [] }
+
+        let taskKeys = row.taskKeysForTimingAnalytics
+        guard taskKeys.count > 1 else {
+            let taskKey = taskKeys.first ?? LabWorkTaskType.other.rawValue
+            return [
+                LabTimingContribution(
+                    taskKey: taskKey,
+                    trackedMinutes: trackedMinutes,
+                    workUnits: row.resolvedWorkUnitCount
+                )
+            ]
+        }
+
+        let weightedParts = taskKeys.map { taskKey -> (taskKey: String, workUnits: Int, weight: Double) in
+            let workUnits = row.workUnitCountForTimingAnalytics(taskKey: taskKey)
+            let minutesPerUnit = max(1, baselineMinutesPerUnit[taskKey] ?? fallbackMinutesPerUnit)
+            return (taskKey, workUnits, Double(workUnits) * minutesPerUnit)
+        }
+        let totalWeight = weightedParts.reduce(0) { $0 + $1.weight }
+        guard totalWeight > 0 else { return [] }
+
+        return weightedParts.map { part in
+            LabTimingContribution(
+                taskKey: part.taskKey,
+                trackedMinutes: trackedMinutes * part.weight / totalWeight,
+                workUnits: part.workUnits
+            )
+        }
+    }
+
+    private static func median(_ values: [Double]) -> Double? {
+        let sortedValues = values.filter { $0 > 0 }.sorted()
+        guard !sortedValues.isEmpty else { return nil }
+        let middle = sortedValues.count / 2
+        if sortedValues.count.isMultiple(of: 2) {
+            return (sortedValues[middle - 1] + sortedValues[middle]) / 2
+        }
+        return sortedValues[middle]
     }
 
     static func groupedCounts(_ values: [String], limit: Int = 5) -> [NamedCount] {

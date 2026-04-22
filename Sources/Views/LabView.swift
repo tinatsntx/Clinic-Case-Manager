@@ -1726,7 +1726,7 @@ private struct LabWorkloadEditor: View {
         if !availableTaskKeys.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 if availableTaskKeys.count > 1 {
-                    Picker("Primary task for averages", selection: selectedPrimaryTaskKey) {
+                    Picker("Workload count applies to", selection: selectedPrimaryTaskKey) {
                         ForEach(availableTaskKeys, id: \.self) { key in
                             Text(labSettings.displayName(forTaskKey: key)).tag(key)
                         }
@@ -1736,7 +1736,7 @@ private struct LabWorkloadEditor: View {
                 Stepper(value: $workUnitCount, in: 1...24) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Workload: \(workUnitSummary)")
-                        Text("Count crowns, arches, trays, teeth, or other units so averages reflect the amount of work.")
+                        Text("For multi-part cases, the timer is split across selected task types. This count applies to the selected workload type; other selected parts count as 1 unit.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         if let selectedMetrics, let estimatedBenchMinutes = selectedMetrics.estimatedBenchMinutes(forWorkUnitCount: workUnitCount) {

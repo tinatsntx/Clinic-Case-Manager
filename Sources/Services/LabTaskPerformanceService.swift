@@ -36,9 +36,13 @@ enum LabTaskPerformanceService {
         let analyticsByTaskKey = Dictionary(uniqueKeysWithValues: analytics.taskRows.map { ($0.taskKey, $0) })
 
         let completedRows = labRows.filter { !$0.isArchived && $0.status == .completed }
-        let turnaroundsByTaskKey = Dictionary(grouping: completedRows) { row in
-            row.primaryTaskKeyForAnalytics ?? row.taskTypeKeys.first ?? LabWorkTaskType.other.rawValue
+        let turnaroundPairs = completedRows.flatMap { row -> [(taskKey: String, turnaroundBusinessDays: Double)] in
+            guard let turnaroundBusinessDays = row.turnaroundBusinessDays else { return [] }
+            return row.taskKeysForTimingAnalytics.map { taskKey in
+                (taskKey: taskKey, turnaroundBusinessDays: turnaroundBusinessDays)
+            }
         }
+        let turnaroundsByTaskKey = Dictionary(grouping: turnaroundPairs) { $0.taskKey }
 
         var knownTaskKeys = Set(settings.taskCatalog.map(\.key))
         knownTaskKeys.formUnion(analyticsByTaskKey.keys)
@@ -46,8 +50,7 @@ enum LabTaskPerformanceService {
 
         return knownTaskKeys.reduce(into: [:]) { result, taskKey in
             let analyticsRow = analyticsByTaskKey[taskKey]
-            let turnaroundRows = turnaroundsByTaskKey[taskKey] ?? []
-            let turnarounds = turnaroundRows.compactMap(\.turnaroundBusinessDays)
+            let turnarounds = (turnaroundsByTaskKey[taskKey] ?? []).map { $0.turnaroundBusinessDays }
             let averageTurnaroundBusinessDays: Double?
             if turnarounds.isEmpty {
                 averageTurnaroundBusinessDays = nil

@@ -49,6 +49,25 @@ final class LabTaskPerformanceServiceTests: XCTestCase {
         )
     }
 
+    func testMetricsApplyMultiPartTurnaroundToEachSelectedTask() {
+        let multiPartRow = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0),
+            completedAt: makeDate(year: 2026, month: 4, day: 8, hour: 10, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue, LabWorkTaskType.basePlate.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 1,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+
+        let metrics = LabTaskPerformanceService.metricsByTask(labRows: [multiPartRow])
+
+        XCTAssertEqual(metrics[LabWorkTaskType.customTray.rawValue]?.averageTurnaroundBusinessDays ?? 0, 2, accuracy: 0.001)
+        XCTAssertEqual(metrics[LabWorkTaskType.basePlate.rawValue]?.averageTurnaroundBusinessDays ?? 0, 2, accuracy: 0.001)
+    }
+
     private func makeDate(year: Int, month: Int, day: Int, hour: Int, minute: Int) -> Date {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Chicago") ?? .current

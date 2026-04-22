@@ -292,6 +292,33 @@ final class LabWorkLog: Identifiable {
         return taskTypeKeys.first
     }
 
+    var taskKeysForTimingAnalytics: [String] {
+        var seen: Set<String> = []
+        let keys = taskTypeKeys
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .filter { seen.insert($0).inserted }
+
+        if !keys.isEmpty {
+            return keys
+        }
+        if let primaryTaskKeyForAnalytics {
+            return [primaryTaskKeyForAnalytics]
+        }
+        return [LabWorkTaskType.other.rawValue]
+    }
+
+    func workUnitCountForTimingAnalytics(taskKey: String) -> Int {
+        let normalizedTaskKey = taskKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard taskKeysForTimingAnalytics.count > 1 else {
+            return resolvedWorkUnitCount
+        }
+        if let primaryTaskKeyForAnalytics, primaryTaskKeyForAnalytics == normalizedTaskKey {
+            return resolvedWorkUnitCount
+        }
+        return 1
+    }
+
     var primaryTaskType: LabWorkTaskType? {
         if let primaryTaskTypeKey {
             return LabWorkTaskType(rawValue: primaryTaskTypeKey)

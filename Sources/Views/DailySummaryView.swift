@@ -487,6 +487,9 @@ struct DailySummaryView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
+                        Text("Multi-part bench jobs split tracked time across selected task types using learned single-task averages when available, otherwise by work units.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                 }
 

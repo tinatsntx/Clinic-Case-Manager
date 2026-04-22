@@ -189,6 +189,85 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(luteRow?.averageMinutesPerUnit ?? 0, 20, accuracy: 0.001)
     }
 
+    func testLabTimingAnalyticsSplitsMultiPartCaseByWorkUnitsWhenNoBaselinesExist() {
+        let startedAt = makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0)
+        let completedAt = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 30)
+        let multiPartRow = LabWorkLog(
+            receivedAt: startedAt,
+            startedAt: startedAt,
+            completedAt: completedAt,
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue, LabWorkTaskType.basePlate.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 2,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+
+        let analytics = OperationalReportingService.buildLabTimingAnalytics(labRows: [multiPartRow])
+        let customTrayRow = analytics.taskRows.first { $0.taskKey == LabWorkTaskType.customTray.rawValue }
+        let basePlateRow = analytics.taskRows.first { $0.taskKey == LabWorkTaskType.basePlate.rawValue }
+
+        XCTAssertEqual(analytics.trackedCases, 1)
+        XCTAssertEqual(analytics.totalWorkUnits, 3)
+        XCTAssertEqual(customTrayRow?.trackedCases, 1)
+        XCTAssertEqual(customTrayRow?.totalWorkUnits, 2)
+        XCTAssertEqual(customTrayRow?.totalTrackedMinutes ?? 0, 60, accuracy: 0.001)
+        XCTAssertEqual(customTrayRow?.averageMinutesPerUnit ?? 0, 30, accuracy: 0.001)
+        XCTAssertEqual(basePlateRow?.trackedCases, 1)
+        XCTAssertEqual(basePlateRow?.totalWorkUnits, 1)
+        XCTAssertEqual(basePlateRow?.totalTrackedMinutes ?? 0, 30, accuracy: 0.001)
+        XCTAssertEqual(basePlateRow?.averageMinutesPerUnit ?? 0, 30, accuracy: 0.001)
+    }
+
+    func testLabTimingAnalyticsSplitsMultiPartCaseByLearnedSingleTaskBaselines() {
+        let startedAt = makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0)
+        let customTrayBaseline = LabWorkLog(
+            receivedAt: startedAt,
+            startedAt: startedAt,
+            completedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 30),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 1,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+        let basePlateBaseline = LabWorkLog(
+            receivedAt: startedAt,
+            startedAt: startedAt,
+            completedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 30),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "JONES, B5678",
+            taskTypeKeys: [LabWorkTaskType.basePlate.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.basePlate.rawValue,
+            workUnitCount: 1,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+        let multiPartRow = LabWorkLog(
+            receivedAt: startedAt,
+            startedAt: startedAt,
+            completedAt: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "BROWN, C2468",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue, LabWorkTaskType.basePlate.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 1,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+
+        let analytics = OperationalReportingService.buildLabTimingAnalytics(
+            labRows: [customTrayBaseline, basePlateBaseline, multiPartRow]
+        )
+        let customTrayRow = analytics.taskRows.first { $0.taskKey == LabWorkTaskType.customTray.rawValue }
+        let basePlateRow = analytics.taskRows.first { $0.taskKey == LabWorkTaskType.basePlate.rawValue }
+
+        XCTAssertEqual(customTrayRow?.totalTrackedMinutes ?? 0, 60, accuracy: 0.001)
+        XCTAssertEqual(customTrayRow?.averageMinutesPerUnit ?? 0, 30, accuracy: 0.001)
+        XCTAssertEqual(basePlateRow?.totalTrackedMinutes ?? 0, 180, accuracy: 0.001)
+        XCTAssertEqual(basePlateRow?.averageMinutesPerUnit ?? 0, 90, accuracy: 0.001)
+    }
+
     func testLabTimingAnalyticsIgnoresSubMinuteCompletions() {
         let startedAt = makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0)
         let completedAt = startedAt.addingTimeInterval(30)

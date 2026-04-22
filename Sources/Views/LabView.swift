@@ -1087,7 +1087,15 @@ private struct LabWorkDetailView: View {
                 }
                 .disabled(currentCardImage == nil || isScanningCaseCard)
 
-                if let caseCardScanMessage {
+                if isScanningCaseCard {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(caseCardScanMessage ?? LabCaseCardScanProgress.readingText.message)
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                } else if let caseCardScanMessage {
                     Text(caseCardScanMessage)
                         .font(.caption2)
                         .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
@@ -1558,13 +1566,19 @@ private struct LabWorkDetailView: View {
         }
 
         isScanningCaseCard = true
+        caseCardScanMessageIsError = false
+        caseCardScanMessage = LabCaseCardScanProgress.readingText.message
         defer { isScanningCaseCard = false }
 
         do {
             let result = try await LabCaseCardScanService.scanResult(
                 from: image,
                 patients: patients,
-                knownDoctors: doctorOptions
+                knownDoctors: doctorOptions,
+                progress: { progress in
+                    caseCardScanMessageIsError = false
+                    caseCardScanMessage = progress.message
+                }
             )
 
             guard result.patientResolution != nil || result.doctorName != nil else {

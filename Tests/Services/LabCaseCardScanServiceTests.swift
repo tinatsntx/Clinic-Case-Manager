@@ -114,6 +114,21 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(resolution?.matchedExistingPatient, false)
     }
 
+    func testValidatedAIPatientRejectsUnknownPatientWhenInitialIsNotVisible() {
+        let resolution = LabCaseCardScanService.validatedAIPatientResolution(
+            from: "NORWOOD, I8119",
+            ocrText: """
+            DENTAL LABORATORY CARD
+            Patient Name NORWOOD
+            SSN 8119
+            """,
+            patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.96)
+        )
+
+        XCTAssertNil(resolution)
+    }
+
     func testValidatedAIPatientRejectsLowConfidenceExistingMatchWithoutVisibleEvidence() {
         let patient = Patient(firstName: "Pat", lastName: "FakeName", last4: "1234")
 

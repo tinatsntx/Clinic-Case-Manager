@@ -218,10 +218,13 @@ enum LabCaseCardScanService {
             requiredFields.append(.doctor)
         }
 
+        let aiAssistImage = LabCaseCardImagePrepService.aiAssistImage(from: image) ?? image
+        let aiOCRText = await focusedAIOCRText(originalOCRText: ocrText, aiAssistImage: aiAssistImage)
+
         do {
             let result = try await aiProxy.extractFields(
-                ocrText: ocrText,
-                image: image,
+                ocrText: aiOCRText,
+                image: aiAssistImage,
                 draftFields: AIExtractionDraftFields(
                     patientID: localPatientResolution.flatMap(preferredPatientFieldValue(from:)),
                     doctor: localDoctorResolution?.fieldValue,
@@ -238,7 +241,7 @@ enum LabCaseCardScanService {
                 resolvedPatientResolution =
                     validatedAIPatientResolution(
                         from: aiPatientID,
-                        ocrText: ocrText,
+                        ocrText: aiOCRText,
                         patients: patients,
                         metadata: result.metadata[.patientID]
                     )
@@ -263,6 +266,26 @@ enum LabCaseCardScanService {
         }
     }
 
+    private static func focusedAIOCRText(originalOCRText: String, aiAssistImage: UIImage) async -> String {
+        guard let assistOCRText = try? await OcrParser.recognizeText(in: aiAssistImage) else {
+            return originalOCRText
+        }
+
+        let trimmedAssistOCRText = assistOCRText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAssistOCRText.isEmpty,
+              trimmedAssistOCRText != originalOCRText.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return originalOCRText
+        }
+
+        return [
+            "ORIGINAL OCR:",
+            originalOCRText,
+            "",
+            "CARD FOCUS OCR FROM FULL/LEFT/ENHANCED PANELS:",
+            trimmedAssistOCRText
+        ].joined(separator: "\n")
+    }
+
     static func validatedAIPatientResolution(
         from aiPatientID: String,
         ocrText: String,
@@ -284,7 +307,8 @@ enum LabCaseCardScanService {
         }
 
         guard confidence >= 0.85,
-              patientEvidenceIsVisible(resolution: resolution, aiPatientID: aiPatientID, in: ocrText) else {
+              patientEvidenceIsVisible(resolution: resolution, aiPatientID: aiPatientID, in: ocrText),
+              patientInitialEvidenceIsVisible(resolution: resolution, aiPatientID: aiPatientID, in: ocrText) else {
             return nil
         }
         return resolution
@@ -1015,6 +1039,29 @@ enum LabCaseCardScanService {
         }
 
         return normalizedOCR.contains(lastName) && normalizedOCR.contains(last4)
+    }
+
+    private static func patientInitialEvidenceIsVisible(
+        resolution: LabPatientResolution,
+        aiPatientID: String,
+        in ocrText: String
+    ) -> Bool {
+        let normalizedOCR = normalizedPatientSearchText(ocrText)
+        guard !normalizedOCR.isEmpty else { return false }
+
+        let hint =
+            PatientIdentityFormatter.hint(fromPatientID: resolution.canonicalPatientID)
+            ?? PatientIdentityFormatter.hint(fromLabel: resolution.patientDisplayKey)
+            ?? PatientIdentityFormatter.hint(fromPatientID: aiPatientID)
+            ?? PatientIdentityFormatter.hint(fromLabel: aiPatientID)
+
+        guard let lastName = normalizedPatientNameToken(hint?.lastName),
+              let firstInitial = hint?.firstInitial?.uppercased(),
+              firstInitial.count == 1 else {
+            return false
+        }
+
+        return normalizedOCR.contains("\(lastName) \(firstInitial)")
     }
 
     private static func patientNameFromLabeledLine(_ line: String) -> String? {

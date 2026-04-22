@@ -40,6 +40,98 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(resolution.map { LabCaseCardScanService.preferredPatientFieldValue(from: $0) }, "SMITH, J1234")
     }
 
+    func testScanResultCombinesCaseCardPatientNameAndSSNFields() {
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Patient Name NORWOOD T
+        SSN 8119
+        Dentist BV
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Dr Bhavani Venkatachalam"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "NORWOOD, T8119")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "NORWOOD T 8119")
+        XCTAssertEqual(result.doctorName, "Dr Bhavani Venkatachalam")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testScanResultDoesNotTreatCaseCardLabelsAsPatient() {
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Patient Name
+        SSN
+        Dentist BV
+        Lab Procedures
+        1. Diagnostic casts
+        2. Custom trays
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Dr Bhavani Venkatachalam"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "Dr Bhavani Venkatachalam")
+    }
+
+    func testValidatedAIPatientRejectsUnsupportedUnknownPatient() {
+        let resolution = LabCaseCardScanService.validatedAIPatientResolution(
+            from: "FAKENAME, P1234",
+            ocrText: """
+            DENTAL LABORATORY CARD
+            Patient Name
+            SSN
+            Dentist BV
+            """,
+            patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.97)
+        )
+
+        XCTAssertNil(resolution)
+    }
+
+    func testValidatedAIPatientAcceptsVisibleHighConfidenceUnknownPatient() {
+        let resolution = LabCaseCardScanService.validatedAIPatientResolution(
+            from: "NORWOOD, T8119",
+            ocrText: """
+            DENTAL LABORATORY CARD
+            Patient Name NORWOOD T
+            SSN 8119
+            """,
+            patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.9)
+        )
+
+        XCTAssertEqual(resolution?.canonicalPatientID, "NORWOOD, T8119")
+        XCTAssertEqual(resolution?.patientDisplayKey, "NORWOOD T 8119")
+        XCTAssertEqual(resolution?.matchedExistingPatient, false)
+    }
+
+    func testValidatedAIPatientRejectsLowConfidenceExistingMatchWithoutVisibleEvidence() {
+        let patient = Patient(firstName: "Pat", lastName: "FakeName", last4: "1234")
+
+        let resolution = LabCaseCardScanService.validatedAIPatientResolution(
+            from: "FAKENAME, P1234",
+            ocrText: """
+            DENTAL LABORATORY CARD
+            Patient Name
+            SSN
+            Dentist BV
+            """,
+            patients: [patient],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.5)
+        )
+
+        XCTAssertNil(resolution)
+    }
+
     func testScanResultMatchesExistingPatientFromFullNameFallback() {
         let patient = Patient(firstName: "John", lastName: "Smith", last4: "1234")
         let ocrText = """

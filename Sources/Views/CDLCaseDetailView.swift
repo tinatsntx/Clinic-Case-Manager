@@ -118,14 +118,9 @@ struct CDLCaseDetailView: View {
                 }
             }
             Section("Privacy") {
-                Text("Imported RX photos/raw OCR are not retained. Operational case photos are retained.")
+                Text("Stored OCR excerpts are retained for case-type repair. Operational case photos are retained.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if row.rxInstructionsRaw != nil || row.chartingNotesRaw != nil {
-                    Text("Legacy raw OCR fields detected. They will be purged on Save.")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                }
             }
             Section("Case photos (send/receive)") {
                 if let attachments = row.attachments, !attachments.isEmpty {
@@ -337,7 +332,7 @@ struct CDLCaseDetailView: View {
             if CDLPrivacyService.sanitizeCaseStorage(row) {
                 row.updatedAt = .now
                 if persistContext("Failed to apply privacy cleanup") {
-                    CDLCaseAuditService.log(action: "privacy-purge", row: row, details: "Removed stored raw OCR fields")
+                    CDLCaseAuditService.log(action: "privacy-purge", row: row, details: "Removed OCR-like notes")
                 }
             }
             CDLCaseQualityService.applyReviewFlag(to: row)

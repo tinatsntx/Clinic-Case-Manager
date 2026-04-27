@@ -373,7 +373,7 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertTrue(snapshot.htmlBody.contains("Bench Activity"))
     }
 
-    func testExecutiveBriefMentionsLabAndCombinedOperations() {
+    func testExecutiveBriefMentionsInHouseLabAndCombinedOperations() {
         let anchorDate = makeDate(year: 2026, month: 4, day: 3, hour: 12, minute: 0)
         let cdlRow = CDLCaseLog(
             date: anchorDate,
@@ -399,8 +399,68 @@ final class LabOperationalReportingTests: XCTestCase {
             anchorDate: anchorDate
         )
 
-        XCTAssertTrue(brief.contains("Bench received"))
+        XCTAssertTrue(brief.contains("In-House Lab received"))
+        XCTAssertFalse(brief.localizedCaseInsensitiveContains("bench"))
         XCTAssertTrue(brief.contains("Combined operations"))
+    }
+
+    func testReportCaseMixRejectsWorkflowLabelsAndDerivesFromProduct() {
+        XCTAssertNil(CDLCaseClassificationService.reportableCaseMixLabel(product: nil, caseType: "CDL"))
+        XCTAssertNil(CDLCaseClassificationService.reportableCaseMixLabel(product: nil, caseType: "New Case"))
+        XCTAssertNil(CDLCaseClassificationService.reportableCaseMixLabel(product: nil, caseType: "Digital"))
+
+        XCTAssertEqual(
+            CDLCaseClassificationService.reportableCaseMixLabel(
+                product: "CAD-CAM Digital Model",
+                caseType: "CDL"
+            ),
+            "Model"
+        )
+        XCTAssertEqual(
+            CDLCaseClassificationService.reportableCaseMixLabel(
+                product: "Avadent Bio Functional Try-In",
+                caseType: "New Case"
+            ),
+            "Denture"
+        )
+    }
+
+    func testCaseTypeRepairRechecksStoredOCRForInvalidCaseType() {
+        let completedAt = makeDate(year: 2026, month: 4, day: 8, hour: 12, minute: 0)
+        let row = CDLCaseLog(
+            date: makeDate(year: 2026, month: 4, day: 1, hour: 8, minute: 0),
+            direction: "Outgoing",
+            status: "completed",
+            provider: "Dr Lab",
+            patientId: "SMITH, J1234",
+            caseType: "New Case",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 1, hour: 9, minute: 0),
+            completedAt: completedAt,
+            rxInstructionsRaw: "Product: Avadent Denture XCL2 API\nRequested Return: Apr 8, 2026"
+        )
+
+        let summary = CDLCaseTypeRepairService.repairInvalidCaseTypes(in: [row])
+
+        XCTAssertEqual(summary.checkedRows, 1)
+        XCTAssertEqual(summary.repairedRows, 1)
+        XCTAssertEqual(row.caseType, "Denture")
+        XCTAssertEqual(row.product, "Avadent Denture XCL2 API")
+    }
+
+    func testPrivacyCleanupRetainsOCREvidenceFields() {
+        let row = CDLCaseLog(
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Lab",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            rxInstructionsRaw: "Product: Crown",
+            chartingNotesRaw: "Charting Notes: #13"
+        )
+
+        XCTAssertFalse(CDLPrivacyService.sanitizeCaseStorage(row))
+        XCTAssertEqual(row.rxInstructionsRaw, "Product: Crown")
+        XCTAssertEqual(row.chartingNotesRaw, "Charting Notes: #13")
     }
 
     private func makeDate(year: Int, month: Int, day: Int, hour: Int, minute: Int) -> Date {

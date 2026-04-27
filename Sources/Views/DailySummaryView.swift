@@ -609,23 +609,30 @@ No case activity recorded this week.
 
     private func generateExecutiveReportPDF() {
         exportingReport = true
-        defer { exportingReport = false }
 
-        do {
-            let url = try ExecutiveReportPDFService.export(
-                rows: rows,
-                labRows: labRows,
-                period: reportPeriod,
-                anchorDate: reportAnchorDate
-            )
-            if let previous = reportURL {
-                try? FileManager.default.removeItem(at: previous)
+        Task { @MainActor in
+            defer { exportingReport = false }
+
+            do {
+                let caseTypeRepairSummary = await CDLCaseTypeRepairService.repairInvalidCaseTypesUsingStoredEvidence(in: rows)
+                if caseTypeRepairSummary.changedRows > 0 {
+                    try modelContext.save()
+                }
+                let url = try ExecutiveReportPDFService.export(
+                    rows: rows,
+                    labRows: labRows,
+                    period: reportPeriod,
+                    anchorDate: reportAnchorDate
+                )
+                if let previous = reportURL {
+                    try? FileManager.default.removeItem(at: previous)
+                }
+                reportURL = url
+                generatedExecutivePeriod = reportPeriod
+                generatedExecutiveAnchorDate = Calendar.current.startOfDay(for: reportAnchorDate)
+            } catch {
+                reportErrorMessage = "Could not generate report: \(error.localizedDescription)"
             }
-            reportURL = url
-            generatedExecutivePeriod = reportPeriod
-            generatedExecutiveAnchorDate = Calendar.current.startOfDay(for: reportAnchorDate)
-        } catch {
-            reportErrorMessage = "Could not generate report: \(error.localizedDescription)"
         }
     }
 

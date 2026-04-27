@@ -287,6 +287,10 @@ struct CDLCasesView: View {
                 _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
                 _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
                 var changed = false
+                let caseTypeRepairSummary = CDLCaseTypeRepairService.repairInvalidCaseTypes(in: rows)
+                if caseTypeRepairSummary.changedRows > 0 {
+                    changed = true
+                }
                 for row in rows {
                     if CDLCaseWorkflowService.normalizeOperationalState(on: row) {
                         changed = true
@@ -1549,8 +1553,12 @@ struct ImportPaperworkSheet: View {
         let incomingNote = cleanString(importedIncomingNote)
         let patientId = canonicalPatientId(cleanString(draftPatientId)) ?? canonicalPatientIdFromLabel(result.label)
         let doctor = cleanString(draftDoctor) ?? "Dr"
-        let caseType = cleanString(draftCaseType) ?? "Case"
         let product = cleanString(draftProduct)
+        let importedRxInstructions = cleanString(result.rxInstructionsRaw) ?? cleanString(result.ocrTextRaw)
+        let importedChartingNotes = cleanString(result.chartingNotesRaw)
+        let caseType = CDLCaseClassificationService.normalizedCaseType(draftCaseType)
+            ?? CDLCaseClassificationService.derivedCaseType(fromProduct: product)
+            ?? "Unspecified"
         let labName = CDLCaseLog.normalizedLabName(draftLabName) ?? CDLCaseLog.defaultLabName
         let tooth = cleanString(draftTooth)
         let shade = cleanString(draftShade)
@@ -1633,6 +1641,8 @@ struct ImportPaperworkSheet: View {
                 existing.tooth = tooth ?? existing.tooth
                 existing.shade = shade ?? existing.shade
                 existing.requestedReturnDate = requestedReturn ?? existing.requestedReturnDate
+                existing.rxInstructionsRaw = importedRxInstructions ?? existing.rxInstructionsRaw
+                existing.chartingNotesRaw = importedChartingNotes ?? existing.chartingNotesRaw
                 let previousAttachments = existing.attachments
                 let savedCasePhoto = saveCasePhoto(for: existing.id)
                 if let savedCasePhoto {
@@ -1712,8 +1722,8 @@ struct ImportPaperworkSheet: View {
             shade: shade,
             requestedReturnDate: requestedReturn,
             nextWalkoverDate: queuedWalkoverDate,
-            rxInstructionsRaw: nil,
-            chartingNotesRaw: nil,
+            rxInstructionsRaw: importedRxInstructions,
+            chartingNotesRaw: importedChartingNotes,
             needsReview: result.needsReview ?? false
         )
         if let receivedAt {
@@ -1935,7 +1945,8 @@ struct ImportPaperworkSheet: View {
             provider: cleanString(draftDoctor),
             docCaseId: cleanString(draftDocCaseId),
             product: cleanString(draftProduct),
-            caseType: cleanString(draftCaseType),
+            caseType: CDLCaseClassificationService.normalizedCaseType(draftCaseType)
+                ?? CDLCaseClassificationService.derivedCaseType(fromProduct: cleanString(draftProduct)),
             requestedReturnDate: draftRequestedReturnEnabled ? draftRequestedReturnDate : nil,
             nextWalkoverDate: queuedWalkoverDate,
             sentToCdlAt: recordDirection == "Outgoing" && draftDigitalCase ? .now : nil,
@@ -1954,8 +1965,10 @@ struct ImportPaperworkSheet: View {
             ?? PatientIdentityFormatter.draftPatientID(from: result.label, fallback: patientHint, patientFirstName: result.patientFirstName)
             ?? ""
         draftDoctor = result.doctor ?? ""
-        draftCaseType = result.caseType ?? ""
         draftProduct = result.product ?? ""
+        draftCaseType = CDLCaseClassificationService.normalizedCaseType(result.caseType)
+            ?? CDLCaseClassificationService.derivedCaseType(fromProduct: result.product)
+            ?? ""
         draftTooth = result.tooth?.joined(separator: ", ") ?? ""
         draftShade = result.shade ?? ""
         draftDocCaseId = result.docCaseId ?? ""
@@ -2008,7 +2021,9 @@ struct ImportPaperworkSheet: View {
             fields.append(.product)
         }
 
-        if cleanString(draftCaseType) == nil {
+        let draftCaseTypeForFallback = CDLCaseClassificationService.normalizedCaseType(draftCaseType)
+            ?? CDLCaseClassificationService.derivedCaseType(fromProduct: cleanString(draftProduct))
+        if draftCaseTypeForFallback == nil {
             fields.append(.caseType)
         }
 
@@ -2042,7 +2057,8 @@ struct ImportPaperworkSheet: View {
             patientID: cleanString(draftPatientId) ?? draftPatientIdentityHint?.draftFieldValue,
             doctor: cleanString(draftDoctor),
             product: cleanString(draftProduct),
-            caseType: cleanString(draftCaseType),
+            caseType: CDLCaseClassificationService.normalizedCaseType(draftCaseType)
+                ?? CDLCaseClassificationService.derivedCaseType(fromProduct: cleanString(draftProduct)),
             tooth: cleanString(draftTooth),
             shade: cleanString(draftShade)
         )
@@ -2089,7 +2105,11 @@ struct ImportPaperworkSheet: View {
         }
         apply(.doctor) { draftDoctor = $0; return true }
         apply(.product) { draftProduct = $0; return true }
-        apply(.caseType) { draftCaseType = $0; return true }
+        apply(.caseType) {
+            guard let caseType = CDLCaseClassificationService.normalizedCaseType($0) else { return false }
+            draftCaseType = caseType
+            return true
+        }
         apply(.tooth) { draftTooth = $0; return true }
         apply(.shade) { draftShade = normalizedImportedShade($0); return true }
 

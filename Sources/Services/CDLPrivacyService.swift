@@ -21,16 +21,6 @@ enum CDLPrivacyService {
     static func sanitizeCaseStorage(_ row: CDLCaseLog) -> Bool {
         var changed = false
 
-        if row.rxInstructionsRaw != nil {
-            row.rxInstructionsRaw = nil
-            changed = true
-        }
-
-        if row.chartingNotesRaw != nil {
-            row.chartingNotesRaw = nil
-            changed = true
-        }
-
         if let notes = row.notes, looksLikeOCRDump(notes) {
             row.notes = nil
             changed = true

@@ -506,7 +506,7 @@ struct SettingsView: View {
                 Text(appVersionLine).font(.footnote)
                 Text("Pan label format: LASTNAME FIRST_INITIAL LAST4").font(.footnote)
                 Text("Overdue rule: at-CDL > 7 workdays since 'Sent to CDL' (weekends + U.S. federal holidays excluded).").font(.footnote)
-                Text("Privacy default: imported RX photos/raw OCR are not retained; operational case photos are retained.")
+                Text("Stored OCR excerpts are retained for case-type repair; operational case photos are retained.")
                     .font(.footnote)
             }
         }

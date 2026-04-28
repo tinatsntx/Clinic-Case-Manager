@@ -1956,13 +1956,26 @@ struct ImportPaperworkSheet: View {
     }
 
     private func applyDraft(from result: CDLParseResult) {
+        let patientEvidenceText = currentPatientEvidenceText(for: result)
         let patientHint =
             PatientIdentityFormatter.hint(fromPatientID: result.patientId, patientFirstName: result.patientFirstName)
             ?? PatientIdentityFormatter.hint(fromLabel: result.label, patientFirstName: result.patientFirstName)
         draftPatientIdentityHint = patientHint
         draftPatientId =
-            PatientIdentityFormatter.draftPatientID(from: result.patientId, fallback: patientHint, patientFirstName: result.patientFirstName)
-            ?? PatientIdentityFormatter.draftPatientID(from: result.label, fallback: patientHint, patientFirstName: result.patientFirstName)
+            PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
+                from: result.patientId,
+                evidenceText: patientEvidenceText,
+                fallback: patientHint,
+                patientFirstName: result.patientFirstName,
+                requireInitialEvidence: true
+            )
+            ?? PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
+                from: result.label,
+                evidenceText: patientEvidenceText,
+                fallback: patientHint,
+                patientFirstName: result.patientFirstName,
+                requireInitialEvidence: true
+            )
             ?? ""
         draftDoctor = result.doctor ?? ""
         draftProduct = result.product ?? ""
@@ -2004,10 +2017,16 @@ struct ImportPaperworkSheet: View {
         var fields: [AIExtractionField] = []
 
         let canonicalPatient = canonicalPatientId(cleanString(draftPatientId))
+        let patientEvidenceText = currentPatientEvidenceText()
         let patientLooksWeak = canonicalPatient == nil
             || hasBlockedPatientToken(canonicalPatient)
             || (canonicalPatient?.uppercased().contains("UNKNOWN") ?? false)
             || (canonicalPatient?.uppercased().hasPrefix("LAST,") ?? false)
+            || !PatientIdentityEvidenceService.hasVisibleEvidence(
+                for: canonicalPatient,
+                in: patientEvidenceText,
+                requireInitialEvidence: true
+            )
         if patientLooksWeak {
             fields.append(.patientID)
         }
@@ -2053,8 +2072,15 @@ struct ImportPaperworkSheet: View {
     }
 
     private func buildAIDraftFields() -> AIExtractionDraftFields {
+        let patientEvidenceText = currentPatientEvidenceText()
         AIExtractionDraftFields(
-            patientID: cleanString(draftPatientId) ?? draftPatientIdentityHint?.draftFieldValue,
+            patientID: PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
+                from: cleanString(draftPatientId),
+                evidenceText: patientEvidenceText,
+                fallback: draftPatientIdentityHint,
+                patientFirstName: parseResult?.patientFirstName,
+                requireInitialEvidence: true
+            ),
             doctor: cleanString(draftDoctor),
             product: cleanString(draftProduct),
             caseType: CDLCaseClassificationService.normalizedCaseType(draftCaseType)
@@ -2081,26 +2107,21 @@ struct ImportPaperworkSheet: View {
                 ?? PatientIdentityFormatter.hint(fromLabel: $0, patientFirstName: parseResult?.patientFirstName)
             let mergedHint = draftPatientIdentityHint?.merging(incomingHint) ?? incomingHint
 
-            if let canonical = PatientIdentityFormatter.canonicalPatientID(from: $0, fallback: mergedHint)
-                ?? PatientIdentityFormatter.canonicalPatientIDFromLabel($0, fallback: mergedHint) {
-                draftPatientId = canonical
-                draftPatientIdentityHint =
-                    PatientIdentityFormatter.hint(fromPatientID: draftPatientId, patientFirstName: parseResult?.patientFirstName)
-                    ?? mergedHint
-                    ?? draftPatientIdentityHint
-                return true
-            }
-
-            guard let draftValue = PatientIdentityFormatter.draftPatientID(
+            guard let canonical = PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
                 from: $0,
+                evidenceText: currentPatientEvidenceText(),
                 fallback: mergedHint,
-                patientFirstName: parseResult?.patientFirstName
+                patientFirstName: parseResult?.patientFirstName,
+                requireInitialEvidence: true
             ) else {
                 return false
             }
 
-            draftPatientId = draftValue
-            draftPatientIdentityHint = mergedHint ?? draftPatientIdentityHint
+            draftPatientId = canonical
+            draftPatientIdentityHint =
+                PatientIdentityFormatter.hint(fromPatientID: draftPatientId, patientFirstName: parseResult?.patientFirstName)
+                ?? mergedHint
+                ?? draftPatientIdentityHint
             return true
         }
         apply(.doctor) { draftDoctor = $0; return true }
@@ -2114,6 +2135,14 @@ struct ImportPaperworkSheet: View {
         apply(.shade) { draftShade = normalizedImportedShade($0); return true }
 
         return applied
+    }
+
+    private func currentPatientEvidenceText(for result: CDLParseResult? = nil) -> String {
+        let liveOCRText = ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !liveOCRText.isEmpty {
+            return liveOCRText
+        }
+        return (result?.ocrTextRaw ?? parseResult?.ocrTextRaw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func normalizedImportedShade(_ value: String) -> String {

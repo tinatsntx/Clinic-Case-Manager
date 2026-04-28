@@ -276,7 +276,7 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         request.httpBody = try JSONEncoder().encode(payload)
 
         let response = try await execute(request: request, attemptsRemaining: Self.maxAttempts)
-        return mappedResult(from: response)
+        return mappedResult(from: response, ocrText: ocrText)
     }
 
     private func validatedEndpointURL() -> URL? {
@@ -395,14 +395,25 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         return message.isEmpty ? nil : message
     }
 
-    private func mappedResult(from payload: AIProxyResponsePayload) -> AIExtractionResult {
+    private func mappedResult(from payload: AIProxyResponsePayload, ocrText: String) -> AIExtractionResult {
         var values: [AIExtractionField: String] = [:]
         var metadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
 
         func apply(_ field: AIExtractionField, _ value: String?) {
             let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
-            values[field] = trimmed
+            if field == .patientID {
+                guard let canonical = PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
+                    from: trimmed,
+                    evidenceText: ocrText,
+                    requireInitialEvidence: true
+                ) else {
+                    return
+                }
+                values[field] = canonical
+            } else {
+                values[field] = trimmed
+            }
             let confidence = payload.confidenceByField?[field.rawValue]
             let source = AIExtractionFieldSource(serverValue: payload.sourceByField?[field.rawValue])
             metadata[field] = AIExtractionFieldMetadata(source: source, confidence: confidence)

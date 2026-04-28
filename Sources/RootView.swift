@@ -72,6 +72,7 @@ struct RootView: View {
                         .tabItem { Label("Settings", systemImage: "gearshape") }
                         .tag(RootTab.settings)
                 }
+                .tint(.indigo)
                 .allowsHitTesting(!lockIsActive)
             }
 
@@ -81,6 +82,7 @@ struct RootView: View {
             }
         }
         .onAppear {
+            configureTabBarAppearance()
             if launchWarning == nil {
                 Seed.ensureSampleDataIfNeeded(in: modelContext)
                 Seed.scrubPatientsIfNeeded(in: modelContext)
@@ -130,6 +132,44 @@ struct RootView: View {
         .fullScreenCover(isPresented: Binding(get: { lockIsActive }, set: { _ in })) {
             AppLockView(isUnlocked: $isUnlocked)
         }
+    }
+
+    private func configureTabBarAppearance() {
+        let selectedColor = UIColor.systemIndigo
+        let unselectedColor = UIColor.secondaryLabel
+        let appearance = UITabBarAppearance()
+        appearance.configureWithDefaultBackground()
+        configureTabBarItemAppearance(
+            appearance.stackedLayoutAppearance,
+            selectedColor: selectedColor,
+            unselectedColor: unselectedColor
+        )
+        configureTabBarItemAppearance(
+            appearance.inlineLayoutAppearance,
+            selectedColor: selectedColor,
+            unselectedColor: unselectedColor
+        )
+        configureTabBarItemAppearance(
+            appearance.compactInlineLayoutAppearance,
+            selectedColor: selectedColor,
+            unselectedColor: unselectedColor
+        )
+
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+        UITabBar.appearance().tintColor = selectedColor
+        UITabBar.appearance().unselectedItemTintColor = unselectedColor
+    }
+
+    private func configureTabBarItemAppearance(
+        _ itemAppearance: UITabBarItemAppearance,
+        selectedColor: UIColor,
+        unselectedColor: UIColor
+    ) {
+        itemAppearance.selected.iconColor = selectedColor
+        itemAppearance.selected.titleTextAttributes = [.foregroundColor: selectedColor]
+        itemAppearance.normal.iconColor = unselectedColor
+        itemAppearance.normal.titleTextAttributes = [.foregroundColor: unselectedColor]
     }
 
     private func refreshAutomaticBenchPause() {

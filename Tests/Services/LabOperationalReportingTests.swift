@@ -340,6 +340,77 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(labOnlySnapshot.totalCompletedToday, 1)
     }
 
+    func testProviderRowsCountCDLInBySentToCDLDate() {
+        let interval = DateInterval(
+            start: makeDate(year: 2026, month: 4, day: 1, hour: 0, minute: 0),
+            end: makeDate(year: 2026, month: 5, day: 1, hour: 0, minute: 0)
+        )
+        let sentInPeriod = CDLCaseLog(
+            date: makeDate(year: 2026, month: 3, day: 28, hour: 10, minute: 0),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Lab",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 2, hour: 8, minute: 0),
+            docCaseId: "CN100001-1"
+        )
+        let createdInPeriodSentBefore = CDLCaseLog(
+            date: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Lab",
+            patientId: "JONES, B5678",
+            caseType: "Denture",
+            sentToCdlAt: makeDate(year: 2026, month: 3, day: 30, hour: 8, minute: 0),
+            docCaseId: "CN100002-1"
+        )
+
+        let providerRows = OperationalReportingService.buildProviderRows(
+            cdlRows: [sentInPeriod, createdInPeriodSentBefore],
+            labRows: [],
+            interval: interval
+        )
+
+        XCTAssertEqual(providerRows.first?.doctorName, "Dr Lab")
+        XCTAssertEqual(providerRows.first?.cdlCreated, 1)
+    }
+
+    func testCDLInAddendumRowsUseSentToCDLDateAndShowSourceDetails() {
+        let interval = DateInterval(
+            start: makeDate(year: 2026, month: 4, day: 1, hour: 0, minute: 0),
+            end: makeDate(year: 2026, month: 5, day: 1, hour: 0, minute: 0)
+        )
+        let included = CDLCaseLog(
+            date: makeDate(year: 2026, month: 3, day: 28, hour: 10, minute: 0),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Lab",
+            patientId: "SMITH, J1234",
+            caseType: "CDL",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 2, hour: 8, minute: 0),
+            docCaseId: "CN100001-1",
+            product: "Avadent Denture XCL2 API"
+        )
+        let excluded = CDLCaseLog(
+            date: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Lab",
+            patientId: "JONES, B5678",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 3, day: 30, hour: 8, minute: 0),
+            docCaseId: "CN100002-1"
+        )
+
+        let rows = ExecutiveReportPDFService.buildCDLInAddendumRows(rows: [included, excluded], interval: interval)
+
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.caseNumber, "CN100001-1")
+        XCTAssertEqual(rows.first?.patientID, "SMITH, J1234")
+        XCTAssertEqual(rows.first?.caseType, "Denture")
+    }
+
     func testDoctorSnapshotIncludesLabSectionWhenLabWorkExists() {
         let reportDate = makeDate(year: 2026, month: 4, day: 3, hour: 12, minute: 0)
         let doctor = DoctorContact(name: "Dr Lab", emailTo: "lab@example.com", preferredTimezone: "America/Chicago")

@@ -293,22 +293,23 @@ enum LabCaseCardScanService {
         metadata: AIExtractionFieldMetadata?
     ) -> LabPatientResolution? {
         guard let resolution = patientResolution(from: aiPatientID, patients: patients),
-              resolution.canonicalPatientID != nil,
+              let canonicalPatientID = resolution.canonicalPatientID,
               !resolution.patientDisplayKey.contains("?") else {
             return nil
         }
 
+        let hasVisibleEvidence = PatientIdentityEvidenceService.hasVisibleEvidence(
+            for: canonicalPatientID,
+            in: ocrText,
+            requireInitialEvidence: !resolution.matchedExistingPatient
+        )
         let confidence = metadata?.confidence ?? 0.5
         if resolution.matchedExistingPatient {
-            if confidence >= 0.75 || patientEvidenceIsVisible(resolution: resolution, aiPatientID: aiPatientID, in: ocrText) {
-                return resolution
-            }
-            return nil
+            return hasVisibleEvidence ? resolution : nil
         }
 
         guard confidence >= 0.85,
-              patientEvidenceIsVisible(resolution: resolution, aiPatientID: aiPatientID, in: ocrText),
-              patientInitialEvidenceIsVisible(resolution: resolution, aiPatientID: aiPatientID, in: ocrText) else {
+              hasVisibleEvidence else {
             return nil
         }
         return resolution
@@ -481,8 +482,53 @@ enum LabCaseCardScanService {
             return nil
         }
         guard best.score > runnerUpScore else { return nil }
+        let explicitLast4s = explicitPatientLast4Candidates(from: ocrText)
+        if !explicitLast4s.isEmpty {
+            let patientLast4 = String(best.patient.last4.filter(\.isNumber).prefix(4))
+            guard explicitLast4s.contains(patientLast4) else {
+                return nil
+            }
+        }
 
         return LabPatientLinkService.resolve(input: best.patient.displayLabel, patients: patients)
+    }
+
+    private static func explicitPatientLast4Candidates(from ocrText: String) -> Set<String> {
+        let normalizedText = ocrText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+
+        let lines = normalizedText
+            .components(separatedBy: .newlines)
+            .map { normalizedCandidate($0) }
+            .filter { !$0.isEmpty }
+
+        var candidates = Set<String>()
+        func append(_ value: String?) {
+            guard let value else { return }
+            let digits = String(value.filter(\.isNumber).suffix(4))
+            guard digits.count == 4 else { return }
+            candidates.insert(digits)
+        }
+
+        for index in lines.indices {
+            let line = lines[index]
+            if let last4 = last4FromLabeledLine(line) {
+                append(last4)
+            } else if isPatientIdentifierLabel(line), index < lines.index(before: lines.endIndex) {
+                append(lines[index + 1])
+            } else if isPatientNameLabel(line), index < lines.index(before: lines.endIndex) {
+                append(firstFourDigitToken(in: lines[index + 1]))
+            } else if normalizedPatientSearchText(line).contains("PATIENT") {
+                append(firstFourDigitToken(in: line))
+            }
+        }
+
+        return candidates
+    }
+
+    private static func firstFourDigitToken(in value: String) -> String? {
+        firstMatchGroups(in: value, pattern: #"\b([0-9]{4})\b"#)?.first
     }
 
     private static func patientMatchScore(_ patient: Patient, normalizedText: String) -> Int {
@@ -1016,52 +1062,6 @@ enum LabCaseCardScanService {
             of: #"(?i)^[A-Z][A-Z'\-]{1,}\s+[A-Z]\s+[0-9]{4}$"#,
             options: .regularExpression
         ) != nil
-    }
-
-    private static func patientEvidenceIsVisible(
-        resolution: LabPatientResolution,
-        aiPatientID: String,
-        in ocrText: String
-    ) -> Bool {
-        let normalizedOCR = normalizedPatientSearchText(ocrText)
-        guard !normalizedOCR.isEmpty else { return false }
-
-        let hint =
-            PatientIdentityFormatter.hint(fromPatientID: resolution.canonicalPatientID)
-            ?? PatientIdentityFormatter.hint(fromLabel: resolution.patientDisplayKey)
-            ?? PatientIdentityFormatter.hint(fromPatientID: aiPatientID)
-            ?? PatientIdentityFormatter.hint(fromLabel: aiPatientID)
-
-        guard let lastName = normalizedPatientNameToken(hint?.lastName),
-              let last4 = hint?.last4,
-              last4.count == 4 else {
-            return false
-        }
-
-        return normalizedOCR.contains(lastName) && normalizedOCR.contains(last4)
-    }
-
-    private static func patientInitialEvidenceIsVisible(
-        resolution: LabPatientResolution,
-        aiPatientID: String,
-        in ocrText: String
-    ) -> Bool {
-        let normalizedOCR = normalizedPatientSearchText(ocrText)
-        guard !normalizedOCR.isEmpty else { return false }
-
-        let hint =
-            PatientIdentityFormatter.hint(fromPatientID: resolution.canonicalPatientID)
-            ?? PatientIdentityFormatter.hint(fromLabel: resolution.patientDisplayKey)
-            ?? PatientIdentityFormatter.hint(fromPatientID: aiPatientID)
-            ?? PatientIdentityFormatter.hint(fromLabel: aiPatientID)
-
-        guard let lastName = normalizedPatientNameToken(hint?.lastName),
-              let firstInitial = hint?.firstInitial?.uppercased(),
-              firstInitial.count == 1 else {
-            return false
-        }
-
-        return normalizedOCR.contains("\(lastName) \(firstInitial)")
     }
 
     private static func patientNameFromLabeledLine(_ line: String) -> String? {

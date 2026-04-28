@@ -100,6 +100,7 @@ enum ExecutiveReportPDFService {
         let labSnapshot = LabSnapshot(rows: labRows, interval: interval)
         let combinedSnapshot = CombinedOperationalSnapshot(cdlSnapshot: current, labSnapshot: labSnapshot)
         let providerRows = OperationalReportingService.buildProviderRows(cdlRows: rows, labRows: labRows, interval: interval)
+        let cdlInAddendumRows = buildCDLInAddendumRows(rows: rows, interval: interval)
         let caseTypeStats = buildCaseTypeStats(from: current)
         let labTaskMix = OperationalReportingService.groupedCounts(
             labRows
@@ -297,6 +298,7 @@ enum ExecutiveReportPDFService {
             if providerRows.isEmpty {
                 builder.drawParagraph("No provider activity recorded in this period.")
             } else {
+                builder.drawParagraph("CDL In counts cases whose Sent to CDL date falls inside this report period.")
                 let rows = providerRows.prefix(10).map { stat in
                     [
                         stat.doctorName,
@@ -363,6 +365,27 @@ enum ExecutiveReportPDFService {
                     headers: ["Source", "Item", "Doctor", "Risk", "Suggested Action"],
                     rows: rows,
                     columnWidths: [64, 142, 108, 90, 132]
+                )
+            }
+
+            if !cdlInAddendumRows.isEmpty {
+                builder.startNewPage()
+                builder.drawSectionTitle("CDL In Addendum")
+                builder.drawParagraph("These are the case-level source rows behind Provider Workload > CDL In. A case is counted here only when its Sent to CDL date falls inside this report period.")
+                let rows = cdlInAddendumRows.map { item in
+                    [
+                        item.doctorName,
+                        reportDateString(item.sentToCdlAt),
+                        reportDateString(item.enteredAt),
+                        item.caseNumber,
+                        item.patientID,
+                        item.caseType
+                    ]
+                }
+                builder.drawTable(
+                    headers: ["Doctor", "Sent to CDL", "Entered", "Case #", "Patient", "Case Type"],
+                    rows: rows,
+                    columnWidths: [92, 78, 70, 96, 100, 100]
                 )
             }
 
@@ -526,6 +549,29 @@ enum ExecutiveReportPDFService {
         return cdlCases + labCases
     }
 
+    static func buildCDLInAddendumRows(rows: [CDLCaseLog], interval: DateInterval) -> [CDLInAddendumRow] {
+        rows.compactMap { row in
+            guard let sentToCdlAt = row.sentToCdlAt, sentToCdlAt >= interval.start, sentToCdlAt < interval.end else {
+                return nil
+            }
+
+            return CDLInAddendumRow(
+                doctorName: normalizeProvider(row.provider),
+                sentToCdlAt: sentToCdlAt,
+                enteredAt: row.date,
+                caseNumber: trimmedCaseLabel(for: row),
+                patientID: reportDisplayValue(row.patientId, fallback: "Unknown Patient"),
+                caseType: CDLCaseClassificationService.reportableCaseMixLabel(product: row.product, caseType: row.caseType)
+                    ?? "Unspecified"
+            )
+        }
+        .sorted { lhs, rhs in
+            if lhs.doctorName != rhs.doctorName { return lhs.doctorName < rhs.doctorName }
+            if lhs.sentToCdlAt != rhs.sentToCdlAt { return lhs.sentToCdlAt < rhs.sentToCdlAt }
+            return lhs.caseNumber < rhs.caseNumber
+        }
+    }
+
     private static func buildHighlights(current: Snapshot, previous: Snapshot, topProvider: ProviderStat?) -> [String] {
         var lines: [String] = []
         let completionRate = ratio(current.completedCount, of: max(current.createdCount, 1))
@@ -596,6 +642,19 @@ enum ExecutiveReportPDFService {
     private static func dateInInterval(_ date: Date?, _ interval: DateInterval) -> Bool {
         guard let date else { return false }
         return date >= interval.start && date < interval.end
+    }
+
+    private static func reportDateString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return formatter.string(from: date)
+    }
+
+    private static func reportDisplayValue(_ value: String?, fallback: String) -> String {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : trimmed
     }
 
     fileprivate static func needsReview(_ row: CDLCaseLog) -> Bool {
@@ -817,6 +876,15 @@ private struct RiskCase {
     let nextAction: String
 }
 
+struct CDLInAddendumRow: Equatable {
+    let doctorName: String
+    let sentToCdlAt: Date
+    let enteredAt: Date
+    let caseNumber: String
+    let patientID: String
+    let caseType: String
+}
+
 private struct MetricCard {
     let title: String
     let value: String
@@ -842,6 +910,10 @@ private final class PDFBuilder {
     }
 
     func start() {
+        beginPage()
+    }
+
+    func startNewPage() {
         beginPage()
     }
 

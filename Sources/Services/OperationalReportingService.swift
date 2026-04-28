@@ -7,6 +7,7 @@ struct ReportWorkItem: Identifiable, Equatable {
     let doctorName: String
     let patientDisplayKey: String?
     let createdAt: Date
+    let sentToCdlAt: Date?
     let receivedAt: Date?
     let completedAt: Date?
     let dueAt: Date?
@@ -92,6 +93,7 @@ extension CDLCaseLog: ReportWorkItemConvertible {
             doctorName: DoctorDailyReportService.doctorIdentityKey(provider).isEmpty ? "Unknown Doctor" : provider.trimmingCharacters(in: .whitespacesAndNewlines),
             patientDisplayKey: patientInfo,
             createdAt: date,
+            sentToCdlAt: sentToCdlAt,
             receivedAt: receivedFromCdlAt,
             completedAt: completedAt,
             dueAt: requestedReturnDate,
@@ -120,6 +122,7 @@ extension LabWorkLog: ReportWorkItemConvertible {
             doctorName: doctorName,
             patientDisplayKey: patientDisplayKey,
             createdAt: createdAt,
+            sentToCdlAt: nil,
             receivedAt: receivedAt,
             completedAt: completedAt,
             dueAt: dueAt,
@@ -355,7 +358,7 @@ enum OperationalReportingService {
 
         return doctorNames.map { doctorName in
             let cdlCreated = currentCDL.filter {
-                normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.createdAt, isIn: interval.start..<interval.end)
+                normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.sentToCdlAt, isIn: interval.start..<interval.end)
             }
             let cdlCompleted = currentCDL.filter {
                 normalizedDoctor($0.doctorName) == normalizedDoctor(doctorName) && date($0.completedAt, isIn: interval.start..<interval.end)
@@ -572,6 +575,7 @@ enum OperationalReportingService {
 
     private static func itemIntersectsRange(_ item: ReportWorkItem, startDate: Date, endDate: Date) -> Bool {
         date(item.createdAt, isIn: startDate..<endDate)
+            || date(item.sentToCdlAt, isIn: startDate..<endDate)
             || date(item.receivedAt, isIn: startDate..<endDate)
             || date(item.completedAt, isIn: startDate..<endDate)
             || date(item.dueAt, isIn: startDate..<endDate)
@@ -580,6 +584,7 @@ enum OperationalReportingService {
 
     private static func itemTouchesDay(_ item: ReportWorkItem, dayStart: Date, nextDay: Date) -> Bool {
         date(item.createdAt, isIn: dayStart..<nextDay)
+            || date(item.sentToCdlAt, isIn: dayStart..<nextDay)
             || date(item.receivedAt, isIn: dayStart..<nextDay)
             || date(item.completedAt, isIn: dayStart..<nextDay)
             || (item.isOpen && item.createdAt < nextDay)

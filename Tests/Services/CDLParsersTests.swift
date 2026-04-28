@@ -81,4 +81,36 @@ final class CDLParsersTests: XCTestCase {
         XCTAssertEqual(result.patientId, "JOFFRION, J1980")
         XCTAssertEqual(result.label, "JOFFRION J 1980")
     }
+
+    func testParseDoesNotCreatePlaceholderPatientIdWhenLast4IsMissing() {
+        let result = CDLFreeTextParser.parse(text: """
+        RX Workticket
+        Patient's Name (Last, First)
+        JOFFRION, JOHN
+        Doctor: Dr Tran
+        Product: Zirconia Crown
+        Requested Return: 04/10/2026
+        Case #: CN889906-1
+        """)
+
+        XCTAssertNil(result.patientId)
+        XCTAssertEqual(result.patientFirstName, "JOHN")
+        XCTAssertNil(result.label)
+        XCTAssertEqual(result.needsReview, true)
+    }
+
+    func testParseDoesNotCreateUnknownPatientIdFromUnpairedLast4() {
+        let result = CDLFreeTextParser.parse(text: """
+        RX Workticket
+        DoD ID: 1234561980
+        Doctor: Dr Tran
+        Product: Zirconia Crown
+        Requested Return: 04/10/2026
+        Case #: CN889906-1
+        """)
+
+        XCTAssertNil(result.patientId)
+        XCTAssertNil(result.label)
+        XCTAssertEqual(result.needsReview, true)
+    }
 }

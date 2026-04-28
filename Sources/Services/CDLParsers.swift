@@ -45,15 +45,14 @@ enum CDLFreeTextParser {
         if let (last, first) = extractPatientName(from: normalized, lines: lines) {
             let cleanLast = sanitizeName(last, forceUppercase: true)
             let cleanFirst = sanitizeName(first, forceUppercase: false)
-            let safeLast4 = last4 ?? "????"
-            res.patientId = "\(cleanLast), \(cleanFirst.prefix(1).uppercased())\(safeLast4)"
             res.patientFirstName = cleanFirst
-            res.label = LabelBuilder.panLabel(lastName: cleanLast, firstName: cleanFirst, last4: safeLast4)
+            if let last4 {
+                res.patientId = "\(cleanLast), \(cleanFirst.prefix(1).uppercased())\(last4)"
+                res.label = LabelBuilder.panLabel(lastName: cleanLast, firstName: cleanFirst, last4: last4)
+            }
         } else if let identity = extractPatientIdentityFallback(from: normalized, lines: lines) {
             res.patientId = "\(identity.last), \(identity.firstInitial)\(identity.last4)"
             res.label = LabelBuilder.panLabel(lastName: identity.last, firstName: identity.firstInitial, last4: identity.last4)
-        } else if let last4 {
-            res.patientId = "UNKNOWN, ?\(last4)"
         }
 
         if let doctor = extractDoctor(from: normalized, lines: lines) {

@@ -147,6 +147,38 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertNil(resolution)
     }
 
+    func testValidatedAIPatientRejectsHighConfidenceExistingMatchWithoutVisibleEvidence() {
+        let patient = Patient(firstName: "Pat", lastName: "FakeName", last4: "1234")
+
+        let resolution = LabCaseCardScanService.validatedAIPatientResolution(
+            from: "FAKENAME, P1234",
+            ocrText: """
+            DENTAL LABORATORY CARD
+            Patient Name
+            SSN
+            Dentist BV
+            """,
+            patients: [patient],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.98)
+        )
+
+        XCTAssertNil(resolution)
+    }
+
+    func testPatientResolutionDoesNotSubstituteStoredLast4WhenVisibleLast4Differs() {
+        let patient = Patient(firstName: "J", lastName: "SMITH", last4: "1234")
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Patient Name SMITH J
+        SSN 9999
+        """
+
+        let resolution = LabCaseCardScanService.patientResolution(from: ocrText, patients: [patient])
+
+        XCTAssertEqual(resolution?.canonicalPatientID, "SMITH, J9999")
+        XCTAssertEqual(resolution?.matchedExistingPatient, false)
+    }
+
     func testScanResultMatchesExistingPatientFromFullNameFallback() {
         let patient = Patient(firstName: "John", lastName: "Smith", last4: "1234")
         let ocrText = """

@@ -1,0 +1,117 @@
+import Foundation
+
+enum PatientIdentityEvidenceService {
+    static func evidenceBackedCanonicalPatientID(
+        from value: String?,
+        evidenceText: String,
+        fallback: PatientIdentityHint? = nil,
+        patientFirstName: String? = nil,
+        requireInitialEvidence: Bool = true
+    ) -> String? {
+        let incomingHint =
+            PatientIdentityFormatter.hint(fromPatientID: value, patientFirstName: patientFirstName)
+            ?? PatientIdentityFormatter.hint(fromLabel: value, patientFirstName: patientFirstName)
+        let mergedHint = fallback?.merging(incomingHint) ?? incomingHint ?? fallback
+
+        guard let canonical =
+            PatientIdentityFormatter.canonicalPatientID(from: value, fallback: mergedHint)
+            ?? PatientIdentityFormatter.canonicalPatientIDFromLabel(value, fallback: mergedHint),
+            hasVisibleEvidence(
+                for: canonical,
+                in: evidenceText,
+                requireInitialEvidence: requireInitialEvidence
+            ) else {
+            return nil
+        }
+
+        return canonical
+    }
+
+    static func hasVisibleEvidence(
+        for canonicalPatientID: String?,
+        in evidenceText: String,
+        requireInitialEvidence: Bool = true
+    ) -> Bool {
+        guard let hint = PatientIdentityFormatter.hint(fromPatientID: canonicalPatientID),
+              let rawLastName = hint.lastName,
+              let last4 = hint.last4,
+              last4.count == 4 else {
+            return false
+        }
+
+        let lastName = normalizedNameToken(rawLastName)
+        guard !lastName.isEmpty, !blockedLastNameTokens.contains(lastName) else {
+            return false
+        }
+
+        let normalizedText = normalizedEvidenceText(evidenceText)
+        guard !normalizedText.isEmpty,
+              containsName(lastName, in: normalizedText),
+              normalizedText.contains(last4) else {
+            return false
+        }
+
+        guard requireInitialEvidence else { return true }
+        guard let firstInitial = hint.firstInitial?.uppercased(),
+              firstInitial.count == 1 else {
+            return false
+        }
+        return containsInitialEvidence(
+            firstInitial,
+            lastName: lastName,
+            in: normalizedText
+        )
+    }
+
+    private static let blockedLastNameTokens: Set<String> = [
+        "UNKNOWN", "LAST", "PATIENT", "DOCTOR", "DATE", "CASE", "DENTAL", "LABORATORY",
+        "REQUESTED", "RETURN", "DIGITAL", "SHIP", "TOOTH", "SHADE"
+    ]
+
+    private static func normalizedEvidenceText(_ value: String) -> String {
+        value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalizedNameToken(_ value: String) -> String {
+        value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z]"#, with: "", options: .regularExpression)
+    }
+
+    private static func containsName(_ name: String, in normalizedText: String) -> Bool {
+        if regexContains(#"\b\#(NSRegularExpression.escapedPattern(for: name))\b"#, in: normalizedText) {
+            return true
+        }
+        return normalizedText
+            .replacingOccurrences(of: " ", with: "")
+            .contains(name)
+    }
+
+    private static func containsInitialEvidence(
+        _ initial: String,
+        lastName: String,
+        in normalizedText: String
+    ) -> Bool {
+        let escapedInitial = NSRegularExpression.escapedPattern(for: initial)
+        let escapedLastName = NSRegularExpression.escapedPattern(for: lastName)
+        let patterns = [
+            #"\b\#(escapedLastName)\s+\#(escapedInitial)[A-Z]*\b"#,
+            #"\b\#(escapedInitial)[A-Z]*\s+\#(escapedLastName)\b"#,
+            #"\b\#(escapedLastName)\s+\#(escapedInitial)[0-9]{4}\b"#,
+            #"\b\#(escapedLastName)\s+\#(escapedInitial)\s+[0-9]{4}\b"#
+        ]
+        return patterns.contains { regexContains($0, in: normalizedText) }
+    }
+
+    private static func regexContains(_ pattern: String, in text: String) -> Bool {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return false
+        }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        return regex.firstMatch(in: text, options: [], range: range) != nil
+    }
+}

@@ -2073,7 +2073,7 @@ struct ImportPaperworkSheet: View {
 
     private func buildAIDraftFields() -> AIExtractionDraftFields {
         let patientEvidenceText = currentPatientEvidenceText()
-        AIExtractionDraftFields(
+        return AIExtractionDraftFields(
             patientID: PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
                 from: cleanString(draftPatientId),
                 evidenceText: patientEvidenceText,

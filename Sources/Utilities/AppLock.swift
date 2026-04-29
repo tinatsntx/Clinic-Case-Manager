@@ -13,15 +13,18 @@ struct AppLockView: View {
     var body: some View {
         VStack(spacing: 24) {
             Image(systemName: "lock.circle.fill").font(.system(size: 64))
+                .foregroundStyle(ClinicVAColor.navy)
             Text("Face ID / Touch ID / Passcode").font(.headline)
             if let e = errorText {
-                Text(e).font(.footnote).foregroundStyle(.red)
+                Text(e).font(.footnote).foregroundStyle(ClinicVAColor.statusLate)
             }
             Button("Unlock") { authenticate() }
                 .buttonStyle(.borderedProminent)
+                .tint(ClinicVAColor.primaryBlue)
                 .disabled(isAuthenticating)
         }
         .padding()
+        .background(ClinicVAColor.background)
         .onAppear(perform: authenticate)
     }
 
@@ -64,10 +67,11 @@ struct AppLockSettingsView: View {
     var body: some View {
         Form {
             Toggle("Require Face ID / Touch ID", isOn: $appLockEnabled)
-                .tint(.blue)
+                .tint(ClinicVAColor.primaryBlue)
             Text("When enabled, the app locks in background and requires device authentication to re-enter.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
+        .clinicScreenSurface()
         .navigationTitle("App Lock")
     }
 }

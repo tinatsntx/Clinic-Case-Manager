@@ -30,6 +30,11 @@ struct RootView: View {
     @State private var selectedTab: RootTab = .home
     @State private var autoPauseTask: Task<Void, Never>?
 
+    init(launchWarning: String? = nil) {
+        self.launchWarning = launchWarning
+        Self.configureAppAppearance()
+    }
+
     private var lockIsActive: Bool {
         appLockEnabled && !isUnlocked
     }
@@ -72,17 +77,17 @@ struct RootView: View {
                         .tabItem { Label("Settings", systemImage: "gearshape") }
                         .tag(RootTab.settings)
                 }
-                .tint(.indigo)
+                .tint(ClinicVAColor.primaryBlue)
                 .allowsHitTesting(!lockIsActive)
             }
 
             if lockIsActive {
-                Color(uiColor: .systemBackground)
+                ClinicVAColor.background
                     .ignoresSafeArea()
             }
         }
         .onAppear {
-            configureTabBarAppearance()
+            Self.configureAppAppearance()
             if launchWarning == nil {
                 Seed.ensureSampleDataIfNeeded(in: modelContext)
                 Seed.scrubPatientsIfNeeded(in: modelContext)
@@ -134,11 +139,33 @@ struct RootView: View {
         }
     }
 
-    private func configureTabBarAppearance() {
-        let selectedColor = UIColor.systemIndigo
-        let unselectedColor = UIColor.secondaryLabel
+    private static func configureAppAppearance() {
+        configureNavigationAppearance()
+        configureTabBarAppearance()
+        configureListAppearance()
+    }
+
+    private static func configureNavigationAppearance() {
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = ClinicVAColor.uiNavy
+        appearance.shadowColor = ClinicVAColor.uiDivider
+        appearance.titleTextAttributes = [.foregroundColor: UIColor.white]
+        appearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
+
+        UINavigationBar.appearance().standardAppearance = appearance
+        UINavigationBar.appearance().scrollEdgeAppearance = appearance
+        UINavigationBar.appearance().compactAppearance = appearance
+        UINavigationBar.appearance().tintColor = .white
+    }
+
+    private static func configureTabBarAppearance() {
+        let selectedColor = ClinicVAColor.uiNavy
+        let unselectedColor = ClinicVAColor.uiSecondaryText
         let appearance = UITabBarAppearance()
-        appearance.configureWithDefaultBackground()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = ClinicVAColor.uiCard
+        appearance.shadowColor = ClinicVAColor.uiDivider
         configureTabBarItemAppearance(
             appearance.stackedLayoutAppearance,
             selectedColor: selectedColor,
@@ -161,7 +188,7 @@ struct RootView: View {
         UITabBar.appearance().unselectedItemTintColor = unselectedColor
     }
 
-    private func configureTabBarItemAppearance(
+    private static func configureTabBarItemAppearance(
         _ itemAppearance: UITabBarItemAppearance,
         selectedColor: UIColor,
         unselectedColor: UIColor
@@ -170,6 +197,13 @@ struct RootView: View {
         itemAppearance.selected.titleTextAttributes = [.foregroundColor: selectedColor]
         itemAppearance.normal.iconColor = unselectedColor
         itemAppearance.normal.titleTextAttributes = [.foregroundColor: unselectedColor]
+    }
+
+    private static func configureListAppearance() {
+        UITableView.appearance().backgroundColor = ClinicVAColor.uiBackground
+        UITableView.appearance().separatorColor = ClinicVAColor.uiDivider
+        UITableViewCell.appearance().backgroundColor = ClinicVAColor.uiCard
+        UICollectionView.appearance().backgroundColor = ClinicVAColor.uiBackground
     }
 
     private func refreshAutomaticBenchPause() {

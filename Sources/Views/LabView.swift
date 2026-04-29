@@ -102,6 +102,7 @@ struct LabView: View {
                     )
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("In-House Lab")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -764,7 +765,7 @@ private struct QueueSection: View {
                             } label: {
                                 Label("Start", systemImage: "play.fill")
                             }
-                            .tint(.blue)
+                            .tint(ClinicVAColor.primaryBlue)
                         }
 
                         if row.status != .completed {
@@ -773,7 +774,7 @@ private struct QueueSection: View {
                             } label: {
                                 Label("Complete", systemImage: "checkmark.circle.fill")
                             }
-                            .tint(.green)
+                            .tint(ClinicVAColor.statusCompleted)
                         }
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -783,7 +784,7 @@ private struct QueueSection: View {
                             } label: {
                                 Label("Sent Out", systemImage: "paperplane.fill")
                             }
-                            .tint(.orange)
+                            .tint(ClinicVAColor.statusOutsourced)
                         }
                     }
                 }
@@ -931,7 +932,7 @@ private struct LabWorkRowView: View {
                 if let dueAt = row.dueAt {
                     Text("Due \(dueAt.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption2)
-                        .foregroundStyle(row.isOverdue() ? .red : .secondary)
+                        .foregroundStyle(row.isOverdue() ? ClinicVAColor.statusLate : .secondary)
                 }
                 if let linkedCDLCaseNumber = row.linkedCDLCaseNumber {
                     Text(linkedCDLCaseNumber)
@@ -976,20 +977,7 @@ private struct LabWorkRowView: View {
     }
 
     private func statusColor(for status: LabWorkStatus) -> Color {
-        switch status {
-        case .received:
-            return .blue
-        case .inProgress:
-            return .indigo
-        case .completed:
-            return .green
-        case .sentOut:
-            return .orange
-        case .onHold:
-            return .yellow
-        case .cancelled:
-            return .gray
-        }
+        ClinicVAColor.labStatus(status)
     }
 }
 
@@ -1233,19 +1221,19 @@ private struct LabWorkDetailView: View {
                             saveChanges(statusOverride: .onHold, successMessage: "Paused lab timer.")
                         }
                         .buttonStyle(.bordered)
-                        .tint(.orange)
+                        .tint(ClinicVAColor.statusDueSoon)
 
                         Button("Complete now") {
                             saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(.green)
+                        .tint(ClinicVAColor.statusCompleted)
                     case .onHold:
                         Button("Resume timer") {
                             saveChanges(statusOverride: .inProgress, successMessage: "Resumed lab timer.")
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(.indigo)
+                        .tint(ClinicVAColor.healthAccent)
 
                         Button("Complete now") {
                             saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
@@ -1256,7 +1244,7 @@ private struct LabWorkDetailView: View {
                             saveChanges(statusOverride: .inProgress, successMessage: "Marked in progress.")
                         }
                         .buttonStyle(.bordered)
-                        .tint(.indigo)
+                        .tint(ClinicVAColor.healthAccent)
 
                         Button("Complete now") {
                             saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
@@ -1267,7 +1255,7 @@ private struct LabWorkDetailView: View {
                             saveChanges(statusOverride: .inProgress, successMessage: "Started lab timer.")
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(.indigo)
+                        .tint(ClinicVAColor.healthAccent)
 
                         Button("Complete now") {
                             saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
@@ -1310,6 +1298,7 @@ private struct LabWorkDetailView: View {
                 }
             }
         }
+        .clinicScreenSurface()
         .navigationTitle(row.patientDisplayKey)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -1710,14 +1699,14 @@ private struct LabTaskTypeSelector: View {
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 4)
-                                    .background(Color.teal.opacity(0.14), in: Capsule())
-                                    .foregroundStyle(.teal)
+                                    .background(ClinicVAColor.healthAccent.opacity(0.14), in: Capsule())
+                                    .foregroundStyle(ClinicVAColor.healthAccent)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(isSelected ? Color.indigo.opacity(0.15) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                        .background(isSelected ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                 }

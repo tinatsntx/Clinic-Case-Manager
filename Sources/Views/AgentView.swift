@@ -35,7 +35,8 @@ struct AgentView: View {
                                     .lineLimit(1)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 7)
-                                    .background(Color.blue.opacity(0.12), in: Capsule())
+                                    .background(ClinicVAColor.selectedField, in: Capsule())
+                                    .foregroundStyle(ClinicVAColor.primaryBlue)
                             }
                             .buttonStyle(.plain)
                         }
@@ -90,6 +91,7 @@ struct AgentView: View {
                 }
                 .padding()
             }
+            .background(ClinicVAColor.background)
             .navigationTitle("Agent")
         }
     }
@@ -118,7 +120,7 @@ struct ChatBubble: View {
             VStack(alignment: .leading) {
                 Text(message.text)
                     .padding(12)
-                    .background(message.role == .user ? Color.blue.opacity(0.15) : Color.gray.opacity(0.15))
+                    .background(message.role == .user ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.45))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             if message.role == .user { Spacer().frame(width: 24) }

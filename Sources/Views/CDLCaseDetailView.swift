@@ -139,7 +139,7 @@ struct CDLCaseDetailView: View {
                                             .clipShape(RoundedRectangle(cornerRadius: 8))
                                     } else {
                                         RoundedRectangle(cornerRadius: 8)
-                                            .fill(Color.secondary.opacity(0.2))
+                    .fill(ClinicVAColor.divider.opacity(0.85))
                                             .frame(width: 90, height: 90)
                                             .overlay {
                                                 Image(systemName: "photo")
@@ -217,7 +217,7 @@ struct CDLCaseDetailView: View {
                                 : "Walkover delivery is missing proof details or proof photo."
                         )
                             .font(.caption2)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(ClinicVAColor.statusDueSoon)
                     }
                     if let proofSummary = CDLWalkoverBatchService.proofSummary(for: row) {
                         Button("Copy proof summary") {
@@ -235,10 +235,10 @@ struct CDLCaseDetailView: View {
                 let issues = CDLCaseQualityService.issues(for: row)
                 if issues.isEmpty {
                     Text("Case is clean and ready to post.")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(ClinicVAColor.statusCompleted)
                 } else {
                     ForEach(issues, id: \.self) { issue in
-                        Text(issue).foregroundStyle(.orange)
+                        Text(issue).foregroundStyle(ClinicVAColor.statusDueSoon)
                     }
                 }
             }
@@ -263,9 +263,10 @@ struct CDLCaseDetailView: View {
                 }
             }
             if row.isOverdueAtCDL {
-                Section { Text("Overdue at lab (> 7 workdays since sent)").foregroundStyle(.red) }
+                Section { Text("Overdue at lab (> 7 workdays since sent)").foregroundStyle(ClinicVAColor.statusLate) }
             }
         }
+        .clinicScreenSurface()
         .navigationTitle(caseTitle)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -460,7 +461,7 @@ struct CDLCaseDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
         } else {
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color.secondary.opacity(0.2))
+                    .fill(ClinicVAColor.divider.opacity(0.85))
                 .frame(width: 90, height: 90)
                 .overlay {
                     Image(systemName: "photo")

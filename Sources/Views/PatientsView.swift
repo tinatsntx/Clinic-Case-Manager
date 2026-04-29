@@ -76,9 +76,9 @@ struct PatientsView: View {
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 7)
-                                    .background(selectedRiskFilter == filter ? Color.indigo.opacity(0.2) : Color.secondary.opacity(0.12))
+                                    .background(selectedRiskFilter == filter ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.65))
                                     .clipShape(Capsule())
-                                    .foregroundStyle(selectedRiskFilter == filter ? .indigo : .primary)
+                                    .foregroundStyle(selectedRiskFilter == filter ? ClinicVAColor.navy : ClinicVAColor.text)
                                 }
                             }
                             .padding(.vertical, 2)
@@ -90,9 +90,9 @@ struct PatientsView: View {
 
                 Section("At a glance") {
                     HStack(spacing: 10) {
-                        statCardButton(filter: .all, title: "Patients", value: patients.count, tint: .blue)
-                        statCardButton(filter: .high, title: "High Risk", value: highRiskCount, tint: .red)
-                        statCardButton(filter: .openCDL, title: "Open CDL", value: withOpenCDLCount, tint: .orange)
+                        statCardButton(filter: .all, title: "Patients", value: patients.count, tint: ClinicVAColor.primaryBlue)
+                        statCardButton(filter: .high, title: "High Risk", value: highRiskCount, tint: ClinicVAColor.statusLate)
+                        statCardButton(filter: .openCDL, title: "Open CDL", value: withOpenCDLCount, tint: ClinicVAColor.statusOutsourced)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
@@ -146,6 +146,7 @@ struct PatientsView: View {
                     }
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("Patients")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -196,11 +197,7 @@ struct PatientsView: View {
     }
 
     private func riskColor(_ level: RiskLevel) -> Color {
-        switch level {
-        case .low: return .green
-        case .medium: return .orange
-        case .high: return .red
-        }
+        ClinicVAColor.risk(level)
     }
 
     private func linkedCDLCases(for patient: Patient) -> [CDLCaseLog] {
@@ -253,10 +250,10 @@ private struct PatientStatCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background((isSelected ? tint.opacity(0.22) : tint.opacity(0.12)), in: RoundedRectangle(cornerRadius: 12))
+        .background(isSelected ? ClinicVAColor.selectedField : ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(isSelected ? tint : .clear, lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(isSelected ? tint : ClinicVAColor.divider, lineWidth: 1.5)
         )
     }
 }
@@ -300,9 +297,9 @@ struct AddPatientSheet: View {
                         .disabled(ticketImage == nil)
                     }
 
-                    if let err = extractError {
-                        Text(err).font(.footnote).foregroundStyle(.orange)
-                    } else {
+                if let err = extractError {
+                        Text(err).font(.footnote).foregroundStyle(ClinicVAColor.statusDueSoon)
+                } else {
                         Text("Ticket image/text is not stored - only the last4 you save.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -338,6 +335,7 @@ struct AddPatientSheet: View {
                     }
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("New Patient")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

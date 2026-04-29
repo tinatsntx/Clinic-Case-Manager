@@ -55,7 +55,7 @@ struct DoctorDailyReportSnapshot: Identifiable {
         lines.append("Summary")
         lines.append("- Total operational requests: \(receivedToday.count + atCDL.count + labReceivedToday.count + labOpenItems.count)")
         lines.append("- CDL requests: \(receivedToday.count + atCDL.count)")
-        lines.append("- Bench requests: \(labReceivedToday.count + labOpenItems.count)")
+        lines.append("- In-House Lab requests: \(labReceivedToday.count + labOpenItems.count)")
         lines.append("- Completed today: \(receivedToday.count + labCompletedToday.count)")
         lines.append("- Open items: \(atCDL.count + labOpenItems.count)")
         lines.append("- Late cases: \(lateCases.count + labOverdueItems.count)")
@@ -89,13 +89,13 @@ struct DoctorDailyReportSnapshot: Identifiable {
         }
 
         if !labReceivedToday.isEmpty || !labCompletedToday.isEmpty || !labOpenItems.isEmpty {
-            lines.append("Bench Activity")
+            lines.append("In-House Lab Activity")
             lines.append("- Received today: \(labReceivedToday.count)")
             lines.append("- Completed today: \(labCompletedToday.count)")
             lines.append("- Open items: \(labOpenItems.count)")
             lines.append("- Overdue items: \(labOverdueItems.count)")
             if let labAverageTurnaroundDays {
-                lines.append(String(format: "- Avg bench turnaround: %.1f wd", labAverageTurnaroundDays))
+                lines.append(String(format: "- Avg in-house lab turnaround: %.1f wd", labAverageTurnaroundDays))
             }
             if !labTopTaskTypes.isEmpty {
                 lines.append("- Top task types: \(labTopTaskTypes.map { "\($0.name) (\($0.count))" }.joined(separator: ", "))")
@@ -616,7 +616,7 @@ enum DoctorDailyReportService {
                 subtitle: "Cases returned from CDL today.",
                 items: snapshot.receivedToday,
                 timeZone: snapshot.timeZone,
-                accentColor: "#0f766e"
+                accentColor: "#00A91C"
             ))
         }
         if !snapshot.atCDL.isEmpty {
@@ -625,7 +625,7 @@ enum DoctorDailyReportService {
                 subtitle: "Open cases currently out at CDL.",
                 items: snapshot.atCDL,
                 timeZone: snapshot.timeZone,
-                accentColor: "#1d4ed8"
+                accentColor: "#00BDE3"
             ))
         }
         if !snapshot.lateCases.isEmpty {
@@ -634,7 +634,7 @@ enum DoctorDailyReportService {
                 subtitle: "Open cases past expected return timing.",
                 items: snapshot.lateCases,
                 timeZone: snapshot.timeZone,
-                accentColor: "#b91c1c"
+                accentColor: "#D54309"
             ))
         }
         if !snapshot.labReceivedToday.isEmpty || !snapshot.labCompletedToday.isEmpty || !snapshot.labOpenItems.isEmpty {
@@ -656,27 +656,27 @@ enum DoctorDailyReportService {
             <meta charset="UTF-8" />
             <meta name="viewport" content="width=device-width, initial-scale=1" />
             <style>
-              body { margin: 0; padding: 0; background: #eef2ff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #111827; line-height: 1.45; }
+              body { margin: 0; padding: 0; background: #F0F0F0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #1B1B1B; line-height: 1.45; }
               .container { max-width: 980px; margin: 0 auto; padding: 20px; }
-              .header { background: #111827; color: #ffffff; border-radius: 12px; padding: 20px; }
+              .header { background: #162E51; color: #ffffff; border-radius: 8px; padding: 20px; }
               .header h1 { margin: 0 0 8px 0; font-size: 24px; }
               .header p { margin: 4px 0; font-size: 14px; opacity: 0.92; }
               .summary { margin-top: 14px; width: 100%; border-collapse: collapse; }
-              .summary td { background: #ffffff; border-radius: 10px; border: 1px solid #dbeafe; padding: 12px; width: 33%; }
-              .summary .label { display: block; font-size: 12px; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
-              .summary .value { font-size: 26px; font-weight: 700; color: #0f172a; }
-              .panel { margin-top: 16px; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px; }
+              .summary td { background: #ffffff; border-radius: 8px; border: 1px solid #DFE1E2; padding: 12px; width: 33%; }
+              .summary .label { display: block; font-size: 12px; color: #565C65; text-transform: uppercase; letter-spacing: 0; margin-bottom: 4px; }
+              .summary .value { font-size: 26px; font-weight: 700; color: #1B1B1B; }
+              .panel { margin-top: 16px; background: #ffffff; border: 1px solid #DFE1E2; border-radius: 8px; padding: 14px; }
               .panel h3 { margin: 0; font-size: 18px; }
-              .panel .subtitle { margin: 6px 0 12px 0; font-size: 13px; color: #6b7280; }
+              .panel .subtitle { margin: 6px 0 12px 0; font-size: 13px; color: #565C65; }
               table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
-              table.data th { text-align: left; background: #f8fafc; border-bottom: 1px solid #d1d5db; padding: 9px; }
-              table.data td { border-bottom: 1px solid #e5e7eb; padding: 8px 9px; vertical-align: top; }
+              table.data th { text-align: left; background: #ECF1F7; border-bottom: 1px solid #DFE1E2; padding: 9px; }
+              table.data td { border-bottom: 1px solid #DFE1E2; padding: 8px 9px; vertical-align: top; }
               .badge { display: inline-block; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 700; }
-              .badge-late { background: #fee2e2; color: #991b1b; }
-              .badge-ok { background: #e5e7eb; color: #374151; }
-              .footer { margin-top: 16px; font-size: 12px; color: #4b5563; }
+              .badge-late { background: #D54309; color: #ffffff; }
+              .badge-ok { background: #DFE1E2; color: #1B1B1B; }
+              .footer { margin-top: 16px; font-size: 12px; color: #565C65; }
               @media (max-width: 720px) {
-                body { background: #f8fafc; }
+                body { background: #F0F0F0; }
                 .container { padding: 10px; }
                 .header { border-radius: 10px; padding: 14px; }
                 .header h1 { font-size: 20px; }
@@ -688,8 +688,8 @@ enum DoctorDailyReportService {
                 table.data { border-collapse: separate; border-spacing: 0; }
                 table.data thead { display: none; }
                 table.data, table.data tbody, table.data tr, table.data td { display: block; width: 100%; box-sizing: border-box; }
-                table.data tr { border: 1px solid #e5e7eb; border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
-                table.data td { border: 0; border-bottom: 1px solid #f1f5f9; padding: 8px 10px; }
+                table.data tr { border: 1px solid #DFE1E2; border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+                table.data td { border: 0; border-bottom: 1px solid #DFE1E2; padding: 8px 10px; }
                 table.data td:last-child { border-bottom: 0; }
                 table.data td::before {
                   content: attr(data-label);
@@ -697,9 +697,9 @@ enum DoctorDailyReportService {
                   margin-bottom: 2px;
                   font-size: 11px;
                   font-weight: 600;
-                  letter-spacing: .04em;
+                  letter-spacing: 0;
                   text-transform: uppercase;
-                  color: #64748b;
+                  color: #565C65;
                 }
               }
             </style>
@@ -724,7 +724,7 @@ enum DoctorDailyReportService {
                     <span class="value">\(snapshot.atCDL.count + snapshot.labOpenItems.count)</span>
                   </td>
                   <td>
-              <span class="label">Bench Open</span>
+              <span class="label">In-House Lab Open</span>
                     <span class="value">\(snapshot.labOpenItems.count)</span>
                   </td>
                 </tr>
@@ -749,7 +749,7 @@ enum DoctorDailyReportService {
         accentColor: String
     ) -> String {
         let rows = items.enumerated().map { index, item in
-            let background = index.isMultiple(of: 2) ? "#ffffff" : "#f8fafc"
+            let background = index.isMultiple(of: 2) ? "#ffffff" : "#ECF1F7"
             let late = (item.lateBusinessDays ?? 0) > 0
             let lateBadge = late
                 ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
@@ -794,7 +794,7 @@ enum DoctorDailyReportService {
     fileprivate static func htmlLabSection(snapshot: DoctorDailyReportSnapshot) -> String {
         let items = snapshot.labOpenItems + snapshot.labCompletedToday
         let rows = items.enumerated().map { index, item in
-            let background = index.isMultiple(of: 2) ? "#ffffff" : "#f8fafc"
+            let background = index.isMultiple(of: 2) ? "#ffffff" : "#ECF1F7"
             let late = (item.lateBusinessDays ?? 0) > 0
             let lateBadge = late
                 ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
@@ -819,9 +819,9 @@ enum DoctorDailyReportService {
         let avgTurnaround = snapshot.labAverageTurnaroundDays.map { String(format: "%.1f wd", $0) } ?? "-"
 
         return """
-        <div class="panel" style="border-top: 4px solid #7c3aed;">
-                <h3>Bench Activity</h3>
-          <p class="subtitle">Received \(snapshot.labReceivedToday.count), completed \(snapshot.labCompletedToday.count), open \(snapshot.labOpenItems.count), overdue \(snapshot.labOverdueItems.count). Avg bench turnaround: \(htmlEscaped(avgTurnaround)). Top task types: \(htmlEscaped(topTasks)).</p>
+        <div class="panel" style="border-top: 4px solid #162E51;">
+                <h3>In-House Lab Activity</h3>
+          <p class="subtitle">Received \(snapshot.labReceivedToday.count), completed \(snapshot.labCompletedToday.count), open \(snapshot.labOpenItems.count), overdue \(snapshot.labOverdueItems.count). Avg in-house lab turnaround: \(htmlEscaped(avgTurnaround)). Top task types: \(htmlEscaped(topTasks)).</p>
           <table class="data">
             <thead>
               <tr>
@@ -836,7 +836,7 @@ enum DoctorDailyReportService {
               </tr>
             </thead>
             <tbody>
-              \(rows.isEmpty ? "<tr><td colspan=\"8\">No bench items.</td></tr>" : rows.joined(separator: "\n"))
+              \(rows.isEmpty ? "<tr><td colspan=\"8\">No in-house lab items.</td></tr>" : rows.joined(separator: "\n"))
             </tbody>
           </table>
         </div>

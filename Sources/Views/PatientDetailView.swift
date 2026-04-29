@@ -77,9 +77,9 @@ struct PatientDetailView: View {
                     }
                 }
 
-            GroupBox("Bench Work") {
+            GroupBox("In-House Lab") {
                 if labWork.isEmpty {
-                    Text("No linked bench work.")
+                    Text("No linked in-house lab work.")
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(labWork.prefix(12)) { row in
@@ -200,6 +200,7 @@ struct PatientDetailView: View {
             }
             .padding()
         }
+        .background(ClinicVAColor.background)
         .navigationTitle("Patient")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -247,7 +248,8 @@ struct PatientDetailView: View {
                     .font(.caption)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.orange.opacity(0.15))
+                    .background(ClinicVAColor.risk(patient.riskLevel).opacity(0.15))
+                    .foregroundStyle(ClinicVAColor.risk(patient.riskLevel))
                     .clipShape(Capsule())
             }
         }
@@ -310,10 +312,10 @@ struct TaskRow: View {
     }
 
     private var dueStyle: Color {
-        if isOverdue { return .red }
+        if isOverdue { return ClinicVAColor.statusLate }
         guard let due = task.dueDate else { return .secondary }
         if Calendar.current.isDateInToday(due) && task.taskStatus != .completed && task.taskStatus != .canceled {
-            return .orange
+            return ClinicVAColor.statusDueSoon
         }
         return .secondary
     }
@@ -325,7 +327,7 @@ struct TaskRow: View {
             } label: {
                 Image(systemName: task.taskStatus == .completed ? "checkmark.circle.fill" : "circle")
                     .imageScale(.large)
-                    .foregroundStyle(task.taskStatus == .completed ? .green : .secondary)
+                    .foregroundStyle(task.taskStatus == .completed ? ClinicVAColor.statusCompleted : .secondary)
             }
             .buttonStyle(.plain)
 
@@ -404,12 +406,7 @@ struct TaskRow: View {
     }
 
     private func statusColor(_ status: TaskStatus) -> Color {
-        switch status {
-        case .pending: return .gray
-        case .inProgress: return .blue
-        case .completed: return .green
-        case .canceled: return .red
-        }
+        ClinicVAColor.taskStatus(status)
     }
 
     private func setTaskStatus(_ status: TaskStatus) {
@@ -464,6 +461,7 @@ struct EditPatientView: View {
                 }
             }
         }
+        .clinicScreenSurface()
         .navigationTitle("Edit Patient")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

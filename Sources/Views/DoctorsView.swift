@@ -103,9 +103,9 @@ struct DoctorsView: View {
 
             Section("At a glance") {
                 HStack(spacing: 10) {
-                    DoctorStatCard(title: "Doctors", value: doctorCount, tint: .blue)
-                    DoctorStatCard(title: "With Open", value: doctorsWithOpenCasesCount, tint: .indigo)
-                    DoctorStatCard(title: "Overdue", value: overdueCaseCount, tint: .red)
+                    DoctorStatCard(title: "Doctors", value: doctorCount, tint: ClinicVAColor.primaryBlue)
+                    DoctorStatCard(title: "With Open", value: doctorsWithOpenCasesCount, tint: ClinicVAColor.statusOutsourced)
+                    DoctorStatCard(title: "Overdue", value: overdueCaseCount, tint: ClinicVAColor.statusLate)
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
@@ -135,7 +135,7 @@ struct DoctorsView: View {
                                             .font(.caption2.weight(.semibold))
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 4)
-                                            .background(Color.secondary.opacity(0.18), in: Capsule())
+                                            .background(ClinicVAColor.divider.opacity(0.85), in: Capsule())
                                     }
                                 }
 
@@ -164,6 +164,7 @@ struct DoctorsView: View {
                 }
             }
         }
+        .clinicScreenSurface()
         .navigationTitle("Doctors")
     }
 
@@ -343,9 +344,9 @@ private struct DoctorCasesView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
-                                .background(selectedFilter == filter ? Color.indigo.opacity(0.2) : Color.secondary.opacity(0.12))
+                                .background(selectedFilter == filter ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.65))
                                 .clipShape(Capsule())
-                                .foregroundStyle(selectedFilter == filter ? .indigo : .primary)
+                                .foregroundStyle(selectedFilter == filter ? ClinicVAColor.navy : ClinicVAColor.text)
                             }
                         }
                         .padding(.vertical, 2)
@@ -367,12 +368,12 @@ private struct DoctorCasesView: View {
             Section("At a glance") {
                 VStack(spacing: 10) {
                     HStack(spacing: 10) {
-                        DoctorStatCard(title: "Total", value: doctorCases.count, tint: .blue)
-                        DoctorStatCard(title: "Open", value: openCount, tint: .indigo)
+                        DoctorStatCard(title: "Total", value: doctorCases.count, tint: ClinicVAColor.primaryBlue)
+                        DoctorStatCard(title: "Open", value: openCount, tint: ClinicVAColor.statusOutsourced)
                     }
                     HStack(spacing: 10) {
-                        DoctorStatCard(title: "Overdue", value: overdueCount, tint: .red)
-                        DoctorStatCard(title: "Review", value: reviewCount, tint: .orange)
+                        DoctorStatCard(title: "Overdue", value: overdueCount, tint: ClinicVAColor.statusLate)
+                        DoctorStatCard(title: "Review", value: reviewCount, tint: ClinicVAColor.statusDueSoon)
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -424,10 +425,10 @@ private struct DoctorCasesView: View {
 
                                 HStack(spacing: 8) {
                                     if row.isOverdueAtCDL {
-                                        caseBadge("Overdue", tint: .red)
+                                        caseBadge("Overdue", tint: ClinicVAColor.statusLate)
                                     }
                                     if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
-                                        caseBadge("Needs review", tint: .orange)
+                                        caseBadge("Needs review", tint: ClinicVAColor.statusDueSoon)
                                     }
                                 }
                             }
@@ -437,6 +438,7 @@ private struct DoctorCasesView: View {
                 }
             }
         }
+        .clinicScreenSurface()
         .navigationTitle(doctor.displayName)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -544,16 +546,7 @@ private struct DoctorCasesView: View {
     }
 
     private func statusColor(_ status: String) -> Color {
-        switch status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "completed":
-            return .green
-        case "at-cdl":
-            return .indigo
-        case "rework":
-            return .orange
-        default:
-            return .gray
-        }
+        ClinicVAColor.caseStatus(status)
     }
 
     @ViewBuilder
@@ -583,6 +576,10 @@ private struct DoctorStatCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .background(ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(ClinicVAColor.divider, lineWidth: 1)
+        )
     }
 }

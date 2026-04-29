@@ -120,9 +120,9 @@ struct CDLCasesView: View {
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 7)
-                                    .background(selectedFilter == filter ? Color.indigo.opacity(0.2) : Color.secondary.opacity(0.12))
+                                    .background(selectedFilter == filter ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.65))
                                     .clipShape(Capsule())
-                                    .foregroundStyle(selectedFilter == filter ? .indigo : .primary)
+                                    .foregroundStyle(selectedFilter == filter ? ClinicVAColor.navy : ClinicVAColor.text)
                                 }
                             }
                             .padding(.vertical, 2)
@@ -149,11 +149,11 @@ struct CDLCasesView: View {
                         GridItem(.flexible(), spacing: 10),
                         GridItem(.flexible(), spacing: 10)
                     ], spacing: 10) {
-                        statCardButton(filter: .open, title: "Open", value: openCount, tint: .blue)
-                        statCardButton(filter: .overdue, title: "Overdue", value: overdueCount, tint: .red)
-                        statCardButton(filter: .review, title: "Review", value: reviewQueueCount, tint: .orange)
-                        statCardButton(filter: .receivedToday, title: "Received Today", value: receivedTodayCount, tint: .green)
-                        statCardButton(filter: .dueToday, title: "Due Today", value: dueTodayCount, tint: .purple)
+                        statCardButton(filter: .open, title: "Open", value: openCount, tint: ClinicVAColor.primaryBlue)
+                        statCardButton(filter: .overdue, title: "Overdue", value: overdueCount, tint: ClinicVAColor.statusLate)
+                        statCardButton(filter: .review, title: "Review", value: reviewQueueCount, tint: ClinicVAColor.statusDueSoon)
+                        statCardButton(filter: .receivedToday, title: "Received Today", value: receivedTodayCount, tint: ClinicVAColor.statusCompleted)
+                        statCardButton(filter: .dueToday, title: "Due Today", value: dueTodayCount, tint: ClinicVAColor.healthAccent)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
@@ -207,20 +207,20 @@ struct CDLCasesView: View {
 
                                      HStack(spacing: 8) {
                                          if isReceivedToday(row) {
-                                             labelBadge("Received today", tint: .green)
+                                             labelBadge("Received today", tint: ClinicVAColor.statusCompleted)
                                          }
                                          if row.isOverdueAtCDL {
-                                             labelBadge("Overdue", tint: .red)
+                                             labelBadge("Overdue", tint: ClinicVAColor.statusLate)
                                          }
                                          if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
-                                             labelBadge("Needs review", tint: .orange)
+                                             labelBadge("Needs review", tint: ClinicVAColor.statusDueSoon)
                                          }
                                          if row.isQueuedForWalkover {
-                                             labelBadge("Queued walkover", tint: .blue)
+                                             labelBadge("Queued walkover", tint: ClinicVAColor.primaryBlue)
                                          } else if row.hasWalkoverProof {
-                                             labelBadge("Proof on file", tint: .green)
+                                             labelBadge("Proof on file", tint: ClinicVAColor.statusCompleted)
                                          } else if row.isWalkoverDelivery {
-                                             labelBadge("Proof pending", tint: .orange)
+                                             labelBadge("Proof pending", tint: ClinicVAColor.statusDueSoon)
                                          }
                                      }
 
@@ -245,7 +245,7 @@ struct CDLCasesView: View {
                                      } label: {
                                          Label("Receive + close", systemImage: "checkmark.circle")
                                      }
-                                     .tint(.green)
+                                     .tint(ClinicVAColor.statusCompleted)
                                  }
                              }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -260,6 +260,7 @@ struct CDLCasesView: View {
                     }
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("Cases")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -628,16 +629,7 @@ struct CDLCasesView: View {
     }
 
     private func statusColor(_ status: String) -> Color {
-        switch status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "completed":
-            return .green
-        case "at-cdl":
-            return .indigo
-        case "rework":
-            return .orange
-        default:
-            return .gray
-        }
+        ClinicVAColor.caseStatus(status)
     }
 
     private func walkoverStatusLine(for row: CDLCaseLog) -> String? {
@@ -700,10 +692,10 @@ private struct CDLStatCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background((isSelected ? tint.opacity(0.22) : tint.opacity(0.12)), in: RoundedRectangle(cornerRadius: 12))
+        .background(isSelected ? ClinicVAColor.selectedField : ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(isSelected ? tint : .clear, lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(isSelected ? tint : ClinicVAColor.divider, lineWidth: 1.5)
         )
     }
 }
@@ -785,6 +777,7 @@ struct AddCDLCaseSheet: View {
             addCaseSection
             addPhotoSection
         }
+        .clinicScreenSurface()
     }
 
     @ViewBuilder
@@ -897,7 +890,7 @@ struct AddCDLCaseSheet: View {
             if requiresPhotoBeforeSave, !hasProofPhotos {
                 Text("A saved case photo is required for incoming cases and non-digital outgoing cases before save.")
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else if requiresPhotoBeforeSave {
                 Text("Required case photos captured: \(proofImages.count). Ready to save.")
                 .font(.caption2)
@@ -1342,6 +1335,7 @@ struct ImportPaperworkSheet: View {
                 .disabled(missingRequiredPhoto || importSaveBlockedReason(for: res) != nil)
             }
         }
+        .clinicScreenSurface()
     }
 
     @ViewBuilder
@@ -1410,7 +1404,7 @@ struct ImportPaperworkSheet: View {
             } else if missingRequiredPhoto {
                 Text("A saved case photo is required before save for incoming and non-digital outgoing cases.")
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             }
         }
     }
@@ -1429,17 +1423,17 @@ struct ImportPaperworkSheet: View {
             if let aiEnhancementMessage {
                 Text(aiEnhancementMessage)
                     .font(.caption)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(ClinicVAColor.statusCompleted)
             }
             if let aiFailureMessage {
                 Text(aiFailureMessage)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             }
             if let blockingIssue = importSaveBlockedReason(for: result) {
                 Text(blockingIssue)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ClinicVAColor.statusLate)
             }
 
             TextField("Patient ID", text: $draftPatientId)
@@ -1488,16 +1482,16 @@ struct ImportPaperworkSheet: View {
             if missingRequiredPhoto {
                 Text("Take or choose a saved case photo before saving this case.")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             }
             let issues = currentDraftIssues()
             if !issues.isEmpty {
                 ForEach(issues, id: \.self) { issue in
-                    Text(issue).foregroundStyle(.orange).font(.caption)
+                    Text(issue).foregroundStyle(ClinicVAColor.statusDueSoon).font(.caption)
                 }
             }
             if let warning = result.warning {
-                Text(warning).foregroundStyle(.orange).font(.caption)
+                Text(warning).foregroundStyle(ClinicVAColor.statusDueSoon).font(.caption)
             }
         }
     }
@@ -2017,7 +2011,8 @@ struct ImportPaperworkSheet: View {
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
-                    .background(Color.green.opacity(0.2), in: Capsule())
+                    .background(ClinicVAColor.statusCompleted.opacity(0.18), in: Capsule())
+                    .foregroundStyle(ClinicVAColor.statusCompleted)
                 if let confidence = metadata.confidence {
                     Text("Confidence \(Int((max(0.0, min(1.0, confidence))) * 100))%")
                         .font(.caption2)
@@ -2528,6 +2523,7 @@ struct ReceiveCDLCaseSheet: View {
             receivePhotoSection
             receiveMatchesSection
         }
+        .clinicScreenSurface()
     }
 
     @ViewBuilder
@@ -2603,7 +2599,7 @@ struct ReceiveCDLCaseSheet: View {
             if !hasReceivePhoto {
                 Text("Take at least one case photo before marking a case received.")
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             }
         }
     }
@@ -2616,7 +2612,7 @@ struct ReceiveCDLCaseSheet: View {
                     .foregroundStyle(.secondary)
             } else if !receivedExactMatches(for: caseNumber).isEmpty {
                 Text("Case already received.")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else if matches.isEmpty {
                 Text("No open matching case found.")
                     .foregroundStyle(.secondary)
@@ -2629,7 +2625,7 @@ struct ReceiveCDLCaseSheet: View {
                         if receivePhotoRequired(for: row), !hasReceivePhoto {
                             Text("Photo required before marking this case received.")
                                 .font(.caption2)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(ClinicVAColor.statusDueSoon)
                         }
                         Button(receiveDisposition.buttonLabel) {
                             markReceived(row: row)
@@ -3241,7 +3237,7 @@ private struct CaseBarcodeScannerSheet: View {
                     Spacer()
 
                     RoundedRectangle(cornerRadius: 14)
-                        .stroke(Color.yellow, style: StrokeStyle(lineWidth: 3, dash: [10, 7]))
+                        .stroke(ClinicVAColor.focus, style: StrokeStyle(lineWidth: 3, dash: [10, 7]))
                         .frame(maxWidth: .infinity)
                         .frame(height: 120)
                         .padding(.horizontal, 22)

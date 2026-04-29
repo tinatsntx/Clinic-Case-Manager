@@ -137,6 +137,7 @@ struct CDLWalkoverBatchSheet: View {
                     casesSection
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("Walkover Batch")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -234,7 +235,7 @@ struct CDLWalkoverBatchSheet: View {
             } else {
                 Text("Take one photo showing the labeled batch and the CDL handoff point or acknowledgment.")
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             }
         }
     }

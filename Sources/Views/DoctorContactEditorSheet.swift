@@ -54,10 +54,11 @@ struct DoctorContactEditorSheet: View {
                     Section {
                         Text(validationMessage)
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(ClinicVAColor.statusDueSoon)
                     }
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

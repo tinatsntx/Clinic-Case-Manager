@@ -66,7 +66,7 @@ struct DashboardView: View {
                                 title: "Patients",
                                 value: patients.count,
                                 subtitle: "Active records",
-                                tint: .blue,
+                                tint: ClinicVAColor.primaryBlue,
                                 symbol: "person.2.fill"
                             )
                         }
@@ -79,7 +79,7 @@ struct DashboardView: View {
                                 title: "Open Tasks",
                                 value: openTasks.count,
                                 subtitle: "\(dueTodayTasks.count) due today",
-                                tint: .orange,
+                                tint: ClinicVAColor.statusDueSoon,
                                 symbol: "checklist"
                             )
                         }
@@ -94,7 +94,7 @@ struct DashboardView: View {
                                 title: "Cases Open",
                                 value: openCDLCases.count,
                                 subtitle: "\(overdueCDLCases.count) overdue",
-                                tint: .indigo,
+                                tint: ClinicVAColor.statusOutsourced,
                                 symbol: "shippingbox.fill"
                             )
                         }
@@ -107,7 +107,7 @@ struct DashboardView: View {
                                 title: "Review Queue",
                                 value: reviewQueueCases.count,
                                 subtitle: "Needs quality check",
-                                tint: .red,
+                                tint: ClinicVAColor.statusLate,
                                 symbol: "exclamationmark.triangle.fill"
                             )
                         }
@@ -122,7 +122,7 @@ struct DashboardView: View {
                                 title: "In-House Lab",
                                 value: openLabRows.count,
                                 subtitle: "\(overdueLabRows.count) overdue",
-                                tint: .teal,
+                                tint: ClinicVAColor.statusInHouseLab,
                                 icon: .asset("InHouseLabTabIcon")
                             )
                         }
@@ -135,7 +135,7 @@ struct DashboardView: View {
                                 title: "Reports",
                                 value: overdueCDLCases.count + overdueLabRows.count,
                                 subtitle: "Open reporting + risk view",
-                                tint: .green,
+                                tint: ClinicVAColor.healthAccent,
                                 symbol: "calendar.badge.clock"
                             )
                         }
@@ -162,16 +162,16 @@ struct DashboardView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Label("Executive Reports and PDF", systemImage: "doc.richtext.fill")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.indigo)
+                                .foregroundStyle(ClinicVAColor.navy)
                             Text("Generate polished Week / Month / Quarter / Year reports and copy a leadership-ready brief.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 
                             HStack(spacing: 8) {
-                                SnapshotBadge(text: "\(overdueCDLCases.count) overdue", tint: .red)
-                                SnapshotBadge(text: "\(openLabRows.count) lab open", tint: .teal)
-                                SnapshotBadge(text: "\(reviewQueueCases.count) review queue", tint: .orange)
-                                SnapshotBadge(text: "\(openTasks.count) open tasks", tint: .blue)
+                                SnapshotBadge(text: "\(overdueCDLCases.count) overdue", tint: ClinicVAColor.statusLate)
+                                SnapshotBadge(text: "\(openLabRows.count) lab open", tint: ClinicVAColor.statusInHouseLab)
+                                SnapshotBadge(text: "\(reviewQueueCases.count) review queue", tint: ClinicVAColor.statusDueSoon)
+                                SnapshotBadge(text: "\(openTasks.count) open tasks", tint: ClinicVAColor.primaryBlue)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,7 +180,7 @@ struct DashboardView: View {
                             RoundedRectangle(cornerRadius: 14)
                                 .fill(
                                     LinearGradient(
-                                        colors: [Color.indigo.opacity(0.16), Color.indigo.opacity(0.05)],
+                                        colors: [ClinicVAColor.selectedField, ClinicVAColor.card],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
@@ -220,8 +220,8 @@ struct DashboardView: View {
                                         .font(.caption2.weight(.semibold))
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 5)
-                                        .background(Color.red.opacity(0.15), in: Capsule())
-                                        .foregroundStyle(.red)
+                                        .background(ClinicVAColor.statusLate.opacity(0.15), in: Capsule())
+                                        .foregroundStyle(ClinicVAColor.statusLate)
                                 }
                                 .contentShape(Rectangle())
                                 .onTapGesture { openTab(.cdlCases) }
@@ -244,6 +244,7 @@ struct DashboardView: View {
                     }
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("Clinic Case Manager")
         }
     }
@@ -329,14 +330,12 @@ private struct DashboardMetricCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(
-                    LinearGradient(
-                        colors: [tint.opacity(0.18), tint.opacity(0.07)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+            RoundedRectangle(cornerRadius: 8)
+                .fill(ClinicVAColor.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(ClinicVAColor.divider, lineWidth: 1)
         )
     }
 }

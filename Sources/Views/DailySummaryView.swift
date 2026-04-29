@@ -503,6 +503,7 @@ struct DailySummaryView: View {
                     }
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("Reports")
             .alert("PDF export failed", isPresented: Binding(
                 get: { reportErrorMessage != nil },
@@ -894,7 +895,7 @@ private struct CDLLateCaseMailDraft: Identifiable {
     var htmlBody: String {
         let reportDayLabel = DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone)
         let rowsHtml = items.enumerated().map { index, item in
-            let background = index.isMultiple(of: 2) ? "#ffffff" : "#f8fafc"
+            let background = index.isMultiple(of: 2) ? "#ffffff" : "#ECF1F7"
             let late = item.lateBusinessDays ?? 0
             return """
             <tr style="background: \(background);">
@@ -922,20 +923,20 @@ private struct CDLLateCaseMailDraft: Identifiable {
             <meta charset="UTF-8" />
             <meta name="viewport" content="width=device-width, initial-scale=1" />
             <style>
-              body { margin: 0; padding: 0; background: #eef2ff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #111827; line-height: 1.45; }
+              body { margin: 0; padding: 0; background: #F0F0F0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #1B1B1B; line-height: 1.45; }
               .container { max-width: 980px; margin: 0 auto; padding: 20px; }
-              .header { background: #111827; color: #ffffff; border-radius: 12px; padding: 20px; }
+              .header { background: #162E51; color: #ffffff; border-radius: 8px; padding: 20px; }
               .header h1 { margin: 0 0 8px 0; font-size: 24px; }
               .header p { margin: 4px 0; font-size: 14px; opacity: 0.92; }
-              .panel { margin-top: 16px; background: #ffffff; border: 1px solid #e5e7eb; border-top: 4px solid #b91c1c; border-radius: 12px; padding: 14px; }
+              .panel { margin-top: 16px; background: #ffffff; border: 1px solid #DFE1E2; border-top: 4px solid #D54309; border-radius: 8px; padding: 14px; }
               .panel h3 { margin: 0; font-size: 18px; }
-              .panel p { margin: 8px 0; font-size: 13px; color: #374151; }
+              .panel p { margin: 8px 0; font-size: 13px; color: #565C65; }
               table.data { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
-              table.data th { text-align: left; background: #f8fafc; border-bottom: 1px solid #d1d5db; padding: 9px; }
-              table.data td { border-bottom: 1px solid #e5e7eb; padding: 8px 9px; vertical-align: top; }
-              .footer { margin-top: 16px; font-size: 12px; color: #4b5563; }
+              table.data th { text-align: left; background: #ECF1F7; border-bottom: 1px solid #DFE1E2; padding: 9px; }
+              table.data td { border-bottom: 1px solid #DFE1E2; padding: 8px 9px; vertical-align: top; }
+              .footer { margin-top: 16px; font-size: 12px; color: #565C65; }
               @media (max-width: 720px) {
-                body { background: #f8fafc; }
+                body { background: #F0F0F0; }
                 .container { padding: 10px; }
                 .header { border-radius: 10px; padding: 14px; }
                 .header h1 { font-size: 20px; }
@@ -943,8 +944,8 @@ private struct CDLLateCaseMailDraft: Identifiable {
                 .panel { padding: 12px; border-radius: 10px; }
                 table.data thead { display: none; }
                 table.data, table.data tbody, table.data tr, table.data td { display: block; width: 100%; box-sizing: border-box; }
-                table.data tr { border: 1px solid #e5e7eb; border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
-                table.data td { border: 0; border-bottom: 1px solid #f1f5f9; padding: 8px 10px; }
+                table.data tr { border: 1px solid #DFE1E2; border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+                table.data td { border: 0; border-bottom: 1px solid #DFE1E2; padding: 8px 10px; }
                 table.data td:last-child { border-bottom: 0; }
                 table.data td::before {
                   content: attr(data-label);
@@ -952,9 +953,9 @@ private struct CDLLateCaseMailDraft: Identifiable {
                   margin-bottom: 2px;
                   font-size: 11px;
                   font-weight: 600;
-                  letter-spacing: .04em;
+                  letter-spacing: 0;
                   text-transform: uppercase;
-                  color: #64748b;
+                  color: #565C65;
                 }
               }
             </style>

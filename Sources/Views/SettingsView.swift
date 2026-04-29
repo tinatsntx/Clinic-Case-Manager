@@ -131,7 +131,7 @@ struct SettingsView: View {
                 if let webhookValidationMessage {
                     Text(webhookValidationMessage)
                         .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else if sheets.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("Leave blank to disable webhook posting.")
                         .font(.caption2)
@@ -156,7 +156,7 @@ struct SettingsView: View {
                 if let aiValidationMessage {
                     Text(aiValidationMessage)
                         .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else if aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("Leave blank to run parser-only import.")
                         .font(.caption2)
@@ -178,13 +178,13 @@ struct SettingsView: View {
                 if let tokenStorageMessage = aiProxy.tokenStorageMessage {
                     Text(tokenStorageMessage)
                         .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
                 }
 
                 if let aiConnectionMessage {
                     Text(aiConnectionMessage)
                         .font(.caption2)
-                        .foregroundStyle(aiConnectionIsError ? .orange : .green)
+                        .foregroundStyle(aiConnectionIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
                 }
             }
 
@@ -232,8 +232,8 @@ struct SettingsView: View {
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
-                                    .background((isBuiltIn ? Color.indigo : Color.teal).opacity(0.14), in: Capsule())
-                                    .foregroundStyle(isBuiltIn ? .indigo : .teal)
+                                    .background((isBuiltIn ? ClinicVAColor.navy : ClinicVAColor.healthAccent).opacity(0.14), in: Capsule())
+                                    .foregroundStyle(isBuiltIn ? ClinicVAColor.navy : ClinicVAColor.healthAccent)
                                 Spacer()
                             }
 
@@ -252,7 +252,11 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .padding(10)
-                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                        .background(ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(ClinicVAColor.divider, lineWidth: 1)
+                        )
                     }
 
                     Button("Add custom lab task type") {
@@ -282,7 +286,7 @@ struct SettingsView: View {
                 if let dailyLabRecipientValidationMessage {
                     Text(dailyLabRecipientValidationMessage)
                         .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {
                     Text("Used by Reports -> Daily lab printout to auto-attach the report to email.")
                         .font(.caption2)
@@ -316,7 +320,7 @@ struct SettingsView: View {
                 if let lateCaseReviewCopyValidationMessage {
                     Text(lateCaseReviewCopyValidationMessage)
                         .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {
                     Text("Reports -> CDL late-case request sends to CDL and always copies your government email.")
                         .font(.caption2)
@@ -343,7 +347,7 @@ struct SettingsView: View {
                                         .font(.caption2.weight(.semibold))
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 4)
-                                        .background(Color.secondary.opacity(0.2), in: Capsule())
+                                        .background(ClinicVAColor.divider.opacity(0.85), in: Capsule())
                                 }
                             }
                             Text("To: \(doctor.emailTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Not set" : doctor.emailTo)")
@@ -381,7 +385,7 @@ struct SettingsView: View {
                 if let doctorContactMessage {
                     Text(doctorContactMessage)
                         .font(.caption2)
-                        .foregroundStyle(doctorContactMessageIsError ? .orange : .green)
+                        .foregroundStyle(doctorContactMessageIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
                 }
             }
 
@@ -427,7 +431,7 @@ struct SettingsView: View {
                     } else {
                         Text("No Files folder selected yet.")
                             .font(.caption2)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(ClinicVAColor.statusDueSoon)
                     }
 
                     Button("Create cloud photo storage folder") {
@@ -456,7 +460,7 @@ struct SettingsView: View {
                 Button("Clean up unreferenced photo files") {
                     cleanupUnreferencedCasePhotos()
                 }
-                .foregroundStyle(.orange)
+                .foregroundStyle(ClinicVAColor.statusDueSoon)
 
                 if !casePhotoStorageUsageLine.isEmpty {
                     Text(casePhotoStorageUsageLine)
@@ -466,7 +470,7 @@ struct SettingsView: View {
                 if let casePhotoStorageMessage {
                     Text(casePhotoStorageMessage)
                         .font(.caption)
-                        .foregroundStyle(casePhotoStorageMessageIsError ? .red : .green)
+                        .foregroundStyle(casePhotoStorageMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
                 }
             }
 
@@ -479,7 +483,7 @@ struct SettingsView: View {
                 Button("Restore from backup bundle or JSON file") {
                     activeDocumentSheet = .restoreBackup
                 }
-                .foregroundStyle(.orange)
+                .foregroundStyle(ClinicVAColor.statusDueSoon)
 
                 Text("Backup export uses a Files picker so you can save directly to iCloud Drive, SMB servers, or another cloud provider.")
                     .font(.caption2)
@@ -498,7 +502,7 @@ struct SettingsView: View {
                 if let backupMessage {
                     Text(backupMessage)
                         .font(.caption)
-                        .foregroundStyle(backupMessageIsError ? .red : .green)
+                        .foregroundStyle(backupMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
                 }
             }
 
@@ -510,6 +514,7 @@ struct SettingsView: View {
                     .font(.footnote)
             }
         }
+        .clinicScreenSurface()
         .navigationTitle("Settings")
         .onAppear {
             actorName = CDLCaseAuditService.actorName

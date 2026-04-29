@@ -921,7 +921,7 @@ private final class PDFBuilder {
         ensureSpace(30)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 16, weight: .semibold),
-            .foregroundColor: UIColor.label
+            .foregroundColor: ClinicVAColor.uiText
         ]
         (text as NSString).draw(
             in: CGRect(x: margin, y: cursorY, width: contentWidth, height: 24),
@@ -934,7 +934,7 @@ private final class PDFBuilder {
         let font = UIFont.systemFont(ofSize: 11)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: UIColor.secondaryLabel
+            .foregroundColor: ClinicVAColor.uiSecondaryText
         ]
         let height = textHeight(text, font: font, width: contentWidth)
         ensureSpace(height + 8)
@@ -969,7 +969,7 @@ private final class PDFBuilder {
         let font = UIFont.systemFont(ofSize: 11)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: UIColor.label
+            .foregroundColor: ClinicVAColor.uiText
         ]
 
         for bullet in bullets {
@@ -999,7 +999,7 @@ private final class PDFBuilder {
             let cg = context.cgContext
             let headerRect = CGRect(x: margin, y: cursorY, width: contentWidth, height: headerHeight)
             cg.saveGState()
-            cg.setFillColor(UIColor.systemIndigo.withAlphaComponent(0.12).cgColor)
+            cg.setFillColor(ClinicVAColor.uiNavy.withAlphaComponent(0.12).cgColor)
             cg.fill(headerRect)
             cg.restoreGState()
 
@@ -1010,7 +1010,7 @@ private final class PDFBuilder {
                     in: CGRect(x: x + 6, y: cursorY + 7, width: width - 10, height: headerHeight - 8),
                     withAttributes: [
                         .font: headerFont,
-                        .foregroundColor: UIColor.label
+                        .foregroundColor: ClinicVAColor.uiText
                     ]
                 )
                 x += width
@@ -1029,7 +1029,7 @@ private final class PDFBuilder {
             }
 
             cg.saveGState()
-            cg.setStrokeColor(UIColor.separator.cgColor)
+            cg.setStrokeColor(ClinicVAColor.uiDivider.cgColor)
             cg.setLineWidth(0.6)
             cg.move(to: CGPoint(x: margin, y: cursorY + rowHeight))
             cg.addLine(to: CGPoint(x: margin + contentWidth, y: cursorY + rowHeight))
@@ -1044,7 +1044,7 @@ private final class PDFBuilder {
                     in: CGRect(x: x + 6, y: cursorY + 6, width: width - 10, height: rowHeight - 8),
                     withAttributes: [
                         .font: rowFont,
-                        .foregroundColor: UIColor.label
+                        .foregroundColor: ClinicVAColor.uiText
                     ]
                 )
                 x += width
@@ -1060,7 +1060,7 @@ private final class PDFBuilder {
         let font = UIFont.systemFont(ofSize: 9)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: UIColor.secondaryLabel
+            .foregroundColor: ClinicVAColor.uiSecondaryText
         ]
         let height = textHeight(text, font: font, width: contentWidth)
         (text as NSString).draw(
@@ -1082,11 +1082,11 @@ private final class PDFBuilder {
     private func drawHeader() {
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 20, weight: .bold),
-            .foregroundColor: UIColor.label
+            .foregroundColor: ClinicVAColor.uiText
         ]
         let subtitleAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 11, weight: .regular),
-            .foregroundColor: UIColor.secondaryLabel
+            .foregroundColor: ClinicVAColor.uiSecondaryText
         ]
 
         (title as NSString).draw(
@@ -1104,7 +1104,7 @@ private final class PDFBuilder {
 
         let cg = context.cgContext
         cg.saveGState()
-        cg.setFillColor(UIColor.systemIndigo.cgColor)
+        cg.setFillColor(ClinicVAColor.uiNavy.cgColor)
         cg.fill(CGRect(x: margin, y: cursorY + 60, width: contentWidth, height: 2))
         cg.restoreGState()
 
@@ -1120,8 +1120,8 @@ private final class PDFBuilder {
     private func drawCard(_ card: MetricCard, rect: CGRect) {
         let cg = context.cgContext
         cg.saveGState()
-        let path = UIBezierPath(roundedRect: rect, cornerRadius: 10)
-        UIColor.systemBlue.withAlphaComponent(0.10).setFill()
+        let path = UIBezierPath(roundedRect: rect, cornerRadius: 8)
+        ClinicVAColor.uiPrimaryBlue.withAlphaComponent(0.10).setFill()
         path.fill()
         cg.restoreGState()
 
@@ -1129,21 +1129,21 @@ private final class PDFBuilder {
             in: CGRect(x: rect.minX + 10, y: rect.minY + 10, width: rect.width - 16, height: 16),
             withAttributes: [
                 .font: UIFont.systemFont(ofSize: 10, weight: .semibold),
-                .foregroundColor: UIColor.secondaryLabel
+                .foregroundColor: ClinicVAColor.uiSecondaryText
             ]
         )
         (card.value as NSString).draw(
             in: CGRect(x: rect.minX + 10, y: rect.minY + 26, width: rect.width - 16, height: 26),
             withAttributes: [
                 .font: UIFont.systemFont(ofSize: 22, weight: .bold),
-                .foregroundColor: UIColor.label
+                .foregroundColor: ClinicVAColor.uiText
             ]
         )
         (card.subtitle as NSString).draw(
             in: CGRect(x: rect.minX + 10, y: rect.minY + 54, width: rect.width - 16, height: 24),
             withAttributes: [
                 .font: UIFont.systemFont(ofSize: 9),
-                .foregroundColor: UIColor.secondaryLabel
+                .foregroundColor: ClinicVAColor.uiSecondaryText
             ]
         )
     }

@@ -70,7 +70,7 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
         } else if isBuiltIn, let builtIn = LabWorkTaskType(rawValue: trimmedKey) {
             fallbackName = builtIn.displayName
         } else {
-            fallbackName = "Custom bench task"
+            fallbackName = "Custom in-house lab task"
         }
         if isBuiltIn, let builtIn = LabWorkTaskType(rawValue: trimmedKey) {
             fallbackWorkUnitLabel = builtIn.defaultWorkUnitLabel
@@ -99,7 +99,7 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
     static func custom(key: String = "custom.\(UUID().uuidString.lowercased())") -> LabTaskCatalogItem {
         LabTaskCatalogItem(
             key: key,
-            displayName: "New bench task",
+            displayName: "New in-house lab task",
             defaultTurnaroundDays: 1,
             defaultWorkUnitLabel: "unit",
             isBuiltIn: false
@@ -247,7 +247,7 @@ final class LabSettingsService: ObservableObject {
             return builtIn.displayName
         }
         if trimmedKey.hasPrefix("custom.") {
-            return "Custom bench task"
+            return "Custom in-house lab task"
         }
         return trimmedKey
             .replacingOccurrences(of: "_", with: " ")

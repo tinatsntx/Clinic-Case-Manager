@@ -74,9 +74,9 @@ struct TasksView: View {
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 7)
-                                    .background(selectedFilter == filter ? Color.blue.opacity(0.2) : Color.secondary.opacity(0.12))
+                                    .background(selectedFilter == filter ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.65))
                                     .clipShape(Capsule())
-                                    .foregroundStyle(selectedFilter == filter ? .blue : .primary)
+                                    .foregroundStyle(selectedFilter == filter ? ClinicVAColor.primaryBlue : ClinicVAColor.text)
                                 }
                             }
                             .padding(.vertical, 2)
@@ -89,10 +89,10 @@ struct TasksView: View {
 
                 Section("At a glance") {
                     HStack(spacing: 10) {
-                        TaskStatCard(title: "Open", value: openTasks.count, tint: .blue)
-                        TaskStatCard(title: "Overdue", value: overdueTasks.count, tint: .red)
-                        TaskStatCard(title: "Due Today", value: dueTodayTasks.count, tint: .orange)
-                        TaskStatCard(title: "Done", value: completedTasks.count, tint: .green)
+                        TaskStatCard(title: "Open", value: openTasks.count, tint: ClinicVAColor.primaryBlue)
+                        TaskStatCard(title: "Overdue", value: overdueTasks.count, tint: ClinicVAColor.statusLate)
+                        TaskStatCard(title: "Due Today", value: dueTodayTasks.count, tint: ClinicVAColor.statusDueSoon)
+                        TaskStatCard(title: "Done", value: completedTasks.count, tint: ClinicVAColor.statusCompleted)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
@@ -116,7 +116,7 @@ struct TasksView: View {
                                         } label: {
                                             Label("Start", systemImage: "play.fill")
                                         }
-                                        .tint(.blue)
+                                        .tint(ClinicVAColor.primaryBlue)
                                     }
                                     if task.taskStatus == .completed || task.taskStatus == .canceled {
                                         Button {
@@ -124,7 +124,7 @@ struct TasksView: View {
                                         } label: {
                                             Label("Reopen", systemImage: "arrow.uturn.backward")
                                         }
-                                        .tint(.gray)
+                                        .tint(ClinicVAColor.secondaryText)
                                     }
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -134,7 +134,7 @@ struct TasksView: View {
                                         } label: {
                                             Label("Done", systemImage: "checkmark")
                                         }
-                                        .tint(.green)
+                                        .tint(ClinicVAColor.statusCompleted)
                                     }
                                     if task.taskStatus != .canceled {
                                         Button(role: .destructive) {
@@ -149,6 +149,7 @@ struct TasksView: View {
                     }
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("Tasks")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -248,7 +249,11 @@ private struct TaskStatCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .background(ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(ClinicVAColor.divider, lineWidth: 1)
+        )
     }
 }
 
@@ -284,6 +289,7 @@ private struct AddTaskSheet: View {
                     }
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("New Task")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

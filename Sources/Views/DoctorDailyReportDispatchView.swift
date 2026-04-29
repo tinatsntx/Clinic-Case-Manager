@@ -104,7 +104,7 @@ struct DoctorDailyReportDispatchView: View {
                     if let dispatchMessage {
                         Text(dispatchMessage)
                             .font(.caption)
-                            .foregroundStyle(dispatchMessageIsError ? .orange : .green)
+                            .foregroundStyle(dispatchMessageIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
                     }
 
                     Text(remainingCount == 0
@@ -145,7 +145,8 @@ struct DoctorDailyReportDispatchView: View {
                                             .font(.caption2.weight(.semibold))
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 4)
-                                            .background(Color.green.opacity(0.15), in: Capsule())
+                                            .background(ClinicVAColor.statusCompleted.opacity(0.15), in: Capsule())
+                                            .foregroundStyle(ClinicVAColor.statusCompleted)
                                     }
                                 }
 
@@ -153,14 +154,14 @@ struct DoctorDailyReportDispatchView: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
 
-                                Text("CDL \(draft.snapshot.receivedToday.count + draft.snapshot.atCDL.count) | Bench \(draft.snapshot.labReceivedToday.count + draft.snapshot.labOpenItems.count) | Late \(draft.snapshot.lateCases.count + draft.snapshot.labOverdueItems.count)")
+                                Text("CDL \(draft.snapshot.receivedToday.count + draft.snapshot.atCDL.count) | In-House Lab \(draft.snapshot.labReceivedToday.count + draft.snapshot.labOpenItems.count) | Late \(draft.snapshot.lateCases.count + draft.snapshot.labOverdueItems.count)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
 
                                 if draft.snapshot.toRecipients.isEmpty {
                                     Text("Set doctor email in Settings -> Doctor contacts before sending.")
                                         .font(.caption2)
-                                        .foregroundStyle(.orange)
+                                        .foregroundStyle(ClinicVAColor.statusDueSoon)
                                 }
 
                                 HStack {
@@ -183,6 +184,7 @@ struct DoctorDailyReportDispatchView: View {
                     }
                 }
             }
+            .clinicScreenSurface()
             .navigationTitle("Daily Doctor Reports")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

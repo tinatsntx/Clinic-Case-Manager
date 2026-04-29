@@ -31,13 +31,21 @@ function parseIntSafe(input, fallback, { min, max } = {}) {
   return value;
 }
 
+function parseModelList(input) {
+  return String(input ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
 export function getConfig() {
   return {
     port: parseIntSafe(process.env.PORT, 8787, { min: 1, max: 65535 }),
     aiFallbackEnabled: parseBoolean(process.env.AI_IMPORT_FALLBACK_ENABLED, true),
     aiProxyBearerToken: (process.env.AI_PROXY_BEARER_TOKEN ?? "").trim(),
     openAIApiKey: (process.env.OPENAI_API_KEY ?? "").trim(),
-    openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.5").trim(),
+    openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.2").trim(),
+    openAIModelFallbacks: parseModelList(process.env.OPENAI_MODEL_FALLBACKS ?? "gpt-5.2,gpt-4.1"),
     openAIBaseUrl: (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").trim(),
     requestTimeoutMs: parseIntSafe(process.env.REQUEST_TIMEOUT_MS, 20_000, { min: 1_000, max: 120_000 }),
     maxRetries: parseIntSafe(process.env.MAX_RETRIES, 2, { min: 0, max: 5 }),

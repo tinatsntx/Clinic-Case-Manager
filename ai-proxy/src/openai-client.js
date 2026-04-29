@@ -211,6 +211,26 @@ function isStructuredOutputUnsupportedError(error) {
     || message.includes("json_schema");
 }
 
+function isModelUnavailableError(error) {
+  if (!(error instanceof HttpError)) {
+    return false;
+  }
+  if (![400, 404].includes(error.providerStatusCode)) {
+    return false;
+  }
+  const message = String(error.providerMessage ?? error.message ?? "").toLowerCase();
+  return message.includes("model");
+}
+
+function extractionModels(config) {
+  return [
+    config.openAIModel,
+    ...(Array.isArray(config.openAIModelFallbacks) ? config.openAIModelFallbacks : [])
+  ].map((model) => String(model ?? "").trim())
+    .filter(Boolean)
+    .filter((model, index, models) => models.indexOf(model) === index);
+}
+
 async function fetchWithTimeout(url, options, timeoutMs) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -266,13 +286,13 @@ function buildPrompt({ ocrText, draftFields, requiredFields, structuredOutput })
   ].join("\n");
 }
 
-function buildRequestBody({ payload, config, structuredOutput }) {
+function buildRequestBody({ payload, model, structuredOutput }) {
   const prompt = buildPrompt({
     ...payload,
     structuredOutput
   });
   const body = {
-    model: config.openAIModel,
+    model,
     temperature: 0,
     store: false,
     messages: [
@@ -313,69 +333,86 @@ function buildRequestBody({ payload, config, structuredOutput }) {
 
 async function runExtractionWithMode({ payload, config, logger, requestId, structuredOutput }) {
   const url = openAIChatCompletionsURL(config.openAIBaseUrl);
-  const requestBody = buildRequestBody({ payload, config, structuredOutput });
-
+  const models = extractionModels(config);
   const maxAttempts = config.maxRetries + 1;
   let lastError;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      const response = await fetchWithTimeout(
-        url,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${config.openAIApiKey}`,
-            "Content-Type": "application/json"
+
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
+    const model = models[modelIndex];
+    const requestBody = buildRequestBody({ payload, model, structuredOutput });
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const response = await fetchWithTimeout(
+          url,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${config.openAIApiKey}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(requestBody)
           },
-          body: JSON.stringify(requestBody)
-        },
-        config.requestTimeoutMs
-      );
+          config.requestTimeoutMs
+        );
 
-      if (!response.ok) {
-        const statusCode = response.status;
-        const providerMessage = extractProviderMessage(await response.text());
-        const error = new HttpError(502, mapProviderFailureMessage({
-          statusCode,
-          providerMessage,
-          model: config.openAIModel
-        }));
-        error.providerStatusCode = statusCode;
-        error.providerMessage = providerMessage;
-        throw error;
-      }
+        if (!response.ok) {
+          const statusCode = response.status;
+          const providerMessage = extractProviderMessage(await response.text());
+          const error = new HttpError(502, mapProviderFailureMessage({
+            statusCode,
+            providerMessage,
+            model
+          }));
+          error.providerStatusCode = statusCode;
+          error.providerMessage = providerMessage;
+          throw error;
+        }
 
-      const data = await response.json();
-      const assistantContent = data?.choices?.[0]?.message?.content;
-      if (assistantContent === undefined) {
-        throw new Error("OpenAI response missing assistant content.");
+        const data = await response.json();
+        const assistantContent = data?.choices?.[0]?.message?.content;
+        if (assistantContent === undefined) {
+          throw new Error("OpenAI response missing assistant content.");
+        }
+        return parseAssistantJson(assistantContent);
+      } catch (error) {
+        lastError = error;
+        const retryable = isRetryableError(error);
+        if (attempt < maxAttempts && retryable) {
+          const backoffMs = 250 * attempt;
+          logger.warn("openai.retry", {
+            requestId,
+            model,
+            attempt,
+            maxAttempts,
+            backoffMs
+          });
+          await sleep(backoffMs);
+          continue;
+        }
+        break;
       }
-      return parseAssistantJson(assistantContent);
-    } catch (error) {
-      lastError = error;
-      const retryable = isRetryableError(error);
-      if (attempt < maxAttempts && retryable) {
-        const backoffMs = 250 * attempt;
-        logger.warn("openai.retry", {
-          requestId,
-          attempt,
-          maxAttempts,
-          backoffMs
-        });
-        await sleep(backoffMs);
-        continue;
-      }
-      break;
+    }
+
+    if (modelIndex < models.length - 1 && isModelUnavailableError(lastError)) {
+      logger.warn("openai.model_fallback", {
+        requestId,
+        fromModel: model,
+        toModel: models[modelIndex + 1],
+        providerStatusCode: lastError.providerStatusCode,
+        structuredOutput
+      });
+      continue;
     }
   }
 
-      logger.error("openai.failure", {
-        requestId,
-        message: String(lastError?.message ?? "Unknown OpenAI error"),
-        providerStatusCode: lastError?.providerStatusCode,
-        providerMessage: lastError?.providerMessage,
-        structuredOutput
-      });
+  logger.error("openai.failure", {
+    requestId,
+    message: String(lastError?.message ?? "Unknown OpenAI error"),
+    providerStatusCode: lastError?.providerStatusCode,
+    providerMessage: lastError?.providerMessage,
+    structuredOutput
+  });
 
   if (lastError instanceof HttpError) {
     throw lastError;

@@ -234,6 +234,26 @@ enum PatientIdentityFormatter {
         return nil
     }
 
+    static func hint(fromPatientName value: String?, last4: String? = nil) -> PatientIdentityHint? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let parts = trimmed.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: true)
+        guard parts.count == 2 else { return nil }
+        guard let lastName = cleanedNamePart(String(parts[0]), uppercase: true),
+              let firstName = cleanedNamePart(String(parts[1]), uppercase: false),
+              let firstInitial = initial(from: firstName) else {
+            return nil
+        }
+
+        return PatientIdentityHint(
+            lastName: lastName,
+            firstInitial: firstInitial,
+            last4: normalizedLast4(last4 ?? "")
+        )
+    }
+
     private static func recoveredInitial(from fallback: PatientIdentityHint?, expectedLastName: String, expectedLast4: String) -> String? {
         guard let fallback else { return nil }
         guard let fallbackInitial = fallback.firstInitial else { return nil }
@@ -259,6 +279,19 @@ enum PatientIdentityFormatter {
         let trimmed = (patientFirstName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard let first = trimmed.first else { return nil }
         return String(first).uppercased()
+    }
+
+    private static func cleanedNamePart(_ value: String, uppercase: Bool) -> String? {
+        let cleaned = value
+            .replacingOccurrences(of: #"[^A-Za-z'\-\s]"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .whitespaces)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard firstMatchGroups(in: cleaned, pattern: #"(?i)^[A-Z][A-Z'\-\s]{1,}$"#) != nil else {
+            return nil
+        }
+        return uppercase ? cleaned.uppercased() : cleaned
     }
 
     private static func normalizedLast4(_ value: String) -> String? {

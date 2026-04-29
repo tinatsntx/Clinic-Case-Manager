@@ -20,7 +20,7 @@ function makeConfig(overrides = {}) {
     aiFallbackEnabled: true,
     aiProxyBearerToken: "",
     openAIApiKey: "test-key",
-    openAIModel: "gpt-5.2",
+    openAIModel: "gpt-5.5",
     openAIBaseUrl: "https://api.openai.com/v1",
     requestTimeoutMs: 20_000,
     maxRetries: 0,

@@ -67,9 +67,11 @@ struct AIExtractionDraftFields: Codable {
 struct AIExtractionResult {
     var values: [AIExtractionField: String]
     var metadata: [AIExtractionField: AIExtractionFieldMetadata]
+    var patientIdentityHint: PatientIdentityHint?
+    var patientIdentityMetadata: AIExtractionFieldMetadata?
 
     var isEmpty: Bool {
-        values.isEmpty
+        values.isEmpty && patientIdentityHint == nil
     }
 }
 

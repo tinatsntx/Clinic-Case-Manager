@@ -275,6 +275,7 @@ private struct QuickLogSection: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var selectedPhotoImage: UIImage?
     @State private var showCamera: Bool = false
+    @State private var cameraAlertMessage: String?
     @State private var isSaving: Bool = false
     @State private var isScanningCaseCard: Bool = false
     @State private var caseCardScanMessage: String?
@@ -318,7 +319,7 @@ private struct QuickLogSection: View {
                     }
 
                     Button("Take card photo") {
-                        showCamera = true
+                        presentCamera()
                     }
 
                     if selectedPhotoImage != nil {
@@ -439,7 +440,7 @@ private struct QuickLogSection: View {
             }
             .disabled(isSaving)
         }
-        .sheet(isPresented: $showCamera) {
+        .fullScreenCover(isPresented: $showCamera) {
             CameraImagePicker { image in
                 selectedPhotoImage = image
                 showCamera = false
@@ -449,6 +450,15 @@ private struct QuickLogSection: View {
             } onCancel: {
                 showCamera = false
             }
+            .ignoresSafeArea()
+        }
+        .alert("Camera unavailable", isPresented: Binding(
+            get: { cameraAlertMessage != nil },
+            set: { if !$0 { cameraAlertMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(cameraAlertMessage ?? "")
         }
         .task(id: selectedPhotoItem) {
             await loadSelectedPhoto()
@@ -592,6 +602,14 @@ private struct QuickLogSection: View {
             selectedPhotoImage = image
             await scanCaseCard(using: image, overwriteExisting: true)
         }
+    }
+
+    private func presentCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            cameraAlertMessage = "This device does not have an available camera."
+            return
+        }
+        showCamera = true
     }
 
     private var sortedSelectedTaskKeys: [String] {
@@ -1000,6 +1018,7 @@ private struct LabWorkDetailView: View {
     @State private var selectedPhotoImage: UIImage?
     @State private var markPhotoForRemoval: Bool = false
     @State private var showCamera: Bool = false
+    @State private var cameraAlertMessage: String?
     @State private var auditEvents: [LabWorkAuditEvent] = []
     @State private var isScanningCaseCard: Bool = false
     @State private var caseCardScanMessage: String?
@@ -1067,7 +1086,7 @@ private struct LabWorkDetailView: View {
                         Label(row.cardPhotoRelativePath == nil ? "Choose card photo" : "Replace card photo", systemImage: "photo")
                     }
                     Button("Take card photo") {
-                        showCamera = true
+                        presentCamera()
                     }
                     if row.cardPhotoRelativePath != nil || selectedPhotoImage != nil {
                         Button("Remove photo", role: .destructive) {
@@ -1300,7 +1319,7 @@ private struct LabWorkDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showCamera) {
+        .fullScreenCover(isPresented: $showCamera) {
             CameraImagePicker { image in
                 selectedPhotoImage = image
                 markPhotoForRemoval = false
@@ -1311,6 +1330,15 @@ private struct LabWorkDetailView: View {
             } onCancel: {
                 showCamera = false
             }
+            .ignoresSafeArea()
+        }
+        .alert("Camera unavailable", isPresented: Binding(
+            get: { cameraAlertMessage != nil },
+            set: { if !$0 { cameraAlertMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(cameraAlertMessage ?? "")
         }
         .task(id: selectedPhotoItem) {
             await loadSelectedPhoto()
@@ -1494,6 +1522,14 @@ private struct LabWorkDetailView: View {
 
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func presentCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            cameraAlertMessage = "This device does not have an available camera."
+            return
+        }
+        showCamera = true
     }
 
     private var sortedSelectedTaskKeys: [String] {

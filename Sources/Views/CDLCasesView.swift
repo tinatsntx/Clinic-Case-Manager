@@ -1960,6 +1960,7 @@ struct ImportPaperworkSheet: View {
         let patientHint =
             PatientIdentityFormatter.hint(fromPatientID: result.patientId, patientFirstName: result.patientFirstName)
             ?? PatientIdentityFormatter.hint(fromLabel: result.label, patientFirstName: result.patientFirstName)
+            ?? patientNameHint(from: result)
         draftPatientIdentityHint = patientHint
         draftPatientId =
             PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
@@ -1975,6 +1976,11 @@ struct ImportPaperworkSheet: View {
                 fallback: patientHint,
                 patientFirstName: result.patientFirstName,
                 requireInitialEvidence: true
+            )
+            ?? PatientIdentityFormatter.draftPatientID(
+                from: result.patientId ?? result.label,
+                fallback: patientHint,
+                patientFirstName: result.patientFirstName
             )
             ?? ""
         draftDoctor = result.doctor ?? ""
@@ -1992,6 +1998,15 @@ struct ImportPaperworkSheet: View {
         } else {
             draftRequestedReturnEnabled = false
         }
+    }
+
+    private func patientNameHint(from result: CDLParseResult) -> PatientIdentityHint? {
+        guard let lastName = cleanString(result.patientLastName),
+              let firstName = cleanString(result.patientFirstName),
+              let firstInitial = firstName.first.map({ String($0).uppercased() }) else {
+            return nil
+        }
+        return PatientIdentityHint(lastName: lastName.uppercased(), firstInitial: firstInitial, last4: nil)
     }
 
     @ViewBuilder
@@ -2092,6 +2107,7 @@ struct ImportPaperworkSheet: View {
 
     private func applyAIResult(_ result: AIExtractionResult) -> Int {
         var applied = 0
+        var appliedPatientID = false
 
         func apply(_ field: AIExtractionField, assign: (String) -> Bool) {
             guard let value = result.values[field]?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -2122,7 +2138,18 @@ struct ImportPaperworkSheet: View {
                 PatientIdentityFormatter.hint(fromPatientID: draftPatientId, patientFirstName: parseResult?.patientFirstName)
                 ?? mergedHint
                 ?? draftPatientIdentityHint
+            appliedPatientID = true
             return true
+        }
+        if !appliedPatientID, let aiHint = result.patientIdentityHint {
+            let mergedHint = draftPatientIdentityHint?.merging(aiHint) ?? aiHint
+            if let draftValue = mergedHint.draftFieldValue,
+               cleanString(draftPatientId) == nil || canonicalPatientId(cleanString(draftPatientId)) == nil {
+                draftPatientId = draftValue
+                draftPatientIdentityHint = mergedHint
+                aiFieldMetadata[.patientID] = result.patientIdentityMetadata ?? AIExtractionFieldMetadata(source: .ai, confidence: nil)
+                applied += 1
+            }
         }
         apply(.doctor) { draftDoctor = $0; return true }
         apply(.product) { draftProduct = $0; return true }

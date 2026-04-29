@@ -94,6 +94,7 @@ final class CDLParsersTests: XCTestCase {
         """)
 
         XCTAssertNil(result.patientId)
+        XCTAssertEqual(result.patientLastName, "JOFFRION")
         XCTAssertEqual(result.patientFirstName, "JOHN")
         XCTAssertNil(result.label)
         XCTAssertEqual(result.needsReview, true)

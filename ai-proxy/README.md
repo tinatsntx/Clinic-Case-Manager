@@ -13,7 +13,7 @@ This service implements the backend endpoint used by the iOS app's AI fallback i
    - `cp .env.example .env`
 2. Set `OPENAI_API_KEY` in `.env`.
    - Set `AI_PROXY_BEARER_TOKEN` in `.env` for any non-local or shared deployment.
-   - Optional: set `OPENAI_MODEL` (default is `gpt-5.2`).
+   - Optional: set `OPENAI_MODEL` (default is `gpt-5.5`).
    - Optional limits: `MAX_IMAGE_BYTES` (default 8388608) and `MAX_BODY_BYTES` (default 16777216).
 3. Start:
    - `npm start`

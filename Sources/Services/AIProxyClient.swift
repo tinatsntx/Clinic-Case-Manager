@@ -129,6 +129,8 @@ private struct AIProxyRequestPayload: Encodable {
 
 private struct AIProxyResponsePayload: Decodable {
     var patientID: String?
+    var patientName: String?
+    var patientLast4: String?
     var doctor: String?
     var product: String?
     var caseType: String?
@@ -139,6 +141,8 @@ private struct AIProxyResponsePayload: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case patientID = "patient_id"
+        case patientName = "patient_name"
+        case patientLast4 = "patient_last4"
         case doctor
         case product
         case caseType = "case_type"
@@ -398,24 +402,40 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
     private func mappedResult(from payload: AIProxyResponsePayload, ocrText: String) -> AIExtractionResult {
         var values: [AIExtractionField: String] = [:]
         var metadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
+        let patientIdentityHint = PatientIdentityFormatter.hint(
+            fromPatientName: payload.patientName,
+            last4: payload.patientLast4
+        )
+
+        func metadataSource(for key: String) -> AIExtractionFieldSource {
+            let source = AIExtractionFieldSource(serverValue: payload.sourceByField?[key])
+            return source == .unknown ? .ai : source
+        }
 
         func apply(_ field: AIExtractionField, _ value: String?) {
             let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
             if field == .patientID {
-                guard let canonical = PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
+                if let canonical = PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
                     from: trimmed,
                     evidenceText: ocrText,
                     requireInitialEvidence: true
-                ) else {
+                ) {
+                    values[field] = canonical
+                } else if let canonical = aiConfirmedPatientID(
+                    from: trimmed,
+                    patientIdentityHint: patientIdentityHint,
+                    confidence: payload.confidenceByField?[field.rawValue]
+                ) {
+                    values[field] = canonical
+                } else {
                     return
                 }
-                values[field] = canonical
             } else {
                 values[field] = trimmed
             }
             let confidence = payload.confidenceByField?[field.rawValue]
-            let source = AIExtractionFieldSource(serverValue: payload.sourceByField?[field.rawValue])
+            let source = metadataSource(for: field.rawValue)
             metadata[field] = AIExtractionFieldMetadata(source: source, confidence: confidence)
         }
 
@@ -426,6 +446,42 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         apply(.tooth, payload.tooth)
         apply(.shade, payload.shade)
 
-        return AIExtractionResult(values: values, metadata: metadata)
+        let patientIdentityMetadata: AIExtractionFieldMetadata?
+        if patientIdentityHint != nil {
+            patientIdentityMetadata = AIExtractionFieldMetadata(
+                source: metadataSource(for: "patient_name"),
+                confidence: payload.confidenceByField?["patient_name"]
+            )
+        } else {
+            patientIdentityMetadata = nil
+        }
+
+        return AIExtractionResult(
+            values: values,
+            metadata: metadata,
+            patientIdentityHint: patientIdentityHint,
+            patientIdentityMetadata: patientIdentityMetadata
+        )
+    }
+
+    private func aiConfirmedPatientID(
+        from value: String,
+        patientIdentityHint: PatientIdentityHint?,
+        confidence: Double?
+    ) -> String? {
+        guard let canonical = PatientIdentityFormatter.canonicalPatientID(from: value),
+              let canonicalHint = PatientIdentityFormatter.hint(fromPatientID: canonical),
+              let patientIdentityHint,
+              confidence.map({ $0 >= 0.85 }) ?? false else {
+            return nil
+        }
+
+        guard canonicalHint.lastName == patientIdentityHint.lastName,
+              canonicalHint.firstInitial == patientIdentityHint.firstInitial,
+              canonicalHint.last4 == patientIdentityHint.last4 else {
+            return nil
+        }
+
+        return canonical
     }
 }

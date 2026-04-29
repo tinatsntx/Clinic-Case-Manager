@@ -77,7 +77,7 @@ Case photo storage controls:
    - `cp .env.example .env`
    - set `OPENAI_API_KEY=...`
    - set `AI_PROXY_BEARER_TOKEN=...` for any shared or internet-exposed deployment
-   - optional `OPENAI_MODEL` override (default `gpt-5.2`)
+   - optional `OPENAI_MODEL` override (default `gpt-5.5`)
    - optional payload limits: `MAX_IMAGE_BYTES` (default `8388608`), `MAX_BODY_BYTES` (default `16777216`)
 3. Start service:
    - `npm start`

@@ -37,7 +37,7 @@ export function getConfig() {
     aiFallbackEnabled: parseBoolean(process.env.AI_IMPORT_FALLBACK_ENABLED, true),
     aiProxyBearerToken: (process.env.AI_PROXY_BEARER_TOKEN ?? "").trim(),
     openAIApiKey: (process.env.OPENAI_API_KEY ?? "").trim(),
-    openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.2").trim(),
+    openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.5").trim(),
     openAIBaseUrl: (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").trim(),
     requestTimeoutMs: parseIntSafe(process.env.REQUEST_TIMEOUT_MS, 20_000, { min: 1_000, max: 120_000 }),
     maxRetries: parseIntSafe(process.env.MAX_RETRIES, 2, { min: 0, max: 5 }),

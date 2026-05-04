@@ -664,7 +664,10 @@ private struct QuickLogSection: View {
 
             guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
-                caseCardScanMessage = "Couldn't read a patient ID or doctor from the case card. You can type them manually."
+                caseCardScanMessage = caseCardScanMissingMessage(
+                    existingPatient: trimmedPatient,
+                    existingDoctor: trimmedDoctor
+                )
                 AppHaptics.error()
                 return
             }
@@ -679,7 +682,11 @@ private struct QuickLogSection: View {
             }
 
             caseCardScanMessageIsError = false
-            caseCardScanMessage = caseCardScanSuccessMessage(result)
+            caseCardScanMessage = caseCardScanSuccessMessage(
+                result,
+                existingPatient: trimmedPatient,
+                existingDoctor: trimmedDoctor
+            )
             AppHaptics.success()
         } catch {
             caseCardScanMessageIsError = true
@@ -688,15 +695,25 @@ private struct QuickLogSection: View {
         }
     }
 
-    private func caseCardScanSuccessMessage(_ result: LabCaseCardScanResult) -> String {
+    private func caseCardScanSuccessMessage(
+        _ result: LabCaseCardScanResult,
+        existingPatient: String,
+        existingDoctor: String
+    ) -> String {
         var parts: [String] = []
 
         if let patientResolution = result.patientResolution {
             parts.append(
                 patientResolution.matchedExistingPatient
-                    ? "Patient matched to an existing patient."
+                    ? (
+                        patientResolution.canonicalPatientID == nil
+                            ? "Patient name matched; patient ID still needs confirmation."
+                            : "Patient matched to an existing patient."
+                    )
                     : "Patient filled in CDL format."
             )
+        } else if existingPatient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append("Patient ID still needs confirmation.")
         }
 
         if result.doctorName != nil {
@@ -705,6 +722,8 @@ private struct QuickLogSection: View {
                     ? "Doctor selected from your saved list."
                     : "Doctor filled from the case card."
             )
+        } else if existingDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append("Doctor still needs confirmation.")
         }
 
         return parts.isEmpty ? "Case card scanned." : parts.joined(separator: " ")
@@ -1608,7 +1627,10 @@ private struct LabWorkDetailView: View {
 
             guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
-                caseCardScanMessage = "Couldn't read a patient ID or doctor from the case card. You can type them manually."
+                caseCardScanMessage = caseCardScanMissingMessage(
+                    existingPatient: trimmedPatient,
+                    existingDoctor: trimmedDoctor
+                )
                 AppHaptics.error()
                 return
             }
@@ -1623,7 +1645,11 @@ private struct LabWorkDetailView: View {
             }
 
             caseCardScanMessageIsError = false
-            caseCardScanMessage = caseCardScanSuccessMessage(result)
+            caseCardScanMessage = caseCardScanSuccessMessage(
+                result,
+                existingPatient: trimmedPatient,
+                existingDoctor: trimmedDoctor
+            )
             AppHaptics.success()
         } catch {
             caseCardScanMessageIsError = true
@@ -1632,15 +1658,25 @@ private struct LabWorkDetailView: View {
         }
     }
 
-    private func caseCardScanSuccessMessage(_ result: LabCaseCardScanResult) -> String {
+    private func caseCardScanSuccessMessage(
+        _ result: LabCaseCardScanResult,
+        existingPatient: String,
+        existingDoctor: String
+    ) -> String {
         var parts: [String] = []
 
         if let patientResolution = result.patientResolution {
             parts.append(
                 patientResolution.matchedExistingPatient
-                    ? "Patient matched to an existing patient."
+                    ? (
+                        patientResolution.canonicalPatientID == nil
+                            ? "Patient name matched; patient ID still needs confirmation."
+                            : "Patient matched to an existing patient."
+                    )
                     : "Patient filled in CDL format."
             )
+        } else if existingPatient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append("Patient ID still needs confirmation.")
         }
 
         if result.doctorName != nil {
@@ -1649,9 +1685,27 @@ private struct LabWorkDetailView: View {
                     ? "Doctor selected from your saved list."
                     : "Doctor filled from the case card."
             )
+        } else if existingDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append("Doctor still needs confirmation.")
         }
 
         return parts.isEmpty ? "Case card scanned." : parts.joined(separator: " ")
+    }
+}
+
+private func caseCardScanMissingMessage(existingPatient: String, existingDoctor: String) -> String {
+    let hasExistingPatient = !existingPatient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let hasExistingDoctor = !existingDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+    switch (hasExistingPatient, hasExistingDoctor) {
+    case (false, false):
+        return "Couldn't read a patient ID or doctor from the case card. You can type them manually."
+    case (false, true):
+        return "Couldn't read a patient ID from the case card. You can type it manually."
+    case (true, false):
+        return "Couldn't read a doctor from the case card. You can type it manually."
+    case (true, true):
+        return "Couldn't read new values from the case card."
     }
 }
 

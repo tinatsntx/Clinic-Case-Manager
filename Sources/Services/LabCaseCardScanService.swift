@@ -243,7 +243,16 @@ enum LabCaseCardScanService {
                         from: aiPatientID,
                         ocrText: aiOCRText,
                         patients: patients,
-                        metadata: result.metadata[.patientID]
+                        metadata: result.metadata[.patientID],
+                        patientIdentityHint: result.patientIdentityHint
+                    )
+                    ?? localPatientResolution
+            } else if let aiPatientHint = result.patientIdentityHint {
+                resolvedPatientResolution =
+                    aiHintedPatientResolution(
+                        from: aiPatientHint,
+                        patients: patients,
+                        metadata: result.patientIdentityMetadata
                     )
                     ?? localPatientResolution
             } else {
@@ -290,7 +299,8 @@ enum LabCaseCardScanService {
         from aiPatientID: String,
         ocrText: String,
         patients: [Patient],
-        metadata: AIExtractionFieldMetadata?
+        metadata: AIExtractionFieldMetadata?,
+        patientIdentityHint: PatientIdentityHint? = nil
     ) -> LabPatientResolution? {
         guard let resolution = patientResolution(from: aiPatientID, patients: patients),
               let canonicalPatientID = resolution.canonicalPatientID,
@@ -304,12 +314,16 @@ enum LabCaseCardScanService {
             requireInitialEvidence: !resolution.matchedExistingPatient
         )
         let confidence = metadata?.confidence ?? 0.5
+        let hasConfirmedAIIdentity =
+            metadata?.source == .ai
+            && confidence >= 0.85
+            && patientIdentityHintMatches(patientIdentityHint, canonicalPatientID: canonicalPatientID)
         if resolution.matchedExistingPatient {
-            return hasVisibleEvidence ? resolution : nil
+            return hasVisibleEvidence || hasConfirmedAIIdentity ? resolution : nil
         }
 
         guard confidence >= 0.85,
-              hasVisibleEvidence else {
+              hasVisibleEvidence || hasConfirmedAIIdentity else {
             return nil
         }
         return resolution
@@ -409,7 +423,8 @@ enum LabCaseCardScanService {
 
     private static func hintedPatientResolution(
         from hint: PatientIdentityHint,
-        patients: [Patient]
+        patients: [Patient],
+        includeStoredIdentifierWhenLast4Missing: Bool = false
     ) -> LabPatientResolution? {
         let expectedLastName = normalizedPatientNameToken(hint.lastName)
         let expectedInitial = hint.firstInitial?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -441,16 +456,57 @@ enum LabCaseCardScanService {
         }
 
         guard matches.count == 1, let patient = matches.first else { return nil }
-        return matchedPatientResolution(for: patient)
+        let includeStoredIdentifier = (expectedLast4 ?? "").count == 4 || includeStoredIdentifierWhenLast4Missing
+        return matchedPatientResolution(for: patient, includeStoredIdentifier: includeStoredIdentifier)
     }
 
-    private static func matchedPatientResolution(for patient: Patient) -> LabPatientResolution {
+    private static func aiHintedPatientResolution(
+        from hint: PatientIdentityHint,
+        patients: [Patient],
+        metadata: AIExtractionFieldMetadata?
+    ) -> LabPatientResolution? {
+        if let confidence = metadata?.confidence, confidence < 0.65 {
+            return nil
+        }
+
+        if let matched = hintedPatientResolution(
+            from: hint,
+            patients: patients,
+            includeStoredIdentifierWhenLast4Missing: false
+        ) {
+            return matched
+        }
+
+        guard (hint.last4 ?? "").count == 4,
+              let draftValue = hint.draftFieldValue else {
+            return nil
+        }
+        return LabPatientLinkService.resolve(input: draftValue, patients: patients)
+    }
+
+    private static func matchedPatientResolution(
+        for patient: Patient,
+        includeStoredIdentifier: Bool = true
+    ) -> LabPatientResolution {
         LabPatientResolution(
             patientRecordID: patient.id,
-            patientDisplayKey: patient.displayLabel,
-            canonicalPatientID: LabPatientLinkService.canonicalPatientID(for: patient),
+            patientDisplayKey: includeStoredIdentifier ? patient.displayLabel : visiblePatientDisplayKey(for: patient),
+            canonicalPatientID: includeStoredIdentifier ? LabPatientLinkService.canonicalPatientID(for: patient) : nil,
             matchedExistingPatient: true
         )
+    }
+
+    private static func visiblePatientDisplayKey(for patient: Patient) -> String {
+        let lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let firstInitial = patient.firstName
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .first
+            .map { String($0).uppercased() } ?? ""
+        let compact = [lastName, firstInitial].filter { !$0.isEmpty }.joined(separator: " ")
+        if !compact.isEmpty {
+            return compact
+        }
+        return patient.fullName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
     }
 
     private static func normalizedPatientNameToken(_ value: String?) -> String? {
@@ -490,7 +546,43 @@ enum LabCaseCardScanService {
             }
         }
 
-        return LabPatientLinkService.resolve(input: best.patient.displayLabel, patients: patients)
+        return matchedPatientResolution(
+            for: best.patient,
+            includeStoredIdentifier: hasVisibleStoredIdentifierEvidence(
+                for: best.patient,
+                normalizedText: normalizedText,
+                explicitLast4s: explicitLast4s
+            )
+        )
+    }
+
+    private static func hasVisibleStoredIdentifierEvidence(
+        for patient: Patient,
+        normalizedText: String,
+        explicitLast4s: Set<String>
+    ) -> Bool {
+        let displayLabel = normalizedPatientSearchText(patient.displayLabel)
+        let lastName = normalizedPatientSearchText(patient.lastName)
+        let firstInitial = String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+        let last4 = String(patient.last4.filter(\.isNumber).prefix(4))
+
+        guard last4.count == 4 else { return false }
+        if explicitLast4s.contains(last4) {
+            return true
+        }
+        if !displayLabel.isEmpty, normalizedText.contains(displayLabel) {
+            return true
+        }
+        if !lastName.isEmpty, !firstInitial.isEmpty {
+            if normalizedText.contains("\(lastName) \(firstInitial)\(last4)")
+                || normalizedText.contains("\(lastName) \(firstInitial) \(last4)") {
+                return true
+            }
+        }
+        if !lastName.isEmpty, normalizedText.contains("\(lastName) \(last4)") {
+            return true
+        }
+        return false
     }
 
     private static func explicitPatientLast4Candidates(from ocrText: String) -> Set<String> {
@@ -563,6 +655,19 @@ enum LabCaseCardScanService {
             .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func patientIdentityHintMatches(
+        _ hint: PatientIdentityHint?,
+        canonicalPatientID: String
+    ) -> Bool {
+        guard let hint,
+              let canonicalHint = PatientIdentityFormatter.hint(fromPatientID: canonicalPatientID) else {
+            return false
+        }
+        return canonicalHint.lastName == hint.lastName
+            && canonicalHint.firstInitial == hint.firstInitial
+            && canonicalHint.last4 == hint.last4
     }
 
     private static func sortPatientCandidates(_ lhs: ScoredCandidate, _ rhs: ScoredCandidate) -> Bool {

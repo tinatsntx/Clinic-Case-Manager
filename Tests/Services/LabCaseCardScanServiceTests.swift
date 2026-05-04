@@ -165,6 +165,27 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertNil(resolution)
     }
 
+    func testValidatedAIPatientAcceptsHighConfidenceExistingMatchWithAIIdentityHint() {
+        let patient = Patient(firstName: "Pat", lastName: "FakeName", last4: "1234")
+        let hint = PatientIdentityHint(lastName: "FAKENAME", firstInitial: "P", last4: "1234")
+
+        let resolution = LabCaseCardScanService.validatedAIPatientResolution(
+            from: "FAKENAME, P1234",
+            ocrText: """
+            DENTAL LABORATORY CARD
+            Patient Name
+            SSN
+            Dentist BV
+            """,
+            patients: [patient],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.96),
+            patientIdentityHint: hint
+        )
+
+        XCTAssertEqual(resolution?.patientRecordID, patient.id)
+        XCTAssertEqual(resolution?.canonicalPatientID, "FAKENAME, P1234")
+    }
+
     func testPatientResolutionDoesNotSubstituteStoredLast4WhenVisibleLast4Differs() {
         let patient = Patient(firstName: "J", lastName: "SMITH", last4: "1234")
         let ocrText = """
@@ -193,8 +214,57 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         )
 
         XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
-        XCTAssertEqual(result.patientResolution?.patientDisplayKey, patient.displayLabel)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "SMITH J")
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+        XCTAssertEqual(
+            result.patientResolution.map { LabCaseCardScanService.preferredPatientFieldValue(from: $0) },
+            "SMITH J"
+        )
         XCTAssertEqual(result.patientResolution?.matchedExistingPatient, true)
+    }
+
+    func testScanResultDoesNotSubstituteStoredLast4FromNameOnlyExistingMatch() {
+        let patient = Patient(firstName: "Olivia", lastName: "Chalmers", last4: "0551")
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Patient Name CHALMERS O
+        Dentist NAIK
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [patient],
+            knownDoctors: ["Preeti Naik"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "CHALMERS O")
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+        XCTAssertEqual(
+            result.patientResolution.map { LabCaseCardScanService.preferredPatientFieldValue(from: $0) },
+            "CHALMERS O"
+        )
+        XCTAssertTrue(result.patientResolution?.matchedExistingPatient == true)
+    }
+
+    func testScanResultUsesStoredPatientIdentifierOnlyWhenLast4IsVisible() {
+        let patient = Patient(firstName: "John", lastName: "Smith", last4: "1234")
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Patient Name SMITH J
+        SSN 1234
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [patient],
+            knownDoctors: []
+        )
+
+        XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, patient.displayLabel)
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "SMITH, J1234")
+        XCTAssertTrue(result.patientResolution?.matchedExistingPatient == true)
     }
 
     func testScanResultMatchesExistingPatientWhenFirstInitialIsMisreadButLast4IsCorrect() {

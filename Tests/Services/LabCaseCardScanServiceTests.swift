@@ -254,6 +254,23 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
+    func testScanResultDoesNotBuildPatientFromNameLabelAndDodDigits() {
+        let ocrText = """
+        RX Workticket
+        Patient's Name (Last, First)
+        DoD ID: 1234561980
+        Doctor: Dr Tran
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: []
+        )
+
+        XCTAssertNil(result.patientResolution)
+    }
+
     func testScanResultUsesPaperworkParserFallbackForInlinePatientNameDigits() {
         let ocrText = """
         RX Workticket

@@ -100,6 +100,38 @@ final class CDLParsersTests: XCTestCase {
         XCTAssertEqual(result.needsReview, true)
     }
 
+    func testParseExtractsInlinePatientNameWithMiddleNameWithoutLast4() {
+        let result = CDLFreeTextParser.parse(text: """
+        RX Workticket
+        Patient's Name (Last, KENDALL, BRYAN MANNING First)
+        Doctor: Dr Tran
+        Product: Zirconia Crown
+        Requested Return: 04/10/2026
+        Case #: CN889906-1
+        """)
+
+        XCTAssertNil(result.patientId)
+        XCTAssertEqual(result.patientLastName, "KENDALL")
+        XCTAssertEqual(result.patientFirstName, "BRYAN MANNING")
+        XCTAssertNil(result.label)
+    }
+
+    func testParseDoesNotTreatPatientNameLabelAsPatientName() {
+        let result = CDLFreeTextParser.parse(text: """
+        RX Workticket
+        Patient's Name Last, K????
+        Doctor: Dr Tran
+        Product: Zirconia Crown
+        Requested Return: 04/10/2026
+        Case #: CN889906-1
+        """)
+
+        XCTAssertNil(result.patientId)
+        XCTAssertNil(result.patientLastName)
+        XCTAssertNil(result.patientFirstName)
+        XCTAssertNil(result.label)
+    }
+
     func testParseDoesNotCreateUnknownPatientIdFromUnpairedLast4() {
         let result = CDLFreeTextParser.parse(text: """
         RX Workticket

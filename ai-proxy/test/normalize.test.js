@@ -58,6 +58,30 @@ test("returns partial patient id when AI only finds last name and last4", () => 
   assert.equal(output.patient_id, "DOE, ?1234");
 });
 
+test("preserves readable patient name and last4 hints", () => {
+  const output = normalizeExtractionOutput({
+    patient_name: "Kendall, Bryan Manning",
+    patient_last4: "1234561980",
+    confidence_by_field: { patient_name: 0.91 },
+    source_by_field: { patient_name: "ai" }
+  });
+
+  assert.equal(output.patient_name, "KENDALL, BRYAN MANNING");
+  assert.equal(output.patient_last4, "1980");
+  assert.equal(output.confidence_by_field.patient_name, 0.91);
+  assert.equal(output.source_by_field.patient_name, "ai");
+});
+
+test("drops patient labels masquerading as patient identity", () => {
+  const output = normalizeExtractionOutput({
+    patient_id: "LAST, K????",
+    patient_name: "Patient's Name Last, K????"
+  });
+
+  assert.equal(output.patient_id, undefined);
+  assert.equal(output.patient_name, undefined);
+});
+
 test("drops unusable doctor placeholders", () => {
   const output = normalizeExtractionOutput({
     doctor: "Dr"

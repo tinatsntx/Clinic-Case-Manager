@@ -260,6 +260,8 @@ function buildPrompt({ ocrText, draftFields, requiredFields, structuredOutput })
     "Never invent patient names, initials, or ID digits. If the patient name or patient ID digits are not directly visible, return null for patient_id.",
     "Do not fill patient_id for a new/unknown patient unless the last name, first initial, and last 4 digits are all visible on the card.",
     "Return patient_name as LAST, FIRST when the visible patient name is readable, even if the last 4 digits are missing.",
+    "For RX worktickets, do not include printed label words such as Patient's Name, Last, or First in patient_name or patient_id; extract only the value beside or after those labels.",
+    "Never return label-only placeholders such as LAST, FIRST, LAST, K????, or PATIENT'S NAME LAST, K???? as a patient field.",
     "Return patient_last4 only when four patient ID digits are directly visible in a patient identifier field.",
     "If the patient name is visible but the last 4 digits are missing, set patient_id to null and still return patient_name.",
     "For patient_id, use only visible patient-name and patient-identifier fields; do not use dates, case numbers, tooth numbers, shade codes, or procedure list numbers as ID digits.",

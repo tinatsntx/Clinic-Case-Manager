@@ -206,7 +206,7 @@ enum CDLFreeTextParser {
         // "Patient's Name (Last, Olivas, Sergio 4926 First)"
         if let m = capture(
             text,
-            pattern: #"(?is)Patient'?s?\s+Nam[e]?\s*\(\s*Last\s*,\s*([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{1,})(?:\s+\d{2,})?\s*First"#
+            pattern: #"(?is)Patient'?s?\s+Nam[e]?\s*\(\s*Last\s*,\s*([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{1,}(?:\s+[A-Za-z][A-Za-z'\-]{1,})*)(?:\s+\d{2,})?\s*First"#
         ), m.count >= 2 {
             let last = m[0]
             let first = m[1]
@@ -613,6 +613,7 @@ enum CDLFreeTextParser {
     private static func isLikelyPatientName(last: String, first: String) -> Bool {
         guard isLikelyNamePart(last), isLikelyInitialOrNamePart(first) else { return false }
         guard !isNameLabelToken(last), !isNameLabelToken(first) else { return false }
+        guard !containsPatientNameLabelText(last), !containsPatientNameLabelText(first) else { return false }
 
         let blocked: Set<String> = [
             "SHIP", "DATE", "DOCTOR", "PATIENT", "REQUESTED", "RETURN", "DIGITAL", "CASE",
@@ -627,6 +628,20 @@ enum CDLFreeTextParser {
             return false
         }
         return true
+    }
+
+    private static func containsPatientNameLabelText(_ token: String) -> Bool {
+        let words = token
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z\s]"#, with: " ", options: .regularExpression)
+            .split(separator: " ")
+            .map(String.init)
+        guard !words.isEmpty else { return false }
+        let wordSet = Set(words)
+        if wordSet.contains("PATIENT") || wordSet.contains("PATIENTS") {
+            return true
+        }
+        return wordSet.contains("NAME") && (wordSet.contains("LAST") || wordSet.contains("FIRST"))
     }
 
     private static func isNameLabelToken(_ token: String) -> Bool {

@@ -1106,6 +1106,10 @@ enum LabCaseCardScanService {
         let lastName = tokens[0]
         let firstToken = tokens[1]
         guard lastName.count >= 2 else { return nil }
+        let blockedLabelTokens: Set<String> = ["PATIENT", "PATIENTS", "NAME", "LAST", "FIRST"]
+        guard !blockedLabelTokens.contains(lastName), !blockedLabelTokens.contains(firstToken) else {
+            return nil
+        }
         return "\(lastName) \(String(firstToken.prefix(1)))"
     }
 

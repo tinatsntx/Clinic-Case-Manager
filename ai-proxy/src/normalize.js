@@ -1,4 +1,4 @@
-import { FIELD_NAMES } from "./constants.js";
+import { OUTPUT_FIELD_NAMES } from "./constants.js";
 
 function cleanString(value) {
   if (typeof value !== "string") {
@@ -14,8 +14,14 @@ function normalizePatientId(value, options = {}) {
     return null;
   }
   const upper = input.toUpperCase();
+  if (startsWithBlockedPatientIdLabel(upper, options)) {
+    return null;
+  }
   const fallbackPatientId = options.draftPatientId
-    ? normalizePatientId(options.draftPatientId, { allowMaskedLast4: true })
+    ? normalizePatientId(options.draftPatientId, {
+        allowMaskedLast4: true,
+        allowUnknownLastName: true
+      })
     : null;
 
   const fallbackParts = fallbackPatientId
@@ -82,6 +88,76 @@ function normalizePatientId(value, options = {}) {
   return null;
 }
 
+function startsWithBlockedPatientIdLabel(value, options = {}) {
+  const match = String(value ?? "").match(/^\s*([A-Z][A-Z'\-]*)/i);
+  if (!match) {
+    return false;
+  }
+  const token = match[1].toUpperCase().replace(/[^A-Z]/g, "");
+  if (token === "UNKNOWN") {
+    return options.allowUnknownLastName !== true;
+  }
+  return ["LAST", "FIRST", "NAME", "PATIENT", "PATIENTS"].includes(token);
+}
+
+function cleanNamePart(value) {
+  const cleaned = cleanString(value)
+    ?.replace(/[^A-Za-z'\-\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || null;
+}
+
+function containsBlockedNameLabel(value) {
+  const words = String(value ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) {
+    return true;
+  }
+  const wordSet = new Set(words);
+  return wordSet.has("PATIENT")
+    || wordSet.has("PATIENTS")
+    || wordSet.has("NAME")
+    || wordSet.has("LAST")
+    || wordSet.has("FIRST")
+    || wordSet.has("UNKNOWN");
+}
+
+function normalizePatientName(value) {
+  const input = cleanString(value);
+  if (!input) {
+    return null;
+  }
+  const parts = input.split(",", 2);
+  if (parts.length !== 2) {
+    return null;
+  }
+  const last = cleanNamePart(parts[0]);
+  const first = cleanNamePart(parts[1]?.replace(/\b(?:FIRST|LAST)\b.*$/i, ""));
+  if (!last || !first) {
+    return null;
+  }
+  if (containsBlockedNameLabel(last) || containsBlockedNameLabel(first)) {
+    return null;
+  }
+  return `${last.toUpperCase()}, ${first.toUpperCase()}`;
+}
+
+function normalizePatientLast4(value) {
+  const input = cleanString(value);
+  if (!input) {
+    return null;
+  }
+  const digits = input.replace(/\D/g, "");
+  if (digits.length < 4) {
+    return null;
+  }
+  return digits.slice(-4);
+}
+
 function normalizeShade(value) {
   const input = cleanString(value);
   if (!input) {
@@ -111,7 +187,7 @@ function normalizeConfidenceMap(input) {
     return output;
   }
   for (const [field, value] of Object.entries(input)) {
-    if (!FIELD_NAMES.includes(field)) {
+    if (!OUTPUT_FIELD_NAMES.includes(field)) {
       continue;
     }
     const numeric = Number(value);
@@ -129,7 +205,7 @@ function normalizeSourceMap(input) {
     return output;
   }
   for (const [field, value] of Object.entries(input)) {
-    if (!FIELD_NAMES.includes(field)) {
+    if (!OUTPUT_FIELD_NAMES.includes(field)) {
       continue;
     }
     const normalized = cleanString(String(value ?? ""))?.toLowerCase();
@@ -147,8 +223,13 @@ function normalizeField(field, value, options = {}) {
     case "patient_id":
       return normalizePatientId(value, {
         allowMaskedLast4: options.allowMaskedLast4 === true,
-        draftPatientId: options.draftFields?.patient_id
+        draftPatientId: options.draftFields?.patient_id,
+        allowUnknownLastName: options.allowUnknownLastName === true
       });
+    case "patient_name":
+      return normalizePatientName(value);
+    case "patient_last4":
+      return normalizePatientLast4(value);
     case "doctor":
       return normalizeDoctor(value);
     case "shade":
@@ -163,7 +244,7 @@ export function normalizeExtractionOutput(rawOutput, draftFields = {}) {
   const confidenceByField = normalizeConfidenceMap(rawOutput?.confidence_by_field);
   const sourceByField = normalizeSourceMap(rawOutput?.source_by_field);
 
-  for (const field of FIELD_NAMES) {
+  for (const field of OUTPUT_FIELD_NAMES) {
     const normalizedValue = normalizeField(field, rawOutput?.[field], {
       draftFields,
       allowMaskedLast4: field === "patient_id"
@@ -188,7 +269,10 @@ export function normalizeExtractionOutput(rawOutput, draftFields = {}) {
 }
 
 export function normalizeDraftField(field, value, maxLen) {
-  const cleaned = normalizeField(field, value, { allowMaskedLast4: true });
+  const cleaned = normalizeField(field, value, {
+    allowMaskedLast4: true,
+    allowUnknownLastName: true
+  });
   if (!cleaned) {
     return null;
   }

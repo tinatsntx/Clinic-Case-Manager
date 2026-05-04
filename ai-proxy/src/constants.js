@@ -7,6 +7,12 @@ export const FIELD_NAMES = Object.freeze([
   "shade"
 ]);
 
+export const OUTPUT_FIELD_NAMES = Object.freeze([
+  ...FIELD_NAMES,
+  "patient_name",
+  "patient_last4"
+]);
+
 export const REQUIRED_DEFAULT_FIELDS = Object.freeze([
   "patient_id",
   "doctor",

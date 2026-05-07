@@ -60,6 +60,27 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
+    func testScanResultUsesLastFourFromLongDodNumberOnCaseCard() {
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Patient Name GRAY CHARLES
+        Category 5207
+        3. Working Casts 134-555-5222
+        Dentist BV
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Dr Bhavani Venkatachalam"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "GRAY, C5222")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "GRAY C 5222")
+        XCTAssertEqual(result.doctorName, "Dr Bhavani Venkatachalam")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
     func testScanResultDoesNotTreatCaseCardLabelsAsPatient() {
         let ocrText = """
         DENTAL LABORATORY CARD

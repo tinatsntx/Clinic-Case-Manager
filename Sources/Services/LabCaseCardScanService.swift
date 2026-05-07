@@ -614,6 +614,10 @@ enum LabCaseCardScanService {
             } else if normalizedPatientSearchText(line).contains("PATIENT") {
                 append(firstFourDigitToken(in: line))
             }
+
+            for last4 in longPatientIdentifierLast4Candidates(in: line) {
+                append(last4)
+            }
         }
 
         return candidates
@@ -1065,6 +1069,10 @@ enum LabCaseCardScanService {
             } else if isPatientIdentifierLabel(line), index < lines.index(before: lines.endIndex) {
                 appendLast4(lines[index + 1])
             }
+
+            for last4 in longPatientIdentifierLast4Candidates(in: line) {
+                appendLast4(last4)
+            }
         }
 
         for name in nameCandidates {
@@ -1181,6 +1189,29 @@ enum LabCaseCardScanService {
             in: line,
             pattern: #"(?i)\b(?:SSN|DoD(?:\s+ID)?|DODID|Last\s*4)\b\s*[:#\-]?\s*([0-9][0-9\s\-]{3,})\b"#
         )?.first
+    }
+
+    private static func longPatientIdentifierLast4Candidates(in value: String) -> [String] {
+        let labelSuggestsPatientIdentifier = normalizedPatientSearchText(value).range(
+            of: #"\b(?:DOD(?: ID)?|DODID|SSN|LAST 4|LAST4|PATIENT ID)\b"#,
+            options: .regularExpression
+        ) != nil
+
+        regexMatches(pattern: #"\b[0-9](?:[0-9\-\s]{6,}[0-9])\b"#, in: value).compactMap { match in
+            let separatedIdentifier = match.contains("-")
+                || match.range(of: #"[0-9]\s+[0-9]"#, options: .regularExpression) != nil
+            guard labelSuggestsPatientIdentifier || separatedIdentifier else { return nil }
+            guard match.range(
+                of: #"\b[0-9]{1,2}[\/\-][0-9]{1,2}[\/\-][0-9]{2,4}\b"#,
+                options: .regularExpression
+            ) == nil else {
+                return nil
+            }
+
+            let digits = String(match.filter(\.isNumber))
+            guard digits.count >= 8 else { return nil }
+            return String(digits.suffix(4))
+        }
     }
 
     private static func isPatientNameLabel(_ line: String) -> Bool {

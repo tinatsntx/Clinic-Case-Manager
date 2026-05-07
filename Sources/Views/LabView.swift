@@ -768,10 +768,18 @@ private struct QueueSection: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(rows) { row in
-                    NavigationLink {
-                        LabWorkDetailView(row: row, onUpdated: onUpdated)
-                    } label: {
-                        LabWorkRowView(row: row)
+                    VStack(alignment: .leading, spacing: 10) {
+                        NavigationLink {
+                            LabWorkDetailView(row: row, onUpdated: onUpdated)
+                        } label: {
+                            LabWorkRowView(row: row)
+                        }
+
+                        if let action = LabQueueTimerAction(status: row.status) {
+                            LabQueueTimerButton(action: action) {
+                                update(row: row, to: action.targetStatus, successMessage: action.successMessage)
+                            }
+                        }
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
                         if row.status != .inProgress {
@@ -861,6 +869,73 @@ private struct QueueSection: View {
             resumeMinutesAfterMidnight: settings.autoResumeMinutesAfterMidnight,
             actorName: actorName
         )
+    }
+}
+
+private struct LabQueueTimerButton: View {
+    let action: LabQueueTimerAction
+    let perform: () -> Void
+
+    var body: some View {
+        Group {
+            if action.isPrimary {
+                button
+                    .buttonStyle(.borderedProminent)
+            } else {
+                button
+                    .buttonStyle(.bordered)
+            }
+        }
+        .controlSize(.small)
+        .tint(action.tint)
+        .accessibilityHint(Text(action.accessibilityHint))
+    }
+
+    private var button: some View {
+        Button(action: perform) {
+            Label(action.title, systemImage: action.systemImage)
+        }
+    }
+}
+
+private struct LabQueueTimerAction {
+    let title: String
+    let systemImage: String
+    let targetStatus: LabWorkStatus
+    let successMessage: String
+    let tint: Color
+    let isPrimary: Bool
+    let accessibilityHint: String
+
+    init?(status: LabWorkStatus) {
+        switch status {
+        case .received:
+            title = "Start timer"
+            systemImage = "play.fill"
+            targetStatus = .inProgress
+            successMessage = "Started lab timer."
+            tint = ClinicVAColor.healthAccent
+            isPrimary = true
+            accessibilityHint = "Starts tracked lab time for this in-house case."
+        case .inProgress:
+            title = "Pause timer"
+            systemImage = "pause.fill"
+            targetStatus = .onHold
+            successMessage = "Paused lab timer."
+            tint = ClinicVAColor.statusDueSoon
+            isPrimary = false
+            accessibilityHint = "Stops counting tracked lab time until the timer is resumed."
+        case .onHold:
+            title = "Resume timer"
+            systemImage = "play.fill"
+            targetStatus = .inProgress
+            successMessage = "Resumed lab timer."
+            tint = ClinicVAColor.healthAccent
+            isPrimary = true
+            accessibilityHint = "Restarts tracked lab time for this in-house case."
+        default:
+            return nil
+        }
     }
 }
 

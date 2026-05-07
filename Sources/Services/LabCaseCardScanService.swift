@@ -1197,7 +1197,7 @@ enum LabCaseCardScanService {
             options: .regularExpression
         ) != nil
 
-        regexMatches(pattern: #"\b[0-9](?:[0-9\-\s]{6,}[0-9])\b"#, in: value).compactMap { match -> String? in
+        return regexMatches(pattern: #"\b[0-9](?:[0-9\-\s]{6,}[0-9])\b"#, in: value).compactMap { match -> String? in
             let separatedIdentifier = match.contains("-")
                 || match.range(of: #"[0-9]\s+[0-9]"#, options: .regularExpression) != nil
             guard labelSuggestsPatientIdentifier || separatedIdentifier else { return nil }

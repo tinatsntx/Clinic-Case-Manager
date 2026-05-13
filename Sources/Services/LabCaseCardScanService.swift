@@ -115,6 +115,7 @@ enum LabCaseCardScanService {
                 || looksLikePatientDisplayKey(resolution.patientDisplayKey) else {
                 return nil
             }
+            guard !isBlockedPatientResolution(resolution) else { return nil }
             return ScoredCandidate(
                 sourceText: candidate,
                 resolution: resolution,
@@ -363,8 +364,10 @@ enum LabCaseCardScanService {
 
         let directCandidates = [parsed.patientId, parsed.label].compactMap { candidate -> LabPatientResolution? in
             guard let candidate = normalizedAIValue(candidate) else { return nil }
-            return patientResolution(from: candidate, patients: patients)
+            let resolution = patientResolution(from: candidate, patients: patients)
                 ?? LabPatientLinkService.resolve(input: candidate, patients: patients)
+            guard let resolution, !isBlockedPatientResolution(resolution) else { return nil }
+            return resolution
         }
 
         let hintedCandidate = hint.flatMap { hintedPatientResolution(from: $0, patients: patients) }
@@ -385,6 +388,7 @@ enum LabCaseCardScanService {
     ) -> LabPatientResolution? {
         candidates
             .compactMap { $0 }
+            .filter { !isBlockedPatientResolution($0) }
             .sorted(by: sortPatientResolutions)
             .first
     }
@@ -686,7 +690,7 @@ enum LabCaseCardScanService {
 
     private static func doctorResolution(from ocrText: String, knownDoctors: [String]) -> DoctorResolution? {
         let candidates = doctorCandidateInputs(from: ocrText)
-        let scored = candidates.compactMap { candidate -> ScoredDoctorResolution? in
+        var scored = candidates.compactMap { candidate -> ScoredDoctorResolution? in
             let matchedDoctorName = bestMatchingDoctor(for: candidate, knownDoctors: knownDoctors)
             let normalizedCandidate = normalizedDoctorCandidate(candidate) ?? normalizedDoctorSearchText(candidate)
 
@@ -704,6 +708,9 @@ enum LabCaseCardScanService {
                 ? doctorRecognitionScore(for: resolution.fieldValue)
                 : max(doctorRecognitionScore(for: candidate), 90)
             return ScoredDoctorResolution(resolution: resolution, score: score)
+        }
+        if let looseKnownDoctor = looseKnownDoctorResolution(from: ocrText, knownDoctors: knownDoctors) {
+            scored.append(looseKnownDoctor)
         }
 
         return scored
@@ -773,6 +780,59 @@ enum LabCaseCardScanService {
         let bestKeys = Set(bestMatches.map(\.key))
         guard bestKeys.count == 1 else { return nil }
         return bestMatches.first?.doctorName
+    }
+
+    private static func looseKnownDoctorResolution(
+        from ocrText: String,
+        knownDoctors: [String]
+    ) -> ScoredDoctorResolution? {
+        guard !knownDoctors.isEmpty else { return nil }
+        let lines = ocrText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let scored = lines.compactMap { line -> ScoredDoctorResolution? in
+            guard looksLikeLooseDoctorAlias(line),
+                  let matchedDoctorName = looseKnownDoctorName(for: line, knownDoctors: knownDoctors) else {
+                return nil
+            }
+            return ScoredDoctorResolution(
+                resolution: DoctorResolution(recognizedText: line, matchedDoctorName: matchedDoctorName),
+                score: max(doctorRecognitionScore(for: line), 95)
+            )
+        }
+
+        return scored
+            .sorted { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.resolution.fieldValue < rhs.resolution.fieldValue
+            }
+            .first
+    }
+
+    private static func looseKnownDoctorName(for candidate: String, knownDoctors: [String]) -> String? {
+        let normalized = normalizedDoctorSearchText(candidate)
+        let tokens = normalized.split(separator: " ").map(String.init)
+        guard !tokens.isEmpty else { return nil }
+
+        let titleTokens: Set<String> = ["DR", "DOCTOR", "DENTIST", "PROVIDER"]
+        if let firstToken = tokens.first, titleTokens.contains(firstToken) {
+            return bestMatchingDoctor(for: candidate, knownDoctors: knownDoctors)
+        }
+
+        guard tokens.count == 1 else { return nil }
+        let alias = tokens[0]
+        let matches = knownDoctors.compactMap { doctorName -> (name: String, key: String)? in
+            let key = DoctorDailyReportService.doctorIdentityKey(doctorName)
+            guard key.split(separator: " ").last.map(String.init) == alias else { return nil }
+            return (doctorName, key)
+        }
+        let uniqueKeys = Set(matches.map(\.key))
+        guard uniqueKeys.count == 1 else { return nil }
+        return matches.first?.name
     }
 
     private static func doctorCandidateInputs(from ocrText: String) -> [String] {
@@ -972,6 +1032,21 @@ enum LabCaseCardScanService {
         }
     }
 
+    private static func looksLikeLooseDoctorAlias(_ value: String) -> Bool {
+        let normalized = normalizedDoctorSearchText(value)
+        guard !normalized.isEmpty, normalized.count <= 36 else { return false }
+        guard normalized.range(of: #"[0-9]"#, options: .regularExpression) == nil else { return false }
+        let tokens = normalized.split(separator: " ").map(String.init)
+        guard !tokens.isEmpty, tokens.count <= 3 else { return false }
+        let blockedTokens: Set<String> = [
+            "DENTAL", "LABORATORY", "CARD", "PATIENT", "PATIENTS", "NAME", "SSN", "DOD", "ID",
+            "COMPLETE", "PARTIAL", "DENTURES", "FIXED", "PROSTHODONTICS", "LAB", "PROCEDURES",
+            "DATE", "TIME", "TECH", "SHADE", "MOLD", "COLOR", "CODE"
+        ]
+        guard tokens.allSatisfy({ !blockedTokens.contains($0) }) else { return false }
+        return looksLikeDoctorFragment(normalized)
+    }
+
     private static func normalizedDoctorSearchText(_ value: String) -> String {
         value
             .uppercased()
@@ -1062,6 +1137,8 @@ enum LabCaseCardScanService {
                 appendName(name)
             } else if isPatientNameLabel(line), index < lines.index(before: lines.endIndex) {
                 appendName(lines[index + 1])
+            } else if let name = genericPatientNameFromCaseCardLine(line) {
+                appendName(name)
             }
 
             if let last4 = last4FromLabeledLine(line) {
@@ -1200,7 +1277,11 @@ enum LabCaseCardScanService {
         return regexMatches(pattern: #"\b[0-9](?:[0-9\-\s]{6,}[0-9])\b"#, in: value).compactMap { match -> String? in
             let separatedIdentifier = match.contains("-")
                 || match.range(of: #"[0-9]\s+[0-9]"#, options: .regularExpression) != nil
-            guard labelSuggestsPatientIdentifier || separatedIdentifier else { return nil }
+            let digits = String(match.filter(\.isNumber))
+            let continuousLongIdentifier = digits.count >= 8
+                && digits.count <= 12
+                && match.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil
+            guard labelSuggestsPatientIdentifier || separatedIdentifier || continuousLongIdentifier else { return nil }
             guard match.range(
                 of: #"\b[0-9]{1,2}[\/\-][0-9]{1,2}[\/\-][0-9]{2,4}\b"#,
                 options: .regularExpression
@@ -1208,7 +1289,6 @@ enum LabCaseCardScanService {
                 return nil
             }
 
-            let digits = String(match.filter(\.isNumber))
             guard digits.count >= 8 else { return nil }
             return String(digits.suffix(4))
         }
@@ -1242,11 +1322,58 @@ enum LabCaseCardScanService {
         let lastName = tokens[0]
         let firstToken = tokens[1]
         guard lastName.count >= 2 else { return nil }
-        let blockedLabelTokens: Set<String> = ["PATIENT", "PATIENTS", "NAME", "LAST", "FIRST"]
+        let blockedLabelTokens = blockedPatientNameTokens
         guard !blockedLabelTokens.contains(lastName), !blockedLabelTokens.contains(firstToken) else {
             return nil
         }
         return "\(lastName) \(String(firstToken.prefix(1)))"
+    }
+
+    private static func genericPatientNameFromCaseCardLine(_ line: String) -> String? {
+        let normalized = normalizedCandidate(line)
+        guard !normalized.isEmpty,
+              normalized.range(of: #"[0-9]"#, options: .regularExpression) == nil else {
+            return nil
+        }
+        guard normalized.range(
+            of: #"(?i)\b(?:DR|DOCTOR|DENTIST|PROVIDER|TECH|DATE|TIME|SHADE|MOLD|COLOR|CODE|SSN|DOD|ID)\b"#,
+            options: .regularExpression
+        ) == nil else {
+            return nil
+        }
+        guard normalized.contains(",") || normalized.split(separator: " ").count == 2 else {
+            return nil
+        }
+        return normalizedPatientNameField(normalized.replacingOccurrences(of: ",", with: " "))
+    }
+
+    private static var blockedPatientNameTokens: Set<String> {
+        [
+            "PATIENT", "PATIENTS", "NAME", "LAST", "FIRST", "DENTAL", "LABORATORY", "CARD",
+            "COMPLETE", "PARTIAL", "PARTIA", "DENTURES", "DENTURE", "FIXED", "PROSTHODONTICS",
+            "PROSTHODONTIC", "LAB", "PROCEDURES", "PROCEDURE", "DIAGNOSTIC", "CUSTOM", "TRAYS",
+            "TRAY", "WORKING", "CASTS", "CAST", "ALTERED", "OCCLUSION", "RIMS", "RIM", "WAX",
+            "ARTICULATION", "SET", "FINISHING", "POLISHING", "ACRYLIC", "SHADE", "MOLD", "COLOR",
+            "CODE", "DATE", "TIME", "TECH", "SSN", "DOD", "ID"
+        ]
+    }
+
+    private static func isBlockedPatientResolution(_ resolution: LabPatientResolution) -> Bool {
+        let values = [
+            resolution.canonicalPatientID,
+            resolution.patientDisplayKey
+        ].compactMap { $0 }
+
+        return values.contains { value in
+            let hint = PatientIdentityFormatter.hint(fromPatientID: value)
+                ?? PatientIdentityFormatter.hint(fromLabel: value)
+            let lastName = hint?.lastName
+                ?? value.split(separator: " ").first.map(String.init)
+            guard let normalizedLastName = normalizedPatientNameToken(lastName) else {
+                return false
+            }
+            return blockedPatientNameTokens.contains(normalizedLastName)
+        }
     }
 
     private static func score(for resolution: LabPatientResolution, sourceText: String) -> Int {

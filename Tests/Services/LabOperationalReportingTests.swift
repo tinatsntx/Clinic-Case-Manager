@@ -136,6 +136,95 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(row.benchDurationMinutes ?? 0, 60, accuracy: 0.001)
     }
 
+    func testLabWorkLogCanStartImmediatelyWhenCreatedInProgress() {
+        let receivedAt = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0)
+        let row = LabWorkLog(
+            receivedAt: receivedAt,
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.basePlate.rawValue],
+            statusKey: LabWorkStatus.inProgress.rawValue
+        )
+
+        row.updateStatus(.inProgress, actorName: "Tech A", timestamp: receivedAt)
+
+        XCTAssertEqual(row.startedAt, receivedAt)
+        XCTAssertTrue(row.isTimerRunning)
+    }
+
+    func testLabWorkLogCapsObviouslyImpossibleBenchDuration() {
+        let startedAt = makeDate(year: 2026, month: 5, day: 8, hour: 11, minute: 6)
+        let completedAt = makeDate(year: 2026, month: 5, day: 12, hour: 8, minute: 34)
+        let row = LabWorkLog(
+            receivedAt: startedAt,
+            startedAt: startedAt,
+            completedAt: completedAt,
+            doctorName: "Dr Lab",
+            patientDisplayKey: "HALL, I9223",
+            taskTypeKeys: [LabWorkTaskType.basePlate.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.basePlate.rawValue,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+
+        XCTAssertEqual(row.rawBenchDurationMinutes ?? 0, 5608, accuracy: 0.001)
+        XCTAssertEqual(row.benchDurationMinutes ?? 0, 60, accuracy: 0.001)
+        XCTAssertTrue(row.benchDurationWasAutoAdjusted)
+    }
+
+    func testLabWorkLogDividesTrackedTimeForBatchedCases() {
+        let startedAt = makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0)
+        let completedAt = makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0)
+        let row = LabWorkLog(
+            receivedAt: startedAt,
+            startedAt: startedAt,
+            completedAt: completedAt,
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.basePlate.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.basePlate.rawValue,
+            batchWorkCount: 2,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+
+        XCTAssertEqual(row.rawBenchDurationMinutes ?? 0, 120, accuracy: 0.001)
+        XCTAssertEqual(row.benchDurationMinutes ?? 0, 60, accuracy: 0.001)
+        XCTAssertEqual(row.resolvedBatchWorkCount, 2)
+    }
+
+    func testLabTimingAnalyticsUsesExplicitServiceStepDurations() {
+        let startedAt = makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0)
+        let row = LabWorkLog(
+            receivedAt: startedAt,
+            startedAt: startedAt,
+            completedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 30),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue, LabWorkTaskType.basePlate.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 1,
+            taskStepTimingRecords: [
+                LabTaskStepTiming(
+                    taskKey: LabWorkTaskType.customTray.rawValue,
+                    completedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 15),
+                    durationMinutes: 15
+                ).recordValue,
+                LabTaskStepTiming(
+                    taskKey: LabWorkTaskType.basePlate.rawValue,
+                    completedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 15),
+                    durationMinutes: 60
+                ).recordValue
+            ],
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+
+        let analytics = OperationalReportingService.buildLabTimingAnalytics(labRows: [row])
+        let customTrayRow = analytics.taskRows.first { $0.taskKey == LabWorkTaskType.customTray.rawValue }
+        let basePlateRow = analytics.taskRows.first { $0.taskKey == LabWorkTaskType.basePlate.rawValue }
+
+        XCTAssertEqual(customTrayRow?.totalTrackedMinutes ?? 0, 15, accuracy: 0.001)
+        XCTAssertEqual(basePlateRow?.totalTrackedMinutes ?? 0, 60, accuracy: 0.001)
+    }
+
     func testLabTimingAnalyticsUsesWorkUnits() {
         let trackedStart = makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0)
         let trackedEnd = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0)

@@ -24,6 +24,8 @@ struct LabWorkSnapshot {
     let taskTypeKeys: [String]
     let primaryTaskTypeKey: String?
     let workUnitCount: Int
+    let batchWorkCount: Int
+    let completedTaskStepKeys: [String]
     let statusKey: String
     let dueAt: Date?
     let instructionNote: String?
@@ -37,6 +39,8 @@ struct LabWorkSnapshot {
         taskTypeKeys = row.taskTypeKeys
         primaryTaskTypeKey = row.primaryTaskTypeKey
         workUnitCount = row.resolvedWorkUnitCount
+        batchWorkCount = row.resolvedBatchWorkCount
+        completedTaskStepKeys = row.taskStepTimings.map(\.taskKey)
         statusKey = row.statusKey
         dueAt = row.dueAt
         instructionNote = row.instructionNote
@@ -101,6 +105,8 @@ enum LabWorkAuditService {
         add("tasks", before.taskTypeKeys.joined(separator: ", "), after.taskTypeKeys.joined(separator: ", "))
         add("primaryTask", before.primaryTaskTypeKey ?? "-", after.primaryTaskTypeKey ?? "-")
         add("workUnits", "\(before.workUnitCount)", "\(after.resolvedWorkUnitCount)")
+        add("batchCount", "\(before.batchWorkCount)", "\(after.resolvedBatchWorkCount)")
+        add("completedSteps", before.completedTaskStepKeys.joined(separator: ", "), after.taskStepTimings.map(\.taskKey).joined(separator: ", "))
         add("status", before.statusKey, after.statusKey)
         addDate("dueAt", before.dueAt, after.dueAt)
         add("note", summarize(before.instructionNote), summarize(after.instructionNote))

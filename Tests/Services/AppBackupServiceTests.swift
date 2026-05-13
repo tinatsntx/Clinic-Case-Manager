@@ -174,6 +174,43 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertEqual(restoredRows.first?.autoResumeAt, makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0))
     }
 
+    func testBackupRoundTripsBatchAndServiceStepTiming() throws {
+        let sourceContainer = try makeContainer()
+        let sourceContext = ModelContext(sourceContainer)
+        let completedAt = makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0)
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0),
+            completedAt: completedAt,
+            doctorName: "Dr Batch",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.basePlate.rawValue],
+            batchWorkCount: 2,
+            taskStepTimingRecords: [
+                LabTaskStepTiming(
+                    taskKey: LabWorkTaskType.basePlate.rawValue,
+                    completedAt: completedAt,
+                    durationMinutes: 30
+                ).recordValue
+            ],
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+        sourceContext.insert(row)
+        try sourceContext.save()
+
+        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
+
+        let restoreContainer = try makeContainer()
+        let restoreContext = ModelContext(restoreContainer)
+        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
+
+        XCTAssertEqual(restoredRows.first?.resolvedBatchWorkCount, 2)
+        XCTAssertEqual(restoredRows.first?.taskStepTimings.first?.taskKey, LabWorkTaskType.basePlate.rawValue)
+        XCTAssertEqual(restoredRows.first?.taskStepTimings.first?.durationMinutes ?? 0, 30, accuracy: 0.001)
+    }
+
     private func makeContainer() throws -> ModelContainer {
         try ModelContainer(
             for: Patient.self,

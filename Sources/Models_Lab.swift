@@ -105,6 +105,31 @@ enum LabWorkTaskType: String, Codable, CaseIterable, Identifiable {
             return "unit"
         }
     }
+
+    var defaultBenchMinutesPerUnit: Double {
+        switch self {
+        case .scanImpressionSendOut:
+            return 60
+        case .pourUpCase:
+            return 60
+        case .luteCrownToImplantAbutment:
+            return 20
+        case .customTray:
+            return 15
+        case .basePlate:
+            return 60
+        case .basePlateBiteRim:
+            return 90
+        case .dentureRepair:
+            return 60
+        case .partialRepair:
+            return 60
+        case .addTooth:
+            return 45
+        case .other:
+            return 60
+        }
+    }
 }
 
 enum LabWorkStatus: String, Codable, CaseIterable, Identifiable {
@@ -163,6 +188,78 @@ enum OperationalSourceFilter: String, CaseIterable, Identifiable {
     }
 }
 
+struct LabTaskStepTiming: Identifiable, Equatable {
+    let taskKey: String
+    let completedAt: Date
+    let durationMinutes: Double
+
+    var id: String { taskKey }
+
+    fileprivate init?(record: String) {
+        let parts = record.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3,
+              let timestamp = Double(parts[1]),
+              let durationMinutes = Double(parts[2]),
+              !parts[0].isEmpty else {
+            return nil
+        }
+        self.taskKey = parts[0]
+        self.completedAt = Date(timeIntervalSince1970: timestamp)
+        self.durationMinutes = max(0, durationMinutes)
+    }
+
+    init(taskKey: String, completedAt: Date, durationMinutes: Double) {
+        self.taskKey = taskKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.completedAt = completedAt
+        self.durationMinutes = max(0, durationMinutes)
+    }
+
+    var recordValue: String {
+        let safeTaskKey = taskKey
+            .replacingOccurrences(of: "|", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(safeTaskKey)|\(completedAt.timeIntervalSince1970)|\(durationMinutes)"
+    }
+}
+
+enum LabTimingSanityService {
+    private static let outlierFloorMinutes: Double = 12 * 60
+    private static let outlierSlackMinutes: Double = 8 * 60
+    private static let outlierMultiplier: Double = 6
+    private static let fallbackExpectedMinutes: Double = 60
+
+    static func defaultExpectedBenchMinutes(for row: LabWorkLog) -> Double? {
+        let taskKeys = row.taskKeysForTimingAnalytics
+        guard !taskKeys.isEmpty else { return fallbackExpectedMinutes }
+
+        let total = taskKeys.reduce(0.0) { partial, taskKey in
+            let unitCount = row.workUnitCountForTimingAnalytics(taskKey: taskKey)
+            return partial + defaultExpectedBenchMinutes(forTaskKey: taskKey, workUnitCount: unitCount)
+        }
+        return total > 0 ? total : fallbackExpectedMinutes
+    }
+
+    static func defaultExpectedBenchMinutes(forTaskKey taskKey: String, workUnitCount: Int) -> Double {
+        let perUnit = LabWorkTaskType(rawValue: taskKey)?.defaultBenchMinutesPerUnit ?? fallbackExpectedMinutes
+        return perUnit * Double(max(1, workUnitCount))
+    }
+
+    static func sanitizedBenchMinutes(rawMinutes: Double, expectedMinutes: Double?) -> Double {
+        let normalizedRaw = max(0, rawMinutes)
+        guard normalizedRaw >= 1 else { return normalizedRaw }
+
+        let expected = max(1, expectedMinutes ?? fallbackExpectedMinutes)
+        let outlierThreshold = max(
+            outlierFloorMinutes,
+            expected * outlierMultiplier,
+            expected + outlierSlackMinutes
+        )
+
+        guard normalizedRaw > outlierThreshold else { return normalizedRaw }
+        return expected
+    }
+}
+
 @Model
 final class LabWorkLog: Identifiable {
     @Attribute(.unique) var id: UUID
@@ -172,6 +269,8 @@ final class LabWorkLog: Identifiable {
     var startedAt: Date?
     var pausedAt: Date?
     var pausedDurationSeconds: Double?
+    var batchWorkCount: Int?
+    var taskStepTimingRecords: [String]?
     var autoResumeAt: Date?
     var completedAt: Date?
     var dueAt: Date?
@@ -207,6 +306,8 @@ final class LabWorkLog: Identifiable {
         taskTypeKeys: [String],
         primaryTaskTypeKey: String? = nil,
         workUnitCount: Int? = nil,
+        batchWorkCount: Int? = nil,
+        taskStepTimingRecords: [String]? = nil,
         statusKey: String = LabWorkStatus.received.rawValue,
         instructionNote: String? = nil,
         linkedCDLCaseNumber: String? = nil,
@@ -223,6 +324,8 @@ final class LabWorkLog: Identifiable {
         self.startedAt = startedAt
         self.pausedAt = pausedAt
         self.pausedDurationSeconds = pausedDurationSeconds.map { max(0, $0) }
+        self.batchWorkCount = batchWorkCount.map { max(1, $0) }
+        self.taskStepTimingRecords = taskStepTimingRecords?.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         self.autoResumeAt = autoResumeAt
         self.completedAt = completedAt
         self.dueAt = dueAt
@@ -337,6 +440,10 @@ final class LabWorkLog: Identifiable {
         workUnitCount ?? 1
     }
 
+    var resolvedBatchWorkCount: Int {
+        max(1, batchWorkCount ?? 1)
+    }
+
     var resolvedWorkUnitLabel: String {
         if let primaryTaskKeyForAnalytics {
             return LabSettingsService.shared.defaultWorkUnitLabel(forTaskKey: primaryTaskKeyForAnalytics)
@@ -374,9 +481,20 @@ final class LabWorkLog: Identifiable {
         status == .onHold && startedAt != nil && completedAt == nil
     }
 
-    var benchDurationMinutes: Double? {
+    var rawBenchDurationMinutes: Double? {
         guard let startedAt, let completedAt, completedAt > startedAt else { return nil }
         return max(0, completedAt.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
+    }
+
+    var benchDurationMinutes: Double? {
+        guard let rawBenchDurationMinutes else { return nil }
+        return effectiveBenchMinutes(fromRawMinutes: rawBenchDurationMinutes)
+    }
+
+    var benchDurationWasAutoAdjusted: Bool {
+        guard let rawBenchDurationMinutes, let benchDurationMinutes else { return false }
+        let batchedRaw = rawBenchDurationMinutes / Double(resolvedBatchWorkCount)
+        return batchedRaw - benchDurationMinutes > 0.01
     }
 
     var minutesPerWorkUnit: Double? {
@@ -391,10 +509,14 @@ final class LabWorkLog: Identifiable {
         }
         if status == .onHold {
             guard let pausedAt, pausedAt > startedAt else { return nil }
-            return max(0, pausedAt.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
+            return effectiveBenchMinutes(
+                fromRawMinutes: max(0, pausedAt.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
+            )
         }
         guard status == .inProgress, referenceDate > startedAt else { return nil }
-        return max(0, referenceDate.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
+        return effectiveBenchMinutes(
+            fromRawMinutes: max(0, referenceDate.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
+        )
     }
 
     func updateStatus(_ newStatus: LabWorkStatus, actorName: String?, timestamp: Date = .now) {
@@ -402,6 +524,10 @@ final class LabWorkLog: Identifiable {
         let previousStatus = status
 
         if previousStatus == newStatus {
+            if newStatus == .inProgress {
+                startedAt = startedAt ?? timestamp
+                pausedAt = nil
+            }
             if newStatus == .onHold, startedAt != nil, pausedAt == nil {
                 pausedAt = timestamp
             }
@@ -450,12 +576,76 @@ final class LabWorkLog: Identifiable {
             startedAt = nil
             pausedAt = nil
             pausedDurationSeconds = nil
+            taskStepTimingRecords = nil
             autoResumeAt = nil
         }
     }
 
+    var taskStepTimings: [LabTaskStepTiming] {
+        (taskStepTimingRecords ?? [])
+            .compactMap(LabTaskStepTiming.init(record:))
+            .filter { taskKeysForTimingAnalytics.contains($0.taskKey) }
+            .sorted { lhs, rhs in
+                if lhs.completedAt != rhs.completedAt {
+                    return lhs.completedAt < rhs.completedAt
+                }
+                return lhs.taskKey < rhs.taskKey
+            }
+    }
+
+    func taskStepTiming(for taskKey: String) -> LabTaskStepTiming? {
+        let normalizedTaskKey = taskKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        return taskStepTimings.first { $0.taskKey == normalizedTaskKey }
+    }
+
+    func completeTaskStep(_ taskKey: String, actorName: String?, timestamp: Date = .now) {
+        let normalizedTaskKey = taskKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedTaskKey.isEmpty, taskKeysForTimingAnalytics.contains(normalizedTaskKey) else { return }
+
+        let currentTotal = currentBenchDurationMinutes(referenceDate: timestamp) ?? 0
+        let previousStepMinutes = taskStepTimings
+            .filter { $0.taskKey != normalizedTaskKey }
+            .map(\.durationMinutes)
+            .reduce(0, +)
+        let rawStepMinutes = max(0, currentTotal - previousStepMinutes)
+        let expectedMinutes = LabTimingSanityService.defaultExpectedBenchMinutes(
+            forTaskKey: normalizedTaskKey,
+            workUnitCount: workUnitCountForTimingAnalytics(taskKey: normalizedTaskKey)
+        )
+        let durationMinutes = LabTimingSanityService.sanitizedBenchMinutes(
+            rawMinutes: rawStepMinutes,
+            expectedMinutes: expectedMinutes
+        )
+
+        var timings = taskStepTimings.filter { $0.taskKey != normalizedTaskKey }
+        timings.append(
+            LabTaskStepTiming(
+                taskKey: normalizedTaskKey,
+                completedAt: timestamp,
+                durationMinutes: durationMinutes
+            )
+        )
+        taskStepTimingRecords = timings.map(\.recordValue)
+        updatedAt = timestamp
+    }
+
+    func reopenTaskStep(_ taskKey: String) {
+        let normalizedTaskKey = taskKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let remaining = taskStepTimings.filter { $0.taskKey != normalizedTaskKey }
+        taskStepTimingRecords = remaining.isEmpty ? nil : remaining.map(\.recordValue)
+        updatedAt = .now
+    }
+
     private var resolvedPausedDurationSeconds: Double {
         max(0, pausedDurationSeconds ?? 0)
+    }
+
+    private func effectiveBenchMinutes(fromRawMinutes rawMinutes: Double) -> Double {
+        let perCaseRawMinutes = rawMinutes / Double(resolvedBatchWorkCount)
+        return LabTimingSanityService.sanitizedBenchMinutes(
+            rawMinutes: perCaseRawMinutes,
+            expectedMinutes: LabTimingSanityService.defaultExpectedBenchMinutes(for: self)
+        )
     }
 
     private func closePausedInterval(at timestamp: Date) {
@@ -482,6 +672,9 @@ final class LabWorkLog: Identifiable {
         } else {
             primaryTaskTypeKey = taskTypeKeys.first
         }
+        let allowedKeys = Set(taskKeysForTimingAnalytics)
+        let remainingStepTimings = taskStepTimings.filter { allowedKeys.contains($0.taskKey) }
+        taskStepTimingRecords = remainingStepTimings.isEmpty ? nil : remainingStepTimings.map(\.recordValue)
         updatedAt = .now
     }
 
@@ -496,6 +689,11 @@ final class LabWorkLog: Identifiable {
 
     func setWorkUnitCount(_ value: Int) {
         workUnitCount = max(1, value)
+        updatedAt = .now
+    }
+
+    func setBatchWorkCount(_ value: Int) {
+        batchWorkCount = max(1, value)
         updatedAt = .now
     }
 

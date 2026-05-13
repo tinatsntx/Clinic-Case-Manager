@@ -395,4 +395,98 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(result.doctorName, "Dr Bhavani Venkatachalam")
         XCTAssertTrue(result.matchedKnownDoctor)
     }
+
+    func testScanResultMapsDoctorSurnameAliasAndKeepsPatientSeparate() {
+        let ocrText = """
+        DENTAL LABORATORY CARD Fixed Prosthodontics
+        Patient Name STROOP DANIEL
+        SSN 6340
+        Dr Naik
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Preeti Naik"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "STROOP, D6340")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "STROOP D 6340")
+        XCTAssertEqual(result.doctorName, "Preeti Naik")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testScanResultMapsBareDoctorSurnameAliasWhenUnique() {
+        let ocrText = """
+        DENTAL LABORATORY CARD Fixed Prosthodontics
+        Patient Name STROOP DANIEL
+        SSN 6340
+        Naik
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Preeti Naik", "Luis R Perez"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "STROOP, D6340")
+        XCTAssertEqual(result.doctorName, "Preeti Naik")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testScanResultUsesContinuousDodNumberLastFourOnLabCard() {
+        let ocrText = """
+        DENTAL LABORATORY CARD Partial Dentures
+        Patient Name BURKER O
+        3. Working Casts 1344003017
+        Dr Naik
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Preeti Naik"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "BURKER, O3017")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "BURKER O 3017")
+        XCTAssertEqual(result.doctorName, "Preeti Naik")
+    }
+
+    func testScanResultDoesNotBuildPatientFromProductHeaderAndContinuousDodDigits() {
+        let ocrText = """
+        DENTAL LABORATORY CARD Partial Dentures
+        3. Working Casts 1344003017
+        Dr Naik
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Preeti Naik"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "Preeti Naik")
+    }
+
+    func testScanResultCombinesHandwrittenPatientNameAndContinuousDodDigits() {
+        let ocrText = """
+        DENTAL LABORATORY CARD Complete Dentures
+        STONE, DONALD
+        1411981431
+        Dr Naik
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Preeti Naik"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "STONE, D1431")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "STONE D 1431")
+        XCTAssertEqual(result.doctorName, "Preeti Naik")
+    }
 }

@@ -579,6 +579,8 @@ private struct BackupPayload: Codable {
         var startedAt: Date?
         var pausedAt: Date?
         var pausedDurationSeconds: Double?
+        var batchWorkCount: Int?
+        var taskStepTimingRecords: [String]?
         var autoResumeAt: Date?
         var completedAt: Date?
         var dueAt: Date?
@@ -605,6 +607,8 @@ private struct BackupPayload: Codable {
             startedAt = model.startedAt
             pausedAt = model.pausedAt
             pausedDurationSeconds = model.pausedDurationSeconds
+            batchWorkCount = model.batchWorkCount
+            taskStepTimingRecords = model.taskStepTimingRecords
             autoResumeAt = model.autoResumeAt
             completedAt = model.completedAt
             dueAt = model.dueAt
@@ -642,6 +646,8 @@ private struct BackupPayload: Codable {
                 taskTypeKeys: taskTypeKeys,
                 primaryTaskTypeKey: primaryTaskTypeKey,
                 workUnitCount: workUnitCount,
+                batchWorkCount: batchWorkCount,
+                taskStepTimingRecords: taskStepTimingRecords,
                 statusKey: statusKey,
                 instructionNote: instructionNote,
                 linkedCDLCaseNumber: linkedCDLCaseNumber,

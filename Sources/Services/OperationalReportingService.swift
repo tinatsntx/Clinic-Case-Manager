@@ -481,6 +481,19 @@ enum OperationalReportingService {
         guard let trackedMinutes = row.benchDurationMinutes, trackedMinutes >= 1 else { return [] }
 
         let taskKeys = row.taskKeysForTimingAnalytics
+        let recordedStepTimings = row.taskStepTimings.filter {
+            taskKeys.contains($0.taskKey) && $0.durationMinutes >= 1
+        }
+        if !recordedStepTimings.isEmpty {
+            return recordedStepTimings.map { timing in
+                LabTimingContribution(
+                    taskKey: timing.taskKey,
+                    trackedMinutes: timing.durationMinutes,
+                    workUnits: row.workUnitCountForTimingAnalytics(taskKey: timing.taskKey)
+                )
+            }
+        }
+
         guard taskKeys.count > 1 else {
             let taskKey = taskKeys.first ?? LabWorkTaskType.other.rawValue
             return [

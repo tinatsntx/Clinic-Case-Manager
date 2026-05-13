@@ -268,7 +268,7 @@ private struct QuickLogSection: View {
     @State private var selectedTaskKeys: Set<String> = []
     @State private var primaryTaskKey: String?
     @State private var workUnitCount: Int = 1
-    @State private var selectedStatus: LabWorkStatus = .received
+    @State private var selectedStatus: LabWorkStatus = .inProgress
     @State private var includeDueDate: Bool = false
     @State private var dueDate: Date = .now
     @State private var linkedCDLCaseNumber: String = ""
@@ -539,7 +539,7 @@ private struct QuickLogSection: View {
             },
             primaryTaskTypeKey: primaryTaskKey,
             workUnitCount: workUnitCount,
-            statusKey: selectedStatus.rawValue,
+            statusKey: LabWorkStatus.received.rawValue,
             instructionNote: trimmedNote.isEmpty ? nil : trimmedNote,
             linkedCDLCaseNumber: trimmedLinkedCase.isEmpty ? nil : trimmedLinkedCase,
             createdByTech: technicianName,
@@ -548,9 +548,7 @@ private struct QuickLogSection: View {
             cardPhotoRelativePath: photoFilename,
             isArchived: false
         )
-        if selectedStatus != .received {
-            row.updateStatus(selectedStatus, actorName: technicianName, timestamp: receivedAt)
-        }
+        row.updateStatus(selectedStatus, actorName: technicianName, timestamp: receivedAt)
 
         modelContext.insert(row)
 
@@ -583,7 +581,7 @@ private struct QuickLogSection: View {
         selectedTaskKeys = []
         primaryTaskKey = nil
         workUnitCount = 1
-        selectedStatus = .received
+        selectedStatus = .inProgress
         includeDueDate = false
         dueDate = .now
         usesSuggestedDueDate = true
@@ -910,13 +908,13 @@ private struct LabQueueTimerAction {
     init?(status: LabWorkStatus) {
         switch status {
         case .received:
-            title = "Start timer"
+            title = "Begin work"
             systemImage = "play.fill"
             targetStatus = .inProgress
-            successMessage = "Started lab timer."
+            successMessage = "Marked in progress."
             tint = ClinicVAColor.healthAccent
             isPrimary = true
-            accessibilityHint = "Starts tracked lab time for this in-house case."
+            accessibilityHint = "Begins tracked lab time for this in-house case."
         case .inProgress:
             title = "Pause timer"
             systemImage = "pause.fill"
@@ -1007,7 +1005,7 @@ private struct LabWorkRowView: View {
                     .background(statusColor(for: row.status).opacity(0.18), in: Capsule())
             }
 
-            Text("\(row.taskLabels.joined(separator: " / ")) • \(row.workUnitSummary)")
+            Text(workSummary)
                 .font(.caption)
 
             TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -1070,6 +1068,20 @@ private struct LabWorkRowView: View {
         }
     }
 
+    private var workSummary: String {
+        var parts = [
+            row.taskLabels.joined(separator: " / "),
+            row.workUnitSummary
+        ]
+        if row.resolvedBatchWorkCount > 1 {
+            parts.append("Batch x\(row.resolvedBatchWorkCount)")
+        }
+        if !row.taskStepTimings.isEmpty {
+            parts.append("\(row.taskStepTimings.count)/\(row.taskKeysForTimingAnalytics.count) steps done")
+        }
+        return parts.joined(separator: " • ")
+    }
+
     private func statusColor(for status: LabWorkStatus) -> Color {
         ClinicVAColor.labStatus(status)
     }
@@ -1091,6 +1103,7 @@ private struct LabWorkDetailView: View {
     @State private var selectedTaskKeys: Set<String>
     @State private var primaryTaskKey: String?
     @State private var workUnitCount: Int
+    @State private var batchWorkCount: Int
     @State private var selectedStatus: LabWorkStatus
     @State private var includeDueDate: Bool
     @State private var dueDate: Date
@@ -1137,6 +1150,7 @@ private struct LabWorkDetailView: View {
         _selectedTaskKeys = State(initialValue: Set(row.taskTypeKeys))
         _primaryTaskKey = State(initialValue: row.primaryTaskTypeKey ?? row.taskTypeKeys.first)
         _workUnitCount = State(initialValue: row.resolvedWorkUnitCount)
+        _batchWorkCount = State(initialValue: row.resolvedBatchWorkCount)
         _selectedStatus = State(initialValue: row.status)
         _includeDueDate = State(initialValue: row.dueAt != nil)
         _dueDate = State(initialValue: row.dueAt ?? row.receivedAt)
@@ -1269,6 +1283,22 @@ private struct LabWorkDetailView: View {
                     }
                 }
 
+                if row.benchDurationWasAutoAdjusted,
+                   let rawBenchDurationMinutes = row.rawBenchDurationMinutes {
+                    Text("Auto-adjusted from \(labDurationLabel(rawBenchDurationMinutes / Double(row.resolvedBatchWorkCount))) because it was far above the expected task time.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Stepper(value: $batchWorkCount, in: 1...12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Batch count: \(batchWorkCount)")
+                        Text("Use this when several cases were processed together; tracked time is divided per case.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 if let startedAt = row.startedAt {
                     HStack {
                         Text("Started")
@@ -1345,8 +1375,8 @@ private struct LabWorkDetailView: View {
                         }
                         .buttonStyle(.bordered)
                     case .received:
-                        Button("Start timer") {
-                            saveChanges(statusOverride: .inProgress, successMessage: "Started lab timer.")
+                        Button("Begin work") {
+                            saveChanges(statusOverride: .inProgress, successMessage: "Marked in progress.")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(ClinicVAColor.healthAccent)
@@ -1356,10 +1386,37 @@ private struct LabWorkDetailView: View {
                         }
                         .buttonStyle(.bordered)
                     case .completed, .cancelled:
-                        Button("Reopen and start") {
+                        Button("Reopen") {
                             saveChanges(statusOverride: .inProgress, successMessage: "Reopened and marked in progress.")
                         }
                         .buttonStyle(.bordered)
+                    }
+                }
+
+                if row.taskKeysForTimingAnalytics.count > 1 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Service steps")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(row.taskKeysForTimingAnalytics, id: \.self) { taskKey in
+                            let timing = row.taskStepTiming(for: taskKey)
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(labSettings.displayName(forTaskKey: taskKey))
+                                    if let timing {
+                                        Text("Completed \(labDurationLabel(timing.durationMinutes))")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Button(timing == nil ? "Complete step" : "Reopen step") {
+                                    toggleTaskStep(taskKey)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
                     }
                 }
             }
@@ -1499,6 +1556,7 @@ private struct LabWorkDetailView: View {
         )
         row.setPrimaryTaskTypeKey(primaryTaskKey)
         row.setWorkUnitCount(workUnitCount)
+        row.setBatchWorkCount(batchWorkCount)
         row.dueAt = includeDueDate ? Calendar.current.startOfDay(for: dueDate) : nil
         row.instructionNote = trimmedInstructionNote.isEmpty ? nil : trimmedInstructionNote
         row.linkedCDLCaseNumber = trimmedLinkedCDLCaseNumber.isEmpty ? nil : trimmedLinkedCDLCaseNumber
@@ -1535,6 +1593,7 @@ private struct LabWorkDetailView: View {
             selectedPhotoItem = nil
             selectedPhotoImage = nil
             patientDisplayKey = patientResolution.patientDisplayKey
+            batchWorkCount = row.resolvedBatchWorkCount
             selectedStatus = row.status
             syncSuggestedDueDatePreference()
             refreshAuditEvents()
@@ -1585,6 +1644,38 @@ private struct LabWorkDetailView: View {
         } catch {
             row.isArchived.toggle()
             onUpdated("Could not update archive state: \(error.localizedDescription)", true)
+        }
+    }
+
+    private func toggleTaskStep(_ taskKey: String) {
+        let before = LabWorkSnapshot(row: row)
+        let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+        let timestamp = Date()
+        let wasCompleted = row.taskStepTiming(for: taskKey) != nil
+        if wasCompleted {
+            row.reopenTaskStep(taskKey)
+        } else {
+            row.completeTaskStep(taskKey, actorName: actorName, timestamp: timestamp)
+        }
+
+        do {
+            try modelContext.save()
+            let summary = LabWorkAuditService.changeSummary(from: before, to: row)
+            LabWorkAuditService.log(
+                action: wasCompleted ? "step-reopened" : "step-completed",
+                row: row,
+                details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary
+            )
+            refreshAuditEvents()
+            AppHaptics.success()
+            onUpdated(
+                wasCompleted
+                    ? "Reopened \(labSettings.displayName(forTaskKey: taskKey))."
+                    : "Completed \(labSettings.displayName(forTaskKey: taskKey)).",
+                false
+            )
+        } catch {
+            onUpdated("Could not update service step: \(error.localizedDescription)", true)
         }
     }
 
@@ -1662,7 +1753,7 @@ private struct LabWorkDetailView: View {
     private var timingStatusMessage: String {
         switch row.status {
         case .received:
-            return "Start the timer when lab work begins."
+            return "This older row has not been marked in progress yet. New lab rows start tracking automatically."
         case .inProgress:
             return "Timer is running. Pause it if you are interrupted or leaving for the day."
         case .onHold:

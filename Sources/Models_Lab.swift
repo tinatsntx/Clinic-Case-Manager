@@ -260,6 +260,59 @@ enum LabTimingSanityService {
     }
 }
 
+enum LabTimingBreakService {
+    static let lunchStartMinutesAfterMidnight = 12 * 60
+    static let lunchEndMinutesAfterMidnight = (12 * 60) + 30
+    private static let maxScannedDays = 370
+
+    static func scheduledLunchBreakDurationSeconds(
+        from startedAt: Date,
+        to endedAt: Date,
+        calendar: Calendar = .current
+    ) -> Double {
+        guard endedAt > startedAt else { return 0 }
+
+        var total: TimeInterval = 0
+        var day = calendar.startOfDay(for: startedAt)
+
+        for _ in 0..<maxScannedDays {
+            guard day < endedAt else { break }
+            guard BusinessDayCalendar.isBusinessDay(day, calendar: calendar) else {
+                guard let nextDay = calendar.date(byAdding: .day, value: 1, to: day) else {
+                    break
+                }
+                day = nextDay
+                continue
+            }
+            guard let breakStart = calendar.date(
+                byAdding: .minute,
+                value: lunchStartMinutesAfterMidnight,
+                to: day
+            ),
+                  let breakEnd = calendar.date(
+                    byAdding: .minute,
+                    value: lunchEndMinutesAfterMidnight,
+                    to: day
+                  ) else {
+                break
+            }
+
+            let overlapStart = max(startedAt, breakStart)
+            let overlapEnd = min(endedAt, breakEnd)
+            if overlapEnd > overlapStart {
+                total += overlapEnd.timeIntervalSince(overlapStart)
+            }
+
+            guard let nextDay = calendar.date(byAdding: .day, value: 1, to: day) else {
+                break
+            }
+            day = nextDay
+        }
+
+        return total
+    }
+}
+
 @Model
 final class LabWorkLog: Identifiable {
     @Attribute(.unique) var id: UUID
@@ -483,7 +536,7 @@ final class LabWorkLog: Identifiable {
 
     var rawBenchDurationMinutes: Double? {
         guard let startedAt, let completedAt, completedAt > startedAt else { return nil }
-        return max(0, completedAt.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
+        return trackedElapsedSeconds(from: startedAt, to: completedAt) / 60
     }
 
     var benchDurationMinutes: Double? {
@@ -510,12 +563,12 @@ final class LabWorkLog: Identifiable {
         if status == .onHold {
             guard let pausedAt, pausedAt > startedAt else { return nil }
             return effectiveBenchMinutes(
-                fromRawMinutes: max(0, pausedAt.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
+                fromRawMinutes: trackedElapsedSeconds(from: startedAt, to: pausedAt) / 60
             )
         }
         guard status == .inProgress, referenceDate > startedAt else { return nil }
         return effectiveBenchMinutes(
-            fromRawMinutes: max(0, referenceDate.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds) / 60
+            fromRawMinutes: trackedElapsedSeconds(from: startedAt, to: referenceDate) / 60
         )
     }
 
@@ -585,6 +638,17 @@ final class LabWorkLog: Identifiable {
         (taskStepTimingRecords ?? [])
             .compactMap(LabTaskStepTiming.init(record:))
             .filter { taskKeysForTimingAnalytics.contains($0.taskKey) }
+            .map { timing in
+                guard timing.durationMinutes < 1 else { return timing }
+                return LabTaskStepTiming(
+                    taskKey: timing.taskKey,
+                    completedAt: timing.completedAt,
+                    durationMinutes: LabTimingSanityService.defaultExpectedBenchMinutes(
+                        forTaskKey: timing.taskKey,
+                        workUnitCount: workUnitCountForTimingAnalytics(taskKey: timing.taskKey)
+                    )
+                )
+            }
             .sorted { lhs, rhs in
                 if lhs.completedAt != rhs.completedAt {
                     return lhs.completedAt < rhs.completedAt
@@ -602,20 +666,25 @@ final class LabWorkLog: Identifiable {
         let normalizedTaskKey = taskKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedTaskKey.isEmpty, taskKeysForTimingAnalytics.contains(normalizedTaskKey) else { return }
 
-        let currentTotal = currentBenchDurationMinutes(referenceDate: timestamp) ?? 0
+        let currentTotal = currentBenchDurationMinutes(referenceDate: timestamp)
         let previousStepMinutes = taskStepTimings
             .filter { $0.taskKey != normalizedTaskKey }
             .map(\.durationMinutes)
             .reduce(0, +)
-        let rawStepMinutes = max(0, currentTotal - previousStepMinutes)
         let expectedMinutes = LabTimingSanityService.defaultExpectedBenchMinutes(
             forTaskKey: normalizedTaskKey,
             workUnitCount: workUnitCountForTimingAnalytics(taskKey: normalizedTaskKey)
         )
-        let durationMinutes = LabTimingSanityService.sanitizedBenchMinutes(
-            rawMinutes: rawStepMinutes,
-            expectedMinutes: expectedMinutes
-        )
+        let rawStepMinutes = currentTotal.map { max(0, $0 - previousStepMinutes) }
+        let durationMinutes: Double
+        if let rawStepMinutes, rawStepMinutes >= 1 {
+            durationMinutes = LabTimingSanityService.sanitizedBenchMinutes(
+                rawMinutes: rawStepMinutes,
+                expectedMinutes: expectedMinutes
+            )
+        } else {
+            durationMinutes = expectedMinutes
+        }
 
         var timings = taskStepTimings.filter { $0.taskKey != normalizedTaskKey }
         timings.append(
@@ -638,6 +707,15 @@ final class LabWorkLog: Identifiable {
 
     private var resolvedPausedDurationSeconds: Double {
         max(0, pausedDurationSeconds ?? 0)
+    }
+
+    private func trackedElapsedSeconds(from startedAt: Date, to endedAt: Date) -> Double {
+        guard endedAt > startedAt else { return 0 }
+        let lunchBreakSeconds = LabTimingBreakService.scheduledLunchBreakDurationSeconds(
+            from: startedAt,
+            to: endedAt
+        )
+        return max(0, endedAt.timeIntervalSince(startedAt) - resolvedPausedDurationSeconds - lunchBreakSeconds)
     }
 
     private func effectiveBenchMinutes(fromRawMinutes rawMinutes: Double) -> Double {

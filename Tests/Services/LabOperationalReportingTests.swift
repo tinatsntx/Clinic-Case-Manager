@@ -98,6 +98,19 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(row.pausedAt, makeDate(year: 2026, month: 4, day: 3, hour: 15, minute: 15))
     }
 
+    func testLunchBreakDurationUsesBusinessDaysOnly() {
+        let start = makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 30)
+        let end = makeDate(year: 2026, month: 4, day: 6, hour: 12, minute: 45)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago") ?? .current
+
+        XCTAssertEqual(
+            LabTimingBreakService.scheduledLunchBreakDurationSeconds(from: start, to: end, calendar: calendar) / 60,
+            60,
+            accuracy: 0.001
+        )
+    }
+
     func testLabWorkLogCompletedDurationExcludesPausedTimeAcrossDays() {
         let row = LabWorkLog(
             receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 14, minute: 0),
@@ -166,7 +179,11 @@ final class LabOperationalReportingTests: XCTestCase {
             statusKey: LabWorkStatus.completed.rawValue
         )
 
-        XCTAssertEqual(row.rawBenchDurationMinutes ?? 0, 5608, accuracy: 0.001)
+        let expectedRawMinutes = (
+            completedAt.timeIntervalSince(startedAt)
+            - LabTimingBreakService.scheduledLunchBreakDurationSeconds(from: startedAt, to: completedAt)
+        ) / 60
+        XCTAssertEqual(row.rawBenchDurationMinutes ?? 0, expectedRawMinutes, accuracy: 0.001)
         XCTAssertEqual(row.benchDurationMinutes ?? 0, 60, accuracy: 0.001)
         XCTAssertTrue(row.benchDurationWasAutoAdjusted)
     }
@@ -223,6 +240,61 @@ final class LabOperationalReportingTests: XCTestCase {
 
         XCTAssertEqual(customTrayRow?.totalTrackedMinutes ?? 0, 15, accuracy: 0.001)
         XCTAssertEqual(basePlateRow?.totalTrackedMinutes ?? 0, 60, accuracy: 0.001)
+    }
+
+    func testCompletingStepWithoutStartedTimerUsesExpectedDuration() {
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "STONE, D3346",
+            taskTypeKeys: [LabWorkTaskType.pourUpCase.rawValue, LabWorkTaskType.scanImpressionSendOut.rawValue],
+            statusKey: LabWorkStatus.received.rawValue
+        )
+
+        row.completeTaskStep(
+            LabWorkTaskType.pourUpCase.rawValue,
+            actorName: "Tech A",
+            timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 47)
+        )
+
+        XCTAssertEqual(
+            row.taskStepTiming(for: LabWorkTaskType.pourUpCase.rawValue)?.durationMinutes ?? 0,
+            LabWorkTaskType.pourUpCase.defaultBenchMinutesPerUnit,
+            accuracy: 0.001
+        )
+    }
+
+    func testZeroMinuteStoredStepUsesExpectedDurationForAnalytics() {
+        let completedAt = makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 47)
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0),
+            completedAt: makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "STONE, D3346",
+            taskTypeKeys: [LabWorkTaskType.pourUpCase.rawValue],
+            taskStepTimingRecords: [
+                LabTaskStepTiming(
+                    taskKey: LabWorkTaskType.pourUpCase.rawValue,
+                    completedAt: completedAt,
+                    durationMinutes: 0
+                ).recordValue
+            ],
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+
+        XCTAssertEqual(
+            row.taskStepTiming(for: LabWorkTaskType.pourUpCase.rawValue)?.durationMinutes ?? 0,
+            LabWorkTaskType.pourUpCase.defaultBenchMinutesPerUnit,
+            accuracy: 0.001
+        )
+
+        let analytics = OperationalReportingService.buildLabTimingAnalytics(labRows: [row])
+        XCTAssertEqual(
+            analytics.taskRows.first?.totalTrackedMinutes ?? 0,
+            LabWorkTaskType.pourUpCase.defaultBenchMinutesPerUnit,
+            accuracy: 0.001
+        )
     }
 
     func testLabTimingAnalyticsUsesWorkUnits() {

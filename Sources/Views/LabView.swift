@@ -1337,6 +1337,9 @@ private struct LabWorkDetailView: View {
                 Text(timingStatusMessage)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                Text("Lunch from 12:00 to 12:30 is excluded automatically.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
 
                 HStack {
                     switch row.status {
@@ -1655,6 +1658,9 @@ private struct LabWorkDetailView: View {
         if wasCompleted {
             row.reopenTaskStep(taskKey)
         } else {
+            if row.status == .received {
+                row.updateStatus(.inProgress, actorName: actorName, timestamp: timestamp)
+            }
             row.completeTaskStep(taskKey, actorName: actorName, timestamp: timestamp)
         }
 

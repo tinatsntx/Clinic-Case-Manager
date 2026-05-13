@@ -264,6 +264,104 @@ final class LabOperationalReportingTests: XCTestCase {
         )
     }
 
+    func testCompletingActiveStepUsesStepIntervalNotWholeCaseTimer() {
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "STONE, D3346",
+            taskTypeKeys: [
+                LabWorkTaskType.scanImpressionSendOut.rawValue,
+                LabWorkTaskType.pourUpCase.rawValue,
+                LabWorkTaskType.basePlate.rawValue
+            ],
+            statusKey: LabWorkStatus.inProgress.rawValue
+        )
+
+        row.startTaskStep(
+            LabWorkTaskType.scanImpressionSendOut.rawValue,
+            actorName: "Tech A",
+            timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 30)
+        )
+        row.completeTaskStep(
+            LabWorkTaskType.scanImpressionSendOut.rawValue,
+            actorName: "Tech A",
+            timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 45)
+        )
+
+        XCTAssertEqual(
+            row.taskStepTiming(for: LabWorkTaskType.scanImpressionSendOut.rawValue)?.durationMinutes ?? 0,
+            15,
+            accuracy: 0.001
+        )
+        XCTAssertNil(row.activeTaskStepKeyForTiming)
+    }
+
+    func testOverlongStoredScanStepUsesExpectedDuration() {
+        let completedAt = makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 47)
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "STONE, D3346",
+            taskTypeKeys: [LabWorkTaskType.scanImpressionSendOut.rawValue],
+            taskStepTimingRecords: [
+                LabTaskStepTiming(
+                    taskKey: LabWorkTaskType.scanImpressionSendOut.rawValue,
+                    completedAt: completedAt,
+                    durationMinutes: 120
+                ).recordValue
+            ],
+            statusKey: LabWorkStatus.inProgress.rawValue
+        )
+
+        XCTAssertEqual(
+            row.taskStepTiming(for: LabWorkTaskType.scanImpressionSendOut.rawValue)?.durationMinutes ?? 0,
+            15,
+            accuracy: 0.001
+        )
+    }
+
+    func testPauseIntervalsOnlySubtractWhenTheyOverlapStep() {
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "STONE, D3346",
+            taskTypeKeys: [
+                LabWorkTaskType.scanImpressionSendOut.rawValue,
+                LabWorkTaskType.pourUpCase.rawValue
+            ]
+        )
+
+        row.startTaskStep(
+            LabWorkTaskType.scanImpressionSendOut.rawValue,
+            actorName: "Tech A",
+            timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0)
+        )
+        row.completeTaskStep(
+            LabWorkTaskType.scanImpressionSendOut.rawValue,
+            actorName: "Tech A",
+            timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 15)
+        )
+        row.updateStatus(.onHold, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0))
+        row.updateStatus(.inProgress, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0))
+        row.startTaskStep(
+            LabWorkTaskType.pourUpCase.rawValue,
+            actorName: "Tech A",
+            timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0)
+        )
+        row.completeTaskStep(
+            LabWorkTaskType.pourUpCase.rawValue,
+            actorName: "Tech A",
+            timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 30)
+        )
+
+        XCTAssertEqual(
+            row.taskStepTiming(for: LabWorkTaskType.pourUpCase.rawValue)?.durationMinutes ?? 0,
+            30,
+            accuracy: 0.001
+        )
+    }
+
     func testZeroMinuteStoredStepUsesExpectedDurationForAnalytics() {
         let completedAt = makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 47)
         let row = LabWorkLog(

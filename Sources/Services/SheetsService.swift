@@ -119,6 +119,7 @@ final class SheetsService: ObservableObject {
             "work_unit_summary": row.workUnitSummary,
             "batch_work_count": row.resolvedBatchWorkCount,
             "completed_task_steps": row.taskStepTimings.map(\.taskKey),
+            "active_task_step": row.activeTaskStepKeyForTiming ?? "",
             "status": row.statusKey,
             "received_at": ISO8601DateFormatter().string(from: row.receivedAt),
             "due_at": row.dueAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",

@@ -579,8 +579,11 @@ private struct BackupPayload: Codable {
         var startedAt: Date?
         var pausedAt: Date?
         var pausedDurationSeconds: Double?
+        var pauseIntervalRecords: [String]?
         var batchWorkCount: Int?
         var taskStepTimingRecords: [String]?
+        var activeTaskStepKey: String?
+        var activeTaskStepStartedAt: Date?
         var autoResumeAt: Date?
         var completedAt: Date?
         var dueAt: Date?
@@ -607,8 +610,11 @@ private struct BackupPayload: Codable {
             startedAt = model.startedAt
             pausedAt = model.pausedAt
             pausedDurationSeconds = model.pausedDurationSeconds
+            pauseIntervalRecords = model.pauseIntervalRecords
             batchWorkCount = model.batchWorkCount
             taskStepTimingRecords = model.taskStepTimingRecords
+            activeTaskStepKey = model.activeTaskStepKey
+            activeTaskStepStartedAt = model.activeTaskStepStartedAt
             autoResumeAt = model.autoResumeAt
             completedAt = model.completedAt
             dueAt = model.dueAt
@@ -637,6 +643,7 @@ private struct BackupPayload: Codable {
                 startedAt: startedAt,
                 pausedAt: pausedAt,
                 pausedDurationSeconds: pausedDurationSeconds,
+                pauseIntervalRecords: pauseIntervalRecords,
                 autoResumeAt: autoResumeAt,
                 completedAt: completedAt,
                 dueAt: dueAt,
@@ -648,6 +655,8 @@ private struct BackupPayload: Codable {
                 workUnitCount: workUnitCount,
                 batchWorkCount: batchWorkCount,
                 taskStepTimingRecords: taskStepTimingRecords,
+                activeTaskStepKey: activeTaskStepKey,
+                activeTaskStepStartedAt: activeTaskStepStartedAt,
                 statusKey: statusKey,
                 instructionNote: instructionNote,
                 linkedCDLCaseNumber: linkedCDLCaseNumber,

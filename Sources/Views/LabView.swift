@@ -549,6 +549,10 @@ private struct QuickLogSection: View {
             isArchived: false
         )
         row.updateStatus(selectedStatus, actorName: technicianName, timestamp: receivedAt)
+        if row.status == .inProgress,
+           let firstStep = row.incompleteTaskStepKeys.first {
+            row.startTaskStep(firstStep, actorName: technicianName, timestamp: receivedAt)
+        }
 
         modelContext.insert(row)
 
@@ -1119,6 +1123,7 @@ private struct LabWorkDetailView: View {
     @State private var caseCardScanMessage: String?
     @State private var caseCardScanMessageIsError: Bool = false
     @State private var usesSuggestedDueDate: Bool = false
+    @State private var isChoosingNextStep: Bool = false
 
     private var doctorOptions: [String] {
         LabDoctorRankingService.rankedDoctorNames(
@@ -1401,23 +1406,63 @@ private struct LabWorkDetailView: View {
                         Text("Service steps")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        ForEach(row.taskKeysForTimingAnalytics, id: \.self) { taskKey in
+                        if let activeStep = row.activeTaskStepKeyForTiming {
+                            HStack {
+                                Label("Timing \(labSettings.displayName(forTaskKey: activeStep))", systemImage: "timer")
+                                Spacer()
+                                Text(labDurationLabel(row.currentActiveTaskStepDurationMinutes(referenceDate: .now)))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.caption)
+                        }
+                        ForEach(row.workflowTaskStepKeys, id: \.self) { taskKey in
                             let timing = row.taskStepTiming(for: taskKey)
+                            let isActive = row.activeTaskStepKeyForTiming == taskKey
                             HStack(alignment: .firstTextBaseline) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(labSettings.displayName(forTaskKey: taskKey))
+                                    HStack(spacing: 6) {
+                                        Text(labSettings.displayName(forTaskKey: taskKey))
+                                        if isActive {
+                                            Text("Active")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(ClinicVAColor.healthAccent)
+                                        }
+                                    }
                                     if let timing {
                                         Text("Completed \(labDurationLabel(timing.durationMinutes))")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    } else if isActive,
+                                              let duration = row.currentActiveTaskStepDurationMinutes(referenceDate: .now) {
+                                        Text("Running \(labDurationLabel(duration))")
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer()
-                                Button(timing == nil ? "Complete step" : "Reopen step") {
-                                    toggleTaskStep(taskKey)
+                                if timing == nil {
+                                    if isActive {
+                                        Button("Complete step") {
+                                            completeTaskStep(taskKey)
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
+                                    } else {
+                                        Button("Start step") {
+                                            startTaskStep(taskKey)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                        .disabled(row.activeTaskStepKeyForTiming != nil)
+                                    }
+                                } else {
+                                    Button("Reopen step") {
+                                        reopenTaskStep(taskKey)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
                             }
                         }
                     }
@@ -1482,6 +1527,18 @@ private struct LabWorkDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(cameraAlertMessage ?? "")
+        }
+        .confirmationDialog("Start next step", isPresented: $isChoosingNextStep, titleVisibility: .visible) {
+            ForEach(row.incompleteTaskStepKeys, id: \.self) { taskKey in
+                Button(labSettings.displayName(forTaskKey: taskKey)) {
+                    startTaskStep(taskKey)
+                }
+            }
+            Button("Pause case for now", role: .cancel) {
+                pauseCaseAfterStep()
+            }
+        } message: {
+            Text("Choose the next service step to time for this case.")
         }
         .task(id: selectedPhotoItem) {
             await loadSelectedPhoto()
@@ -1568,6 +1625,11 @@ private struct LabWorkDetailView: View {
         let timestamp = Date()
         applyAutomaticTimerCatchUpIfNeeded(targetStatus: resolvedStatus, timestamp: timestamp, actorName: actorName)
         row.updateStatus(resolvedStatus, actorName: actorName, timestamp: timestamp)
+        if resolvedStatus == .inProgress,
+           row.activeTaskStepKeyForTiming == nil,
+           let nextStep = row.incompleteTaskStepKeys.first {
+            row.startTaskStep(nextStep, actorName: actorName, timestamp: timestamp)
+        }
 
         if markPhotoForRemoval {
             row.cardPhotoRelativePath = nil
@@ -1650,38 +1712,98 @@ private struct LabWorkDetailView: View {
         }
     }
 
-    private func toggleTaskStep(_ taskKey: String) {
+    private func startTaskStep(_ taskKey: String) {
         let before = LabWorkSnapshot(row: row)
         let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
         let timestamp = Date()
-        let wasCompleted = row.taskStepTiming(for: taskKey) != nil
-        if wasCompleted {
-            row.reopenTaskStep(taskKey)
-        } else {
-            if row.status == .received {
-                row.updateStatus(.inProgress, actorName: actorName, timestamp: timestamp)
-            }
-            row.completeTaskStep(taskKey, actorName: actorName, timestamp: timestamp)
+        row.startTaskStep(taskKey, actorName: actorName, timestamp: timestamp)
+
+        do {
+            try modelContext.save()
+            let summary = LabWorkAuditService.changeSummary(from: before, to: row)
+            LabWorkAuditService.log(
+                action: "step-started",
+                row: row,
+                details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary
+            )
+            refreshAuditEvents()
+            AppHaptics.success()
+            selectedStatus = row.status
+            onUpdated("Started \(labSettings.displayName(forTaskKey: taskKey)).", false)
+        } catch {
+            onUpdated("Could not update service step: \(error.localizedDescription)", true)
+        }
+    }
+
+    private func completeTaskStep(_ taskKey: String) {
+        let before = LabWorkSnapshot(row: row)
+        let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+        let timestamp = Date()
+        row.completeTaskStep(taskKey, actorName: actorName, timestamp: timestamp)
+        if row.incompleteTaskStepKeys.isEmpty {
+            row.updateStatus(.completed, actorName: actorName, timestamp: timestamp)
         }
 
         do {
             try modelContext.save()
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
             LabWorkAuditService.log(
-                action: wasCompleted ? "step-reopened" : "step-completed",
+                action: "step-completed",
                 row: row,
                 details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary
             )
             refreshAuditEvents()
             AppHaptics.success()
-            onUpdated(
-                wasCompleted
-                    ? "Reopened \(labSettings.displayName(forTaskKey: taskKey))."
-                    : "Completed \(labSettings.displayName(forTaskKey: taskKey)).",
-                false
-            )
+            let remainingSteps = row.incompleteTaskStepKeys
+            selectedStatus = row.status
+            onUpdated("Completed \(labSettings.displayName(forTaskKey: taskKey)).", false)
+            if !remainingSteps.isEmpty {
+                isChoosingNextStep = true
+            }
         } catch {
             onUpdated("Could not update service step: \(error.localizedDescription)", true)
+        }
+    }
+
+    private func reopenTaskStep(_ taskKey: String) {
+        let before = LabWorkSnapshot(row: row)
+        row.reopenTaskStep(taskKey)
+
+        do {
+            try modelContext.save()
+            let summary = LabWorkAuditService.changeSummary(from: before, to: row)
+            LabWorkAuditService.log(
+                action: "step-reopened",
+                row: row,
+                details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary
+            )
+            refreshAuditEvents()
+            AppHaptics.success()
+            onUpdated("Reopened \(labSettings.displayName(forTaskKey: taskKey)).", false)
+        } catch {
+            onUpdated("Could not update service step: \(error.localizedDescription)", true)
+        }
+    }
+
+    private func pauseCaseAfterStep() {
+        let before = LabWorkSnapshot(row: row)
+        let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+        row.updateStatus(.onHold, actorName: actorName, timestamp: Date())
+
+        do {
+            try modelContext.save()
+            let summary = LabWorkAuditService.changeSummary(from: before, to: row)
+            LabWorkAuditService.log(
+                action: "step-idle",
+                row: row,
+                details: summary.isEmpty ? "Paused after completed service step" : summary
+            )
+            refreshAuditEvents()
+            selectedStatus = row.status
+            AppHaptics.selection()
+            onUpdated("Paused case until the next step is ready.", false)
+        } catch {
+            onUpdated("Could not pause lab work: \(error.localizedDescription)", true)
         }
     }
 

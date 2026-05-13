@@ -181,6 +181,12 @@ final class AppBackupServiceTests: XCTestCase {
         let row = LabWorkLog(
             receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0),
             startedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 0),
+            pauseIntervalRecords: [
+                LabPauseInterval(
+                    startedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 15),
+                    endedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 30)
+                ).recordValue
+            ],
             completedAt: completedAt,
             doctorName: "Dr Batch",
             patientDisplayKey: "SMITH, J1234",
@@ -193,6 +199,8 @@ final class AppBackupServiceTests: XCTestCase {
                     durationMinutes: 30
                 ).recordValue
             ],
+            activeTaskStepKey: LabWorkTaskType.customTray.rawValue,
+            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 3, hour: 8, minute: 30),
             statusKey: LabWorkStatus.completed.rawValue
         )
         sourceContext.insert(row)
@@ -207,8 +215,10 @@ final class AppBackupServiceTests: XCTestCase {
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
 
         XCTAssertEqual(restoredRows.first?.resolvedBatchWorkCount, 2)
+        XCTAssertEqual(restoredRows.first?.pauseIntervals.first?.durationSeconds ?? 0, 15 * 60, accuracy: 0.001)
         XCTAssertEqual(restoredRows.first?.taskStepTimings.first?.taskKey, LabWorkTaskType.basePlate.rawValue)
         XCTAssertEqual(restoredRows.first?.taskStepTimings.first?.durationMinutes ?? 0, 30, accuracy: 0.001)
+        XCTAssertNil(restoredRows.first?.activeTaskStepKeyForTiming)
     }
 
     private func makeContainer() throws -> ModelContainer {

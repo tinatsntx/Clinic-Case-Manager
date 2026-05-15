@@ -94,6 +94,7 @@ struct RootView: View {
                 _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
                 _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
                 _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
+                _ = OperationalAssetBootstrapService.ensureStarterRecordsIfNeeded(in: modelContext)
                 refreshAutomaticBenchPause()
             }
             FileProtection.apply()

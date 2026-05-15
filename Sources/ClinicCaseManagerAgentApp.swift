@@ -26,7 +26,8 @@ private enum AppContainerBootstrap {
                 CDLCaseLog.self,
                 LabWorkLog.self,
                 DoctorContact.self,
-                DoctorDailyReportLog.self
+                DoctorDailyReportLog.self,
+                OperationalAsset.self
             )
             return (container, nil)
         } catch {
@@ -42,6 +43,7 @@ private enum AppContainerBootstrap {
                     LabWorkLog.self,
                     DoctorContact.self,
                     DoctorDailyReportLog.self,
+                    OperationalAsset.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
                 let warning = "The saved data store could not be opened. This launch is in temporary memory mode only."

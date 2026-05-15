@@ -8,6 +8,7 @@ struct DashboardView: View {
     @Query(sort: [SortDescriptor(\Appointment.startsAt)]) private var apptsAll: [Appointment]
     @Query(sort: [SortDescriptor(\CDLCaseLog.updatedAt, order: .reverse)]) private var cdlCases: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
+    @Query(sort: [SortDescriptor(\OperationalAsset.updatedAt, order: .reverse)]) private var operationalAssets: [OperationalAsset]
 
     private var openTasks: [TaskItem] {
         tasksAll.filter { $0.taskStatus != .completed && $0.taskStatus != .canceled }
@@ -52,6 +53,20 @@ struct DashboardView: View {
 
     private var overdueLabRows: [LabWorkLog] {
         openLabRows.filter { $0.isOverdue() }
+    }
+
+    private var operationalDueNowCount: Int {
+        operationalAssets.flatMap { $0.dueReminders() }.filter { $0.state == .dueNow }.count
+    }
+
+    private var operationalDueSoonCount: Int {
+        operationalAssets.flatMap { $0.dueReminders() }.filter { $0.state == .dueSoon }.count
+    }
+
+    private var operationalMissingMetadataAssets: [OperationalAsset] {
+        operationalAssets
+            .filter(\.isReminderEligible)
+            .filter { !$0.missingMetadataFields.isEmpty }
     }
 
     var body: some View {
@@ -141,6 +156,34 @@ struct DashboardView: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            openTab(.settings)
+                        } label: {
+                            DashboardMetricCard(
+                                title: "Equipment Due",
+                                value: operationalDueNowCount,
+                                subtitle: "\(operationalDueSoonCount) due soon",
+                                tint: operationalDueNowCount > 0 ? ClinicVAColor.statusLate : ClinicVAColor.statusDueSoon,
+                                symbol: "wrench.and.screwdriver.fill"
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            openTab(.settings)
+                        } label: {
+                            DashboardMetricCard(
+                                title: "Asset Data",
+                                value: operationalMissingMetadataAssets.count,
+                                subtitle: "Missing fields",
+                                tint: ClinicVAColor.primaryBlue,
+                                symbol: "list.bullet.clipboard.fill"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
 
                 Section("Quick Actions") {
@@ -190,7 +233,7 @@ struct DashboardView: View {
                     .buttonStyle(.plain)
                 }
 
-                if !overdueTasks.isEmpty || !overdueCDLCases.isEmpty {
+                if !overdueTasks.isEmpty || !overdueCDLCases.isEmpty || operationalDueNowCount > 0 {
                     Section("Attention Needed") {
                         if !overdueTasks.isEmpty {
                             Text("Overdue tasks")
@@ -226,6 +269,33 @@ struct DashboardView: View {
                                 .contentShape(Rectangle())
                                 .onTapGesture { openTab(.cdlCases) }
                             }
+                        }
+
+                        if operationalDueNowCount > 0 {
+                            Text("Equipment and systems")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Button {
+                                openTab(.settings)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("\(operationalDueNowCount) reminder\(operationalDueNowCount == 1 ? "" : "s") due now")
+                                            .font(.subheadline.weight(.semibold))
+                                        Text("\(operationalDueSoonCount) due soon | \(operationalMissingMetadataAssets.count) records missing metadata")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text("Review")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 5)
+                                        .background(ClinicVAColor.statusLate.opacity(0.15), in: Capsule())
+                                        .foregroundStyle(ClinicVAColor.statusLate)
+                                }
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }

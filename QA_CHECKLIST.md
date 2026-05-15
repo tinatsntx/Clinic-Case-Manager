@@ -7,6 +7,7 @@ Use this checklist before shipping a release build.
 - Confirm each quick action routes to the correct tab (`Patients`, `CDL Cases`, `Tasks`, `Summary`, `Agent`).
 - Confirm `Attention Needed` shows overdue tasks and overdue CDL cases when test data includes them.
 - Confirm tapping overdue task rows from Dashboard navigates to task management flow.
+- Confirm equipment cards show due-now, due-soon, and missing-metadata counts after starter records are installed.
 
 ## 2. Patients Workflow
 - Create a new patient manually and verify `LASTNAME, I####` label format is preserved.
@@ -61,8 +62,9 @@ Use this checklist before shipping a release build.
 
 ## 8. Backup/Restore + Settings
 - Create a backup file and confirm a share action is available.
-- Restore from backup and verify summary message includes case/patient/photo counts.
+- Restore from backup and verify summary message includes case/lab/equipment/patient/photo counts.
 - Change audit actor name and confirm subsequent audit entries use the new actor.
+- Open `Equipment & Systems Register`, install starter records, edit one item with a due date, and verify the reminder bucket updates.
 
 ## 9. Regression Smoke
 - Launch app from a cold start and verify no launch warnings in normal storage mode.

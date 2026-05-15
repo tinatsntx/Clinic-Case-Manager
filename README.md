@@ -70,6 +70,12 @@ Case photo storage controls:
 - `Settings` -> `Case photo storage`
 - Choose storage mode (`On-device secure` or `Managed cache`), migrate existing case photos, and clean up unreferenced photo files.
 
+Equipment and operational-system reminders:
+- `Settings` -> `Equipment & Systems Register`
+- Starter records cover barcode scanners, lab scanners, milling/printing, lab support equipment, the AI proxy, and the Google Sheets webhook.
+- Track make/model/serial, owner/vendor, warranty, calibration, preventive maintenance, service follow-up, license renewal, and review dates.
+- Dashboard cards surface equipment reminders due now, due soon, and records missing required metadata.
+
 ### Backend Quickstart (Node 20+)
 
 1. `cd ai-proxy`

@@ -174,6 +174,46 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertEqual(restoredRows.first?.autoResumeAt, makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0))
     }
 
+    func testBackupRoundTripsOperationalAssets() throws {
+        let sourceContainer = try makeContainer()
+        let sourceContext = ModelContext(sourceContainer)
+        let asset = OperationalAsset(
+            name: "PrimeMill",
+            category: .millingPrinting,
+            manufacturer: "Dentsply Sirona",
+            modelName: "CEREC PrimeMill",
+            serialNumber: "PM-123",
+            location: "Lab",
+            vendorName: "Vendor",
+            internalOwner: "Lab Lead",
+            installedAt: makeDate(year: 2025, month: 5, day: 1, hour: 8, minute: 0),
+            calibrationDueAt: makeDate(year: 2026, month: 5, day: 15, hour: 8, minute: 0),
+            preventiveMaintenanceDueAt: makeDate(year: 2026, month: 6, day: 1, hour: 8, minute: 0),
+            warrantyExpiresAt: makeDate(year: 2027, month: 5, day: 1, hour: 8, minute: 0),
+            serviceTicketReference: "SR-456",
+            repeatedIssueSummary: "Spindle noise mentioned twice",
+            repeatedIssueCount: 2
+        )
+        sourceContext.insert(asset)
+        try sourceContext.save()
+
+        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
+
+        let restoreContainer = try makeContainer()
+        let restoreContext = ModelContext(restoreContainer)
+        let summary = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        let restoredAssets = try restoreContext.fetch(FetchDescriptor<OperationalAsset>())
+
+        XCTAssertEqual(summary.operationalAssets, 1)
+        XCTAssertEqual(restoredAssets.count, 1)
+        XCTAssertEqual(restoredAssets.first?.name, "PrimeMill")
+        XCTAssertEqual(restoredAssets.first?.category, .millingPrinting)
+        XCTAssertEqual(restoredAssets.first?.serialNumber, "PM-123")
+        XCTAssertEqual(restoredAssets.first?.serviceTicketReference, "SR-456")
+        XCTAssertEqual(restoredAssets.first?.repeatedIssueCount, 2)
+    }
+
     func testBackupRoundTripsBatchAndServiceStepTiming() throws {
         let sourceContainer = try makeContainer()
         let sourceContext = ModelContext(sourceContainer)
@@ -232,6 +272,7 @@ final class AppBackupServiceTests: XCTestCase {
             LabWorkLog.self,
             DoctorContact.self,
             DoctorDailyReportLog.self,
+            OperationalAsset.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
     }

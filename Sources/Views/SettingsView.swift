@@ -19,6 +19,7 @@ private enum SettingsExportSheet: String, Identifiable {
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
+    @Query(sort: [SortDescriptor(\OperationalAsset.updatedAt, order: .reverse)]) private var operationalAssets: [OperationalAsset]
     @StateObject private var sheets = SheetsService.shared
     @StateObject private var aiProxy = AIProxyClient.shared
     @StateObject private var labSettings = LabSettingsService.shared
@@ -49,6 +50,8 @@ struct SettingsView: View {
     @State private var doctorContactMessage: String?
     @State private var doctorContactMessageIsError: Bool = false
     @State private var doctorContactSearch: String = ""
+    @State private var operationalAssetMessage: String?
+    @State private var operationalAssetMessageIsError: Bool = false
 
     private var appVersionLine: String {
         let shortVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
@@ -120,6 +123,21 @@ struct SettingsView: View {
         DoctorContactDedupeService.suggestions(from: doctorContacts)
     }
 
+    private var operationalDueNowCount: Int {
+        operationalAssets.flatMap { $0.dueReminders() }.filter { $0.state == .dueNow }.count
+    }
+
+    private var operationalDueSoonCount: Int {
+        operationalAssets.flatMap { $0.dueReminders() }.filter { $0.state == .dueSoon }.count
+    }
+
+    private var operationalMissingDataCount: Int {
+        operationalAssets
+            .filter(\.isReminderEligible)
+            .filter { !$0.missingMetadataFields.isEmpty }
+            .count
+    }
+
     var body: some View {
         Form {
             Section("Google Sheets Webhook") {
@@ -185,6 +203,35 @@ struct SettingsView: View {
                     Text(aiConnectionMessage)
                         .font(.caption2)
                         .foregroundStyle(aiConnectionIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
+                }
+            }
+
+            Section("Equipment & Systems Register") {
+                NavigationLink {
+                    OperationalAssetsView()
+                } label: {
+                    HStack {
+                        Label("Open register", systemImage: "wrench.and.screwdriver.fill")
+                        Spacer()
+                        Text("\(operationalAssets.count)")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    SettingsStatusPill(text: "\(operationalDueNowCount) due now", tint: ClinicVAColor.statusLate)
+                    SettingsStatusPill(text: "\(operationalDueSoonCount) due soon", tint: ClinicVAColor.statusDueSoon)
+                    SettingsStatusPill(text: "\(operationalMissingDataCount) missing", tint: ClinicVAColor.primaryBlue)
+                }
+
+                Button("Install starter records") {
+                    installOperationalAssetStarterRecords()
+                }
+
+                if let operationalAssetMessage {
+                    Text(operationalAssetMessage)
+                        .font(.caption2)
+                        .foregroundStyle(operationalAssetMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
                 }
             }
 
@@ -489,7 +536,7 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
-                Text("Restore replaces all local CDL cases, lab logs, and managed case photos on this device.")
+                Text("Restore replaces all local CDL cases, lab logs, equipment records, and managed case photos on this device.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
@@ -626,7 +673,7 @@ struct SettingsView: View {
         do {
             let summary = try AppBackupService.restoreBackup(from: selectedRestoreURL, in: modelContext)
             backupMessageIsError = false
-            backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.labWorkLogs) lab logs, \(summary.patients) patients, \(summary.images) photos."
+            backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.labWorkLogs) lab logs, \(summary.operationalAssets) equipment records, \(summary.patients) patients, \(summary.images) photos."
             AppHaptics.success()
         } catch AppBackupError.unsupportedSchema(let schemaVersion) {
             backupMessageIsError = true
@@ -924,5 +971,28 @@ struct SettingsView: View {
     private func saveLateCaseDeliverySettings() {
         cdlLateCaseDelivery.saveSettings()
         AppHaptics.success()
+    }
+
+    private func installOperationalAssetStarterRecords() {
+        let count = OperationalAssetBootstrapService.installMissingStarterRecords(in: modelContext)
+        operationalAssetMessageIsError = false
+        operationalAssetMessage = count == 0
+            ? "Starter records are already installed."
+            : "Installed \(count) starter record\(count == 1 ? "" : "s")."
+        AppHaptics.success()
+    }
+}
+
+private struct SettingsStatusPill: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(tint.opacity(0.15), in: Capsule())
+            .foregroundStyle(tint)
     }
 }

@@ -9,6 +9,7 @@ struct AppBackupSummary {
     let caseRecords: Int
     let notes: Int
     let appointments: Int
+    let operationalAssets: Int
     let images: Int
 }
 
@@ -20,7 +21,7 @@ enum AppBackupError: Error {
 
 enum AppBackupService {
     private static let legacySchemaVersion = 1
-    private static let packageSchemaVersion = 4
+    private static let packageSchemaVersion = 5
     private static let packageExtension = "ccmbackup"
     private static let metadataFilename = "metadata.json"
     private static let imagesDirectoryName = "images"
@@ -136,6 +137,7 @@ enum AppBackupService {
         let labWorkLogs = try context.fetch(FetchDescriptor<LabWorkLog>())
         let doctorContacts = try context.fetch(FetchDescriptor<DoctorContact>())
         let doctorReportLogs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
+        let operationalAssets = try context.fetch(FetchDescriptor<OperationalAsset>())
 
         return BackupPayload(
             schemaVersion: schemaVersion,
@@ -149,6 +151,7 @@ enum AppBackupService {
             labWorkLogs: labWorkLogs.map(BackupPayload.LabWorkRecord.init),
             doctorContacts: doctorContacts.map(BackupPayload.DoctorContactRecord.init),
             doctorReportLogs: doctorReportLogs.map(BackupPayload.DoctorReportLogRecord.init),
+            operationalAssets: operationalAssets.map(BackupPayload.OperationalAssetRecord.init),
             imageFilenames: imageFilenames,
             images: embeddedImages
         )
@@ -157,7 +160,7 @@ enum AppBackupService {
     private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext) throws -> AppBackupSummary {
         let data = try Data(contentsOf: fileURL)
         let payload = try decodedPayload(from: data)
-                if ([packageSchemaVersion, 3, 2].contains(payload.schemaVersion)), fileURL.lastPathComponent == metadataFilename {
+        if ([packageSchemaVersion, 4, 3, 2].contains(payload.schemaVersion)), fileURL.lastPathComponent == metadataFilename {
             return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context)
         }
         guard payload.schemaVersion == legacySchemaVersion else {
@@ -188,7 +191,7 @@ enum AppBackupService {
         }
 
         let payload = try decodedPayload(from: Data(contentsOf: metadataURL))
-        guard [packageSchemaVersion, 3, 2].contains(payload.schemaVersion) else {
+        guard [packageSchemaVersion, 4, 3, 2].contains(payload.schemaVersion) else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
         }
 
@@ -244,6 +247,9 @@ enum AppBackupService {
         let existingDoctorReportLogs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())
         for row in existingDoctorReportLogs { context.delete(row) }
 
+        let existingOperationalAssets = try context.fetch(FetchDescriptor<OperationalAsset>())
+        for row in existingOperationalAssets { context.delete(row) }
+
         for record in payload.patients {
             context.insert(record.model())
         }
@@ -271,6 +277,9 @@ enum AppBackupService {
         for record in payload.doctorReportLogs ?? [] {
             context.insert(record.model())
         }
+        for record in payload.operationalAssets ?? [] {
+            context.insert(record.model())
+        }
 
         let imageFilenames = payload.imageFilenames ?? (payload.images ?? []).map(\.filename)
         var restoredImageCount = 0
@@ -293,6 +302,7 @@ enum AppBackupService {
             caseRecords: payload.caseRecords.count,
             notes: payload.notes.count,
             appointments: payload.appointments.count,
+            operationalAssets: payload.operationalAssets?.count ?? 0,
             images: restoredImageCount
         )
     }
@@ -742,6 +752,107 @@ private struct BackupPayload: Codable {
         }
     }
 
+    struct OperationalAssetRecord: Codable {
+        var id: UUID
+        var createdAt: Date
+        var updatedAt: Date
+        var templateKey: String?
+        var name: String
+        var categoryKey: String
+        var statusKey: String
+        var manufacturer: String?
+        var modelName: String?
+        var serialNumber: String?
+        var assetTag: String?
+        var location: String?
+        var systemURL: String?
+        var vendorName: String?
+        var serviceContact: String?
+        var internalOwner: String?
+        var billingOwner: String?
+        var backupOwner: String?
+        var installedAt: Date?
+        var calibrationDueAt: Date?
+        var preventiveMaintenanceDueAt: Date?
+        var serviceFollowUpAt: Date?
+        var warrantyExpiresAt: Date?
+        var licenseRenewsAt: Date?
+        var recordReviewDueAt: Date?
+        var serviceTicketReference: String?
+        var repeatedIssueSummary: String?
+        var repeatedIssueCount: Int
+        var notes: String?
+
+        init(_ model: OperationalAsset) {
+            id = model.id
+            createdAt = model.createdAt
+            updatedAt = model.updatedAt
+            templateKey = model.templateKey
+            name = model.name
+            categoryKey = model.categoryKey
+            statusKey = model.statusKey
+            manufacturer = model.manufacturer
+            modelName = model.modelName
+            serialNumber = model.serialNumber
+            assetTag = model.assetTag
+            location = model.location
+            systemURL = model.systemURL
+            vendorName = model.vendorName
+            serviceContact = model.serviceContact
+            internalOwner = model.internalOwner
+            billingOwner = model.billingOwner
+            backupOwner = model.backupOwner
+            installedAt = model.installedAt
+            calibrationDueAt = model.calibrationDueAt
+            preventiveMaintenanceDueAt = model.preventiveMaintenanceDueAt
+            serviceFollowUpAt = model.serviceFollowUpAt
+            warrantyExpiresAt = model.warrantyExpiresAt
+            licenseRenewsAt = model.licenseRenewsAt
+            recordReviewDueAt = model.recordReviewDueAt
+            serviceTicketReference = model.serviceTicketReference
+            repeatedIssueSummary = model.repeatedIssueSummary
+            repeatedIssueCount = model.repeatedIssueCount
+            notes = model.notes
+        }
+
+        func model() -> OperationalAsset {
+            let restored = OperationalAsset(
+                id: id,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                templateKey: templateKey,
+                name: name,
+                category: OperationalAssetCategory(rawValue: categoryKey) ?? .other,
+                status: OperationalAssetStatus(rawValue: statusKey) ?? .active,
+                manufacturer: manufacturer,
+                modelName: modelName,
+                serialNumber: serialNumber,
+                assetTag: assetTag,
+                location: location,
+                systemURL: systemURL,
+                vendorName: vendorName,
+                serviceContact: serviceContact,
+                internalOwner: internalOwner,
+                billingOwner: billingOwner,
+                backupOwner: backupOwner,
+                installedAt: installedAt,
+                calibrationDueAt: calibrationDueAt,
+                preventiveMaintenanceDueAt: preventiveMaintenanceDueAt,
+                serviceFollowUpAt: serviceFollowUpAt,
+                warrantyExpiresAt: warrantyExpiresAt,
+                licenseRenewsAt: licenseRenewsAt,
+                recordReviewDueAt: recordReviewDueAt,
+                serviceTicketReference: serviceTicketReference,
+                repeatedIssueSummary: repeatedIssueSummary,
+                repeatedIssueCount: repeatedIssueCount,
+                notes: notes
+            )
+            restored.categoryKey = categoryKey
+            restored.statusKey = statusKey
+            return restored
+        }
+    }
+
     struct ImageBlob: Codable {
         var filename: String
         var data: Data
@@ -758,6 +869,7 @@ private struct BackupPayload: Codable {
     var labWorkLogs: [LabWorkRecord]?
     var doctorContacts: [DoctorContactRecord]?
     var doctorReportLogs: [DoctorReportLogRecord]?
+    var operationalAssets: [OperationalAssetRecord]?
     var imageFilenames: [String]?
     var images: [ImageBlob]?
 }

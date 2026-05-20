@@ -654,11 +654,12 @@ struct CDLCasesView: View {
                 selectedFilter = filter
             }
         } label: {
-            CDLStatCard(
+            SummaryStatCard(
                 title: title,
                 value: value,
                 tint: tint,
-                isSelected: selectedFilter == filter
+                isSelected: selectedFilter == filter,
+                borderWidth: 1.5
             )
         }
         .buttonStyle(.plain)
@@ -672,31 +673,6 @@ struct CDLCasesView: View {
             .padding(.vertical, 4)
             .background(tint.opacity(0.18), in: Capsule())
             .foregroundStyle(tint)
-    }
-}
-
-private struct CDLStatCard: View {
-    let title: String
-    let value: Int
-    let tint: Color
-    let isSelected: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(value)")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(tint)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(isSelected ? ClinicVAColor.selectedField : ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isSelected ? tint : ClinicVAColor.divider, lineWidth: 1.5)
-        )
     }
 }
 

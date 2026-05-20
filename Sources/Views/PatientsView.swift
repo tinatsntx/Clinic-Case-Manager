@@ -211,11 +211,12 @@ struct PatientsView: View {
                 selectedRiskFilter = filter
             }
         } label: {
-            PatientStatCard(
+            SummaryStatCard(
                 title: title,
                 value: value,
                 tint: tint,
-                isSelected: selectedRiskFilter == filter
+                isSelected: selectedRiskFilter == filter,
+                borderWidth: 1.5
             )
         }
         .buttonStyle(.plain)
@@ -230,31 +231,6 @@ struct PatientsView: View {
             listAlertMessage = "\(failurePrefix): \(error.localizedDescription)"
             return false
         }
-    }
-}
-
-private struct PatientStatCard: View {
-    let title: String
-    let value: Int
-    let tint: Color
-    let isSelected: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(value)")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(tint)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(isSelected ? ClinicVAColor.selectedField : ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isSelected ? tint : ClinicVAColor.divider, lineWidth: 1.5)
-        )
     }
 }
 

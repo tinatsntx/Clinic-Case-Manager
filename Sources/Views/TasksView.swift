@@ -89,10 +89,10 @@ struct TasksView: View {
 
                 Section("At a glance") {
                     HStack(spacing: 10) {
-                        TaskStatCard(title: "Open", value: openTasks.count, tint: ClinicVAColor.primaryBlue)
-                        TaskStatCard(title: "Overdue", value: overdueTasks.count, tint: ClinicVAColor.statusLate)
-                        TaskStatCard(title: "Due Today", value: dueTodayTasks.count, tint: ClinicVAColor.statusDueSoon)
-                        TaskStatCard(title: "Done", value: completedTasks.count, tint: ClinicVAColor.statusCompleted)
+                        SummaryStatCard(title: "Open", value: openTasks.count, tint: ClinicVAColor.primaryBlue)
+                        SummaryStatCard(title: "Overdue", value: overdueTasks.count, tint: ClinicVAColor.statusLate)
+                        SummaryStatCard(title: "Due Today", value: dueTodayTasks.count, tint: ClinicVAColor.statusDueSoon)
+                        SummaryStatCard(title: "Done", value: completedTasks.count, tint: ClinicVAColor.statusCompleted)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
@@ -230,30 +230,6 @@ struct TasksView: View {
             taskAlertMessage = "\(failurePrefix): \(error.localizedDescription)"
             return false
         }
-    }
-}
-
-private struct TaskStatCard: View {
-    let title: String
-    let value: Int
-    let tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(value)")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(tint)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(ClinicVAColor.divider, lineWidth: 1)
-        )
     }
 }
 

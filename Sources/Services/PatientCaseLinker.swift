@@ -2,6 +2,8 @@ import Foundation
 import SwiftData
 
 enum PatientCaseLinker {
+    private static let backfillBatchSize = 200
+
     struct Components {
         let lastName: String
         let firstInitial: String
@@ -31,14 +33,30 @@ enum PatientCaseLinker {
 
     @discardableResult
     static func backfillPatientsFromCases(in context: ModelContext) -> Int {
-        let rows = (try? context.fetch(FetchDescriptor<CDLCaseLog>())) ?? []
         var patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
         var touched = 0
-        for row in rows {
-            if ensurePatientExists(for: row, in: context, patients: &patients) != nil {
-                touched += 1
+        var offset = 0
+
+        while true {
+            var descriptor = FetchDescriptor<CDLCaseLog>(
+                sortBy: [SortDescriptor(\.date), SortDescriptor(\.caseKey)]
+            )
+            descriptor.fetchLimit = backfillBatchSize
+            descriptor.fetchOffset = offset
+
+            let rows = (try? context.fetch(descriptor)) ?? []
+            guard !rows.isEmpty else { break }
+
+            for row in rows {
+                if ensurePatientExists(for: row, in: context, patients: &patients) != nil {
+                    touched += 1
+                }
             }
+
+            offset += rows.count
+            guard rows.count == backfillBatchSize else { break }
         }
+
         if touched > 0 {
             try? context.save()
         }

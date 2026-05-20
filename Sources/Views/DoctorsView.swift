@@ -103,9 +103,9 @@ struct DoctorsView: View {
 
             Section("At a glance") {
                 HStack(spacing: 10) {
-                    DoctorStatCard(title: "Doctors", value: doctorCount, tint: ClinicVAColor.primaryBlue)
-                    DoctorStatCard(title: "With Open", value: doctorsWithOpenCasesCount, tint: ClinicVAColor.statusOutsourced)
-                    DoctorStatCard(title: "Overdue", value: overdueCaseCount, tint: ClinicVAColor.statusLate)
+                    SummaryStatCard(title: "Doctors", value: doctorCount, tint: ClinicVAColor.primaryBlue)
+                    SummaryStatCard(title: "With Open", value: doctorsWithOpenCasesCount, tint: ClinicVAColor.statusOutsourced)
+                    SummaryStatCard(title: "Overdue", value: overdueCaseCount, tint: ClinicVAColor.statusLate)
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
@@ -368,12 +368,12 @@ private struct DoctorCasesView: View {
             Section("At a glance") {
                 VStack(spacing: 10) {
                     HStack(spacing: 10) {
-                        DoctorStatCard(title: "Total", value: doctorCases.count, tint: ClinicVAColor.primaryBlue)
-                        DoctorStatCard(title: "Open", value: openCount, tint: ClinicVAColor.statusOutsourced)
+                        SummaryStatCard(title: "Total", value: doctorCases.count, tint: ClinicVAColor.primaryBlue)
+                        SummaryStatCard(title: "Open", value: openCount, tint: ClinicVAColor.statusOutsourced)
                     }
                     HStack(spacing: 10) {
-                        DoctorStatCard(title: "Overdue", value: overdueCount, tint: ClinicVAColor.statusLate)
-                        DoctorStatCard(title: "Review", value: reviewCount, tint: ClinicVAColor.statusDueSoon)
+                        SummaryStatCard(title: "Overdue", value: overdueCount, tint: ClinicVAColor.statusLate)
+                        SummaryStatCard(title: "Review", value: reviewCount, tint: ClinicVAColor.statusDueSoon)
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -557,29 +557,5 @@ private struct DoctorCasesView: View {
             .padding(.vertical, 4)
             .background(tint.opacity(0.18), in: Capsule())
             .foregroundStyle(tint)
-    }
-}
-
-private struct DoctorStatCard: View {
-    let title: String
-    let value: Int
-    let tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(value)")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(tint)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(ClinicVAColor.divider, lineWidth: 1)
-        )
     }
 }

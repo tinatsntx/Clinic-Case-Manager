@@ -489,4 +489,42 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(result.patientResolution?.patientDisplayKey, "STONE D 1431")
         XCTAssertEqual(result.doctorName, "Preeti Naik")
     }
+
+    func testScanResultPrefersLabeledSSNOverCategoryNumberAndMergesSplitMcSurname() {
+        let ocrText = """
+        DENTAL LABORATORY CARD Complete Dentures
+        Patient Name MC COMBS RICHARD SSN 5446 Category 131950907 Color Code Mold
+        Dentist TRAN
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "MCCOMBS, R5446")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "MCCOMBS R 5446")
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testScanResultRejectsShortFragmentPatientIDFromCardNoise() {
+        let ocrText = """
+        DENTAL LABORATORY CARD Complete Dentures
+        Patient Name PE T
+        SSN 4408
+        Dentist TRAN
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
 }

@@ -49,6 +49,11 @@ enum LabCaseCardScanService {
         let score: Int
     }
 
+    private struct PatientLast4Candidate: Equatable {
+        let value: String
+        let priority: Int
+    }
+
     static func scanResult(
         from image: UIImage,
         patients: [Patient],
@@ -599,32 +604,35 @@ enum LabCaseCardScanService {
             .map { normalizedCandidate($0) }
             .filter { !$0.isEmpty }
 
-        var candidates = Set<String>()
-        func append(_ value: String?) {
+        var candidates: [PatientLast4Candidate] = []
+        func append(_ value: String?, priority: Int) {
             guard let value else { return }
             let digits = String(value.filter(\.isNumber).suffix(4))
             guard digits.count == 4 else { return }
-            candidates.insert(digits)
+            let candidate = PatientLast4Candidate(value: digits, priority: priority)
+            guard !candidates.contains(candidate) else { return }
+            candidates.append(candidate)
         }
 
         for index in lines.indices {
             let line = lines[index]
             if let last4 = last4FromLabeledLine(line) {
-                append(last4)
+                append(last4, priority: 30)
             } else if isPatientIdentifierLabel(line), index < lines.index(before: lines.endIndex) {
-                append(lines[index + 1])
+                append(lines[index + 1], priority: 30)
             } else if isPatientNameLabel(line), index < lines.index(before: lines.endIndex) {
-                append(firstFourDigitToken(in: lines[index + 1]))
+                append(firstFourDigitToken(in: lines[index + 1]), priority: 20)
             } else if normalizedPatientSearchText(line).contains("PATIENT") {
-                append(firstFourDigitToken(in: line))
+                append(firstFourDigitToken(in: line), priority: 20)
             }
 
             for last4 in longPatientIdentifierLast4Candidates(in: line) {
-                append(last4)
+                append(last4, priority: 10)
             }
         }
 
-        return candidates
+        guard let bestPriority = candidates.map(\.priority).max() else { return [] }
+        return Set(candidates.filter { $0.priority == bestPriority }.map(\.value))
     }
 
     private static func firstFourDigitToken(in value: String) -> String? {
@@ -1107,7 +1115,7 @@ enum LabCaseCardScanService {
         var ordered: [String] = []
         var seen: Set<String> = []
         var nameCandidates: [String] = []
-        var last4Candidates: [String] = []
+        var last4Candidates: [PatientLast4Candidate] = []
 
         func append(_ value: String?) {
             guard let value else { return }
@@ -1124,11 +1132,12 @@ enum LabCaseCardScanService {
             append(normalized)
         }
 
-        func appendLast4(_ value: String?) {
+        func appendLast4(_ value: String?, priority: Int) {
             guard let value else { return }
             let digits = String(value.filter(\.isNumber).suffix(4))
-            guard digits.count == 4, !last4Candidates.contains(digits) else { return }
-            last4Candidates.append(digits)
+            let candidate = PatientLast4Candidate(value: digits, priority: priority)
+            guard digits.count == 4, !last4Candidates.contains(candidate) else { return }
+            last4Candidates.append(candidate)
         }
 
         for index in lines.indices {
@@ -1142,19 +1151,23 @@ enum LabCaseCardScanService {
             }
 
             if let last4 = last4FromLabeledLine(line) {
-                appendLast4(last4)
+                appendLast4(last4, priority: 30)
             } else if isPatientIdentifierLabel(line), index < lines.index(before: lines.endIndex) {
-                appendLast4(lines[index + 1])
+                appendLast4(lines[index + 1], priority: 30)
             }
 
             for last4 in longPatientIdentifierLast4Candidates(in: line) {
-                appendLast4(last4)
+                appendLast4(last4, priority: 10)
             }
+        }
+
+        if let bestPriority = last4Candidates.map(\.priority).max() {
+            last4Candidates = last4Candidates.filter { $0.priority == bestPriority }
         }
 
         for name in nameCandidates {
             for last4 in last4Candidates {
-                append("\(name) \(last4)")
+                append("\(name) \(last4.value)")
             }
         }
 
@@ -1269,6 +1282,8 @@ enum LabCaseCardScanService {
     }
 
     private static func longPatientIdentifierLast4Candidates(in value: String) -> [String] {
+        guard !isBlockedLongIdentifierContext(value) else { return [] }
+
         let labelSuggestsPatientIdentifier = normalizedPatientSearchText(value).range(
             of: #"\b(?:DOD(?: ID)?|DODID|SSN|LAST 4|LAST4|PATIENT ID)\b"#,
             options: .regularExpression
@@ -1294,6 +1309,14 @@ enum LabCaseCardScanService {
         }
     }
 
+    private static func isBlockedLongIdentifierContext(_ value: String) -> Bool {
+        let normalized = normalizedPatientSearchText(value)
+        return normalized.range(
+            of: #"\b(?:CATEGORY|COLOR CODE|SHADE|MOLD|DATE|TIME|TECH)\b"#,
+            options: .regularExpression
+        ) != nil
+    }
+
     private static func isPatientNameLabel(_ line: String) -> Bool {
         let normalized = normalizedPatientSearchText(line)
         return ["PATIENT", "PATIENT NAME", "PATIENTS NAME", "PT NAME"].contains(normalized)
@@ -1307,6 +1330,7 @@ enum LabCaseCardScanService {
     private static func normalizedPatientNameField(_ value: String) -> String? {
         let stopPattern = #"(?i)\b(?:SSN|DoD(?:\s+ID)?|DODID|Last\s*4|Dentist|Doctor|Provider|Date|Category|Color\s+Code|Shade)\b.*$"#
         let withoutTrailingFields = value
+            .uppercased()
             .replacingOccurrences(of: stopPattern, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1319,14 +1343,30 @@ enum LabCaseCardScanService {
             .filter { !$0.isEmpty }
 
         guard tokens.count >= 2 else { return nil }
-        let lastName = tokens[0]
-        let firstToken = tokens[1]
+        let nameParts = patientNameParts(from: tokens)
+        let lastName = nameParts.lastName
+        let firstToken = nameParts.firstToken
         guard lastName.count >= 2 else { return nil }
         let blockedLabelTokens = blockedPatientNameTokens
         guard !blockedLabelTokens.contains(lastName), !blockedLabelTokens.contains(firstToken) else {
             return nil
         }
         return "\(lastName) \(String(firstToken.prefix(1)))"
+    }
+
+    private static func patientNameParts(from tokens: [String]) -> (lastName: String, firstToken: String) {
+        let compoundLastNamePrefixes: Set<String> = [
+            "MC", "MAC", "VAN", "VON", "DE", "DEL", "DA", "DI", "LA", "LE", "ST"
+        ]
+
+        if tokens.count >= 3,
+           let first = tokens.first,
+           compoundLastNamePrefixes.contains(first),
+           tokens[1].count >= 2 {
+            return (first + tokens[1], tokens[2])
+        }
+
+        return (tokens[0], tokens[1])
     }
 
     private static func genericPatientNameFromCaseCardLine(_ line: String) -> String? {
@@ -1354,7 +1394,7 @@ enum LabCaseCardScanService {
             "PROSTHODONTIC", "LAB", "PROCEDURES", "PROCEDURE", "DIAGNOSTIC", "CUSTOM", "TRAYS",
             "TRAY", "WORKING", "CASTS", "CAST", "ALTERED", "OCCLUSION", "RIMS", "RIM", "WAX",
             "ARTICULATION", "SET", "FINISHING", "POLISHING", "ACRYLIC", "SHADE", "MOLD", "COLOR",
-            "CODE", "DATE", "TIME", "TECH", "SSN", "DOD", "ID"
+            "CODE", "DATE", "TIME", "TECH", "SSN", "DOD", "ID", "MR", "MRS", "MS", "MISS"
         ]
     }
 
@@ -1371,6 +1411,9 @@ enum LabCaseCardScanService {
                 ?? value.split(separator: " ").first.map(String.init)
             guard let normalizedLastName = normalizedPatientNameToken(lastName) else {
                 return false
+            }
+            if !resolution.matchedExistingPatient, normalizedLastName.count < 3 {
+                return true
             }
             return blockedPatientNameTokens.contains(normalizedLastName)
         }

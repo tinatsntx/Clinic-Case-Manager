@@ -29,6 +29,7 @@ struct SettingsView: View {
     @State private var actorName: String = CDLCaseAuditService.actorName
     @State private var casePhotoStorageLocation: CasePhotoStorageLocation = ImageStorageService.shared.storageLocation
     @State private var casePhotoStorageUsageLine: String = ""
+    @State private var isRefreshingCasePhotoStorageUsage: Bool = false
     @State private var casePhotoStorageMessage: String?
     @State private var casePhotoStorageMessageIsError: Bool = false
     @State private var isCreatingBackup: Bool = false
@@ -509,7 +510,11 @@ struct SettingsView: View {
                 }
                 .foregroundStyle(ClinicVAColor.statusDueSoon)
 
-                if !casePhotoStorageUsageLine.isEmpty {
+                if isRefreshingCasePhotoStorageUsage {
+                    Text("Calculating local case photo usage...")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if !casePhotoStorageUsageLine.isEmpty {
                     Text(casePhotoStorageUsageLine)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -816,12 +821,18 @@ struct SettingsView: View {
     }
 
     private func refreshCasePhotoStorageUsage() {
-        let bytes = ImageStorageService.shared.localStorageUsageBytes()
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
-        formatter.countStyle = .file
-        let human = formatter.string(fromByteCount: bytes)
-        casePhotoStorageUsageLine = "Local case photo usage: \(human)"
+        isRefreshingCasePhotoStorageUsage = true
+        Task {
+            let bytes = await ImageStorageService.shared.localStorageUsageBytesAsync()
+            let formatter = ByteCountFormatter()
+            formatter.allowedUnits = [.useKB, .useMB, .useGB]
+            formatter.countStyle = .file
+            let human = formatter.string(fromByteCount: bytes)
+            await MainActor.run {
+                casePhotoStorageUsageLine = "Local case photo usage: \(human)"
+                isRefreshingCasePhotoStorageUsage = false
+            }
+        }
     }
 
     private func handlePhotoStorageFolderSelection(_ url: URL?) {

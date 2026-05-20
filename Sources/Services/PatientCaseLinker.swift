@@ -32,9 +32,10 @@ enum PatientCaseLinker {
     @discardableResult
     static func backfillPatientsFromCases(in context: ModelContext) -> Int {
         let rows = (try? context.fetch(FetchDescriptor<CDLCaseLog>())) ?? []
+        var patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
         var touched = 0
         for row in rows {
-            if ensurePatientExists(for: row, in: context) != nil {
+            if ensurePatientExists(for: row, in: context, patients: &patients) != nil {
                 touched += 1
             }
         }
@@ -46,8 +47,18 @@ enum PatientCaseLinker {
 
     @discardableResult
     static func ensurePatientExists(for row: CDLCaseLog, firstNameHint: String? = nil, in context: ModelContext) -> Patient? {
+        var patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
+        return ensurePatientExists(for: row, firstNameHint: firstNameHint, in: context, patients: &patients)
+    }
+
+    @discardableResult
+    private static func ensurePatientExists(
+        for row: CDLCaseLog,
+        firstNameHint: String? = nil,
+        in context: ModelContext,
+        patients: inout [Patient]
+    ) -> Patient? {
         guard let c = components(from: row) else { return nil }
-        let patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
 
         let matches = patients.filter { patient in
             normalized(patient.lastName) == normalized(c.lastName)
@@ -85,6 +96,7 @@ enum PatientCaseLinker {
             risk: .low
         )
         context.insert(newPatient)
+        patients.append(newPatient)
         return newPatient
     }
 

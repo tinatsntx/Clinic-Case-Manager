@@ -169,6 +169,17 @@ final class ImageStorageService {
         }
     }
 
+    private func applyExternalFileProtection(to fileURL: URL) {
+        do {
+            try FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: fileURL.path
+            )
+        } catch {
+            logger.warning("Could not apply file protection to external image data: \(error, privacy: .public)")
+        }
+    }
+
     private func resolveExternalBaseFolder() -> URL? {
         if let activeExternalFolderURL {
             return activeExternalFolderURL
@@ -375,7 +386,8 @@ final class ImageStorageService {
         coordinator.coordinate(writingItemAt: directory, options: [], error: &coordinationError) { coordinatedDirectory in
             let destinationURL = coordinatedDirectory.appendingPathComponent(filename, isDirectory: false)
             do {
-                try data.write(to: destinationURL, options: [.atomic])
+                try data.write(to: destinationURL, options: writeOptions(for: .externalFolder))
+                applyExternalFileProtection(to: destinationURL)
                 success = true
             } catch {
                 logger.error("Error writing coordinated image data: \(error, privacy: .public)")
@@ -528,7 +540,8 @@ final class ImageStorageService {
         do {
             try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
             let destinationURL = destinationDirectory.appendingPathComponent(safeName, isDirectory: false)
-            try data.write(to: destinationURL, options: [.atomic])
+            try data.write(to: destinationURL, options: writeOptions(for: .externalFolder))
+            applyExternalFileProtection(to: destinationURL)
             return true
         } catch {
             logger.error("Error copying managed image \(filename, privacy: .public): \(error, privacy: .public)")
@@ -536,28 +549,42 @@ final class ImageStorageService {
         }
     }
 
+    func localStorageUsageBytesAsync() async -> Int64 {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Int64, Never>) in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: self.localStorageUsageBytes())
+            }
+        }
+    }
+
     func localStorageUsageBytes() -> Int64 {
         var total: Int64 = 0
         for location in localStorageLocations {
             let locationBytes: Int64 = withResolvedDirectory(for: location) { directory -> Int64 in
-                guard let files = try? FileManager.default.contentsOfDirectory(
-                    at: directory,
-                    includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-                    options: [.skipsHiddenFiles]
-                ) else {
-                    return Int64(0)
-                }
-
-                return files.reduce(into: Int64(0)) { partialResult, fileURL in
-                    guard isManagedImageFilename(fileURL.lastPathComponent) else { return }
-                    guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-                          values.isRegularFile == true else {
-                        return
-                    }
-                    partialResult += Int64(values.fileSize ?? 0)
-                }
+                storageUsageBytes(in: directory)
             } ?? 0
             total += locationBytes
+        }
+        return total
+    }
+
+    private func storageUsageBytes(in directory: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants, .skipsSubdirectoryDescendants]
+        ) else {
+            return 0
+        }
+
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            guard isManagedImageFilename(fileURL.lastPathComponent) else { continue }
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true else {
+                continue
+            }
+            total += Int64(values.fileSize ?? 0)
         }
         return total
     }

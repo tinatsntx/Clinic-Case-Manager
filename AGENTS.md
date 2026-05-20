@@ -73,6 +73,15 @@
 - Avoid committing secrets/tokens; document required env/config placeholders instead.
 - Prefer focused, low-risk diffs; avoid broad refactors that change behavior without tests.
 
+## Review guidelines
+- Focus review comments on correctness, security, data handling, deployment, migration, and test risks.
+- Flag missing tests when a changed behavior lacks targeted validation.
+- Flag secrets, tokens, credentials, PII/PHI exposure, or unsafe logging as high priority.
+- For user-configured outbound URLs, flag SSRF and DNS-rebinding risks unless hostname/IP validation is enforced and the validated address is the one used for the request.
+- Flag risky changes to auth, permissions, payments, webhooks, background jobs, scheduling, email/SMS, database migrations, and dependency versions.
+- Avoid style-only comments unless they hide a real correctness or maintainability risk.
+- Prefer minimal, local fixes over broad refactors.
+
 ## Release Smoke Checklist
 1. Regenerate project from `project.yml`.
 2. Build on simulator in Debug.

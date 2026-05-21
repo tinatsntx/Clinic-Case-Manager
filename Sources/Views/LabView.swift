@@ -675,19 +675,23 @@ private struct QuickLogSection: View {
             }
 
             if let patientResolution = result.patientResolution,
-               overwriteExisting || trimmedPatient.isEmpty {
+               caseCardScanCanApplyValue(existingValue: trimmedPatient, overwriteExisting: overwriteExisting, result: result) {
                 patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
             }
             if let scannedDoctorName = result.doctorName,
-               overwriteExisting || trimmedDoctor.isEmpty {
+               caseCardScanCanApplyValue(existingValue: trimmedDoctor, overwriteExisting: overwriteExisting, result: result) {
                 doctorName = scannedDoctorName
             }
 
             caseCardScanMessageIsError = false
-            caseCardScanMessage = caseCardScanSuccessMessage(
+            caseCardScanMessage = caseCardScanDetailedMessage(
+                base: caseCardScanSuccessMessage(
+                    result,
+                    existingPatient: trimmedPatient,
+                    existingDoctor: trimmedDoctor
+                ),
                 result,
-                existingPatient: trimmedPatient,
-                existingDoctor: trimmedDoctor
+                overwriteExisting: overwriteExisting
             )
             AppHaptics.success()
         } catch {
@@ -721,7 +725,7 @@ private struct QuickLogSection: View {
         if result.doctorName != nil {
             parts.append(
                 result.matchedKnownDoctor
-                    ? "Doctor selected from your saved list."
+                    ? (result.usedStructuredScan ? "Doctor matched from Dentist field." : "Doctor selected from your saved list.")
                     : "Doctor filled from the case card."
             )
         } else if existingDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1930,19 +1934,23 @@ private struct LabWorkDetailView: View {
             }
 
             if let patientResolution = result.patientResolution,
-               overwriteExisting || trimmedPatient.isEmpty {
+               caseCardScanCanApplyValue(existingValue: trimmedPatient, overwriteExisting: overwriteExisting, result: result) {
                 patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
             }
             if let scannedDoctorName = result.doctorName,
-               overwriteExisting || trimmedDoctor.isEmpty {
+               caseCardScanCanApplyValue(existingValue: trimmedDoctor, overwriteExisting: overwriteExisting, result: result) {
                 doctorName = scannedDoctorName
             }
 
             caseCardScanMessageIsError = false
-            caseCardScanMessage = caseCardScanSuccessMessage(
+            caseCardScanMessage = caseCardScanDetailedMessage(
+                base: caseCardScanSuccessMessage(
+                    result,
+                    existingPatient: trimmedPatient,
+                    existingDoctor: trimmedDoctor
+                ),
                 result,
-                existingPatient: trimmedPatient,
-                existingDoctor: trimmedDoctor
+                overwriteExisting: overwriteExisting
             )
             AppHaptics.success()
         } catch {
@@ -1976,7 +1984,7 @@ private struct LabWorkDetailView: View {
         if result.doctorName != nil {
             parts.append(
                 result.matchedKnownDoctor
-                    ? "Doctor selected from your saved list."
+                    ? (result.usedStructuredScan ? "Doctor matched from Dentist field." : "Doctor selected from your saved list.")
                     : "Doctor filled from the case card."
             )
         } else if existingDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1985,6 +1993,41 @@ private struct LabWorkDetailView: View {
 
         return parts.isEmpty ? "Case card scanned." : parts.joined(separator: " ")
     }
+}
+
+private func caseCardScanCanApplyValue(
+    existingValue: String,
+    overwriteExisting: Bool,
+    result: LabCaseCardScanResult
+) -> Bool {
+    if existingValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return true
+    }
+    return overwriteExisting && result.confidence >= 0.78
+}
+
+private func caseCardScanDetailedMessage(
+    base: String,
+    _ result: LabCaseCardScanResult,
+    overwriteExisting: Bool
+) -> String {
+    var parts = [base]
+    if overwriteExisting, result.confidence < 0.78 {
+        parts.append("Existing values were not overwritten because the scan needs confirmation.")
+    }
+    parts += result.warnings
+    if let summary = LabCaseCardScanService.debugSummary(for: result) {
+        parts.append(summary)
+    }
+
+    var output: [String] = []
+    var seen: Set<String> = []
+    for part in parts {
+        let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+        output.append(trimmed)
+    }
+    return output.joined(separator: " ")
 }
 
 private func caseCardScanMissingMessage(existingPatient: String, existingDoctor: String) -> String {

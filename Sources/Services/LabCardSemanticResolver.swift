@@ -1,0 +1,453 @@
+import Foundation
+
+struct LabCardStructuredScanResult {
+    let patientResolution: LabPatientResolution?
+    let doctorName: String?
+    let matchedKnownDoctor: Bool
+    let confidence: Float
+    let warnings: [String]
+    let debugEvidence: [LabCardFieldEvidence]
+}
+
+enum LabCardSemanticResolver {
+    private struct ParsedPatientName: Hashable {
+        let lastName: String
+        let firstInitial: String?
+    }
+
+    private struct IdentifierResolution {
+        let last4: String?
+        let ambiguous: Bool
+    }
+
+    private struct DoctorMatch {
+        let name: String?
+        let matchedKnownDoctor: Bool
+        let ambiguousAlias: String?
+        let confidence: Float?
+    }
+
+    static func resolve(
+        evidence: [LabCardFieldEvidence],
+        patients: [Patient],
+        knownDoctors: [String]
+    ) -> LabCardStructuredScanResult {
+        let patientEvidence = evidence.filter { $0.field == .patientName }
+        let identifierEvidence = evidence.filter { $0.field == .patientIdentifier }
+        let dentistEvidence = evidence.filter { $0.field == .dentist }
+
+        let patient = resolvePatient(
+            patientNameEvidence: patientEvidence,
+            patientIdentifierEvidence: identifierEvidence,
+            patients: patients
+        )
+        let doctor = resolveDoctor(
+            dentistEvidence: dentistEvidence,
+            knownDoctors: knownDoctors
+        )
+
+        var warnings: [String] = []
+        if patient.resolution == nil {
+            warnings.append(patient.warning ?? "Patient needs confirmation.")
+        }
+        if let ambiguousAlias = doctor.ambiguousAlias {
+            warnings.append("Doctor needs confirmation: \(ambiguousAlias) matches more than one saved doctor.")
+        } else if doctor.name == nil, !dentistEvidence.isEmpty {
+            warnings.append("Doctor needs confirmation.")
+        }
+
+        let confidenceInputs = [patient.confidence, doctor.confidence].compactMap { $0 }
+        let confidence = confidenceInputs.isEmpty
+            ? Float(0)
+            : confidenceInputs.reduce(0, +) / Float(confidenceInputs.count)
+
+        return LabCardStructuredScanResult(
+            patientResolution: patient.resolution,
+            doctorName: doctor.name,
+            matchedKnownDoctor: doctor.matchedKnownDoctor,
+            confidence: confidence,
+            warnings: uniqueWarnings(warnings),
+            debugEvidence: evidence
+        )
+    }
+
+    private static func resolvePatient(
+        patientNameEvidence: [LabCardFieldEvidence],
+        patientIdentifierEvidence: [LabCardFieldEvidence],
+        patients: [Patient]
+    ) -> (resolution: LabPatientResolution?, warning: String?, confidence: Float?) {
+        let names = patientNameEvidence
+            .flatMap { parsedPatientNames(from: $0.rawText) }
+        let identifier = patientIdentifierLast4(from: patientIdentifierEvidence)
+
+        if identifier.ambiguous {
+            return (nil, "Patient needs confirmation.", nil)
+        }
+
+        guard !names.isEmpty else {
+            return (nil, "Patient needs confirmation.", nil)
+        }
+
+        if let visibleLast4 = identifier.last4 {
+            for name in names {
+                let storedMatches = patients.filter { patient in
+                    normalizedNameToken(patient.lastName) == name.lastName
+                        && String(patient.last4.filter(\.isNumber).prefix(4)) == visibleLast4
+                }
+
+                if storedMatches.count == 1, let patient = storedMatches.first {
+                    return (
+                        matchedPatientResolution(for: patient, includeStoredIdentifier: true),
+                        nil,
+                        averageConfidence(patientNameEvidence + patientIdentifierEvidence)
+                    )
+                }
+
+                if isSafeUnknownPatientName(name, visibleLast4: visibleLast4, patients: patients),
+                   let firstInitial = name.firstInitial {
+                    return (
+                        unknownPatientResolution(lastName: name.lastName, firstInitial: firstInitial, last4: visibleLast4),
+                        nil,
+                        averageConfidence(patientNameEvidence + patientIdentifierEvidence)
+                    )
+                }
+            }
+
+            return (nil, "Patient needs confirmation.", nil)
+        }
+
+        for name in names {
+            guard isSafePatientLastName(name.lastName), let firstInitial = name.firstInitial else { continue }
+            let matches = patients.filter { patient in
+                normalizedNameToken(patient.lastName) == name.lastName
+                    && normalizedFirstInitial(patient.firstName) == firstInitial
+            }
+            guard matches.count == 1, let patient = matches.first else { continue }
+            return (
+                matchedPatientResolution(for: patient, includeStoredIdentifier: false),
+                "Patient ID still needs confirmation.",
+                averageConfidence(patientNameEvidence)
+            )
+        }
+
+        return (nil, "Patient needs confirmation.", nil)
+    }
+
+    private static func patientIdentifierLast4(
+        from evidence: [LabCardFieldEvidence]
+    ) -> IdentifierResolution {
+        var candidates: [(last4: String, score: Int)] = []
+
+        for item in evidence {
+            let text = item.rawText
+            for match in regexMatches(pattern: #"\b([0-9]{4})\b"#, in: text) {
+                candidates.append((match, 30))
+            }
+            for match in regexMatches(pattern: #"\b[0-9](?:[0-9\-\s]{6,}[0-9])\b"#, in: text) {
+                let digits = String(match.filter(\.isNumber))
+                guard digits.count >= 8, digits.count <= 12 else { continue }
+                candidates.append((String(digits.suffix(4)), 20))
+            }
+        }
+
+        guard let bestScore = candidates.map(\.score).max() else {
+            return IdentifierResolution(last4: nil, ambiguous: false)
+        }
+        let best = Set(candidates.filter { $0.score == bestScore }.map(\.last4))
+        guard best.count == 1 else {
+            return IdentifierResolution(last4: nil, ambiguous: true)
+        }
+        return IdentifierResolution(last4: best.first, ambiguous: false)
+    }
+
+    private static func parsedPatientNames(from rawText: String) -> [ParsedPatientName] {
+        let candidates = ([rawText] + rawText.components(separatedBy: .newlines))
+            .flatMap { line -> [String] in
+                let stripped = stripPatientNameLabels(line)
+                return [stripped, stopAtKnownField(stripped)]
+            }
+
+        var output: [ParsedPatientName] = []
+        var seen: Set<ParsedPatientName> = []
+        for candidate in candidates {
+            guard let parsed = parsedPatientName(from: candidate),
+                  seen.insert(parsed).inserted else {
+                continue
+            }
+            output.append(parsed)
+        }
+        return output
+    }
+
+    private static func parsedPatientName(from rawText: String) -> ParsedPatientName? {
+        let upper = rawText
+            .uppercased()
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !upper.isEmpty else { return nil }
+
+        if upper.contains(",") {
+            let pieces = upper.split(separator: ",", maxSplits: 1).map(String.init)
+            guard pieces.count == 2 else { return nil }
+            let lastTokens = cleanedNameTokens(pieces[0])
+            let firstTokens = cleanedNameTokens(pieces[1])
+            guard !lastTokens.isEmpty, !firstTokens.isEmpty else { return nil }
+            let lastName = mergedCompoundLastName(from: lastTokens, startIndex: 0).lastName
+            let firstInitial = firstTokens.first.map { String($0.prefix(1)) }
+            return ParsedPatientName(lastName: lastName, firstInitial: firstInitial)
+        }
+
+        let tokens = cleanedNameTokens(upper)
+        guard tokens.count >= 2 else { return nil }
+        let merged = mergedCompoundLastName(from: tokens, startIndex: 0)
+        guard merged.nextIndex < tokens.count else { return nil }
+        let firstInitial = String(tokens[merged.nextIndex].prefix(1))
+        return ParsedPatientName(lastName: merged.lastName, firstInitial: firstInitial)
+    }
+
+    private static func cleanedNameTokens(_ value: String) -> [String] {
+        let blocked: Set<String> = [
+            "MR", "MRS", "MS", "MISS", "PT", "PATIENT", "PATIENTS", "NAME", "FIRST", "LAST",
+            "SSN", "DOD", "ID", "LAST4", "DENTIST", "DOCTOR", "PROVIDER", "CATEGORY"
+        ]
+        return value
+            .replacingOccurrences(of: #"[^A-Z\s]"#, with: " ", options: .regularExpression)
+            .split(separator: " ")
+            .map(String.init)
+            .filter { !blocked.contains($0) }
+    }
+
+    private static func mergedCompoundLastName(
+        from tokens: [String],
+        startIndex: Int
+    ) -> (lastName: String, nextIndex: Int) {
+        let compoundPrefixes: Set<String> = ["MC", "MAC"]
+        guard tokens.indices.contains(startIndex) else { return ("", startIndex) }
+        let first = tokens[startIndex]
+        let next = startIndex + 1
+        if compoundPrefixes.contains(first),
+           tokens.indices.contains(next),
+           tokens[next].count >= 2 {
+            return (first + tokens[next], next + 1)
+        }
+        return (first, next)
+    }
+
+    private static func isSafeUnknownPatientName(
+        _ name: ParsedPatientName,
+        visibleLast4: String,
+        patients: [Patient]
+    ) -> Bool {
+        if isSafePatientLastName(name.lastName), name.firstInitial != nil {
+            return true
+        }
+
+        let exactMatches = patients.filter { patient in
+            normalizedNameToken(patient.lastName) == name.lastName
+                && String(patient.last4.filter(\.isNumber).prefix(4)) == visibleLast4
+        }
+        return exactMatches.count == 1
+    }
+
+    private static func isSafePatientLastName(_ value: String) -> Bool {
+        value.count >= 3
+    }
+
+    private static func resolveDoctor(
+        dentistEvidence: [LabCardFieldEvidence],
+        knownDoctors: [String]
+    ) -> DoctorMatch {
+        let aliasMap = doctorAliasMap(knownDoctors: knownDoctors)
+        let candidates = dentistEvidence.flatMap { doctorCandidates(from: $0.rawText) }
+
+        for candidate in candidates {
+            let alias = normalizedDoctorAlias(candidate)
+            guard !alias.isEmpty else { continue }
+
+            if let matches = aliasMap[alias] {
+                if matches.count == 1, let match = matches.first {
+                    return DoctorMatch(
+                        name: match,
+                        matchedKnownDoctor: true,
+                        ambiguousAlias: nil,
+                        confidence: averageConfidence(dentistEvidence)
+                    )
+                }
+                return DoctorMatch(name: nil, matchedKnownDoctor: false, ambiguousAlias: candidate, confidence: nil)
+            }
+
+            for token in alias.split(separator: " ").map(String.init) where token.count >= 2 {
+                if let matches = aliasMap[token] {
+                    if matches.count == 1, let match = matches.first {
+                        return DoctorMatch(
+                            name: match,
+                            matchedKnownDoctor: true,
+                            ambiguousAlias: nil,
+                            confidence: averageConfidence(dentistEvidence)
+                        )
+                    }
+                    return DoctorMatch(name: nil, matchedKnownDoctor: false, ambiguousAlias: token, confidence: nil)
+                }
+            }
+
+            if knownDoctors.isEmpty, alias.split(separator: " ").count >= 2 {
+                return DoctorMatch(
+                    name: candidate,
+                    matchedKnownDoctor: false,
+                    ambiguousAlias: nil,
+                    confidence: averageConfidence(dentistEvidence)
+                )
+            }
+        }
+
+        return DoctorMatch(name: nil, matchedKnownDoctor: false, ambiguousAlias: nil, confidence: nil)
+    }
+
+    private static func doctorAliasMap(knownDoctors: [String]) -> [String: Set<String>] {
+        var aliases: [String: Set<String>] = [:]
+        for doctor in knownDoctors {
+            let trimmed = doctor.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalized = normalizedDoctorAlias(trimmed)
+            guard !trimmed.isEmpty, !normalized.isEmpty else { continue }
+
+            func add(_ alias: String) {
+                let key = normalizedDoctorAlias(alias)
+                guard !key.isEmpty else { return }
+                aliases[key, default: []].insert(trimmed)
+            }
+
+            add(trimmed)
+            add(stripDoctorTitle(from: trimmed))
+
+            let tokens = normalized.split(separator: " ").map(String.init)
+            if let surname = tokens.last {
+                add(surname)
+            }
+            let initials = tokens.map { String($0.prefix(1)) }.joined()
+            if initials.count >= 2 {
+                add(initials)
+            }
+        }
+        return aliases
+    }
+
+    private static func doctorCandidates(from rawText: String) -> [String] {
+        let stopped = stopAtKnownField(stripDoctorTitle(from: rawText))
+        let normalized = normalizedDoctorAlias(stopped)
+        guard !normalized.isEmpty else { return [] }
+        var candidates = [normalized]
+        candidates += normalized.split(separator: " ").map(String.init).filter { $0.count >= 2 }
+        var output: [String] = []
+        var seen: Set<String> = []
+        for candidate in candidates {
+            let key = normalizedDoctorAlias(candidate)
+            guard !key.isEmpty, seen.insert(key).inserted else { continue }
+            output.append(candidate)
+        }
+        return output
+    }
+
+    private static func matchedPatientResolution(
+        for patient: Patient,
+        includeStoredIdentifier: Bool
+    ) -> LabPatientResolution {
+        let displayKey = includeStoredIdentifier ? patient.displayLabel : visiblePatientDisplayKey(for: patient)
+        return LabPatientResolution(
+            patientRecordID: patient.id,
+            patientDisplayKey: displayKey,
+            canonicalPatientID: includeStoredIdentifier ? LabPatientLinkService.canonicalPatientID(for: patient) : nil,
+            matchedExistingPatient: true
+        )
+    }
+
+    private static func unknownPatientResolution(
+        lastName: String,
+        firstInitial: String,
+        last4: String
+    ) -> LabPatientResolution {
+        LabPatientResolution(
+            patientRecordID: nil,
+            patientDisplayKey: "\(lastName) \(firstInitial) \(last4)",
+            canonicalPatientID: "\(lastName), \(firstInitial)\(last4)",
+            matchedExistingPatient: false
+        )
+    }
+
+    private static func visiblePatientDisplayKey(for patient: Patient) -> String {
+        let lastName = normalizedNameToken(patient.lastName)
+        let firstInitial = normalizedFirstInitial(patient.firstName)
+        return [lastName, firstInitial].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    private static func normalizedNameToken(_ value: String?) -> String {
+        (value ?? "")
+            .uppercased()
+            .replacingOccurrences(of: #"[^\p{L}]"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalizedFirstInitial(_ value: String?) -> String {
+        String((value ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+            .prefix(1))
+    }
+
+    private static func stripPatientNameLabels(_ value: String) -> String {
+        value.replacingOccurrences(
+            of: #"\b(?:PATIENT(?:S|'S)?\s+NAME|PATIENT|PT\.?\s*NAME)\b\s*[:#\-]?"#,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
+    }
+
+    private static func stripDoctorTitle(from value: String) -> String {
+        value.replacingOccurrences(
+            of: #"\b(?:DR\.?|DOCTOR|DENTIST|PROVIDER)\b\s*[:#\-]?"#,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
+    }
+
+    private static func stopAtKnownField(_ value: String) -> String {
+        value.replacingOccurrences(
+            of: #"\b(?:SSN|DOD ID|DODID|DOD|LAST 4|LAST4|PATIENT|PATIENT NAME|DENTIST|DOCTOR|PROVIDER|CATEGORY|COLOR CODE|MOLD|DATE|TIME|TECH)\b.*$"#,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalizedDoctorAlias(_ value: String) -> String {
+        stripDoctorTitle(from: value)
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func averageConfidence(_ evidence: [LabCardFieldEvidence]) -> Float? {
+        guard !evidence.isEmpty else { return nil }
+        return evidence.map(\.confidence).reduce(0, +) / Float(evidence.count)
+    }
+
+    private static func uniqueWarnings(_ warnings: [String]) -> [String] {
+        var output: [String] = []
+        var seen: Set<String> = []
+        for warning in warnings where seen.insert(warning).inserted {
+            output.append(warning)
+        }
+        return output
+    }
+
+    private static func regexMatches(pattern: String, in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let nsText = text as NSString
+        return regex
+            .matches(in: text, options: [], range: NSRange(location: 0, length: nsText.length))
+            .compactMap { match in
+                guard match.range.location != NSNotFound else { return nil }
+                return nsText.substring(with: match.range)
+            }
+    }
+}

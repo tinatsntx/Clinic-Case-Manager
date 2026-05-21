@@ -1,0 +1,311 @@
+import CoreGraphics
+import Foundation
+import UIKit
+
+enum LabCardField: Hashable {
+    case patientName
+    case patientIdentifier
+    case dentist
+    case category
+    case fullCard
+}
+
+struct LabCardFieldEvidence: Equatable {
+    let field: LabCardField
+    let rawText: String
+    let lines: [OCRLine]
+    let confidence: Float
+}
+
+enum LabCardFieldExtractor {
+    static func extractEvidence(
+        from normalizedImage: LabCardNormalizedImage,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) async -> [LabCardFieldEvidence] {
+        var evidence: [LabCardFieldEvidence] = []
+        let fullCardWords = customWords(patients: patients, knownDoctors: knownDoctors)
+
+        if let fullLines = try? await OcrParser.recognizeStructuredText(
+            in: normalizedImage.cardImage,
+            customWords: fullCardWords,
+            usesLanguageCorrection: true,
+            minimumTextHeight: 0.012
+        ) {
+            evidence += anchoredEvidence(from: fullLines)
+            evidence.append(evidenceItem(field: .fullCard, rawText: joinedText(fullLines), lines: fullLines))
+        }
+
+        for field in [LabCardField.patientName, .patientIdentifier, .dentist, .category] {
+            if let fieldEvidence = await templateEvidence(
+                field: field,
+                image: normalizedImage.cardImage,
+                enhancedImage: normalizedImage.enhancedImage,
+                patients: patients,
+                knownDoctors: knownDoctors
+            ) {
+                evidence.append(fieldEvidence)
+            }
+        }
+
+        return mergedEvidence(evidence)
+    }
+
+    private static func templateEvidence(
+        field: LabCardField,
+        image: UIImage,
+        enhancedImage: UIImage,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) async -> LabCardFieldEvidence? {
+        let config = ocrConfig(for: field, patients: patients, knownDoctors: knownDoctors)
+        var lines: [OCRLine] = []
+
+        if let recognized = try? await OcrParser.recognizeStructuredText(
+            in: image,
+            regionOfInterest: config.region,
+            customWords: config.customWords,
+            usesLanguageCorrection: config.usesLanguageCorrection,
+            minimumTextHeight: config.minimumTextHeight
+        ) {
+            lines += recognized.map { $0.withSourceRegion(field) }
+        }
+
+        if let enhanced = try? await OcrParser.recognizeStructuredText(
+            in: enhancedImage,
+            regionOfInterest: config.region,
+            customWords: config.customWords,
+            usesLanguageCorrection: config.usesLanguageCorrection,
+            minimumTextHeight: config.minimumTextHeight,
+            pass: .enhancedRaw
+        ) {
+            lines += enhanced.map { $0.withSourceRegion(field) }
+        }
+
+        let deduped = dedupe(lines)
+        guard !deduped.isEmpty else { return nil }
+        return evidenceItem(field: field, rawText: joinedText(deduped), lines: deduped)
+    }
+
+    private static func anchoredEvidence(from lines: [OCRLine]) -> [LabCardFieldEvidence] {
+        var evidence: [LabCardFieldEvidence] = []
+        let sortedLines = lines.sorted(by: readingOrder)
+
+        for index in sortedLines.indices {
+            let line = sortedLines[index]
+            let normalized = normalizedSearchText(line.normalizedText)
+            let nextText = nextLineText(after: index, in: sortedLines)
+
+            if let raw = value(after: ["PATIENT NAME", "PATIENTS NAME", "PT NAME", "PATIENT"], in: normalized)
+                ?? nextValue(when: isLabelOnly(normalized, labels: ["PATIENT NAME", "PATIENTS NAME", "PT NAME", "PATIENT"]), nextText: nextText) {
+                evidence.append(evidenceItem(field: .patientName, rawText: stopAtKnownField(raw), lines: [line.withSourceRegion(.patientName)]))
+            }
+
+            if let raw = value(after: ["SSN", "DOD ID", "DODID", "DOD", "LAST 4", "LAST4"], in: normalized)
+                ?? nextValue(when: isLabelOnly(normalized, labels: ["SSN", "DOD ID", "DODID", "DOD", "LAST 4", "LAST4"]), nextText: nextText) {
+                evidence.append(evidenceItem(field: .patientIdentifier, rawText: raw, lines: [line.withSourceRegion(.patientIdentifier)]))
+            }
+
+            if let raw = value(after: ["DENTIST", "DOCTOR", "PROVIDER"], in: normalized)
+                ?? nextValue(when: isLabelOnly(normalized, labels: ["DENTIST", "DOCTOR", "PROVIDER"]), nextText: nextText) {
+                evidence.append(evidenceItem(field: .dentist, rawText: stopAtKnownField(raw), lines: [line.withSourceRegion(.dentist)]))
+            }
+
+            if let raw = value(after: ["CATEGORY"], in: normalized)
+                ?? nextValue(when: isLabelOnly(normalized, labels: ["CATEGORY"]), nextText: nextText) {
+                evidence.append(evidenceItem(field: .category, rawText: stopAtKnownField(raw), lines: [line.withSourceRegion(.category)]))
+            }
+        }
+
+        return evidence
+    }
+
+    private static func ocrConfig(
+        for field: LabCardField,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) -> (region: CGRect, customWords: [String], usesLanguageCorrection: Bool, minimumTextHeight: Float) {
+        switch field {
+        case .patientName:
+            return (
+                CGRect(x: 0.05, y: 0.72, width: 0.42, height: 0.22),
+                patientNameCustomWords(from: patients),
+                true,
+                0.012
+            )
+        case .patientIdentifier:
+            return (
+                CGRect(x: 0.04, y: 0.62, width: 0.18, height: 0.18),
+                [],
+                false,
+                0.009
+            )
+        case .dentist:
+            return (
+                CGRect(x: 0.04, y: 0.02, width: 0.28, height: 0.20),
+                doctorCustomWords(from: knownDoctors),
+                true,
+                0.012
+            )
+        case .category:
+            return (
+                CGRect(x: 0.24, y: 0.62, width: 0.22, height: 0.22),
+                [],
+                false,
+                0.009
+            )
+        case .fullCard:
+            return (CGRect(x: 0, y: 0, width: 1, height: 1), [], true, 0.012)
+        }
+    }
+
+    private static func customWords(patients: [Patient], knownDoctors: [String]) -> [String] {
+        Array(Set(patientNameCustomWords(from: patients) + doctorCustomWords(from: knownDoctors)))
+    }
+
+    private static func patientNameCustomWords(from patients: [Patient]) -> [String] {
+        patients.flatMap { patient in
+            [
+                patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines),
+                patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+            ]
+        }
+        .filter { !$0.isEmpty }
+    }
+
+    private static func doctorCustomWords(from knownDoctors: [String]) -> [String] {
+        knownDoctors.flatMap { doctor in
+            let normalized = doctor.trimmingCharacters(in: .whitespacesAndNewlines)
+            return [normalized] + normalized.split(separator: " ").map(String.init)
+        }
+        .filter { !$0.isEmpty }
+    }
+
+    private static func mergedEvidence(_ evidence: [LabCardFieldEvidence]) -> [LabCardFieldEvidence] {
+        var byField: [LabCardField: LabCardFieldEvidence] = [:]
+        var orderedFields: [LabCardField] = []
+
+        for item in evidence where !item.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if byField[item.field] == nil {
+                orderedFields.append(item.field)
+                byField[item.field] = item
+            } else if let existing = byField[item.field] {
+                let combinedLines = dedupe(existing.lines + item.lines)
+                let combinedText = joinedUniqueTexts([existing.rawText, item.rawText])
+                byField[item.field] = evidenceItem(field: item.field, rawText: combinedText, lines: combinedLines)
+            }
+        }
+
+        return orderedFields.compactMap { byField[$0] }
+    }
+
+    private static func evidenceItem(
+        field: LabCardField,
+        rawText: String,
+        lines: [OCRLine]
+    ) -> LabCardFieldEvidence {
+        let trimmed = rawText
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let confidence: Float
+        if lines.isEmpty {
+            confidence = 0.75
+        } else {
+            confidence = lines.map(\.confidence).reduce(0, +) / Float(lines.count)
+        }
+        return LabCardFieldEvidence(field: field, rawText: trimmed, lines: lines, confidence: confidence)
+    }
+
+    private static func dedupe(_ lines: [OCRLine]) -> [OCRLine] {
+        var output: [OCRLine] = []
+        var seen: Set<String> = []
+        for line in lines.sorted(by: readingOrder) {
+            let key = normalizedSearchText(line.normalizedText)
+            guard !key.isEmpty, seen.insert(key).inserted else { continue }
+            output.append(line)
+        }
+        return output
+    }
+
+    private static func joinedText(_ lines: [OCRLine]) -> String {
+        joinedUniqueTexts(lines.map(\.normalizedText))
+    }
+
+    private static func joinedUniqueTexts(_ values: [String]) -> String {
+        var output: [String] = []
+        var seen: Set<String> = []
+        for value in values {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = normalizedSearchText(trimmed)
+            guard !trimmed.isEmpty, seen.insert(key).inserted else { continue }
+            output.append(trimmed)
+        }
+        return output.joined(separator: "\n")
+    }
+
+    private static func readingOrder(_ lhs: OCRLine, _ rhs: OCRLine) -> Bool {
+        let yDelta = abs(lhs.boundingBox.midY - rhs.boundingBox.midY)
+        if yDelta > 0.012 {
+            return lhs.boundingBox.midY > rhs.boundingBox.midY
+        }
+        return lhs.boundingBox.minX < rhs.boundingBox.minX
+    }
+
+    private static func nextLineText(after index: Int, in lines: [OCRLine]) -> String? {
+        guard index < lines.index(before: lines.endIndex) else { return nil }
+        return normalizedSearchText(lines[index + 1].normalizedText)
+    }
+
+    private static func nextValue(when condition: Bool, nextText: String?) -> String? {
+        guard condition, let nextText, !nextText.isEmpty else { return nil }
+        return nextText
+    }
+
+    private static func value(after labels: [String], in text: String) -> String? {
+        for label in labels.sorted(by: { $0.count > $1.count }) {
+            guard let range = text.range(of: label) else { continue }
+            let suffix = text[range.upperBound...]
+                .replacingOccurrences(of: #"^[:#\-\s]+"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !suffix.isEmpty {
+                return suffix
+            }
+        }
+        return nil
+    }
+
+    private static func isLabelOnly(_ text: String, labels: [String]) -> Bool {
+        labels.contains(text)
+    }
+
+    private static func stopAtKnownField(_ value: String) -> String {
+        value
+            .replacingOccurrences(
+                of: #"\b(?:SSN|DOD ID|DODID|DOD|LAST 4|LAST4|DENTIST|DOCTOR|PROVIDER|CATEGORY|COLOR CODE|MOLD|DATE|TIME|TECH)\b.*$"#,
+                with: "",
+                options: [.regularExpression, .caseInsensitive]
+            )
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalizedSearchText(_ value: String) -> String {
+        value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+private extension OCRLine {
+    func withSourceRegion(_ field: LabCardField) -> OCRLine {
+        OCRLine(
+            text: text,
+            normalizedText: normalizedText,
+            boundingBox: boundingBox,
+            confidence: confidence,
+            pass: pass,
+            sourceRegion: field
+        )
+    }
+}

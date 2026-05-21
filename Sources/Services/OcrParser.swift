@@ -3,14 +3,51 @@ import ImageIO
 import UIKit
 import Vision
 
+struct OCRLine: Equatable {
+    let text: String
+    let normalizedText: String
+    let boundingBox: CGRect
+    let confidence: Float
+    let pass: OCRPass
+    let sourceRegion: LabCardField?
+}
+
+enum OCRPass: Equatable {
+    case accurateLanguageCorrected
+    case accurateRaw
+    case enhancedRaw
+}
+
 enum OcrParser {
-    private struct RecognizedLine {
-        let text: String
-        let boundingBox: CGRect
-        let passPriority: Int
+    static func recognizeText(in image: UIImage) async throws -> String {
+        // Run two passes: one language-corrected and one raw for IDs/codes.
+        var lines = try await recognizeStructuredText(
+            in: image,
+            usesLanguageCorrection: true,
+            minimumTextHeight: 0.02
+        )
+        lines += try await recognizeStructuredText(
+            in: image,
+            usesLanguageCorrection: false,
+            minimumTextHeight: 0.008
+        )
+
+        // Normalize into reading order so field-to-value parsing stays aligned.
+        lines.sort(by: sortLinesForReadingOrder)
+
+        let deduped = dedupeLines(lines)
+
+        return deduped.joined(separator: "\n")
     }
 
-    static func recognizeText(in image: UIImage) async throws -> String {
+    static func recognizeStructuredText(
+        in image: UIImage,
+        regionOfInterest: CGRect? = nil,
+        customWords: [String] = [],
+        usesLanguageCorrection: Bool,
+        minimumTextHeight: Float,
+        pass: OCRPass? = nil
+    ) async throws -> [OCRLine] {
         guard let cgImage = image.cgImage else {
             throw NSError(
                 domain: "OCR",
@@ -20,75 +57,73 @@ enum OcrParser {
         }
 
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
-        var lines: [RecognizedLine] = []
-
-        // Run two passes: one language-corrected and one raw for IDs/codes.
-        lines += try recognizeLines(
-            cgImage: cgImage,
-            orientation: orientation,
-            usesLanguageCorrection: true,
-            minimumTextHeight: 0.02,
-            passPriority: 0
-        )
-        lines += try recognizeLines(
-            cgImage: cgImage,
-            orientation: orientation,
-            usesLanguageCorrection: false,
-            minimumTextHeight: 0.008,
-            passPriority: 1
-        )
-
-        // Normalize into reading order so field-to-value parsing stays aligned.
-        lines.sort { lhs, rhs in
-            let yDelta = abs(lhs.boundingBox.midY - rhs.boundingBox.midY)
-            if yDelta > 0.012 {
-                return lhs.boundingBox.midY > rhs.boundingBox.midY
-            }
-            let xDelta = abs(lhs.boundingBox.minX - rhs.boundingBox.minX)
-            if xDelta > 0.006 {
-                return lhs.boundingBox.minX < rhs.boundingBox.minX
-            }
-            return lhs.passPriority < rhs.passPriority
-        }
-
-        let deduped = dedupeLines(lines)
-
-        return deduped.joined(separator: "\n")
-    }
-
-    private static func recognizeLines(
-        cgImage: CGImage,
-        orientation: CGImagePropertyOrientation,
-        usesLanguageCorrection: Bool,
-        minimumTextHeight: Float,
-        passPriority: Int
-    ) throws -> [RecognizedLine] {
+        let resolvedPass = pass ?? (usesLanguageCorrection ? .accurateLanguageCorrected : .accurateRaw)
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = usesLanguageCorrection
         request.minimumTextHeight = minimumTextHeight
         request.recognitionLanguages = ["en-US"]
-        request.customWords = [
-            "CDL", "DOC", "RPD", "vacuformed", "retainer", "shade",
-            "mandibular", "maxillary", "implant", "occlusal",
-            "Avadent", "Meharry", "porcelain", "zirconia", "occlusion"
-        ]
+        if let regionOfInterest {
+            request.regionOfInterest = regionOfInterest
+        }
+        request.customWords = Array(Set(defaultCustomWords + customWords))
 
         let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
         try handler.perform([request])
         let observations = request.results ?? []
         return observations.compactMap { observation in
-            guard let text = observation.topCandidates(1).first?.string else { return nil }
-            return RecognizedLine(text: text, boundingBox: observation.boundingBox, passPriority: passPriority)
+            guard let candidate = observation.topCandidates(1).first else { return nil }
+            let normalizedText = normalizedOCRLine(candidate.string)
+            guard isUsefulOCRLine(normalizedText) else { return nil }
+            return OCRLine(
+                text: candidate.string,
+                normalizedText: normalizedText,
+                boundingBox: observation.boundingBox,
+                confidence: candidate.confidence,
+                pass: resolvedPass,
+                sourceRegion: nil
+            )
+        }
+        .sorted(by: sortLinesForReadingOrder)
+    }
+
+    private static var defaultCustomWords: [String] {
+        [
+            "CDL", "DOC", "RPD", "vacuformed", "retainer", "shade",
+            "mandibular", "maxillary", "implant", "occlusal",
+            "Avadent", "Meharry", "porcelain", "zirconia", "occlusion"
+        ]
+    }
+
+    private static func sortLinesForReadingOrder(_ lhs: OCRLine, _ rhs: OCRLine) -> Bool {
+        let yDelta = abs(lhs.boundingBox.midY - rhs.boundingBox.midY)
+        if yDelta > 0.012 {
+            return lhs.boundingBox.midY > rhs.boundingBox.midY
+        }
+        let xDelta = abs(lhs.boundingBox.minX - rhs.boundingBox.minX)
+        if xDelta > 0.006 {
+            return lhs.boundingBox.minX < rhs.boundingBox.minX
+        }
+        return passPriority(lhs.pass) < passPriority(rhs.pass)
+    }
+
+    private static func passPriority(_ pass: OCRPass) -> Int {
+        switch pass {
+        case .accurateLanguageCorrected:
+            return 0
+        case .accurateRaw:
+            return 1
+        case .enhancedRaw:
+            return 2
         }
     }
 
-    private static func dedupeLines(_ lines: [RecognizedLine]) -> [String] {
+    private static func dedupeLines(_ lines: [OCRLine]) -> [String] {
         var order: [String] = []
         var bestByKey: [String: (text: String, score: Int)] = [:]
 
         for line in lines {
-            let normalizedText = normalizedOCRLine(line.text)
+            let normalizedText = line.normalizedText
             guard isUsefulOCRLine(normalizedText) else { continue }
             let key = dedupeKey(for: normalizedText)
             guard !key.isEmpty else { continue }

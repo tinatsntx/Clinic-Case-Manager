@@ -5,6 +5,28 @@ struct LabCaseCardScanResult: Equatable {
     let patientResolution: LabPatientResolution?
     let doctorName: String?
     let matchedKnownDoctor: Bool
+    let confidence: Float
+    let warnings: [String]
+    let debugEvidence: [LabCardFieldEvidence]
+    let usedStructuredScan: Bool
+
+    init(
+        patientResolution: LabPatientResolution?,
+        doctorName: String?,
+        matchedKnownDoctor: Bool,
+        confidence: Float = 0.65,
+        warnings: [String] = [],
+        debugEvidence: [LabCardFieldEvidence] = [],
+        usedStructuredScan: Bool = false
+    ) {
+        self.patientResolution = patientResolution
+        self.doctorName = doctorName
+        self.matchedKnownDoctor = matchedKnownDoctor
+        self.confidence = confidence
+        self.warnings = warnings
+        self.debugEvidence = debugEvidence
+        self.usedStructuredScan = usedStructuredScan
+    }
 }
 
 enum LabCaseCardScanProgress: Equatable {
@@ -61,8 +83,32 @@ enum LabCaseCardScanService {
         progress: (@MainActor (LabCaseCardScanProgress) -> Void)? = nil
     ) async throws -> LabCaseCardScanResult {
         await publishProgress(.readingText, progress: progress)
-        let text = try await OcrParser.recognizeText(in: image)
+        let normalizedImage = await LabCardImageNormalizer.normalize(image)
+        let fieldEvidence = await LabCardFieldExtractor.extractEvidence(
+            from: normalizedImage,
+            patients: patients,
+            knownDoctors: knownDoctors
+        )
         await publishProgress(.matchingSavedData, progress: progress)
+        let structured = LabCardSemanticResolver.resolve(
+            evidence: fieldEvidence,
+            patients: patients,
+            knownDoctors: knownDoctors
+        )
+
+        if structured.patientResolution != nil || structured.doctorName != nil {
+            return LabCaseCardScanResult(
+                patientResolution: structured.patientResolution,
+                doctorName: structured.doctorName,
+                matchedKnownDoctor: structured.matchedKnownDoctor,
+                confidence: structured.confidence,
+                warnings: structured.warnings,
+                debugEvidence: structured.debugEvidence,
+                usedStructuredScan: true
+            )
+        }
+
+        let text = try await OcrParser.recognizeText(in: normalizedImage.cardImage)
         let local = seededScanResult(from: text, patients: patients, knownDoctors: knownDoctors)
 
         if shouldAttemptAIEnhancement(
@@ -74,7 +120,7 @@ enum LabCaseCardScanService {
 
         if let aiEnhanced = await aiEnhancedScanResult(
             ocrText: text,
-            image: image,
+            image: normalizedImage.cardImage,
             patients: patients,
             knownDoctors: knownDoctors,
             localPatientResolution: local.patientResolution,
@@ -140,6 +186,34 @@ enum LabCaseCardScanService {
 
     static func preferredPatientFieldValue(from resolution: LabPatientResolution) -> String {
         resolution.canonicalPatientID ?? resolution.patientDisplayKey
+    }
+
+    static func debugSummary(for result: LabCaseCardScanResult) -> String? {
+        guard !result.debugEvidence.isEmpty else { return nil }
+
+        var parts: [String] = []
+        let fields = Set(result.debugEvidence.map(\.field))
+        if fields.contains(.patientName) || fields.contains(.patientIdentifier) {
+            var patientSources: [String] = []
+            if fields.contains(.patientName) {
+                patientSources.append("Patient Name")
+            }
+            if fields.contains(.patientIdentifier) {
+                patientSources.append("SSN")
+            }
+            if !patientSources.isEmpty {
+                parts.append("Patient source: \(patientSources.joined(separator: " + "))")
+            }
+        }
+        if fields.contains(.dentist) {
+            parts.append("Doctor source: Dentist")
+        }
+        if let category = result.debugEvidence.first(where: { $0.field == .category })?.rawText,
+           !category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append("Ignored Category: \(String(category.prefix(32)))")
+        }
+
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     private static func seededScanResult(

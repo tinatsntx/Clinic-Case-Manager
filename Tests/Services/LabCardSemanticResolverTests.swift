@@ -123,6 +123,38 @@ final class LabCardSemanticResolverTests: XCTestCase {
         XCTAssertTrue(result.warnings.contains { $0.contains("matches more than one saved doctor") })
     }
 
+    func testVaPrescriptionLayoutResolvesPatientNameAndMaskedPatientLast4() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.dentist, "Doctor Bhavani Venkatachalam"),
+                evidence(.patientIdentifier, "Patient ******4912"),
+                evidence(.patientName, "Patient's Name (Last, First)\nJONES,LARRY")
+            ],
+            patients: [],
+            knownDoctors: ["Bhavani Venkatachalam"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "JONES, L4912")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "JONES L 4912")
+        XCTAssertEqual(result.doctorName, "Bhavani Venkatachalam")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testExtractorRecognizesVaPrescriptionPatientAnchors() {
+        let evidence = LabCardFieldExtractor.extractEvidence(from: [
+            line("Doctor", x: 0.08, y: 0.76),
+            line("Bhavani Venkatachalam", x: 0.48, y: 0.76),
+            line("Patient", x: 0.08, y: 0.72),
+            line("******4912", x: 0.48, y: 0.72),
+            line("Patient's Name (Last, First)", x: 0.08, y: 0.48),
+            line("JONES,LARRY", x: 0.48, y: 0.48)
+        ])
+
+        XCTAssertEqual(evidence.first(where: { $0.field == .dentist })?.rawText, "BHAVANI VENKATACHALAM")
+        XCTAssertEqual(evidence.first(where: { $0.field == .patientIdentifier })?.rawText, "4912")
+        XCTAssertEqual(evidence.first(where: { $0.field == .patientName })?.rawText, "JONES LARRY")
+    }
+
     private func evidence(
         _ field: LabCardField,
         _ rawText: String,
@@ -141,6 +173,17 @@ final class LabCardSemanticResolverTests: XCTestCase {
             rawText: rawText,
             lines: [line],
             confidence: confidence
+        )
+    }
+
+    private func line(_ text: String, x: CGFloat, y: CGFloat) -> OCRLine {
+        OCRLine(
+            text: text,
+            normalizedText: text,
+            boundingBox: CGRect(x: x, y: y, width: 0.16, height: 0.02),
+            confidence: 0.94,
+            pass: .accurateLanguageCorrected,
+            sourceRegion: nil
         )
     }
 }

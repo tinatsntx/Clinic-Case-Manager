@@ -395,7 +395,7 @@ enum LabCardSemanticResolver {
 
     private static func stripPatientNameLabels(_ value: String) -> String {
         value.replacingOccurrences(
-            of: #"\b(?:PATIENT(?:S|'S)?\s+NAME|PATIENT|PT\.?\s*NAME)\b\s*[:#\-]?"#,
+            of: #"\b(?:PATIENT\s*S\s+NAME|PATIENT(?:S|'S)?\s+NAME|PATIENT|PT\.?\s*NAME)\b\s*[:#\-]?"#,
             with: "",
             options: [.regularExpression, .caseInsensitive]
         )

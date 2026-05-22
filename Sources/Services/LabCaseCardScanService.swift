@@ -199,7 +199,7 @@ enum LabCaseCardScanService {
                 patientSources.append("Patient Name")
             }
             if fields.contains(.patientIdentifier) {
-                patientSources.append("SSN")
+                patientSources.append("Patient ID")
             }
             if !patientSources.isEmpty {
                 parts.append("Patient source: \(patientSources.joined(separator: " + "))")

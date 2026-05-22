@@ -32,7 +32,7 @@ enum LabCardFieldExtractor {
             usesLanguageCorrection: true,
             minimumTextHeight: 0.012
         ) {
-            evidence += anchoredEvidence(from: fullLines)
+            evidence += extractEvidence(from: fullLines)
             evidence.append(evidenceItem(field: .fullCard, rawText: joinedText(fullLines), lines: fullLines))
         }
 
@@ -84,10 +84,14 @@ enum LabCardFieldExtractor {
 
         let deduped = dedupe(lines)
         guard !deduped.isEmpty else { return nil }
-        return evidenceItem(field: field, rawText: joinedText(deduped), lines: deduped)
+        let rawText = joinedText(deduped)
+        if field == .category, rawText.range(of: #"[0-9]"#, options: .regularExpression) == nil {
+            return nil
+        }
+        return evidenceItem(field: field, rawText: rawText, lines: deduped)
     }
 
-    private static func anchoredEvidence(from lines: [OCRLine]) -> [LabCardFieldEvidence] {
+    static func extractEvidence(from lines: [OCRLine]) -> [LabCardFieldEvidence] {
         var evidence: [LabCardFieldEvidence] = []
         let sortedLines = lines.sorted(by: readingOrder)
 
@@ -96,28 +100,58 @@ enum LabCardFieldExtractor {
             let normalized = normalizedSearchText(line.normalizedText)
             let nextText = nextLineText(after: index, in: sortedLines)
 
-            if let raw = value(after: ["PATIENT NAME", "PATIENTS NAME", "PT NAME", "PATIENT"], in: normalized)
-                ?? nextValue(when: isLabelOnly(normalized, labels: ["PATIENT NAME", "PATIENTS NAME", "PT NAME", "PATIENT"]), nextText: nextText) {
+            if let raw = value(after: patientNameLabels, in: normalized)
+                ?? nextValue(when: isPatientNameLabel(normalized), nextText: nextText) {
                 evidence.append(evidenceItem(field: .patientName, rawText: stopAtKnownField(raw), lines: [line.withSourceRegion(.patientName)]))
             }
 
-            if let raw = value(after: ["SSN", "DOD ID", "DODID", "DOD", "LAST 4", "LAST4"], in: normalized)
-                ?? nextValue(when: isLabelOnly(normalized, labels: ["SSN", "DOD ID", "DODID", "DOD", "LAST 4", "LAST4"]), nextText: nextText) {
+            if !startsWithPatientNameLabel(normalized),
+               let raw = value(after: patientIdentifierLabels, in: normalized)
+                ?? nextValue(when: isPatientIdentifierLabel(normalized), nextText: nextText) {
                 evidence.append(evidenceItem(field: .patientIdentifier, rawText: raw, lines: [line.withSourceRegion(.patientIdentifier)]))
             }
 
-            if let raw = value(after: ["DENTIST", "DOCTOR", "PROVIDER"], in: normalized)
-                ?? nextValue(when: isLabelOnly(normalized, labels: ["DENTIST", "DOCTOR", "PROVIDER"]), nextText: nextText) {
+            if let raw = value(after: dentistLabels, in: normalized)
+                ?? nextValue(when: isLabelOnly(normalized, labels: dentistLabels), nextText: nextText) {
                 evidence.append(evidenceItem(field: .dentist, rawText: stopAtKnownField(raw), lines: [line.withSourceRegion(.dentist)]))
             }
 
-            if let raw = value(after: ["CATEGORY"], in: normalized)
-                ?? nextValue(when: isLabelOnly(normalized, labels: ["CATEGORY"]), nextText: nextText) {
+            if let raw = value(after: categoryLabels, in: normalized)
+                ?? nextValue(when: isLabelOnly(normalized, labels: categoryLabels), nextText: nextText) {
                 evidence.append(evidenceItem(field: .category, rawText: stopAtKnownField(raw), lines: [line.withSourceRegion(.category)]))
             }
         }
 
         return evidence
+    }
+
+    private static var patientNameLabels: [String] {
+        [
+            "PATIENT S NAME",
+            "PATIENTS NAME",
+            "PATIENT NAME",
+            "PT NAME"
+        ]
+    }
+
+    private static var patientIdentifierLabels: [String] {
+        [
+            "PATIENT",
+            "SSN",
+            "DOD ID",
+            "DODID",
+            "DOD",
+            "LAST 4",
+            "LAST4"
+        ]
+    }
+
+    private static var dentistLabels: [String] {
+        ["DENTIST", "DOCTOR", "PROVIDER"]
+    }
+
+    private static var categoryLabels: [String] {
+        ["CATEGORY"]
     }
 
     private static func ocrConfig(
@@ -267,7 +301,7 @@ enum LabCardFieldExtractor {
             let suffix = text[range.upperBound...]
                 .replacingOccurrences(of: #"^[:#\-\s]+"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !suffix.isEmpty {
+            if !suffix.isEmpty, !isLayoutOnlyValue(suffix) {
                 return suffix
             }
         }
@@ -276,6 +310,44 @@ enum LabCardFieldExtractor {
 
     private static func isLabelOnly(_ text: String, labels: [String]) -> Bool {
         labels.contains(text)
+    }
+
+    private static func isPatientNameLabel(_ text: String) -> Bool {
+        if isLabelOnly(text, labels: patientNameLabels) {
+            return true
+        }
+        for label in patientNameLabels where text.hasPrefix(label + " ") {
+            let suffix = String(text.dropFirst(label.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if isLayoutOnlyValue(suffix) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isPatientIdentifierLabel(_ text: String) -> Bool {
+        if startsWithPatientNameLabel(text) {
+            return false
+        }
+        if isLabelOnly(text, labels: patientIdentifierLabels) {
+            return true
+        }
+        guard text.hasPrefix("PATIENT ") else { return false }
+        let suffix = String(text.dropFirst("PATIENT".count))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return suffix.range(of: #"[0-9]"#, options: .regularExpression) != nil
+    }
+
+    private static func startsWithPatientNameLabel(_ text: String) -> Bool {
+        patientNameLabels.contains { text == $0 || text.hasPrefix($0 + " ") }
+    }
+
+    private static func isLayoutOnlyValue(_ value: String) -> Bool {
+        let tokens = normalizedSearchText(value).split(separator: " ").map(String.init)
+        guard !tokens.isEmpty else { return true }
+        let layoutTokens: Set<String> = ["LAST", "FIRST", "MIDDLE", "MI"]
+        return tokens.allSatisfy { layoutTokens.contains($0) }
     }
 
     private static func stopAtKnownField(_ value: String) -> String {

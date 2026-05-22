@@ -141,8 +141,8 @@ final class CDLCaseLog: Identifiable {
         CDLCaseLog.normalizedLabName(labName) ?? CDLCaseLog.defaultLabName
     }
 
-    var isWalkoverDelivery: Bool {
-        let normalized = (deliveryMode ?? "")
+    static func isWalkoverDeliveryMode(_ value: String?) -> Bool {
+        let normalized = (value ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         return normalized == "walk-over"
@@ -150,6 +150,10 @@ final class CDLCaseLog: Identifiable {
             || normalized == "walk over"
             || normalized == "hand-carry"
             || normalized == "hand carry"
+    }
+
+    var isWalkoverDelivery: Bool {
+        CDLCaseLog.isWalkoverDeliveryMode(deliveryMode)
     }
 
     var hasWalkoverProof: Bool {

@@ -711,7 +711,7 @@ struct AddCDLCaseSheet: View {
         )
     }
     private var queuedWalkoverDate: Date? {
-        guard direction == "Outgoing", isWalkoverDeliveryMode(resolvedDeliveryModeValue) else { return nil }
+        guard direction == "Outgoing", CDLCaseLog.isWalkoverDeliveryMode(resolvedDeliveryModeValue) else { return nil }
         return CDLWalkoverBatchService.suggestedWalkoverDate(from: .now)
     }
     private var isQueuedWalkoverCase: Bool { queuedWalkoverDate != nil }
@@ -1539,7 +1539,7 @@ struct ImportPaperworkSheet: View {
             direction: recordDirection,
             digitalCase: draftDigitalCase
         )
-        let queuedWalkoverDate = (isOutgoing && isWalkoverDeliveryMode(outgoingDeliveryMode))
+        let queuedWalkoverDate = (isOutgoing && CDLCaseLog.isWalkoverDeliveryMode(outgoingDeliveryMode))
             ? CDLWalkoverBatchService.suggestedWalkoverDate(from: .now)
             : nil
 
@@ -1905,7 +1905,7 @@ struct ImportPaperworkSheet: View {
             direction: recordDirection,
             digitalCase: draftDigitalCase
         )
-        let queuedWalkoverDate = isWalkoverDeliveryMode(draftDeliveryMode)
+        let queuedWalkoverDate = CDLCaseLog.isWalkoverDeliveryMode(draftDeliveryMode)
             ? CDLWalkoverBatchService.suggestedWalkoverDate(from: .now)
             : nil
         return CDLCaseQualityService.issues(
@@ -3118,7 +3118,7 @@ private func resolvedDeliveryMode(existingValue: String?, direction: String, dig
     }
 
     if digitalCase {
-        if trimmed == nil || isWalkoverDeliveryMode(trimmed) {
+        if trimmed == nil || CDLCaseLog.isWalkoverDeliveryMode(trimmed) {
             return "digital"
         }
         return trimmed
@@ -3130,16 +3130,6 @@ private func resolvedDeliveryMode(existingValue: String?, direction: String, dig
     return trimmed
 }
 
-private func isWalkoverDeliveryMode(_ value: String?) -> Bool {
-    let normalized = (value ?? "")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-        .lowercased()
-    return normalized == "walk-over"
-        || normalized == "walkover"
-        || normalized == "walk over"
-        || normalized == "hand-carry"
-        || normalized == "hand carry"
-}
 
 private func compactCaseCode(_ value: String) -> String {
     ReceiveBarcodeNormalizer.compactCaseCode(value)

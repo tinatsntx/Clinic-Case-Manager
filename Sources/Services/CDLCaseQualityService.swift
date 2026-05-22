@@ -79,7 +79,7 @@ enum CDLCaseQualityService {
         if dir == "incoming" && receivedFromCdlAt == nil {
             out.append("Missing received-from-CDL date")
         }
-        if dir == "outgoing" && isWalkoverDeliveryMode(deliveryMode) && !queuedWalkover {
+        if dir == "outgoing" && CDLCaseLog.isWalkoverDeliveryMode(deliveryMode) && !queuedWalkover {
             if normalized(handoffBatchCode).isEmpty {
                 out.append("Missing walkover batch ID")
             }
@@ -113,15 +113,6 @@ enum CDLCaseQualityService {
         (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func isWalkoverDeliveryMode(_ value: String?) -> Bool {
-        let normalizedValue = normalized(value).lowercased()
-        return normalizedValue == "walk-over"
-            || normalizedValue == "walkover"
-            || normalizedValue == "walk over"
-            || normalizedValue == "hand-carry"
-            || normalizedValue == "hand carry"
-    }
-
     private static func isQueuedWalkover(
         deliveryMode: String?,
         nextWalkoverDate: Date?,
@@ -129,7 +120,7 @@ enum CDLCaseQualityService {
         receivedFromCdlAt: Date?,
         handoffDeliveredAt: Date?
     ) -> Bool {
-        isWalkoverDeliveryMode(deliveryMode)
+        CDLCaseLog.isWalkoverDeliveryMode(deliveryMode)
             && nextWalkoverDate != nil
             && sentToCdlAt == nil
             && receivedFromCdlAt == nil

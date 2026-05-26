@@ -157,7 +157,7 @@ private struct AIProxyErrorPayload: Decodable {
     var error: String?
 }
 
-final class AIProxyClient: ObservableObject, AIExtractionService {
+final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLSessionTaskDelegate {
     static let shared = AIProxyClient()
 
     private static let endpointURLKey = "AIImportProxyEndpointURL"
@@ -171,9 +171,9 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
     @Published var bearerToken: String
     @Published private(set) var tokenStorageMessage: String?
 
-    private let session: URLSession
+    private var session: URLSession!
 
-    private init() {
+    private override init() {
         endpointURL = UserDefaults.standard.string(forKey: Self.endpointURLKey) ?? ""
         fallbackEnabled = UserDefaults.standard.object(forKey: Self.fallbackEnabledKey) as? Bool ?? true
         do {
@@ -183,13 +183,14 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
             bearerToken = ""
             tokenStorageMessage = "Saved AI proxy token could not be read. Re-enter it and save again."
         }
+        super.init()
 
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = Self.timeoutSeconds
         configuration.timeoutIntervalForResource = Self.timeoutSeconds * 2
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.waitsForConnectivity = true
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     }
 
     func saveSettings() throws {
@@ -211,8 +212,11 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
               !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return "Enter a valid proxy URL using http or https."
         }
-        if scheme == "http", !isLocalHost(host) {
+        if scheme == "http", !OutboundURLValidator.isLocalDevelopmentHost(host) {
             return "Use https for AI proxy URLs on device builds. Non-local http is blocked by iOS."
+        }
+        guard OutboundURLValidator.validatedURL(from: trimmed, policy: .aiProxy) != nil else {
+            return "AI proxy URL cannot target local, private, reserved, or credential-bearing hosts."
         }
         return nil
     }
@@ -286,15 +290,7 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
     private func validatedEndpointURL() -> URL? {
         let trimmed = normalizedEndpointString(from: endpointURL)
         guard !trimmed.isEmpty else { return nil }
-        guard let url = URL(string: trimmed),
-              let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme),
-              let host = url.host,
-              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        if scheme == "http", !isLocalHost(host) {
-            return nil
-        }
-        return url
+        return OutboundURLValidator.validatedURL(from: trimmed, policy: .aiProxy)
     }
 
     private func normalizedEndpointString(from rawValue: String) -> String {
@@ -313,15 +309,25 @@ final class AIProxyClient: ObservableObject, AIExtractionService {
         return components.string ?? trimmed
     }
 
-    private func isLocalHost(_ host: String) -> Bool {
-        let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
-    }
-
     private func applyAuthorizationHeader(to request: inout URLRequest) {
         let token = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else { return }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let url = request.url,
+              OutboundURLValidator.isAllowedRedirect(url, policy: .aiProxy) else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 
     private func execute(request: URLRequest, attemptsRemaining: Int) async throws -> AIProxyResponsePayload {

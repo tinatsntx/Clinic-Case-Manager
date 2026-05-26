@@ -127,8 +127,13 @@ final class RuleBasedAgentService: ObservableObject, AgentService {
     }
 
     private func searchQueryText(from text: String) -> String {
-        text.replacingOccurrences(
+        let withoutCommand = text.replacingOccurrences(
             of: #"(?i)^\s*(search|find|lookup|look up|show)\s*"#,
+            with: "",
+            options: .regularExpression
+        )
+        return withoutCommand.replacingOccurrences(
+            of: #"(?i)^\s*(case|cdl|task|patient|doctor|provider)\s+"#,
             with: "",
             options: .regularExpression
         )

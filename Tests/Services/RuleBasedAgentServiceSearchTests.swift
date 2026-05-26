@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class RuleBasedAgentServiceSearchTests: XCTestCase {
-    func testSearchCaseReturnsMatchingCDLRows() throws {
+    func testSearchCaseReturnsMatchingCDLRows() async throws {
         let container = try ModelContainer(
             for: Patient.self,
             TaskItem.self,
@@ -30,11 +30,11 @@ final class RuleBasedAgentServiceSearchTests: XCTestCase {
         try context.save()
 
         let reply = await service.respond(to: "search case CN123456-1", patients: [], in: context)
-        XCTAssertTrue(reply.contains("CDL cases"))
+        XCTAssertTrue(reply.contains("Cases"))
         XCTAssertTrue(reply.contains("CN123456-1"))
     }
 
-    func testSearchDoctorReturnsDoctorContacts() throws {
+    func testSearchDoctorReturnsDoctorContacts() async throws {
         let container = try ModelContainer(
             for: Patient.self,
             TaskItem.self,

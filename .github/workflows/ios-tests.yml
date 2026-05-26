@@ -1,0 +1,166 @@
+name: iOS Tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "Sources/**"
+      - "Tests/**"
+      - "Supporting/**"
+      - "project.yml"
+      - ".github/workflows/ios-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "Tests/**"
+      - "Supporting/**"
+      - "project.yml"
+      - ".github/workflows/ios-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+          echo "XcodeGen version:"
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+
+          if [[ ! -f "project.yml" ]]; then
+            echo "::error::project.yml not found at repository root"
+            exit 1
+          fi
+
+          xcodegen generate --spec project.yml
+
+      - name: Resolve test simulator
+        id: simulator
+        run: |
+          set -euo pipefail
+
+          mkdir -p build/test-logs
+
+          echo "Xcode version:"
+          xcodebuild -version
+
+          echo "Available SDKs:"
+          xcodebuild -showsdks
+
+          echo "Available simulator devices:"
+          xcrun simctl list devices available | tee build/test-logs/available-simulators.txt
+
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          preferred_name = "iPhone 16"
+
+          raw = subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "-j"],
+              text=True,
+          )
+          data = json.loads(raw)
+
+          iphones = []
+          for runtime, devices in data.get("devices", {}).items():
+              for device in devices:
+                  if not device.get("isAvailable"):
+                      continue
+                  name = device.get("name", "")
+                  if not name.startswith("iPhone"):
+                      continue
+                  entry = dict(device)
+                  entry["runtime"] = runtime
+                  iphones.append(entry)
+
+          def runtime_key(device):
+              runtime = device.get("runtime", "")
+              numbers = [int(value) for value in re.findall(r"\d+", runtime)]
+              return numbers
+
+          preferred = [device for device in iphones if device.get("name") == preferred_name]
+          candidates = preferred or iphones
+
+          if not candidates:
+              print("::error::No available iPhone simulators found on this runner.")
+              print(json.dumps(data, indent=2, sort_keys=True))
+              sys.exit(1)
+
+          selected = sorted(
+              candidates,
+              key=lambda device: (runtime_key(device), device.get("name", "")),
+              reverse=True,
+          )[0]
+
+          print(
+              "Selected simulator: "
+              f"{selected.get('name')} ({selected.get('udid')}) "
+              f"from {selected.get('runtime')}"
+          )
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"name={selected['name']}", file=output)
+              print(f"udid={selected['udid']}", file=output)
+          PY
+
+      - name: Run unit tests
+        env:
+          TEST_SIMULATOR_NAME: ${{ steps.simulator.outputs.name }}
+          TEST_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p build/test-logs
+          rm -rf build/test-logs/ClinicCaseManagerAgentTests.xcresult
+
+          echo "Running tests on: ${TEST_SIMULATOR_NAME} (${TEST_SIMULATOR_UDID})"
+
+          set +e
+          xcodebuild \
+            -project ClinicCaseManagerAgent.xcodeproj \
+            -scheme ClinicCaseManagerAgentTests \
+            -destination "platform=iOS Simulator,id=${TEST_SIMULATOR_UDID}" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/test-logs/ClinicCaseManagerAgentTests.xcresult \
+            test 2>&1 | tee build/test-logs/xcodebuild-test.log
+          XCBUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          if [[ "$XCBUILD_EXIT" -ne 0 ]]; then
+            echo "::error::xcodebuild test failed with exit code ${XCBUILD_EXIT}"
+            echo "Last 200 lines from build/test-logs/xcodebuild-test.log:"
+            tail -n 200 build/test-logs/xcodebuild-test.log || true
+            exit "$XCBUILD_EXIT"
+          fi
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-logs
+          path: build/test-logs
+          if-no-files-found: ignore

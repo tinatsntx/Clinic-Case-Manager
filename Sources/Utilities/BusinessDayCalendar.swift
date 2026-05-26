@@ -1,7 +1,7 @@
 import Foundation
 
 enum BusinessDayCalendar {
-    private static var holidayCache: [Int: Set<Date>] = [:]
+    private static var holidayCache: [String: Set<Date>] = [:]
 
     static func isBusinessDay(_ date: Date, calendar: Calendar = .current) -> Bool {
         if calendar.isDateInWeekend(date) {
@@ -66,7 +66,8 @@ enum BusinessDayCalendar {
     }
 
     private static func holidays(in year: Int, calendar: Calendar) -> Set<Date> {
-        if let cached = holidayCache[year] {
+        let cacheKey = "\(year)|\(calendar.identifier)|\(calendar.timeZone.identifier)"
+        if let cached = holidayCache[cacheKey] {
             return cached
         }
         var dates = Set<Date>()
@@ -110,7 +111,7 @@ enum BusinessDayCalendar {
             dates.insert(calendar.startOfDay(for: observed))
         }
 
-        holidayCache[year] = dates
+        holidayCache[cacheKey] = dates
         return dates
     }
 

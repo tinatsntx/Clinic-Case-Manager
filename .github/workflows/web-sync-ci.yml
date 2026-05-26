@@ -39,6 +39,7 @@ jobs:
           cache-dependency-path: sync-backend/package-lock.json
 
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run build
 
@@ -57,6 +58,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run build
 
@@ -65,3 +67,112 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose -f docker-compose.web-sync.yml config
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan web sync files for obvious secrets
+        run: |
+          python - <<'PY'
+          import pathlib
+          import re
+          import subprocess
+          import sys
+
+          pathspecs = [
+              "sync-backend/**",
+              "web/**",
+              "docs/web-sync/**",
+              "deploy/render/web-sync-render.yaml",
+              "docker-compose.web-sync.yml",
+              ".github/workflows/web-sync-ci.yml",
+          ]
+          files = subprocess.check_output(["git", "ls-files", "--", *pathspecs], text=True).splitlines()
+
+          patterns = [
+              ("GitHub PAT", re.compile(r"\bghp_[A-Za-z0-9_]{20,}\b")),
+              ("GitHub fine-grained PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+              ("OpenAI API key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
+              ("Bearer token", re.compile(r"\bBearer\s+[A-Za-z0-9._~+/-]{20,}={0,2}\b")),
+              ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+              ("database URL with credentials", re.compile(r"\bpostgres(?:ql)?://[^\s'\"`]+:[^\s'\"`]+@")),
+              ("JWT-looking token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+              ("Render token", re.compile(r"\brn[dt]_[A-Za-z0-9_-]{20,}\b")),
+          ]
+          allowlist = [
+              re.compile(r"postgres://ccm_sync:ccm_sync_dev@"),
+              re.compile(r"Bearer synthetic-(token-value-000000|oidc-access-token)"),
+          ]
+
+          findings: list[str] = []
+          for file_name in files:
+              path = pathlib.Path(file_name)
+              if not path.is_file():
+                  continue
+              try:
+                  text = path.read_text(encoding="utf-8")
+              except UnicodeDecodeError:
+                  text = path.read_text(errors="ignore")
+              for line_number, line in enumerate(text.splitlines(), start=1):
+                  if any(allowed.search(line) for allowed in allowlist):
+                      continue
+                  for label, pattern in patterns:
+                      if pattern.search(line):
+                          findings.append(f"{file_name}:{line_number}: {label}")
+
+          if findings:
+              print("Potential secret patterns found:")
+              print("\n".join(findings))
+              sys.exit(1)
+
+          print(f"Scanned {len(files)} tracked web-sync files; no obvious secret patterns found.")
+          PY
+
+  artifact-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Block committed generated artifacts
+        run: |
+          python - <<'PY'
+          import subprocess
+          import sys
+
+          blocked_pathspecs = [
+              "sync-backend/dist/**",
+              "web/dist/**",
+              "sync-backend/node_modules/**",
+              "web/node_modules/**",
+              ".playwright-mcp/**",
+              ":(glob)**/*.tsbuildinfo",
+          ]
+          tracked = subprocess.check_output(["git", "ls-files", "--", *blocked_pathspecs], text=True).splitlines()
+          if tracked:
+              print("Generated artifacts must not be committed:")
+              print("\n".join(tracked))
+              sys.exit(1)
+
+          ignored_samples = [
+              "sync-backend/dist/index.js",
+              "web/dist/index.html",
+              "sync-backend/node_modules/.package-lock.json",
+              "web/node_modules/.package-lock.json",
+              ".playwright-mcp/session.json",
+              "web/tsconfig.tsbuildinfo",
+          ]
+          missing = []
+          for sample in ignored_samples:
+              result = subprocess.run(["git", "check-ignore", "-q", sample])
+              if result.returncode != 0:
+                  missing.append(sample)
+
+          if missing:
+              print("Expected generated artifact paths are not ignored:")
+              print("\n".join(missing))
+              sys.exit(1)
+
+          print("No generated artifacts are tracked, and expected generated paths are ignored.")
+          PY

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
@@ -263,12 +263,12 @@ function OidcCallbackPage({
 }) {
   const [message, setMessage] = useState("Completing sign-in...");
   const [failed, setFailed] = useState(false);
+  const completionPromise = useRef<Promise<Session> | null>(null);
 
   useEffect(() => {
     let active = true;
-    void oidcHandlers
-      .completeSignIn()
-      .then((result) =>
+    if (!completionPromise.current) {
+      completionPromise.current = oidcHandlers.completeSignIn().then((result) =>
         verifySession({
           userId: result.userId,
           role: "viewer",
@@ -278,13 +278,16 @@ function OidcCallbackPage({
           expiresAt: result.expiresAt,
           backendVerified: false
         })
-      )
+      );
+    }
+
+    void completionPromise.current
       .then((session) => {
         if (!active) {
           return;
         }
-        login(session);
         window.history.replaceState({}, "", "/");
+        login(session);
       })
       .catch(() => {
         if (active) {

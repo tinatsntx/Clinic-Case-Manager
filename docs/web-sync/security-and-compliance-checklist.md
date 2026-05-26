@@ -1,0 +1,105 @@
+# Security and Compliance Checklist
+
+This checklist must be satisfied before any production web app, backend, or sync path stores or transmits PHI outside the iPhone.
+
+## PHI/PII Handling
+
+- Use synthetic data only in tests, fixtures, screenshots, seed data, and local demo payloads.
+- Do not commit production PHI, patient identifiers, case photos, OCR dumps, notes, screenshots, logs, exports, or backups.
+- Treat `patientId`, `label`, free-text `notes`, raw OCR fields, attachments, doctor report content, and case photos as sensitive.
+- Minimize data sent to the backend and web app. Read-only MVP should avoid raw OCR and attachment payloads by default.
+- Define retention rules before transmitting PHI outside the device.
+- Document which fields are required for operations versus convenience.
+
+## Vendor and HIPAA/BAA Requirements
+
+- Any vendor that stores, processes, logs, backs up, or transmits PHI must be HIPAA-capable and covered by a signed BAA when required.
+- Confirm BAA coverage for hosting, database, object storage, logging, email/SMS, observability, analytics, error reporting, and AI services before production PHI flows through them.
+- Do not use free-tier or consumer services for production PHI unless the owner confirms HIPAA/BAA suitability in writing.
+
+## Authentication
+
+- Production web access must require strong authentication.
+- Prefer an established identity provider with MFA and auditable sessions.
+- Do not share long-lived bearer tokens between staff members.
+- Store tokens securely and rotate them.
+- Disable default/demo credentials before any deployment beyond local development.
+
+## Authorization
+
+- Define roles before enabling web access. Suggested starting roles: read-only viewer, clinic operator, admin, support/auditor.
+- Enforce authorization on the backend, not only in the web UI.
+- Restrict destructive actions and exports to explicit roles.
+- Use least privilege for database users, service accounts, CI tokens, and deployment credentials.
+
+## Audit Logging
+
+- Log record access and mutations for production web/sync activity.
+- Audit entries should include actor, role, record ID, timestamp, action, source client, and changed field names.
+- Avoid logging full PHI values, raw notes, raw OCR, tokens, secrets, or attachment contents.
+- Protect audit logs from tampering and unauthorized deletion.
+- Make audit retention and review responsibilities explicit before two-way editing.
+
+## Encryption
+
+- Require HTTPS/TLS for all production traffic.
+- Require encryption at rest for databases, object storage, backups, logs, and queue payloads.
+- Use managed key rotation where available.
+- Do not transmit PHI to local/dev tunnel URLs in production.
+
+## Secrets Handling
+
+- Do not commit API keys, bearer tokens, database URLs, service-account files, private keys, or webhook secrets.
+- Use the deployment platform's secret manager for production and `.env` only for local development.
+- Keep `OPENAI_API_KEY`, AI proxy tokens, sync API keys, database credentials, and webhook signing secrets server-side.
+- Add secret scanning and rotation procedures before production rollout.
+
+## Logging and Redaction
+
+- Redact patient identifiers, names, notes, raw OCR, images, emails, phone numbers, tokens, and URLs with embedded credentials.
+- Treat error reporting and analytics SDKs as PHI processors if any sensitive payload can enter them.
+- Prefer structured logs with stable record IDs and field names instead of full values.
+- Review existing logs before connecting sync paths.
+
+## Outbound URLs, SSRF, and DNS Rebinding
+
+User-configured outbound URLs are security-sensitive. Existing `AIProxyClient` and `SheetsService` should be re-audited before any sync backend, webhook, or proxy reuses their validation approach.
+
+Before production:
+
+- Allowlist expected backend and webhook hostnames where possible.
+- Require HTTPS for non-local development traffic.
+- Resolve hostnames server-side and block loopback, link-local, private, multicast, reserved, and metadata-service IP ranges.
+- Protect against DNS rebinding by validating the resolved address used for the actual request.
+- Re-check redirects and block redirects to disallowed hosts or IP ranges.
+- Do not allow user-configured sync destinations to reach internal networks.
+- Set tight timeouts and response-size limits.
+- Avoid sending credentials to a URL until validation passes.
+- Add tests for private IPs, localhost aliases, IPv6 loopback, decimal/octal IP variants, redirects, and rebinding-like host changes.
+
+## Backup, Restore, and Rollback
+
+- Require a fresh `.ccmbackup` export before any migration or sync pilot.
+- Verify restore on a non-production device or simulator before destructive changes.
+- Document how to stop sync, roll back to local-only, and restore from backup.
+- Keep sync soft-deletes reversible during pilots.
+- Never ship destructive schema changes without a tested rollback path.
+
+## Development and Test Data
+
+- Use synthetic patient names, identifiers, case numbers, doctors, notes, and images.
+- Avoid realistic DoD identifiers, real clinic names attached to patient examples, real doctor emails, real phone numbers, or copied production screenshots.
+- Store fixtures under clearly named test/dev paths.
+- Add automated checks for obvious placeholders and accidental secrets before merging.
+
+## Merge Gate Before Production Sync
+
+- Backend architecture reviewed for HIPAA/BAA readiness.
+- Authentication and authorization implemented and tested.
+- Audit log implemented and tested.
+- Data contract tests pass with synthetic data.
+- Sync conflict behavior tested.
+- Backup/restore and rollback tested.
+- Manual QA checklist passes on the iPhone app.
+- GitHub Actions build passes.
+- Owner approves production pilot scope and timing.

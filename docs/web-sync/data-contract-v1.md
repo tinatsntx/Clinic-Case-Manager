@@ -1,0 +1,169 @@
+# Sync Data Contract v1
+
+This document proposes a versioned sync contract for future backend and web app work. It starts with `CDLCaseLog` because CDL case records drive the most time-sensitive clinic/lab workflow.
+
+This contract does not require immediate SwiftData schema changes. Contract-only fields such as `deletedAt`, `syncVersion`, `lastSyncedAt`, and conflict metadata can live in DTOs, API records, or a future sidecar sync table until a tested migration is approved.
+
+## Goals
+
+- Preserve the iPhone app as local-first and offline-capable.
+- Use stable UUIDs that already exist in SwiftData.
+- Make backend records versioned and auditable before two-way editing.
+- Start with read-only/export-only behavior.
+- Avoid Google Sheets as the authoritative production database for PHI.
+
+## API Envelope
+
+```json
+{
+  "contractVersion": 1,
+  "recordType": "cdlCaseLog",
+  "record": {},
+  "sync": {
+    "stableId": "00000000-0000-0000-0000-000000000000",
+    "syncVersion": 1,
+    "createdAt": "2026-05-26T00:00:00Z",
+    "updatedAt": "2026-05-26T00:00:00Z",
+    "deletedAt": null,
+    "lastSyncedAt": null,
+    "updateSource": "iphone",
+    "sourceDeviceId": "synthetic-device-id",
+    "baseSyncVersion": 0,
+    "conflict": null
+  }
+}
+```
+
+The sample above uses synthetic values only.
+
+## Sync Metadata
+
+| API field | Type | Required | SwiftData source | Notes |
+| --- | --- | --- | --- | --- |
+| `stableId` | UUID string | Yes | `CDLCaseLog.id` | Existing unique UUID should be the primary sync identity. |
+| `contractVersion` | integer | Yes | DTO constant | Starts at `1`; increment for breaking contract changes. |
+| `recordType` | string | Yes | DTO constant | Use `cdlCaseLog` for CDL case records. |
+| `syncVersion` | integer | Yes | Future sync metadata | Monotonic backend version. Do not require SwiftData schema changes in PR 1. |
+| `baseSyncVersion` | integer/null | Yes for writes | Future sync metadata | Version the client edited from. Used for conflict detection. |
+| `createdAt` | ISO 8601 string | Yes | `CDLCaseLog.createdAt` | Keep original record creation timestamp. |
+| `updatedAt` | ISO 8601 string | Yes | `CDLCaseLog.updatedAt` | Must be updated on local edits before export/sync. |
+| `deletedAt` | ISO 8601 string/null | No | Future sync metadata | Soft delete marker. Do not hard-delete during sync pilots. |
+| `lastSyncedAt` | ISO 8601 string/null | No | Future sync metadata | Local client-side observation, not authoritative clinical data. |
+| `updateSource` | enum | Yes | DTO value | Suggested values: `iphone`, `web`, `backend-import`, `admin-repair`, `backup-restore`. |
+| `sourceDeviceId` | string/null | No | Future sync client metadata | Pseudonymous device/client ID, not a user secret. |
+| `updatedByUserId` | string/null | No | Future auth/audit metadata | Required before web editing. |
+| `conflict` | object/null | No | Future sync metadata | Populated when backend detects divergent edits. |
+
+## `CDLCaseLog` Field Mapping
+
+| SwiftData field | JSON/API field | Type | PHI/PII sensitivity | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `id` | UUID string | Low by itself | Same value as sync `stableId`. |
+| `date` | `caseDate` | ISO 8601 string | Operational | Existing primary case date. |
+| `direction` | `direction` | string enum | Operational | Preserve current values such as `Outgoing` and `Incoming`; normalize only in DTO tests first. |
+| `status` | `status` | string enum | Operational | Preserve current values such as `intake`, `at-CDL`, `completed`, and `rework`. |
+| `provider` | `providerName` | string | Possible PHI context | Doctor/provider display name. |
+| `patientId` | `patientIdentifier` | string | PHI/PII | Existing expected format is `LAST, I####`; use synthetic data in tests. |
+| `caseType` | `caseType` | string | Operational/clinical | Preserve parser and report expectations. |
+| `priority` | `priority` | string | Operational | Preserve existing priority values. |
+| `sentToCdlAt` | `sentToCdlAt` | ISO 8601 string/null | Operational | Used for outstanding/late workflows. |
+| `receivedFromCdlAt` | `receivedFromCdlAt` | ISO 8601 string/null | Operational | Used by receive and reports. |
+| `completedAt` | `completedAt` | ISO 8601 string/null | Operational | Used for closed/completed workflows. |
+| `notes` | `notes` | string/null | PHI risk | Free text. Redact from logs. Consider excluding from read-only MVP until policy is approved. |
+| `caseKey` | `caseKey` | string | PHI risk | Derived local key. Treat as non-authoritative and avoid using for sync identity. |
+| `label` | `label` | string/null | PHI/PII | Patient label/display value. |
+| `digitalCase` | `digitalCase` | boolean/null | Operational | Existing optional flag. |
+| `deliveryMode` | `deliveryMode` | string/null | Operational | Used for walkover logic. |
+| `labName` | `labName` | string/null | Operational | Defaults to `CDL` through model helper. |
+| `docCaseId` | `doctorCaseId` | string/null | Operational/possible PHI context | Case number/reference from paperwork. |
+| `product` | `product` | string/null | Clinical/operational | Used by reports and quality checks. |
+| `tooth` | `tooth` | string/null | Clinical | Dental detail. |
+| `shade` | `shade` | string/null | Clinical | Dental detail. |
+| `shipDate` | `shipDate` | ISO 8601 string/null | Operational | Paperwork/shipping date. |
+| `estimatedArrivalAtCdl` | `estimatedArrivalAtCdl` | ISO 8601 string/null | Operational | Estimated arrival. |
+| `requestedReturnDate` | `requestedReturnDate` | ISO 8601 string/null | Operational | Used for due/overdue logic. |
+| `nextWalkoverDate` | `nextWalkoverDate` | ISO 8601 string/null | Operational | Used for queued walkover state. |
+| `rxInstructionsRaw` | `rxInstructionsRaw` | string/null | PHI risk | Raw OCR/evidence. Exclude from web MVP unless strictly needed and approved. |
+| `chartingNotesRaw` | `chartingNotesRaw` | string/null | PHI risk | Raw OCR/evidence. Exclude from web MVP unless strictly needed and approved. |
+| `needsReview` | `needsReview` | boolean | Operational | Quality/import review flag. |
+| `attachments` | `attachments` | string array/null | PHI risk | Store only file references in v1, not binary payloads. Access must be authorized and audited. |
+| `handoffBatchCode` | `handoffBatchCode` | string/null | Operational | Walkover proof field. |
+| `handoffDeliveredAt` | `handoffDeliveredAt` | ISO 8601 string/null | Operational | Walkover proof field. |
+| `handoffDeliveredTo` | `handoffDeliveredTo` | string/null | Possible PII | Recipient/person field. |
+| `handoffBoxCount` | `handoffBoxCount` | integer/null | Operational | Walkover proof field. |
+| `handoffNote` | `handoffNote` | string/null | PHI risk | Free text. Redact from logs. |
+| `handoffProofAttachments` | `handoffProofAttachments` | string array/null | PHI risk | Store only file references in v1. |
+| `createdAt` | `createdAt` | ISO 8601 string | Operational | Existing model timestamp. |
+| `updatedAt` | `updatedAt` | ISO 8601 string | Operational | Existing model timestamp. |
+
+## Suggested Read-Only MVP Shape
+
+For the first Chrome dashboard, prefer a reduced projection:
+
+```json
+{
+  "id": "00000000-0000-0000-0000-000000000000",
+  "caseDate": "2026-05-26T00:00:00Z",
+  "direction": "Outgoing",
+  "status": "at-CDL",
+  "providerName": "Synthetic Provider",
+  "patientIdentifier": "SYNTHETIC, S0000",
+  "caseType": "Crown",
+  "priority": "routine",
+  "labName": "CDL",
+  "doctorCaseId": "SYN-CASE-001",
+  "product": "Synthetic Product",
+  "requestedReturnDate": "2026-05-30T00:00:00Z",
+  "sentToCdlAt": "2026-05-26T00:00:00Z",
+  "receivedFromCdlAt": null,
+  "completedAt": null,
+  "needsReview": false,
+  "createdAt": "2026-05-26T00:00:00Z",
+  "updatedAt": "2026-05-26T00:00:00Z"
+}
+```
+
+Exclude free-text notes, raw OCR fields, and attachment payloads from the first read-only dashboard unless the owner explicitly approves the PHI handling, access controls, and audit requirements.
+
+## Soft Delete Strategy
+
+- Do not physically delete records through sync during pilots.
+- Represent deletes as `deletedAt` plus audit metadata.
+- iPhone hard deletes should not be mapped to backend hard deletes until the user-visible restore and conflict story is proven.
+- Restore from backup should be represented as `updateSource: "backup-restore"` if it ever participates in sync.
+
+## Conflict Strategy
+
+Two-way editing requires all of the following before implementation:
+
+- Backend rejects stale writes when `baseSyncVersion` does not match the current record version.
+- Conflict payload includes server record, client attempted record, differing fields, timestamps, and sources.
+- iPhone app keeps local edits offline and can retry or surface a manual conflict resolution screen.
+- Audit log records who changed what, when, from which client, without logging secrets or excessive PHI.
+- Rollback path is documented and tested from a `.ccmbackup` export.
+
+Suggested conflict payload:
+
+```json
+{
+  "code": "sync_conflict",
+  "stableId": "00000000-0000-0000-0000-000000000000",
+  "serverSyncVersion": 4,
+  "clientBaseSyncVersion": 3,
+  "conflictingFields": ["status", "receivedFromCdlAt"],
+  "resolutionRequired": true
+}
+```
+
+## Owner Confirmation Needed
+
+- Which fields must appear in the first web read-only dashboard?
+- Should raw OCR fields ever leave the device?
+- Should notes and handoff notes sync, or remain device-only until a later compliance review?
+- What user roles are needed for read-only web access?
+- Who can edit cases from the web in a later phase?
+- What is the official clinic identity provider or authentication method?
+- Which vendors are acceptable for HIPAA/BAA-covered backend, database, hosting, logging, email, and file storage?
+- How should iPhone device identity be represented without creating a support burden?
+- What is the required manual backup cadence before any sync pilot?
+- What exact rollback process is acceptable during clinic hours?

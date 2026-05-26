@@ -54,7 +54,9 @@ enum DoctorContactSyncService {
             if display.isEmpty { continue }
             let normalized = DoctorDailyReportService.doctorIdentityKey(display)
             if ignored.contains(normalized) { continue }
-            if firstDisplayNameByNormalized[normalized] == nil {
+            if let existing = firstDisplayNameByNormalized[normalized] {
+                firstDisplayNameByNormalized[normalized] = preferredDisplayName(existing, display)
+            } else {
                 firstDisplayNameByNormalized[normalized] = display
             }
         }
@@ -62,5 +64,31 @@ enum DoctorContactSyncService {
         return firstDisplayNameByNormalized
             .values
             .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private static func preferredDisplayName(_ lhs: String, _ rhs: String) -> String {
+        let lhsScore = displayQualityScore(lhs)
+        let rhsScore = displayQualityScore(rhs)
+        if lhsScore != rhsScore {
+            return lhsScore > rhsScore ? lhs : rhs
+        }
+        return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending ? lhs : rhs
+    }
+
+    private static func displayQualityScore(_ value: String) -> Int {
+        let cleaned = value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let tokens = cleaned.split(separator: " ").map(String.init)
+        var score = min(tokens.count, 4)
+        if let first = tokens.first, first == "DR" || first == "DOCTOR" {
+            score += 10
+        }
+        if tokens.contains(where: { ["DDS", "DMD", "MD", "PHD"].contains($0) }) {
+            score += 5
+        }
+        return score
     }
 }

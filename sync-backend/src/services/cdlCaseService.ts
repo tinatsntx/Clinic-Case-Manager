@@ -133,6 +133,10 @@ export class CDLCaseService {
       }
     };
     const saved = await this.store.saveCase(created);
+    if (!saved) {
+      const latest = await this.store.getCase(created.sync.stableId);
+      throw new SyncConflictError(conflictFor(latest ?? created, input));
+    }
     await this.store.addAuditEvent(
       auditEvent(actor, "create", saved.sync.stableId, sourceClientFor(saved), changedRecordFields(null, saved.record))
     );
@@ -170,7 +174,11 @@ export class CDLCaseService {
         conflict: null
       }
     };
-    const saved = await this.store.saveCase(deleted);
+    const saved = await this.store.saveCase(deleted, { expectedSyncVersion: current.sync.syncVersion });
+    if (!saved) {
+      const latest = await this.store.getCase(current.sync.stableId);
+      throw new SyncConflictError(conflictFor(latest ?? current, deleted));
+    }
     await this.store.addAuditEvent(
       auditEvent(actor, "soft_delete", saved.sync.stableId, sourceClientFor(saved), ["deletedAt"])
     );
@@ -234,7 +242,11 @@ export class CDLCaseService {
         conflict: null
       }
     };
-    const saved = await this.store.saveCase(updated);
+    const saved = await this.store.saveCase(updated, { expectedSyncVersion: current.sync.syncVersion });
+    if (!saved) {
+      const latest = await this.store.getCase(current.sync.stableId);
+      throw new SyncConflictError(conflictFor(latest ?? current, input));
+    }
     await this.store.addAuditEvent(
       auditEvent(actor, action, saved.sync.stableId, sourceClientFor(saved), changedFields)
     );

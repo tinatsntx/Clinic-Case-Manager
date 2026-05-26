@@ -41,7 +41,9 @@ Local development can enable explicit dev headers with `DEV_AUTH_ENABLED=true`:
 - `X-Dev-User: synthetic-operator`
 - `X-Dev-Role: viewer | operator | admin`
 
-Production refuses to start when dev auth is enabled. Production requires `SYNC_API_TOKEN`, a specific `CORS_ORIGIN`, and `DATABASE_URL`. A trusted identity gateway or auth provider should set the user and role headers before traffic reaches this backend.
+Production refuses to start when dev auth is enabled. Production requires `SYNC_API_TOKEN`, a specific `CORS_ORIGIN`, and `DATABASE_URL`. In production token mode, the backend ignores client-supplied `X-User-Role` and `X-User-Id`; it uses server-side `SYNC_API_ROLE` and `SYNC_API_ACTOR_ID` instead. `SYNC_API_ROLE` defaults to `viewer`, so write access must be intentionally granted through deployment configuration.
+
+Real staff identity and per-user role mapping should be added in a later PR through a trusted auth gateway or identity provider that strips external identity headers and injects verified claims.
 
 ## Safety Notes
 

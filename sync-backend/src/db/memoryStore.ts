@@ -1,5 +1,5 @@
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
-import type { CaseStore } from "./types";
+import type { CaseStore, SaveCaseOptions } from "./types";
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -27,7 +27,16 @@ export class MemoryCaseStore implements CaseStore {
     return item ? clone(item) : null;
   }
 
-  async saveCase(envelope: CDLCaseSyncEnvelope): Promise<CDLCaseSyncEnvelope> {
+  async saveCase(envelope: CDLCaseSyncEnvelope, options: SaveCaseOptions = {}): Promise<CDLCaseSyncEnvelope | null> {
+    const existing = this.cases.get(envelope.sync.stableId);
+    if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+      if (!existing || existing.sync.syncVersion !== options.expectedSyncVersion) {
+        return null;
+      }
+    } else if (existing && !options.allowIdempotentUpsert) {
+      return null;
+    }
+
     const copy = clone(envelope);
     this.cases.set(copy.sync.stableId, copy);
     return clone(copy);

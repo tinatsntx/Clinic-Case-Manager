@@ -34,6 +34,10 @@ services:
         sync: false
       - key: SYNC_API_TOKEN
         sync: false
+      - key: SYNC_API_ROLE
+        value: viewer
+      - key: SYNC_API_ACTOR_ID
+        value: sync-api-token
       - key: RUN_MIGRATIONS_ON_START
         value: "true"
       - key: SEED_SYNTHETIC_DATA

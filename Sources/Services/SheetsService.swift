@@ -12,7 +12,7 @@ private enum SheetsPostError: LocalizedError {
     }
 }
 
-final class SheetsService: ObservableObject {
+final class SheetsService: NSObject, ObservableObject, URLSessionTaskDelegate {
     static let shared = SheetsService()
 
     private static let endpointURLKey = "SheetsEndpointURL"
@@ -23,18 +23,19 @@ final class SheetsService: ObservableObject {
     @Published var endpointURL: String
     @Published var autoPost: Bool
 
-    private let session: URLSession
+    private var session: URLSession!
     private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "SheetsService")
 
-    private init() {
+    private override init() {
         endpointURL = UserDefaults.standard.string(forKey: SheetsService.endpointURLKey) ?? ""
         autoPost = UserDefaults.standard.bool(forKey: SheetsService.autoPostKey)
+        super.init()
 
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = Self.requestTimeout
         config.timeoutIntervalForResource = Self.requestTimeout * 2
         config.waitsForConnectivity = true
-        session = URLSession(configuration: config)
+        session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 
     func saveSettings() {
@@ -138,13 +139,22 @@ final class SheetsService: ObservableObject {
     private func validatedEndpointURL() -> URL? {
         let trimmed = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        guard let url = URL(string: trimmed) else { return nil }
+        return OutboundURLValidator.validatedURL(from: trimmed, policy: .productionHTTPS)
+    }
 
-        let allowedSchemes = Set(["https"])
-        guard let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme) else { return nil }
-        guard let host = url.host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-
-        return url
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let url = request.url,
+              OutboundURLValidator.isAllowedRedirect(url, policy: .productionHTTPS) else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 
     private func executePost(request: URLRequest, attemptsRemaining: Int) async throws {

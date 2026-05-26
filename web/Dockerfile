@@ -23,6 +23,10 @@ COPY . .
 RUN npm run build
 
 FROM nginx:1.27-alpine
+ARG CSP_CONNECT_SRC="http://localhost:8788"
+ARG CSP_FRAME_SRC="'none'"
+ENV CSP_CONNECT_SRC="${CSP_CONNECT_SRC}"
+ENV CSP_FRAME_SRC="${CSP_FRAME_SRC}"
 COPY --from=build /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 EXPOSE 80

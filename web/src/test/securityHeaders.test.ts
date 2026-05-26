@@ -1,0 +1,51 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const readProjectFile = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
+
+describe("web deployment security headers", () => {
+  it("keeps the Docker nginx CSP strict and origin-scoped", () => {
+    const nginxConfig = readProjectFile("nginx.conf");
+
+    expect(nginxConfig).toContain("Content-Security-Policy");
+    expect(nginxConfig).toContain("default-src 'self'");
+    expect(nginxConfig).toContain("script-src 'self'");
+    expect(nginxConfig).toContain("style-src 'self'");
+    expect(nginxConfig).toContain("img-src 'self' data:");
+    expect(nginxConfig).toContain("connect-src 'self' ${CSP_CONNECT_SRC}");
+    expect(nginxConfig).toContain("frame-ancestors 'none'");
+    expect(nginxConfig).toContain("frame-src ${CSP_FRAME_SRC}");
+    expect(nginxConfig).not.toMatch(/unsafe-inline|unsafe-eval|connect-src[^;]*\*/);
+  });
+
+  it("keeps browser hardening and SPA cache behavior in nginx", () => {
+    const nginxConfig = readProjectFile("nginx.conf");
+
+    expect(nginxConfig).toContain('X-Content-Type-Options "nosniff"');
+    expect(nginxConfig).toContain('Referrer-Policy "no-referrer"');
+    expect(nginxConfig).toContain("Permissions-Policy");
+    expect(nginxConfig).toContain('X-Frame-Options "DENY"');
+    expect(nginxConfig).toContain('Cache-Control "no-store"');
+    expect(nginxConfig).toContain('Cache-Control "public, max-age=31536000, immutable"');
+    expect(nginxConfig).toContain("try_files $uri $uri/ /index.html;");
+  });
+
+  it("defines matching Render static-site security headers", () => {
+    const renderBlueprint = readProjectFile("../deploy/render/web-sync-render.yaml");
+
+    expect(renderBlueprint).toContain("headers:");
+    expect(renderBlueprint).toContain("name: Content-Security-Policy");
+    expect(renderBlueprint).toContain("default-src 'self'");
+    expect(renderBlueprint).toContain("connect-src 'self' https://clinic-case-manager-sync-backend.onrender.com");
+    expect(renderBlueprint).toContain("name: X-Content-Type-Options");
+    expect(renderBlueprint).toContain("value: nosniff");
+    expect(renderBlueprint).toContain("name: Referrer-Policy");
+    expect(renderBlueprint).toContain("value: no-referrer");
+    expect(renderBlueprint).toContain("name: Permissions-Policy");
+    expect(renderBlueprint).toContain("name: X-Frame-Options");
+    expect(renderBlueprint).toContain("value: DENY");
+    expect(renderBlueprint).toContain("path: /assets/*");
+    expect(renderBlueprint).not.toMatch(/unsafe-inline|unsafe-eval|connect-src[^;]*\*/);
+  });
+});

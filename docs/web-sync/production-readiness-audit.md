@@ -35,7 +35,7 @@ Staging remains synthetic only. No PHI production deployment has happened. No iP
 - Audit events store actor ID, role, action, record ID, source client, timestamp, and changed field names only.
 - Backend delete route performs a soft delete through `deletedAt`; no CDL case API hard-delete path was found.
 - Seed data and tests use synthetic identifiers only.
-- Web Sync CI runs backend tests/build, web tests/build, and Docker Compose config on relevant PRs.
+- Web Sync CI runs backend tests/build, web tests/build, Docker Compose config, backend/web `npm audit`, web-sync secret scanning, and generated artifact guards on relevant PRs.
 
 ## Still Synthetic Only
 
@@ -58,7 +58,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Vendor BAA/HIPAA posture is not confirmed | PHI would leave the iPhone and enter hosting, database, logs, backups, auth, and possibly monitoring systems. | Owner must confirm signed BAA/HIPAA-capable posture for every processor before PHI flows. |
 | Synthetic IdP is still the proven hosted OIDC path | Synthetic OIDC is useful for staging, but it is not real per-staff production identity. | Configure an owner-approved OIDC IdP or trusted access gateway. Set `SYNTHETIC_OIDC_IDP_ENABLED=false` in PHI production. |
 | MFA and staff role mapping are not owner-finalized | Backend can enforce exact MFA/role claims, but production claim source and staff assignments are not decided. | Choose MFA rule, role claim, onboarding/offboarding process, emergency access process, and viewer/operator/admin roster. |
-| Static web security headers/CSP are not production-reviewed | OIDC tokens are browser-held, and PHI will render in the browser. XSS and token exposure controls must be explicit. | Add production CSP/security headers, review session timeout/logout behavior, and verify no unsafe inline/script allowances before PHI. |
+| Static web security headers/CSP still need hosted PHI-production smoke | This follow-up adds nginx and Render static header configuration, but the final production API and IdP origins must be substituted and tested before PHI renders in the browser. | Verify deployed CSP/security headers, OIDC login/callback/logout, no unsafe inline/script allowances, and no CSP violations against the owner-approved production IdP before PHI. |
 | Backup/restore and rollback drill has not been executed for PHI data | Database mistakes, bad deploys, or future sync bugs could disrupt clinic operations. | Prove database snapshot/restore, migration rollback, and web write rollback on non-production data. Require a fresh `.ccmbackup` before any iPhone connection. |
 | Production logging and log retention are not fully approved | Code redacts common secrets and audit avoids values, but the full Render/log pipeline must be treated as a PHI processor. | Review request/app/build logs, log drains, retention, access controls, and alerting. Confirm no request bodies, tokens, OCR, notes, attachments, database URLs, or patient identifiers are logged. |
 | Production Render env is not frozen | Incorrect mode/env values could start token auth, seed synthetic data, open wrong CORS, or auto-run migrations. | Create a production preflight checklist/script that verifies `AUTH_MODE=oidc`, `DEV_AUTH_ENABLED=false`, exact `CORS_ORIGIN`, OIDC values, `SEED_SYNTHETIC_DATA=false`, synthetic IdP disabled, and migration settings. |
@@ -67,7 +67,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 
 | Item | Risk | Recommended action |
 | --- | --- | --- |
-| CI does not run `npm audit` or secret scanning | Local audits can be missed before merge. | Add Web Sync CI jobs for backend/web `npm audit`, dependency review, and a secret scan. |
+| Web Sync CI security gates are new | Newly added audit, secret-scan, and artifact-guard checks need to stay required and tuned as the stack grows. | Keep Web Sync CI required for web-sync PRs and tune scanner allowlists only when false positives are documented. |
 | Render public ingress is `0.0.0.0/0` | Public access is expected for web/backend, but PHI pilot may require tighter access or a gateway. | Decide whether production should use an access gateway, IP allow list, private networking, or WAF-style controls. |
 | Database TLS/backups/PITR need explicit production proof | Code supports `PGSSLMODE=require`, but production transport, at-rest encryption, backups, and restore are owner/vendor posture items. | Document and test DB TLS, encryption at rest, backup schedule, PITR availability, RPO/RTO, and restore ownership. |
 | Render template has `RUN_MIGRATIONS_ON_START=true` | This is convenient for first deploy but risky if left automatic once PHI exists. | Use manual migration approval for PHI production or explicitly document when auto-migrations are allowed. |
@@ -117,8 +117,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 
 ## Technical PRs Needed
 
-- Add web-sync CI security gates: `npm audit`, dependency review, secret scanning, and optional generated artifact checks.
-- Add production web security headers/CSP for the static web app and verify OIDC callback still works.
+- Verify production web security headers/CSP against the final deployed web, backend, and IdP origins, including OIDC callback/logout and browser devtools CSP checks.
 - Add a production env preflight script/checklist that fails on token staff auth, dev auth, synthetic IdP, broad CORS, seed data, missing OIDC values, or unsafe migration settings.
 - Add production smoke-test scripts for `/health`, `/v1/me`, role enforcement, conflict `409`, audit lookup, and no-token/no-PHI log scanning.
 - Add database backup/restore and migration rollback drill documentation with owner signoff fields.
@@ -182,19 +181,19 @@ iPhone sync remains a separate project. Before any iPhone-to-backend connection:
 
 ## Suggested Next 5 PRs
 
-1. `ci: add web sync security gates`
-   - Add backend/web `npm audit` to CI, dependency review, secret scanning, and generated artifact checks.
+1. `security: add production web CSP and security headers`
+   - Configure static web security headers, CSP, referrer policy, frame policy, OIDC-compatible connect policies, and hosted smoke checks for the final API/IdP origins.
 
-2. `security: add production web CSP and security headers`
-   - Configure static web security headers, CSP, referrer policy, frame policy, and OIDC-compatible script/connect policies.
-
-3. `ops: add PHI production env preflight checks`
+2. `ops: add PHI production env preflight checks`
    - Add a no-secret script/runbook that verifies OIDC mode, dev auth off, exact CORS, synthetic IdP off, seed off, migration setting, and required OIDC values.
 
-4. `ops: add database backup restore and migration rollback drill`
+3. `ops: add database backup restore and migration rollback drill`
    - Document and test restore into an isolated database, rollback steps, and owner signoff gates.
 
-5. `auth: wire approved production IdP role mapping`
+4. `auth: wire approved production IdP role mapping`
    - After owner selects the provider, add provider-specific configuration docs/tests and run synthetic production-like smoke without PHI.
+
+5. `ops: add production synthetic smoke scripts`
+   - Add no-PHI smoke scripts for `/health`, `/v1/me`, role enforcement, conflict `409`, audit lookup, web headers, and no-token/no-PHI log scanning.
 
 Only after those pass should a PHI pilot PR be considered. iPhone sync should remain separate and disabled by default until its own backup, restore, conflict, and offline-safety gates are proven.

@@ -41,9 +41,12 @@ Local development can enable explicit dev headers with `DEV_AUTH_ENABLED=true`:
 - `X-Dev-User: synthetic-operator`
 - `X-Dev-Role: viewer | operator | admin`
 
-Production refuses to start when dev auth is enabled. Production requires `SYNC_API_TOKEN`, a specific `CORS_ORIGIN`, and `DATABASE_URL`. In production token mode, the backend ignores client-supplied `X-User-Role` and `X-User-Id`; it uses server-side `SYNC_API_ROLE` and `SYNC_API_ACTOR_ID` instead. `SYNC_API_ROLE` defaults to `viewer`, so write access must be intentionally granted through deployment configuration.
+Production refuses to start when dev auth is enabled. The backend supports two auth modes:
 
-Real staff identity and per-user role mapping should be added in a later PR through a trusted auth gateway or identity provider that strips external identity headers and injects verified claims.
+- `AUTH_MODE=token` for local development, synthetic staging, and narrow service use. Token mode ignores client-supplied `X-User-Role` and `X-User-Id`; it uses server-side `SYNC_API_ROLE` and `SYNC_API_ACTOR_ID`.
+- `AUTH_MODE=oidc` for production staff auth. OIDC mode validates issuer, audience, expiration, and signature through JWKS, maps verified role claims to `viewer`, `operator`, or `admin`, and exposes the verified actor through `GET /v1/me`.
+
+Production PHI use still requires an owner-approved identity provider, MFA policy, role mapping, and BAA/HIPAA posture confirmation.
 
 ## Safety Notes
 

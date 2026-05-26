@@ -100,7 +100,7 @@ describe("sync backend API", () => {
   it("requires auth when dev auth is disabled", async () => {
     const app = appWithSeed({
       devAuthEnabled: false,
-      syncApiToken: "test-production-token-value"
+      syncApiToken: "synthetic-token-value-000000"
     });
     const response = await app.inject({ method: "GET", url: "/v1/cdl-cases" });
     expect(response.statusCode).toBe(401);
@@ -110,12 +110,12 @@ describe("sync backend API", () => {
   it("ignores client-controlled role headers in production token mode", async () => {
     const app = appWithSeed({
       devAuthEnabled: false,
-      syncApiToken: "test-production-token-value",
+      syncApiToken: "synthetic-token-value-000000",
       syncApiRole: "viewer",
       syncApiActorId: "configured-viewer"
     });
     const headers = {
-      authorization: "Bearer test-production-token-value",
+      authorization: "Bearer synthetic-token-value-000000",
       "x-user-role": "admin",
       "x-user-id": "client-claimed-admin"
     };
@@ -136,12 +136,12 @@ describe("sync backend API", () => {
   it("uses server-configured production actor and role after bearer authentication", async () => {
     const app = appWithSeed({
       devAuthEnabled: false,
-      syncApiToken: "test-production-token-value",
+      syncApiToken: "synthetic-token-value-000000",
       syncApiRole: "operator",
       syncApiActorId: "configured-operator"
     });
     const headers = {
-      authorization: "Bearer test-production-token-value",
+      authorization: "Bearer synthetic-token-value-000000",
       "x-user-role": "viewer",
       "x-user-id": "client-claimed-viewer"
     };
@@ -164,6 +164,32 @@ describe("sync backend API", () => {
       actorId: "configured-operator",
       role: "operator",
       action: "create"
+    });
+    await app.close();
+  });
+
+  it("returns token-mode identity from /v1/me without client-controlled headers", async () => {
+    const app = appWithSeed({
+      devAuthEnabled: false,
+      syncApiToken: "synthetic-token-value-000000",
+      syncApiRole: "operator",
+      syncApiActorId: "configured-operator"
+    });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: {
+        authorization: "Bearer synthetic-token-value-000000",
+        "x-user-role": "admin",
+        "x-user-id": "client-claimed-admin"
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      id: "configured-operator",
+      role: "operator",
+      authMode: "token"
     });
     await app.close();
   });
@@ -191,6 +217,21 @@ describe("sync backend API", () => {
         CORS_ORIGIN: "https://example.invalid"
       })
     ).toThrow(/SYNC_API_ROLE/);
+  });
+
+  it("requires HTTPS OIDC issuer and JWKS URLs in production", () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        DEV_AUTH_ENABLED: "false",
+        AUTH_MODE: "oidc",
+        DATABASE_URL: "postgres://example.invalid/synthetic",
+        CORS_ORIGIN: "https://example.invalid",
+        OIDC_ISSUER: "http://idp.example.invalid/",
+        OIDC_AUDIENCE: "clinic-case-manager-web-sync",
+        OIDC_JWKS_URL: "http://idp.example.invalid/.well-known/jwks.json"
+      })
+    ).toThrow(/OIDC_ISSUER/);
   });
 
   it("allows explicit dev auth mode", async () => {

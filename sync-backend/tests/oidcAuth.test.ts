@@ -1,0 +1,277 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app";
+import { testConfig } from "../src/config";
+import { MemoryCaseStore } from "../src/db/memoryStore";
+import { syntheticSeedCases } from "../src/db/seedData";
+import type { CDLCaseSyncEnvelope, Role } from "../src/types";
+
+interface OidcHarness {
+  issuer: string;
+  audience: string;
+  jwksUrl: string;
+  close(): Promise<void>;
+  token(claims?: Record<string, unknown>, options?: { issuer?: string; audience?: string; expiresIn?: string | number }): Promise<string>;
+}
+
+let harness: OidcHarness;
+
+function oidcConfig(overrides = {}) {
+  return testConfig({
+    devAuthEnabled: false,
+    authMode: "oidc",
+    oidcIssuer: harness.issuer,
+    oidcAudience: harness.audience,
+    oidcJwksUrl: harness.jwksUrl,
+    ...overrides
+  });
+}
+
+function oidcApp(overrides = {}) {
+  return buildApp({
+    config: oidcConfig(overrides),
+    store: new MemoryCaseStore(syntheticSeedCases)
+  });
+}
+
+function cloneCase(): CDLCaseSyncEnvelope {
+  return JSON.parse(JSON.stringify(syntheticSeedCases[0])) as CDLCaseSyncEnvelope;
+}
+
+function newSyntheticCase(): CDLCaseSyncEnvelope {
+  const item = cloneCase();
+  item.record.id = "00000000-0000-0000-0000-000000000301";
+  item.sync.stableId = item.record.id;
+  item.record.patientIdentifier = "SYNTHETIC, S0301";
+  item.record.doctorCaseId = "SYN-CASE-301";
+  item.sync.createdAt = "2026-05-26T12:00:00.000Z";
+  item.sync.updatedAt = "2026-05-26T12:00:00.000Z";
+  item.sync.syncVersion = 1;
+  item.sync.baseSyncVersion = 0;
+  item.sync.updateSource = "web";
+  item.sync.sourceDeviceId = "synthetic-oidc-test";
+  return item;
+}
+
+async function startOidcHarness(): Promise<OidcHarness> {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = (await exportJWK(publicKey)) as JWK & { kid: string; alg: string; use: string };
+  jwk.kid = "synthetic-oidc-test-key";
+  jwk.alg = "RS256";
+  jwk.use = "sig";
+
+  const server: Server = createServer((request, response) => {
+    if (request.url === "/.well-known/jwks.json") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ keys: [jwk] }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const issuer = "https://synthetic-idp.invalid/";
+  const audience = "clinic-case-manager-web-sync";
+
+  return {
+    issuer,
+    audience,
+    jwksUrl: `http://127.0.0.1:${port}/.well-known/jwks.json`,
+    close: () => new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
+    token: async (
+      claims: Record<string, unknown> = {},
+      options: { issuer?: string; audience?: string; expiresIn?: string | number } = {}
+    ) =>
+      new SignJWT({
+        sub: "staff-synthetic-001",
+        email: "staff.synthetic@example.invalid",
+        ccm_role: "viewer",
+        ...claims
+      })
+        .setProtectedHeader({ alg: "RS256", kid: jwk.kid })
+        .setIssuer(options.issuer ?? issuer)
+        .setAudience(options.audience ?? audience)
+        .setIssuedAt()
+        .setExpirationTime(options.expiresIn ?? "10m")
+        .sign(privateKey)
+  };
+}
+
+async function authHeaders(roleOrClaims: Role | Record<string, unknown> = "viewer") {
+  const claims = typeof roleOrClaims === "string" ? { ccm_role: roleOrClaims } : roleOrClaims;
+  const token = await harness.token(claims);
+  return {
+    authorization: `Bearer ${token}`
+  };
+}
+
+describe("OIDC auth", () => {
+  beforeEach(async () => {
+    harness = await startOidcHarness();
+  });
+
+  afterEach(async () => {
+    await harness.close();
+  });
+
+  it("accepts a valid signed JWT and returns the verified actor", async () => {
+    const app = oidcApp();
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders("operator")
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      id: "staff-synthetic-001",
+      role: "operator",
+      email: "staff.synthetic@example.invalid",
+      authMode: "oidc"
+    });
+    await app.close();
+  });
+
+  it("maps viewer, operator, and admin roles from verified claims", async () => {
+    const app = oidcApp();
+
+    for (const role of ["viewer", "operator", "admin"] as const) {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/me",
+        headers: await authHeaders(role)
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().role).toBe(role);
+    }
+
+    const arrayRole = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: ["viewer", "admin"] })
+    });
+    expect(arrayRole.statusCode).toBe(200);
+    expect(arrayRole.json().role).toBe("admin");
+    await app.close();
+  });
+
+  it("rejects forged browser role and user headers", async () => {
+    const app = oidcApp();
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases",
+      headers: {
+        ...(await authHeaders("viewer")),
+        "x-user-role": "admin",
+        "x-user-id": "forged-admin"
+      },
+      payload: newSyntheticCase()
+    });
+
+    expect(response.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("rejects wrong issuer, wrong audience, and expired tokens", async () => {
+    const app = oidcApp();
+    const wrongIssuer = await harness.token({ ccm_role: "viewer" }, { issuer: "https://wrong-issuer.invalid/" });
+    const wrongAudience = await harness.token({ ccm_role: "viewer" }, { audience: "wrong-audience" });
+    const expired = await harness.token({ ccm_role: "viewer" }, { expiresIn: Math.floor(Date.now() / 1000) - 60 });
+
+    for (const token of [wrongIssuer, wrongAudience, expired]) {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/me",
+        headers: { authorization: `Bearer ${token}` }
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    await app.close();
+  });
+
+  it("rejects missing and unknown roles", async () => {
+    const app = oidcApp();
+    const missingRole = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: undefined })
+    });
+    const unknownRole = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: "super-admin" })
+    });
+
+    expect(missingRole.statusCode).toBe(401);
+    expect(unknownRole.statusCode).toBe(401);
+    await app.close();
+  });
+
+  it("uses verified JWT actor and role in audit events", async () => {
+    const app = oidcApp();
+    const headers = await authHeaders({
+      sub: "staff-synthetic-operator",
+      email: "operator.synthetic@example.invalid",
+      ccm_role: "operator"
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases",
+      headers,
+      payload: newSyntheticCase()
+    });
+    expect(created.statusCode).toBe(201);
+
+    const audit = await app.inject({
+      method: "GET",
+      url: `/v1/audit/cdl-cases/${created.json().record.id}`,
+      headers
+    });
+    expect(audit.statusCode).toBe(200);
+    expect(audit.json().data[0]).toMatchObject({
+      actorId: "staff-synthetic-operator",
+      role: "operator",
+      action: "create"
+    });
+    await app.close();
+  });
+
+  it("enforces existing case roles under OIDC", async () => {
+    const app = oidcApp();
+
+    const viewerList = await app.inject({
+      method: "GET",
+      url: "/v1/cdl-cases",
+      headers: await authHeaders("viewer")
+    });
+    expect(viewerList.statusCode).toBe(200);
+
+    const viewerCreate = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases",
+      headers: await authHeaders("viewer"),
+      payload: newSyntheticCase()
+    });
+    expect(viewerCreate.statusCode).toBe(403);
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases",
+      headers: await authHeaders("operator"),
+      payload: newSyntheticCase()
+    });
+    expect(created.statusCode).toBe(201);
+
+    const archived = await app.inject({
+      method: "DELETE",
+      url: `/v1/cdl-cases/${created.json().record.id}`,
+      headers: await authHeaders("admin")
+    });
+    expect(archived.statusCode).toBe(200);
+    await app.close();
+  });
+});

@@ -1,25 +1,55 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
+import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
 import { Shell } from "./components/Shell";
+import { webConfig } from "./config";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CaseListPage } from "./pages/CaseListPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseFormPage } from "./pages/CaseFormPage";
 import type { AppRoute } from "./routes/routes";
-import type { AuditEvent, CDLCaseSyncEnvelope, ConflictResponse, HealthResponse, Session } from "./types";
+import type { AuditEvent, AuthenticatedActor, CDLCaseSyncEnvelope, ConflictResponse, HealthResponse, Session, WebAuthMode } from "./types";
 import "./styles/app.css";
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:8788";
-const devAuthEnabled = import.meta.env.VITE_DEV_AUTH_ENABLED !== "false";
+interface AppAuthOptions {
+  authMode?: WebAuthMode;
+  devAuthEnabled?: boolean;
+  oidcHandlers?: OidcHandlers;
+}
 
 function isConflict(body: unknown): body is ConflictResponse {
   return typeof body === "object" && body !== null && (body as ConflictResponse).code === "sync_conflict";
 }
 
-function AppContent({ providedApiClient }: { providedApiClient?: ApiClient }) {
-  const { session, canEdit } = useAuth();
+function isExpired(session: Session): boolean {
+  return Boolean(session.expiresAt && Date.now() >= session.expiresAt * 1000);
+}
+
+function verifiedSession(session: Session, actor: AuthenticatedActor): Session {
+  return {
+    ...session,
+    userId: actor.id,
+    role: actor.role,
+    email: actor.email,
+    authMode: actor.authMode,
+    backendVerified: true
+  };
+}
+
+function AppContent({
+  providedApiClient,
+  authMode,
+  devAuthEnabled,
+  oidcHandlers
+}: {
+  providedApiClient?: ApiClient;
+  authMode: WebAuthMode;
+  devAuthEnabled: boolean;
+  oidcHandlers: OidcHandlers;
+}) {
+  const { session, canEdit, login, logout, updateSession } = useAuth();
   const [route, setRoute] = useState<AppRoute>({ name: "dashboard" });
   const [cases, setCases] = useState<CDLCaseSyncEnvelope[]>([]);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -27,21 +57,71 @@ function AppContent({ providedApiClient }: { providedApiClient?: ApiClient }) {
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [verifyingAuth, setVerifyingAuth] = useState(false);
   const [stale, setStale] = useState(false);
 
-  const apiClient = useMemo(
-    () =>
+  const clientFor = useCallback(
+    (nextSession: Session | null) =>
       providedApiClient ??
       createApiClient({
-        baseUrl: apiBaseUrl,
-        getSession: () => session,
-        devAuthEnabled
+        baseUrl: webConfig.apiBaseUrl,
+        getSession: () => nextSession,
+        devAuthEnabled,
+        authMode
       }),
-    [providedApiClient, session]
+    [authMode, devAuthEnabled, providedApiClient]
   );
 
+  const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+
+  async function verifySessionWithBackend(nextSession: Session): Promise<Session> {
+    const actor = await clientFor(nextSession).me();
+    return verifiedSession(nextSession, actor);
+  }
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+    if (isExpired(session)) {
+      logout();
+      setAuthError("Session expired. Sign in again.");
+      return;
+    }
+    if (session.backendVerified) {
+      setVerifyingAuth(false);
+      return;
+    }
+
+    let active = true;
+    setVerifyingAuth(true);
+    setAuthError(null);
+    void verifySessionWithBackend(session)
+      .then((verified) => {
+        if (active) {
+          setVerifyingAuth(false);
+          updateSession(verified);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          logout();
+          setAuthError("Access could not be verified by the backend.");
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setVerifyingAuth(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [session, logout, updateSession]);
+
   const refresh = useCallback(async () => {
-    if (!session) return;
+    if (!session || !session.backendVerified) return;
     setError(null);
     try {
       const [healthResult, caseResult] = await Promise.all([apiClient.health(), apiClient.listCases()]);
@@ -78,8 +158,25 @@ function AppContent({ providedApiClient }: { providedApiClient?: ApiClient }) {
     }
   }, [apiClient, route]);
 
+  async function startOidcSignIn() {
+    try {
+      setAuthError(null);
+      await oidcHandlers.signIn();
+    } catch {
+      setAuthError("Sign-in could not be started.");
+    }
+  }
+
+  if (authMode === "oidc" && window.location.pathname === "/auth/callback") {
+    return <OidcCallbackPage oidcHandlers={oidcHandlers} verifySession={verifySessionWithBackend} login={login} />;
+  }
+
   if (!session) {
-    return <LoginPage devAuthEnabled={devAuthEnabled} />;
+    return <LoginPage devAuthEnabled={devAuthEnabled} authMode={authMode} onOidcSignIn={startOidcSignIn} authError={authError} />;
+  }
+
+  if (verifyingAuth || !session.backendVerified) {
+    return <div className="empty-state auth-checking">Checking access...</div>;
   }
 
   async function saveCase(payload: CDLCaseSyncEnvelope) {
@@ -141,10 +238,68 @@ function AppContent({ providedApiClient }: { providedApiClient?: ApiClient }) {
   );
 }
 
-export default function App({ apiClient, initialSession }: { apiClient?: ApiClient; initialSession?: Session | null }) {
+function OidcCallbackPage({
+  oidcHandlers,
+  verifySession,
+  login
+}: {
+  oidcHandlers: OidcHandlers;
+  verifySession: (session: Session) => Promise<Session>;
+  login: (session: Session) => void;
+}) {
+  const [message, setMessage] = useState("Completing sign-in...");
+
+  useEffect(() => {
+    let active = true;
+    void oidcHandlers
+      .completeSignIn()
+      .then((result) =>
+        verifySession({
+          userId: result.userId,
+          role: "viewer",
+          authMode: "oidc",
+          accessToken: result.accessToken,
+          email: result.email,
+          expiresAt: result.expiresAt,
+          backendVerified: false
+        })
+      )
+      .then((session) => {
+        if (!active) {
+          return;
+        }
+        login(session);
+        window.history.replaceState({}, "", "/");
+      })
+      .catch(() => {
+        if (active) {
+          setMessage("Sign-in callback could not be verified.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [login, oidcHandlers, verifySession]);
+
+  return <div className="empty-state auth-checking">{message}</div>;
+}
+
+export default function App({
+  apiClient,
+  initialSession,
+  authOptions = {}
+}: {
+  apiClient?: ApiClient;
+  initialSession?: Session | null;
+  authOptions?: AppAuthOptions;
+}) {
+  const authMode = authOptions.authMode ?? webConfig.authMode;
+  const devAuthEnabled = authMode === "oidc" ? false : (authOptions.devAuthEnabled ?? webConfig.devAuthEnabled);
+  const oidcHandlers = authOptions.oidcHandlers ?? defaultOidcHandlers;
+
   return (
-    <AuthProvider initialSession={initialSession}>
-      <AppContent providedApiClient={apiClient} />
+    <AuthProvider initialSession={initialSession} authMode={authMode} onOidcLogout={oidcHandlers.signOut}>
+      <AppContent providedApiClient={apiClient} authMode={authMode} devAuthEnabled={devAuthEnabled} oidcHandlers={oidcHandlers} />
     </AuthProvider>
   );
 }

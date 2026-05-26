@@ -1,6 +1,8 @@
 export const roles = ["viewer", "operator", "admin"] as const;
 export type Role = (typeof roles)[number];
 
+export type ActorAuthMode = "dev" | "token" | "oidc";
+
 export const roleRank: Record<Role, number> = {
   viewer: 1,
   operator: 2,
@@ -10,6 +12,8 @@ export const roleRank: Record<Role, number> = {
 export interface Actor {
   id: string;
   role: Role;
+  email?: string;
+  authMode: ActorAuthMode;
 }
 
 export type UpdateSource =

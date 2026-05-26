@@ -25,6 +25,16 @@ export function registerCDLCaseRoutes(
   config: AppConfig,
   service: CDLCaseService
 ): void {
+  app.get("/v1/me", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+    const actor = request.actor!;
+    return reply.send({
+      id: actor.id,
+      role: actor.role,
+      email: actor.email,
+      authMode: actor.authMode
+    });
+  });
+
   app.get("/v1/cdl-cases", { preHandler: requireRole(config, "viewer") }, async (_request, reply) => {
     const data = await service.listCases();
     return reply.send({ data });

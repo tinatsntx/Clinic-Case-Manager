@@ -1,7 +1,8 @@
-import type { AuditEvent, CDLCaseSyncEnvelope, HealthResponse, Session } from "../types";
+import type { AuditEvent, AuthenticatedActor, CDLCaseSyncEnvelope, HealthResponse, Session, WebAuthMode } from "../types";
 
 export interface ApiClient {
   health(): Promise<HealthResponse>;
+  me(): Promise<AuthenticatedActor>;
   listCases(): Promise<CDLCaseSyncEnvelope[]>;
   getCase(id: string): Promise<CDLCaseSyncEnvelope>;
   createCase(payload: CDLCaseSyncEnvelope): Promise<CDLCaseSyncEnvelope>;
@@ -24,11 +25,17 @@ export interface CreateApiClientOptions {
   baseUrl: string;
   getSession: () => Session | null;
   devAuthEnabled: boolean;
+  authMode: WebAuthMode;
 }
 
-function authHeaders(session: Session | null, devAuthEnabled: boolean): HeadersInit {
+function authHeaders(session: Session | null, devAuthEnabled: boolean, authMode: WebAuthMode): HeadersInit {
   if (!session) {
     return {};
+  }
+  if (authMode === "oidc") {
+    return {
+      Authorization: session.accessToken ? `Bearer ${session.accessToken}` : ""
+    };
   }
   if (devAuthEnabled) {
     return {
@@ -37,20 +44,18 @@ function authHeaders(session: Session | null, devAuthEnabled: boolean): HeadersI
     };
   }
   return {
-    Authorization: session.apiToken ? `Bearer ${session.apiToken}` : "",
-    "X-User-Id": session.userId,
-    "X-User-Role": session.role
+    Authorization: session.apiToken ? `Bearer ${session.apiToken}` : ""
   };
 }
 
-export function createApiClient({ baseUrl, getSession, devAuthEnabled }: CreateApiClientOptions): ApiClient {
+export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode }: CreateApiClientOptions): ApiClient {
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
     if (init.body) {
       headers.set("Content-Type", "application/json");
     }
-    for (const [key, value] of Object.entries(authHeaders(getSession(), devAuthEnabled))) {
+    for (const [key, value] of Object.entries(authHeaders(getSession(), devAuthEnabled, authMode))) {
       if (value) {
         headers.set(key, value);
       }
@@ -71,6 +76,7 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled }: CreateA
 
   return {
     health: () => request<HealthResponse>("/health"),
+    me: () => request<AuthenticatedActor>("/v1/me"),
     listCases: async () => (await request<{ data: CDLCaseSyncEnvelope[] }>("/v1/cdl-cases")).data,
     getCase: (id) => request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`),
     createCase: (payload) =>

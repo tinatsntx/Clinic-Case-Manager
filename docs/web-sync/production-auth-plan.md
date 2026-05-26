@@ -11,8 +11,12 @@ Synthetic staging and real PHI production remain separate environments. Syntheti
 - Production shared-token mode requires `SYNC_API_TOKEN` and ignores browser-controlled `X-User-Role` and `X-User-Id` headers.
 - Production shared-token mode assigns identity from server-side settings: `SYNC_API_ROLE` and `SYNC_API_ACTOR_ID`.
 - `SYNC_API_ROLE` defaults to `viewer`, which is the least privileged role.
+- Runtime config now supports `AUTH_MODE=token` for the existing synthetic staging/service bridge and `AUTH_MODE=oidc` for verified OIDC/JWT staff authentication.
+- OIDC mode validates issuer, audience, expiration, signature through JWKS, and app role claims before setting `request.actor`.
+- The backend exposes `GET /v1/me` so the web app can use backend-confirmed actor ID, email, role, and auth mode.
 - The current shared-token mode is a staging and service bridge. It is not final per-staff authentication for PHI.
-- The current web login stores the API token in browser storage for the bridge flow. That is acceptable for local or synthetic staging only, not routine production staff PHI access.
+- The web app keeps token-mode login for synthetic staging and adds OIDC redirect/callback handling for staff auth.
+- OIDC access tokens are stored in browser session storage, not local storage.
 
 ## Production Auth Requirements
 
@@ -64,6 +68,12 @@ Required properties:
 - Roles are derived from trusted claims or a backend role table, not from browser input.
 - MFA and staff lifecycle are enforced by the identity provider.
 - Token validation uses cached provider keys with safe rotation behavior.
+
+Current implementation:
+
+- Backend OIDC/JWT validation is implemented in vendor-neutral form with `AUTH_MODE=oidc`.
+- The web app supports OIDC redirect login, callback handling, logout, session-expiration handling, and `/v1/me` role confirmation.
+- Provider-specific tenant configuration, staff onboarding, and BAA/HIPAA confirmation are still owner-controlled production setup tasks.
 
 Benefits:
 
@@ -176,32 +186,26 @@ The following should remain unavailable for production workflow use until a sepa
 
 ## Backend Changes Needed Later
 
-The backend should add production auth in a dedicated implementation PR after the owner chooses the identity path.
+The backend now has the first vendor-neutral OIDC runtime path. A later production setup PR should connect it to the owner-selected provider and finalize any provider-specific claims.
 
-Required backend changes:
+Remaining backend changes:
 
-- Verify JWTs from an approved identity provider, or verify trusted gateway assertions.
-- Map verified identity claims to `viewer`, `operator`, or `admin`.
-- Reject unsigned or untrusted identity headers.
 - Preserve `SYNC_API_TOKEN` only for synthetic staging or narrowly scoped service use, not staff PHI access.
 - Keep `SYNC_API_ROLE` least-privilege by default.
-- Add tests proving viewer, operator, and admin authorization on every protected route.
-- Add tests proving actor IDs in audit events come from trusted identity, not browser-controlled headers.
+- Configure the approved production identity provider issuer, audience, JWKS URL, role claim, and optional MFA claim.
+- Add any provider-specific staff/role mapping if the chosen provider does not emit `viewer`, `operator`, or `admin` directly.
 - Add tests proving offboarded or inactive users cannot access PHI-bearing endpoints.
-- Add negative tests for forged roles, forged user IDs, expired tokens, wrong audiences, wrong issuers, and missing MFA claims if the provider exposes them.
+- Add provider-specific tests for MFA claims if the provider exposes them.
 - Keep audit logs limited to actor, role, record ID, source client, timestamp, action, and changed field names.
 
 ## Web Changes Needed Later
 
-The web app should replace the bridge login with the chosen production auth flow before PHI use.
+The web app now has token and OIDC auth modes. A later production setup PR should connect OIDC mode to the owner-selected identity provider.
 
-Required web changes:
+Remaining web changes:
 
-- Replace production token login with identity-provider redirect/session handling or trusted gateway session handling.
-- Stop storing production API tokens in `localStorage`.
-- Display logged-in staff identity and role.
-- Add logout behavior.
-- Add session-expiration handling.
+- Set `VITE_AUTH_MODE=oidc` and provider-specific OIDC environment values in production.
+- Confirm the provider logout behavior expected by the owner.
 - Add unauthorized and insufficient-role screens.
 - Keep dev auth clearly labeled and unavailable in production.
 - Avoid logging tokens, identity claims, patient identifiers, notes, OCR, attachments, or raw API payloads to the browser console.

@@ -23,9 +23,17 @@ The existing root `render.yaml` for the AI proxy is intentionally unchanged.
 Backend:
 
 - `DATABASE_URL`: Render-managed Postgres connection string or equivalent
-- `SYNC_API_TOKEN`: stored as a Render secret, at least 24 characters
-- `SYNC_API_ROLE`: server-side role for the shared token, default `viewer`; use the least privileged role possible
-- `SYNC_API_ACTOR_ID`: server-side audit actor for the shared token
+- `AUTH_MODE=oidc` for staff PHI access
+- `OIDC_ISSUER`: approved identity provider issuer; must be HTTPS in production
+- `OIDC_AUDIENCE`: backend API audience expected in staff tokens
+- `OIDC_JWKS_URL`: HTTPS JWKS endpoint for signature verification
+- `OIDC_USER_ID_CLAIM`: defaults to `sub`
+- `OIDC_EMAIL_CLAIM`: defaults to `email`
+- `OIDC_ROLE_CLAIM`: defaults to `ccm_role`; must map to `viewer`, `operator`, or `admin`
+- `OIDC_MFA_CLAIM` and `OIDC_REQUIRED_MFA_VALUE`: configure if the provider exposes MFA assurance in tokens
+- `SYNC_API_TOKEN`: only when `AUTH_MODE=token`; stored as a Render secret, at least 24 characters
+- `SYNC_API_ROLE`: token-mode server-side role, default `viewer`; use the least privileged role possible
+- `SYNC_API_ACTOR_ID`: token-mode server-side audit actor
 - `CORS_ORIGIN`: deployed web app origin
 - `DEV_AUTH_ENABLED=false`
 - `NODE_ENV=production`
@@ -36,6 +44,12 @@ Web:
 
 - `VITE_API_BASE_URL`: deployed backend origin
 - `VITE_DEV_AUTH_ENABLED=false`
+- `VITE_AUTH_MODE=oidc` for staff PHI access
+- `VITE_OIDC_AUTHORITY`: approved identity provider authority
+- `VITE_OIDC_CLIENT_ID`: web application client ID
+- `VITE_OIDC_REDIRECT_URI`: deployed web callback URL, for example `/auth/callback` on the web origin
+- `VITE_OIDC_SCOPE`: defaults to `openid profile email`
+- `VITE_OIDC_AUDIENCE`: set if the provider requires an audience request parameter
 
 Auth and access:
 
@@ -43,6 +57,8 @@ Auth and access:
 - MFA policy
 - role mapping for `viewer`, `operator`, and `admin`
 - no reliance on browser-controlled `X-User-Role` or `X-User-Id` headers; production token mode ignores them
+- OIDC mode must derive actor ID and role from verified JWT claims through backend `/v1/me`
+- token mode is limited to synthetic staging or narrow service use, not routine staff PHI access
 - documented staff onboarding/offboarding
 - server-side authorization verified through backend tests
 

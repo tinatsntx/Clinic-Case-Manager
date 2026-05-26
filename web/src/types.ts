@@ -1,9 +1,23 @@
 export type Role = "viewer" | "operator" | "admin";
+export type WebAuthMode = "token" | "oidc";
+export type BackendAuthMode = "dev" | "token" | "oidc";
 
 export interface Session {
   userId: string;
   role: Role;
+  authMode?: BackendAuthMode;
   apiToken?: string;
+  accessToken?: string;
+  email?: string;
+  expiresAt?: number;
+  backendVerified?: boolean;
+}
+
+export interface AuthenticatedActor {
+  id: string;
+  role: Role;
+  email?: string;
+  authMode: BackendAuthMode;
 }
 
 export interface CDLCaseRecord {

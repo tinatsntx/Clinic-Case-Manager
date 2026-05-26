@@ -4,6 +4,8 @@ Production PHI must not flow through the web/backend stack until every item belo
 
 For synthetic-only Render staging, use `docs/web-sync/synthetic-staging-deployment-checklist.md` instead. Passing staging smoke tests does not unblock production PHI use.
 
+Production authentication and role mapping must follow `docs/web-sync/production-auth-plan.md` before any PHI use.
+
 ## Render Path
 
 Template: `deploy/render/web-sync-render.yaml`

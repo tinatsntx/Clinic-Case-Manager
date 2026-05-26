@@ -70,6 +70,32 @@ Do not use this stack with real clinic data until all of the following are compl
 - Owner signoff that the web app may display the agreed patient identifiers and operational fields.
 - Separate, tested iPhone sync PR if the iPhone app is ever connected.
 
-## Current Deployment Blocker
+## Staging Deployment Record
 
-The Render MCP workspace must be selected before Codex can create or inspect Render services from this environment. If the workspace is unavailable, use this checklist and `deploy/render/web-sync-render.yaml` as manual setup references, but create staging resources with the staging names above.
+Synthetic-only staging was created on Render on 2026-05-26 in `My Workspace` from `main` commit `f3b345fefe50a7c3f8db88d3607f5de6c9b3b1dc`.
+
+Resources:
+
+- Database: `clinic-case-manager-sync-synthetic-staging-db` (`dpg-d8aspp6l51nc73ai113g-a`)
+- Backend: `clinic-case-manager-sync-backend-synthetic-staging` (`srv-d8asr7j7uimc73ckr580`)
+- Backend URL: `https://clinic-case-manager-sync-backend.onrender.com`
+- Web: `clinic-case-manager-web-synthetic-staging` (`srv-d8asr87avr4c73ds81u0`)
+- Web URL: `https://clinic-case-manager-web-synthetic-staging.onrender.com`
+
+Notes:
+
+- Render did not allow another free Postgres database in the workspace, so the staging database uses the smallest available isolated Postgres plan, `basic_256mb`.
+- Backend was deployed as a native Node service for this staging smoke path. It required `NODE_VERSION=20`, `NPM_CONFIG_PRODUCTION=false`, and build command `npm ci --include=dev && npm run build`.
+- Initial smoke used a temporary synthetic `operator` token only to verify create/edit/conflict/audit behavior.
+- After smoke, the staging token was rotated, `SYNC_API_ROLE` was returned to `viewer`, `SEED_SYNTHETIC_DATA=false`, and `RUN_MIGRATIONS_ON_START=false`.
+- The temporary local smoke token file was removed. The owner must set or rotate a fresh Render `SYNC_API_TOKEN` before further staging access.
+
+Synthetic smoke completed:
+
+- Backend `GET /health`: passed.
+- Web HTTP load: passed.
+- Authenticated synthetic case list: passed with 3 synthetic seed cases.
+- Synthetic edit: passed.
+- Stale write conflict: passed with HTTP `409` and `sync_conflict`.
+- Audit lookup: passed, and the audit response did not include raw synthetic patient identifiers.
+- Post-rotation invalid-token check: passed with HTTP `401`.

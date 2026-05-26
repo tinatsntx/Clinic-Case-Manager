@@ -208,16 +208,20 @@ enum LabTimerAutoPauseService {
             }
 
             let currentPausedDuration = max(0, row.pausedDurationSeconds ?? 0)
-            let repairedPausedDuration = scheduledAutomaticPauseDurationSeconds(
+            let automaticPauseIntervals = scheduledAutomaticPauseIntervals(
                 from: startedAt,
                 to: completedAt,
                 cutoffMinutesAfterMidnight: cutoffMinutesAfterMidnight,
                 resumeMinutesAfterMidnight: resumeMinutesAfterMidnight,
                 calendar: calendar
             )
+            let repairedPausedDuration = automaticPauseIntervals.reduce(0) { $0 + $1.durationSeconds }
 
             guard repairedPausedDuration > currentPausedDuration + 1 else { continue }
             row.pausedDurationSeconds = repairedPausedDuration
+            if row.pauseIntervals.isEmpty {
+                row.pauseIntervalRecords = automaticPauseIntervals.map(\.recordValue)
+            }
             row.autoResumeAt = nil
             repairedEntries.append(
                 LabTimerCompletedRepairEntry(
@@ -238,9 +242,26 @@ enum LabTimerAutoPauseService {
         resumeMinutesAfterMidnight: Int = defaultResumeMinutesAfterMidnight,
         calendar: Calendar = .current
     ) -> Double {
-        guard endedAt > startedAt else { return 0 }
+        scheduledAutomaticPauseIntervals(
+            from: startedAt,
+            to: endedAt,
+            cutoffMinutesAfterMidnight: cutoffMinutesAfterMidnight,
+            resumeMinutesAfterMidnight: resumeMinutesAfterMidnight,
+            calendar: calendar
+        )
+        .reduce(0) { $0 + $1.durationSeconds }
+    }
 
-        var totalPausedDuration: Double = 0
+    static func scheduledAutomaticPauseIntervals(
+        from startedAt: Date,
+        to endedAt: Date,
+        cutoffMinutesAfterMidnight: Int = defaultCutoffMinutesAfterMidnight,
+        resumeMinutesAfterMidnight: Int = defaultResumeMinutesAfterMidnight,
+        calendar: Calendar = .current
+    ) -> [LabPauseInterval] {
+        guard endedAt > startedAt else { return [] }
+
+        var intervals: [LabPauseInterval] = []
         var activeSegmentStart = startedAt
 
         for _ in 0..<maxCatchUpCycles {
@@ -258,13 +279,13 @@ enum LabTimerAutoPauseService {
             )
             let pauseEnd = min(endedAt, resume)
             if pauseEnd > cutoff {
-                totalPausedDuration += pauseEnd.timeIntervalSince(cutoff)
+                intervals.append(LabPauseInterval(startedAt: cutoff, endedAt: pauseEnd))
             }
             guard endedAt > resume else { break }
             activeSegmentStart = resume
         }
 
-        return totalPausedDuration
+        return intervals
     }
 
     static func cutoffDateToApply(

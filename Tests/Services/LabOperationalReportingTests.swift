@@ -561,8 +561,8 @@ final class LabOperationalReportingTests: XCTestCase {
             patientId: "SMITH, J1234",
             caseType: "Crown",
             sentToCdlAt: makeDate(year: 2026, month: 4, day: 2, hour: 8, minute: 0),
-            requestedReturnDate: makeDate(year: 2026, month: 4, day: 4, hour: 0, minute: 0),
-            docCaseId: "CN100001-1"
+            docCaseId: "CN100001-1",
+            requestedReturnDate: makeDate(year: 2026, month: 4, day: 4, hour: 0, minute: 0)
         )
         let labOpen = LabWorkLog(
             receivedAt: day,
@@ -681,8 +681,8 @@ final class LabOperationalReportingTests: XCTestCase {
             patientId: "SMITH, J1234",
             caseType: "Crown",
             sentToCdlAt: makeDate(year: 2026, month: 4, day: 2, hour: 9, minute: 0),
-            requestedReturnDate: makeDate(year: 2026, month: 4, day: 4, hour: 0, minute: 0),
-            docCaseId: "CN100001-1"
+            docCaseId: "CN100001-1",
+            requestedReturnDate: makeDate(year: 2026, month: 4, day: 4, hour: 0, minute: 0)
         )
         let labRow = LabWorkLog(
             receivedAt: reportDate,
@@ -700,7 +700,7 @@ final class LabOperationalReportingTests: XCTestCase {
 
         XCTAssertEqual(snapshot.labReceivedToday.count, 1)
         XCTAssertEqual(snapshot.labOpenItems.count, 1)
-        XCTAssertTrue(snapshot.htmlBody.contains("Bench Activity"))
+        XCTAssertTrue(snapshot.htmlBody.contains("In-House Lab Activity"))
     }
 
     func testExecutiveBriefMentionsInHouseLabAndCombinedOperations() {

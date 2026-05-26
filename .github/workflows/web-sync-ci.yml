@@ -5,7 +5,13 @@ on:
   pull_request:
     paths:
       - "sync-backend/**"
+      - "sync-backend/dist/**"
+      - "sync-backend/node_modules/**"
       - "web/**"
+      - "web/dist/**"
+      - "web/node_modules/**"
+      - ".playwright-mcp/**"
+      - "**/*.tsbuildinfo"
       - "docker-compose.web-sync.yml"
       - "deploy/render/web-sync-render.yaml"
       - "docs/web-sync/**"
@@ -14,7 +20,13 @@ on:
     branches: [main]
     paths:
       - "sync-backend/**"
+      - "sync-backend/dist/**"
+      - "sync-backend/node_modules/**"
       - "web/**"
+      - "web/dist/**"
+      - "web/node_modules/**"
+      - ".playwright-mcp/**"
+      - "**/*.tsbuildinfo"
       - "docker-compose.web-sync.yml"
       - "deploy/render/web-sync-render.yaml"
       - "docs/web-sync/**"

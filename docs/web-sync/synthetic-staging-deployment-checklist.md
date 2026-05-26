@@ -30,7 +30,7 @@ Required backend settings:
 - `DEV_AUTH_ENABLED=false`
 - `DATABASE_URL` from the isolated staging Postgres database
 - `CORS_ORIGIN` set to the deployed staging web origin
-- `SYNC_API_TOKEN` stored only as a Render secret
+- `SYNC_API_TOKEN` stored only as a Render secret, at least 24 characters, and rotated after temporary operator/admin smoke testing
 - `SYNC_API_ROLE=viewer` for read-only smoke by default
 - `SYNC_API_ACTOR_ID=synthetic-staging-actor`
 - `RUN_MIGRATIONS_ON_START=true` for first staging deploy, then review before leaving enabled

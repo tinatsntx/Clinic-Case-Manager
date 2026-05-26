@@ -36,7 +36,7 @@ export function Shell({
         </nav>
         <div className="sidebar-footer">
           <div className="signed-in">
-            <span>{session?.userId}</span>
+            <span>{session?.email ?? session?.userId}</span>
             <strong>{session?.role}</strong>
           </div>
           <button title="Refresh data" onClick={onRefresh}>

@@ -23,6 +23,7 @@ services:
       PORT: "8788"
       DATABASE_URL: postgres://ccm_sync:ccm_sync_dev@postgres:5432/ccm_sync
       DEV_AUTH_ENABLED: "true"
+      AUTH_MODE: token
       CORS_ORIGIN: http://localhost:5173
       RUN_MIGRATIONS_ON_START: "true"
       SEED_SYNTHETIC_DATA: "true"
@@ -39,6 +40,7 @@ services:
       args:
         VITE_API_BASE_URL: http://localhost:8788
         VITE_DEV_AUTH_ENABLED: "true"
+        VITE_AUTH_MODE: token
     ports:
       - "5173:80"
     depends_on:

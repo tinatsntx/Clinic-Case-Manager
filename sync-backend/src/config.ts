@@ -1,13 +1,24 @@
 import { roles, type Role } from "./types";
 
+export type AuthMode = "token" | "oidc";
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
   databaseUrl?: string;
   devAuthEnabled: boolean;
+  authMode: AuthMode;
   syncApiToken?: string;
   syncApiRole: Role;
   syncApiActorId: string;
+  oidcIssuer?: string;
+  oidcAudience?: string;
+  oidcJwksUrl?: string;
+  oidcUserIdClaim: string;
+  oidcEmailClaim: string;
+  oidcRoleClaim: string;
+  oidcMfaClaim?: string;
+  oidcRequiredMfaValue?: string;
   corsOrigin: string;
   logLevel: string;
   requestBodyLimitBytes: number;
@@ -35,6 +46,32 @@ function roleEnv(value: string | undefined, defaultValue: Role): Role {
   throw new Error(`SYNC_API_ROLE must be one of: ${roles.join(", ")}`);
 }
 
+function authModeEnv(value: string | undefined): AuthMode {
+  const candidate = (value || "token").trim().toLowerCase();
+  if (candidate === "token" || candidate === "oidc") {
+    return candidate;
+  }
+  throw new Error("AUTH_MODE must be either token or oidc");
+}
+
+function requiredOidcValue(name: string, value: string | undefined): string {
+  if (!value || value.trim() === "") {
+    throw new Error(`${name} is required when AUTH_MODE=oidc.`);
+  }
+  return value.trim();
+}
+
+function requireProductionHttpsUrl(name: string, value: string | undefined): void {
+  try {
+    const url = new URL(value ?? "");
+    if (url.protocol !== "https:") {
+      throw new Error();
+    }
+  } catch {
+    throw new Error(`${name} must be an HTTPS URL in production.`);
+  }
+}
+
 function intEnv(value: string | undefined, defaultValue: number): number {
   if (value === undefined || value === "") {
     return defaultValue;
@@ -46,11 +83,31 @@ function intEnv(value: string | undefined, defaultValue: number): number {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = env.NODE_ENV || "development";
   const devAuthEnabled = boolEnv(env.DEV_AUTH_ENABLED, false);
+  const authMode = authModeEnv(env.AUTH_MODE);
   const databaseUrl = env.DATABASE_URL;
   const syncApiToken = env.SYNC_API_TOKEN;
   const syncApiRole = roleEnv(env.SYNC_API_ROLE, "viewer");
   const syncApiActorId = (env.SYNC_API_ACTOR_ID || "sync-api-token").trim();
+  const oidcIssuer = env.OIDC_ISSUER?.trim();
+  const oidcAudience = env.OIDC_AUDIENCE?.trim();
+  const oidcJwksUrl = env.OIDC_JWKS_URL?.trim();
+  const oidcUserIdClaim = (env.OIDC_USER_ID_CLAIM || "sub").trim();
+  const oidcEmailClaim = (env.OIDC_EMAIL_CLAIM || "email").trim();
+  const oidcRoleClaim = (env.OIDC_ROLE_CLAIM || "ccm_role").trim();
+  const oidcMfaClaim = env.OIDC_MFA_CLAIM?.trim() || undefined;
+  const oidcRequiredMfaValue = env.OIDC_REQUIRED_MFA_VALUE?.trim() || undefined;
   const corsOrigin = env.CORS_ORIGIN || "http://localhost:5173";
+
+  if (authMode === "oidc") {
+    requiredOidcValue("OIDC_ISSUER", oidcIssuer);
+    requiredOidcValue("OIDC_AUDIENCE", oidcAudience);
+    requiredOidcValue("OIDC_JWKS_URL", oidcJwksUrl);
+    requiredOidcValue("OIDC_USER_ID_CLAIM", oidcUserIdClaim);
+    requiredOidcValue("OIDC_ROLE_CLAIM", oidcRoleClaim);
+    if (oidcMfaClaim && !oidcRequiredMfaValue) {
+      throw new Error("OIDC_REQUIRED_MFA_VALUE is required when OIDC_MFA_CLAIM is set.");
+    }
+  }
 
   if (nodeEnv === "production") {
     if (devAuthEnabled) {
@@ -59,11 +116,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!databaseUrl) {
       throw new Error("DATABASE_URL is required in production.");
     }
-    if (!syncApiToken || syncApiToken.length < 24) {
+    if (authMode === "token" && (!syncApiToken || syncApiToken.length < 24)) {
       throw new Error("SYNC_API_TOKEN with at least 24 characters is required in production.");
     }
-    if (!syncApiActorId) {
+    if (authMode === "token" && !syncApiActorId) {
       throw new Error("SYNC_API_ACTOR_ID must not be empty in production.");
+    }
+    if (authMode === "oidc") {
+      requireProductionHttpsUrl("OIDC_ISSUER", oidcIssuer);
+      requireProductionHttpsUrl("OIDC_JWKS_URL", oidcJwksUrl);
     }
     if (!corsOrigin || corsOrigin === "*") {
       throw new Error("CORS_ORIGIN must be a specific production origin.");
@@ -75,9 +136,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: intEnv(env.PORT, 8788),
     databaseUrl,
     devAuthEnabled,
+    authMode,
     syncApiToken,
     syncApiRole,
     syncApiActorId,
+    oidcIssuer,
+    oidcAudience,
+    oidcJwksUrl,
+    oidcUserIdClaim,
+    oidcEmailClaim,
+    oidcRoleClaim,
+    oidcMfaClaim,
+    oidcRequiredMfaValue,
     corsOrigin,
     logLevel: env.LOG_LEVEL || (nodeEnv === "production" ? "info" : "warn"),
     requestBodyLimitBytes: intEnv(env.REQUEST_BODY_LIMIT_BYTES, 1_048_576),
@@ -93,8 +163,12 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     nodeEnv: "test",
     port: 0,
     devAuthEnabled: true,
+    authMode: "token",
     syncApiRole: "viewer",
     syncApiActorId: "sync-api-token",
+    oidcUserIdClaim: "sub",
+    oidcEmailClaim: "email",
+    oidcRoleClaim: "ccm_role",
     corsOrigin: "http://localhost:5173",
     logLevel: "silent",
     requestBodyLimitBytes: 1_048_576,

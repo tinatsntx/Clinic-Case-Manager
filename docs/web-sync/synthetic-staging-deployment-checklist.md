@@ -28,6 +28,7 @@ Required backend settings:
 
 - `NODE_ENV=production`
 - `DEV_AUTH_ENABLED=false`
+- `AUTH_MODE=token`
 - `DATABASE_URL` from the isolated staging Postgres database
 - `CORS_ORIGIN` set to the deployed staging web origin
 - `SYNC_API_TOKEN` stored only as a Render secret, at least 24 characters, and rotated after temporary operator/admin smoke testing

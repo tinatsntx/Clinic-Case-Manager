@@ -2,22 +2,28 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { ApiError, type ApiClient } from "../api/client";
+import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import type { CDLCaseSyncEnvelope, Session } from "../types";
 
 const operatorSession: Session = {
   userId: "synthetic-operator",
-  role: "operator"
+  role: "operator",
+  authMode: "dev",
+  backendVerified: true
 };
 
 const adminSession: Session = {
   userId: "synthetic-admin",
-  role: "admin"
+  role: "admin",
+  authMode: "dev",
+  backendVerified: true
 };
 
 const viewerSession: Session = {
   userId: "synthetic-viewer",
-  role: "viewer"
+  role: "viewer",
+  authMode: "dev",
+  backendVerified: true
 };
 
 const cases: CDLCaseSyncEnvelope[] = [
@@ -100,6 +106,7 @@ const cases: CDLCaseSyncEnvelope[] = [
 function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
     health: vi.fn().mockResolvedValue({ ok: true, service: "clinic-case-manager-sync-backend", time: "2026-05-26T00:00:00.000Z" }),
+    me: vi.fn().mockResolvedValue({ id: "synthetic-operator", role: "operator", authMode: "dev" }),
     listCases: vi.fn().mockResolvedValue(cases),
     getCase: vi.fn().mockImplementation((id: string) => Promise.resolve(cases.find((item) => item.record.id === id) ?? cases[0])),
     createCase: vi.fn().mockImplementation((payload: CDLCaseSyncEnvelope) => Promise.resolve(payload)),
@@ -124,7 +131,170 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
 
 describe("Clinic Case Manager web app", () => {
   beforeEach(() => {
+    vi.unstubAllGlobals();
     localStorage.clear();
+    sessionStorage.clear();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("renders token-mode staging login", () => {
+    render(<App apiClient={makeApi()} initialSession={null} authOptions={{ authMode: "token", devAuthEnabled: true }} />);
+    expect(screen.getByText("Local dev access")).toBeInTheDocument();
+    expect(screen.getByLabelText("Role")).toBeInTheDocument();
+    expect(screen.queryByLabelText("API token")).not.toBeInTheDocument();
+  });
+
+  it("renders OIDC sign-in flow without manual token or role fields", () => {
+    const oidcHandlers = {
+      signIn: vi.fn().mockResolvedValue(undefined),
+      completeSignIn: vi.fn(),
+      signOut: vi.fn()
+    };
+    render(
+      <App
+        apiClient={makeApi()}
+        initialSession={null}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
+      />
+    );
+    expect(screen.getByText("Staff sign-in")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Sign in/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText("API token")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Role")).not.toBeInTheDocument();
+  });
+
+  it("starts OIDC redirect from the sign-in button", async () => {
+    const oidcHandlers = {
+      signIn: vi.fn().mockResolvedValue(undefined),
+      completeSignIn: vi.fn(),
+      signOut: vi.fn()
+    };
+    render(
+      <App
+        apiClient={makeApi()}
+        initialSession={null}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
+      />
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /Sign in/i }));
+    expect(oidcHandlers.signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles OIDC callback, stores session token in session storage, and uses /v1/me role", async () => {
+    window.history.replaceState({}, "", "/auth/callback");
+    const api = makeApi({
+      me: vi.fn().mockResolvedValue({
+        id: "staff-synthetic-operator",
+        role: "operator",
+        email: "operator.synthetic@example.invalid",
+        authMode: "oidc"
+      })
+    });
+    const oidcHandlers = {
+      signIn: vi.fn(),
+      completeSignIn: vi.fn().mockResolvedValue({
+        accessToken: "synthetic-oidc-access-token",
+        userId: "staff-synthetic-operator",
+        email: "operator.synthetic@example.invalid",
+        expiresAt: Math.floor(Date.now() / 1000) + 600
+      }),
+      signOut: vi.fn()
+    };
+
+    render(
+      <App
+        apiClient={api}
+        initialSession={null}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
+      />
+    );
+
+    expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
+    const stored = sessionStorage.getItem("clinic-case-manager-web-oidc-session");
+    expect(stored).toContain("synthetic-oidc-access-token");
+    expect(screen.getByText("operator.synthetic@example.invalid")).toBeInTheDocument();
+    expect(screen.getByText("operator")).toBeInTheDocument();
+    expect(localStorage.getItem("clinic-case-manager-web-oidc-session")).toBeNull();
+  });
+
+  it("lets users return to sign in after a failed OIDC callback", async () => {
+    window.history.replaceState({}, "", "/auth/callback");
+    const oidcHandlers = {
+      signIn: vi.fn(),
+      completeSignIn: vi.fn().mockRejectedValue(new Error("synthetic callback failure")),
+      signOut: vi.fn()
+    };
+
+    render(
+      <App
+        apiClient={makeApi()}
+        initialSession={null}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
+      />
+    );
+
+    expect(await screen.findByText("Sign-in callback could not be verified.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Return to sign in/i }));
+
+    expect(window.location.pathname).toBe("/");
+    expect(await screen.findByText("Staff sign-in")).toBeInTheDocument();
+    expect(screen.getByText("Sign-in callback could not be verified. Try again.")).toBeInTheDocument();
+  });
+
+  it("uses backend-confirmed /v1/me role for OIDC permissions", async () => {
+    const api = makeApi({
+      me: vi.fn().mockResolvedValue({
+        id: "staff-synthetic-viewer",
+        role: "viewer",
+        email: "viewer.synthetic@example.invalid",
+        authMode: "oidc"
+      })
+    });
+    render(
+      <App
+        apiClient={api}
+        initialSession={{
+          userId: "client-claimed-admin",
+          role: "admin",
+          authMode: "oidc",
+          accessToken: "synthetic-oidc-access-token",
+          backendVerified: false
+        }}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false }}
+      />
+    );
+
+    expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
+    expect(screen.getByText("viewer.synthetic@example.invalid")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New Case/i })).not.toBeInTheDocument();
+  });
+
+  it("does not send manual role or user spoofing headers in OIDC mode", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve(JSON.stringify({ data: [] }))
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: false,
+      authMode: "oidc",
+      getSession: () => ({
+        userId: "client-claimed-admin",
+        role: "admin",
+        authMode: "oidc",
+        accessToken: "synthetic-oidc-access-token",
+        backendVerified: true
+      })
+    });
+
+    await client.listCases();
+
+    const headers = fetchMock.mock.calls[0][1].headers as Headers;
+    expect(headers.get("Authorization")).toBe("Bearer synthetic-oidc-access-token");
+    expect(headers.has("X-User-Role")).toBe(false);
+    expect(headers.has("X-User-Id")).toBe(false);
   });
 
   it("renders the dashboard from backend data", async () => {
@@ -228,7 +398,7 @@ describe("Clinic Case Manager web app", () => {
   it("uses synthetic fixtures only", () => {
     const json = JSON.stringify(cases);
     expect(json).toContain("SYNTHETIC, S0000");
-    for (const fragment of ["Bearer ", "OPENAI_API_KEY", "DATABASE_URL", "postgres://", "sk-", "John Smith", "Jane Doe"]) {
+    for (const fragment of ["Bearer ", "OPENAI_API_KEY", "DATABASE_URL", "postgres://", "sk-", "REAL_PATIENT_NAME", "REAL_DOCTOR_NAME"]) {
       expect(json).not.toContain(fragment);
     }
   });

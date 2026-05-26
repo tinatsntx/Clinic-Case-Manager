@@ -30,6 +30,8 @@ services:
           property: connectionString
       - key: DEV_AUTH_ENABLED
         value: "false"
+      - key: AUTH_MODE
+        sync: false
       - key: CORS_ORIGIN
         sync: false
       - key: SYNC_API_TOKEN
@@ -38,6 +40,22 @@ services:
         value: viewer
       - key: SYNC_API_ACTOR_ID
         value: sync-api-token
+      - key: OIDC_ISSUER
+        sync: false
+      - key: OIDC_AUDIENCE
+        sync: false
+      - key: OIDC_JWKS_URL
+        sync: false
+      - key: OIDC_USER_ID_CLAIM
+        value: sub
+      - key: OIDC_EMAIL_CLAIM
+        value: email
+      - key: OIDC_ROLE_CLAIM
+        value: ccm_role
+      - key: OIDC_MFA_CLAIM
+        sync: false
+      - key: OIDC_REQUIRED_MFA_VALUE
+        sync: false
       - key: RUN_MIGRATIONS_ON_START
         value: "true"
       - key: SEED_SYNTHETIC_DATA
@@ -53,6 +71,10 @@ services:
     autoDeploy: false
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
     envVars:
       - key: NODE_VERSION
         value: "20"
@@ -60,3 +82,15 @@ services:
         sync: false
       - key: VITE_DEV_AUTH_ENABLED
         value: "false"
+      - key: VITE_AUTH_MODE
+        sync: false
+      - key: VITE_OIDC_AUTHORITY
+        sync: false
+      - key: VITE_OIDC_CLIENT_ID
+        sync: false
+      - key: VITE_OIDC_REDIRECT_URI
+        sync: false
+      - key: VITE_OIDC_SCOPE
+        value: openid profile email
+      - key: VITE_OIDC_AUDIENCE
+        sync: false

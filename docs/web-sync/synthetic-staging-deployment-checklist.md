@@ -100,3 +100,47 @@ Synthetic smoke completed:
 - Stale write conflict: passed with HTTP `409` and `sync_conflict`.
 - Audit lookup: passed, and the audit response did not include raw synthetic patient identifiers.
 - Post-rotation invalid-token check: passed with HTTP `401`.
+
+## OIDC Merge Staging Update
+
+Date: 2026-05-26
+
+PR #30, `feat: add OIDC auth for web sync`, was merged to `main` at commit `f6b99e9796c6b1e9e1d7800bb893171b72d84682`. Synthetic staging was redeployed from that commit only; this was not a PHI production deployment.
+
+Redeploys from the new `main` commit:
+
+- Backend token-mode deploy: `dep-d8au0tcm0tmc73ef0u8g`, live on commit `f6b99e9796c6b1e9e1d7800bb893171b72d84682`.
+- Web token-mode deploy: `dep-d8au0tgg4nts73b86f20`, live on commit `f6b99e9796c6b1e9e1d7800bb893171b72d84682`.
+- Temporary operator deploy: `dep-d8au1spkh4rs73flhrmg`, live on commit `f6b99e9796c6b1e9e1d7800bb893171b72d84682`.
+- Post-smoke viewer/token-rotation deploy: `dep-d8au2oh9rddc73du1an0`, live on commit `f6b99e9796c6b1e9e1d7800bb893171b72d84682`.
+
+Token-mode smoke results after PR #30:
+
+- Backend `GET /health`: passed.
+- Web HTTP load: passed with HTTP `200`.
+- `AUTH_MODE=token`, `DEV_AUTH_ENABLED=false`, `VITE_AUTH_MODE=token`, and `VITE_DEV_AUTH_ENABLED=false` were used for smoke.
+- `/v1/me`: passed with backend-confirmed `viewer` role and `token` auth mode.
+- Authenticated synthetic case list: passed with 3 synthetic cases.
+- Temporary `operator` role edit: passed on a synthetic case.
+- Stale write conflict: passed with HTTP `409` and `sync_conflict`.
+- Audit lookup: passed, using `synthetic-staging-actor` with `operator` role, and the audit payload did not include synthetic patient identifiers.
+- Token rotation: passed. The old temporary smoke token returned HTTP `401`, and temporary local token files were removed.
+- Staging was returned to `SYNC_API_ROLE=viewer`.
+
+OIDC-mode staging smoke status:
+
+- Not run on Render on 2026-05-26 because no staging IdP/client configuration was present in Render.
+- Missing backend configuration included `OIDC_ISSUER`, `OIDC_AUDIENCE`, and `OIDC_JWKS_URL`.
+- Missing web configuration included `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID`, and `VITE_OIDC_REDIRECT_URI`.
+- `OIDC_MFA_CLAIM` was not configured. If it is configured later, `OIDC_REQUIRED_MFA_VALUE` must also be configured with the exact required value.
+
+Remaining OIDC staging blocker:
+
+- Owner must provide a synthetic-only staging identity provider or trusted test IdP client with allowed redirect URL `https://clinic-case-manager-web-synthetic-staging.onrender.com/auth/callback`, verified role claims for `viewer`, `operator`, and optionally `admin`, and no PHI access.
+
+Safety confirmations:
+
+- No PHI production deployment happened.
+- No real clinic data was entered.
+- No iPhone sync was enabled or connected.
+- No iPhone runtime files were changed for this staging update.

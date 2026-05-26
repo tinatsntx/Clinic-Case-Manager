@@ -858,11 +858,47 @@ final class LabWorkLog: Identifiable {
 
     private func trackedElapsedSeconds(from startedAt: Date, to endedAt: Date) -> Double {
         guard endedAt > startedAt else { return 0 }
+        let overlappingPauses = pauseIntervals
+            .map { interval in
+                LabPauseInterval(
+                    startedAt: max(startedAt, interval.startedAt),
+                    endedAt: min(endedAt, interval.endedAt)
+                )
+            }
+            .filter { $0.endedAt > $0.startedAt }
+
+        guard !overlappingPauses.isEmpty else {
+            let lunchBreakSeconds = LabTimingBreakService.scheduledLunchBreakDurationSeconds(
+                from: startedAt,
+                to: endedAt
+            )
+            return max(0, endedAt.timeIntervalSince(startedAt) - manualPauseSeconds(from: startedAt, to: endedAt) - lunchBreakSeconds)
+        }
+
+        var activeSeconds: Double = 0
+        var cursor = startedAt
+        for pause in overlappingPauses.sorted(by: { $0.startedAt < $1.startedAt }) {
+            if pause.startedAt > cursor {
+                activeSeconds += activeElapsedSeconds(from: cursor, to: pause.startedAt)
+            }
+            cursor = max(cursor, pause.endedAt)
+        }
+        if endedAt > cursor {
+            activeSeconds += activeElapsedSeconds(from: cursor, to: endedAt)
+        }
+
+        let intervalPauseSeconds = overlappingPauses.reduce(0) { $0 + $1.durationSeconds }
+        let extraPauseSeconds = max(0, resolvedPausedDurationSeconds - intervalPauseSeconds)
+        return max(0, activeSeconds - extraPauseSeconds)
+    }
+
+    private func activeElapsedSeconds(from startedAt: Date, to endedAt: Date) -> Double {
+        guard endedAt > startedAt else { return 0 }
         let lunchBreakSeconds = LabTimingBreakService.scheduledLunchBreakDurationSeconds(
             from: startedAt,
             to: endedAt
         )
-        return max(0, endedAt.timeIntervalSince(startedAt) - manualPauseSeconds(from: startedAt, to: endedAt) - lunchBreakSeconds)
+        return max(0, endedAt.timeIntervalSince(startedAt) - lunchBreakSeconds)
     }
 
     private func manualPauseSeconds(from startedAt: Date, to endedAt: Date) -> Double {

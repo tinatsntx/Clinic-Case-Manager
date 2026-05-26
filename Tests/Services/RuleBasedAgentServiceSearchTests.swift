@@ -30,7 +30,7 @@ final class RuleBasedAgentServiceSearchTests: XCTestCase {
         try context.save()
 
         let reply = await service.respond(to: "search case CN123456-1", patients: [], in: context)
-        XCTAssertTrue(reply.contains("CDL cases"))
+        XCTAssertTrue(reply.contains("Cases"))
         XCTAssertTrue(reply.contains("CN123456-1"))
     }
 

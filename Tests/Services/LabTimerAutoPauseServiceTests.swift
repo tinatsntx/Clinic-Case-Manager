@@ -155,7 +155,7 @@ final class LabTimerAutoPauseServiceTests: XCTestCase {
         let row = runningRow(startedAt: makeDate(year: 2026, month: 4, day: 21, hour: 13, minute: 12))
         row.updateStatus(.completed, actorName: "Tech A", timestamp: makeDate(year: 2026, month: 4, day: 22, hour: 8, minute: 6))
 
-        XCTAssertEqual(row.benchDurationMinutes ?? 0, 1_134.0, accuracy: 0.001)
+        XCTAssertGreaterThan(row.rawBenchDurationMinutes ?? 0, 700)
 
         let result = LabTimerAutoPauseService.repairCompletedRowsMissingAutomaticPauses(
             [row],

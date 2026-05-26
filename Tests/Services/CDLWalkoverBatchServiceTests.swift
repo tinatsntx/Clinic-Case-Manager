@@ -3,7 +3,7 @@ import XCTest
 
 final class CDLWalkoverBatchServiceTests: XCTestCase {
     func testMakeBatchCodeUsesWalkoverPrefixAndProvidedSuffix() {
-        let handoffAt = Date(timeIntervalSince1970: 1_774_382_920) // 2026-03-24 10:42:00 UTC
+        let handoffAt = Date(timeIntervalSince1970: 1_774_348_920) // 2026-03-24 10:42:00 UTC
 
         let code = CDLWalkoverBatchService.makeBatchCode(
             for: handoffAt,
@@ -69,7 +69,7 @@ final class CDLWalkoverBatchServiceTests: XCTestCase {
     func testSuggestedWalkoverDateDefaultsToNextBusinessMorning() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let createdAt = Date(timeIntervalSince1970: 1_774_400_000) // 2026-03-24 15:33:20 UTC
+        let createdAt = Date(timeIntervalSince1970: 1_774_366_400) // 2026-03-24 15:33:20 UTC
 
         let suggested = CDLWalkoverBatchService.suggestedWalkoverDate(from: createdAt, calendar: calendar)
 

@@ -211,6 +211,8 @@ describe("Clinic Case Manager web app", () => {
     );
 
     expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/");
+    expect(oidcHandlers.completeSignIn).toHaveBeenCalledTimes(1);
     const stored = sessionStorage.getItem("clinic-case-manager-web-oidc-session");
     expect(stored).toContain("synthetic-oidc-access-token");
     expect(screen.getByText("operator.synthetic@example.invalid")).toBeInTheDocument();

@@ -44,10 +44,7 @@ function stringClaim(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function mfaMatches(value: unknown, requiredValue?: string): boolean {
-  if (requiredValue === undefined) {
-    return Boolean(value);
-  }
+function mfaMatches(value: unknown, requiredValue: string): boolean {
   if (Array.isArray(value)) {
     return value.some((item) => String(item) === requiredValue);
   }
@@ -71,7 +68,7 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<Actor
       audience: config.oidcAudience
     });
     const claims = payload as Record<string, unknown>;
-    if (config.oidcMfaClaim && !mfaMatches(claims[config.oidcMfaClaim], config.oidcRequiredMfaValue)) {
+    if (config.oidcMfaClaim && (!config.oidcRequiredMfaValue || !mfaMatches(claims[config.oidcMfaClaim], config.oidcRequiredMfaValue))) {
       return null;
     }
     const id = stringClaim(claims[config.oidcUserIdClaim]);

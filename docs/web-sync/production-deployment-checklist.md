@@ -30,7 +30,8 @@ Backend:
 - `OIDC_USER_ID_CLAIM`: defaults to `sub`
 - `OIDC_EMAIL_CLAIM`: defaults to `email`
 - `OIDC_ROLE_CLAIM`: defaults to `ccm_role`; must map to `viewer`, `operator`, or `admin`
-- `OIDC_MFA_CLAIM` and `OIDC_REQUIRED_MFA_VALUE`: configure if the provider exposes MFA assurance in tokens
+- `OIDC_MFA_CLAIM`: optional verified token claim for MFA assurance
+- `OIDC_REQUIRED_MFA_VALUE`: required whenever `OIDC_MFA_CLAIM` is set; backend startup must fail unless the required value is configured, and tokens must exactly match that value
 - `SYNC_API_TOKEN`: only when `AUTH_MODE=token`; stored as a Render secret, at least 24 characters
 - `SYNC_API_ROLE`: token-mode server-side role, default `viewer`; use the least privileged role possible
 - `SYNC_API_ACTOR_ID`: token-mode server-side audit actor

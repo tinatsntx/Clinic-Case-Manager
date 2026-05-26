@@ -192,7 +192,7 @@ Remaining backend changes:
 
 - Preserve `SYNC_API_TOKEN` only for synthetic staging or narrowly scoped service use, not staff PHI access.
 - Keep `SYNC_API_ROLE` least-privilege by default.
-- Configure the approved production identity provider issuer, audience, JWKS URL, role claim, and optional MFA claim.
+- Configure the approved production identity provider issuer, audience, JWKS URL, role claim, and optional MFA claim. If an MFA claim is configured, also configure the exact required MFA value.
 - Add any provider-specific staff/role mapping if the chosen provider does not emit `viewer`, `operator`, or `admin` directly.
 - Add tests proving offboarded or inactive users cannot access PHI-bearing endpoints.
 - Add provider-specific tests for MFA claims if the provider exposes them.

@@ -104,6 +104,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     requiredOidcValue("OIDC_JWKS_URL", oidcJwksUrl);
     requiredOidcValue("OIDC_USER_ID_CLAIM", oidcUserIdClaim);
     requiredOidcValue("OIDC_ROLE_CLAIM", oidcRoleClaim);
+    if (oidcMfaClaim && !oidcRequiredMfaValue) {
+      throw new Error("OIDC_REQUIRED_MFA_VALUE is required when OIDC_MFA_CLAIM is set.");
+    }
   }
 
   if (nodeEnv === "production") {

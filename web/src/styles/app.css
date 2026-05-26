@@ -477,6 +477,13 @@ label {
   place-items: center;
 }
 
+.callback-recovery {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  text-align: center;
+}
+
 .conflict-panel {
   display: flex;
   gap: 12px;

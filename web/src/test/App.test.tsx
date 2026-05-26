@@ -218,6 +218,30 @@ describe("Clinic Case Manager web app", () => {
     expect(localStorage.getItem("clinic-case-manager-web-oidc-session")).toBeNull();
   });
 
+  it("lets users return to sign in after a failed OIDC callback", async () => {
+    window.history.replaceState({}, "", "/auth/callback");
+    const oidcHandlers = {
+      signIn: vi.fn(),
+      completeSignIn: vi.fn().mockRejectedValue(new Error("synthetic callback failure")),
+      signOut: vi.fn()
+    };
+
+    render(
+      <App
+        apiClient={makeApi()}
+        initialSession={null}
+        authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
+      />
+    );
+
+    expect(await screen.findByText("Sign-in callback could not be verified.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Return to sign in/i }));
+
+    expect(window.location.pathname).toBe("/");
+    expect(await screen.findByText("Staff sign-in")).toBeInTheDocument();
+    expect(screen.getByText("Sign-in callback could not be verified. Try again.")).toBeInTheDocument();
+  });
+
   it("uses backend-confirmed /v1/me role for OIDC permissions", async () => {
     const api = makeApi({
       me: vi.fn().mockResolvedValue({

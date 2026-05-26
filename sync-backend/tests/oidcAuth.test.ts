@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
-import { testConfig } from "../src/config";
+import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
 import { syntheticSeedCases } from "../src/db/seedData";
 import type { CDLCaseSyncEnvelope, Role } from "../src/types";
@@ -135,6 +135,19 @@ describe("OIDC auth", () => {
     await app.close();
   });
 
+  it("requires an exact configured MFA value when an MFA claim is configured", async () => {
+    expect(() =>
+      loadConfig({
+        AUTH_MODE: "oidc",
+        DEV_AUTH_ENABLED: "false",
+        OIDC_ISSUER: harness.issuer,
+        OIDC_AUDIENCE: harness.audience,
+        OIDC_JWKS_URL: harness.jwksUrl,
+        OIDC_MFA_CLAIM: "amr"
+      })
+    ).toThrow(/OIDC_REQUIRED_MFA_VALUE/);
+  });
+
   it("maps viewer, operator, and admin roles from verified claims", async () => {
     const app = oidcApp();
 
@@ -207,6 +220,54 @@ describe("OIDC auth", () => {
 
     expect(missingRole.statusCode).toBe(401);
     expect(unknownRole.statusCode).toBe(401);
+    await app.close();
+  });
+
+  it("rejects OIDC tokens whose MFA array claim does not include the required value", async () => {
+    const app = oidcApp({ oidcMfaClaim: "amr", oidcRequiredMfaValue: "mfa" });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: "viewer", amr: ["pwd"] })
+    });
+
+    expect(response.statusCode).toBe(401);
+    await app.close();
+  });
+
+  it("accepts OIDC tokens whose MFA array claim exactly includes the required value", async () => {
+    const app = oidcApp({ oidcMfaClaim: "amr", oidcRequiredMfaValue: "mfa" });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: "viewer", amr: ["pwd", "mfa"] })
+    });
+
+    expect(response.statusCode).toBe(200);
+    await app.close();
+  });
+
+  it("accepts OIDC tokens whose scalar MFA claim exactly matches the required value", async () => {
+    const app = oidcApp({ oidcMfaClaim: "acr", oidcRequiredMfaValue: "urn:clinic:mfa" });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: "viewer", acr: "urn:clinic:mfa" })
+    });
+
+    expect(response.statusCode).toBe(200);
+    await app.close();
+  });
+
+  it("rejects OIDC tokens whose scalar MFA claim does not exactly match the required value", async () => {
+    const app = oidcApp({ oidcMfaClaim: "acr", oidcRequiredMfaValue: "urn:clinic:mfa" });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: "viewer", acr: "pwd" })
+    });
+
+    expect(response.statusCode).toBe(401);
     await app.close();
   });
 

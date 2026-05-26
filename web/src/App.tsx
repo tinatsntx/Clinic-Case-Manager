@@ -60,6 +60,7 @@ function AppContent({
   const [authError, setAuthError] = useState<string | null>(null);
   const [verifyingAuth, setVerifyingAuth] = useState(false);
   const [stale, setStale] = useState(false);
+  const [, setLocationVersion] = useState(0);
 
   const clientFor = useCallback(
     (nextSession: Session | null) =>
@@ -168,7 +169,18 @@ function AppContent({
   }
 
   if (authMode === "oidc" && window.location.pathname === "/auth/callback") {
-    return <OidcCallbackPage oidcHandlers={oidcHandlers} verifySession={verifySessionWithBackend} login={login} />;
+    return (
+      <OidcCallbackPage
+        oidcHandlers={oidcHandlers}
+        verifySession={verifySessionWithBackend}
+        login={login}
+        onReturnToSignIn={(message) => {
+          setAuthError(message);
+          window.history.replaceState({}, "", "/");
+          setLocationVersion((value) => value + 1);
+        }}
+      />
+    );
   }
 
   if (!session) {
@@ -241,13 +253,16 @@ function AppContent({
 function OidcCallbackPage({
   oidcHandlers,
   verifySession,
-  login
+  login,
+  onReturnToSignIn
 }: {
   oidcHandlers: OidcHandlers;
   verifySession: (session: Session) => Promise<Session>;
   login: (session: Session) => void;
+  onReturnToSignIn: (message: string) => void;
 }) {
   const [message, setMessage] = useState("Completing sign-in...");
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -274,12 +289,30 @@ function OidcCallbackPage({
       .catch(() => {
         if (active) {
           setMessage("Sign-in callback could not be verified.");
+          setFailed(true);
         }
       });
     return () => {
       active = false;
     };
   }, [login, oidcHandlers, verifySession]);
+
+  if (failed) {
+    return (
+      <div className="empty-state auth-checking">
+        <div className="callback-recovery">
+          <strong>{message}</strong>
+          <span>Return to sign in and try again.</span>
+          <button
+            className="primary-button"
+            onClick={() => onReturnToSignIn("Sign-in callback could not be verified. Try again.")}
+          >
+            Return to sign in
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return <div className="empty-state auth-checking">{message}</div>;
 }

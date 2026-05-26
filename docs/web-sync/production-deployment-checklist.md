@@ -51,6 +51,10 @@ Web:
 - `VITE_OIDC_REDIRECT_URI`: deployed web callback URL, for example `/auth/callback` on the web origin
 - `VITE_OIDC_SCOPE`: defaults to `openid profile email`
 - `VITE_OIDC_AUDIENCE`: set if the provider requires an audience request parameter
+- CSP `connect-src`: must include only the deployed backend origin and the approved OIDC authority/JWKS/token/userinfo origins. Do not use `*`, `unsafe-inline`, or `unsafe-eval`.
+- Docker/nginx deployments can set `CSP_CONNECT_SRC` at container build/runtime, for example `https://api.example.invalid https://idp.example.invalid`.
+- Docker/nginx deployments default `CSP_FRAME_SRC` to `'none'`; change it only if the approved IdP requires framed silent-renew behavior and the risk is reviewed.
+- Render static deployments use literal `headers` values in `deploy/render/web-sync-render.yaml`; replace the synthetic staging backend/IdP origin in the CSP with the approved production backend and IdP origins before any PHI pilot.
 
 Auth and access:
 
@@ -69,6 +73,13 @@ Compliance:
 - encryption at rest and in transit confirmed
 - production logging reviewed for PHI redaction
 - retention and backup policies approved
+- static web security headers confirmed on the deployed web origin:
+  - `Content-Security-Policy`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+  - `Permissions-Policy`
+  - `X-Frame-Options: DENY` or equivalent `frame-ancestors 'none'`
+  - `Cache-Control` freshness for the SPA shell and immutable caching for hashed static assets where supported
 
 ## Migration and Seed Commands
 
@@ -97,7 +108,13 @@ Use synthetic records only:
 6. Stale update returns HTTP `409` with `sync_conflict`.
 7. Audit event exists with changed field names only.
 8. Browser console has no PHI/token output.
-9. No production iPhone sync is enabled by this deployment.
+9. Browser devtools reports no CSP violations during OIDC login, `/auth/callback`, dashboard load, case detail open, create/edit, and logout.
+10. HTTP response headers on the web root include CSP, `nosniff`, referrer policy, permissions policy, frame protection, and no-store cache behavior:
+    `curl -I https://<web-origin>/`
+11. HTTP response headers on a built asset include CSP and immutable asset cache behavior where supported:
+    `curl -I https://<web-origin>/assets/<built-asset>.js`
+12. CSP `connect-src` contains the production backend and approved IdP origins only; it does not contain wildcard origins, `unsafe-inline`, or `unsafe-eval`.
+13. No production iPhone sync is enabled by this deployment.
 
 ## Manual QA Before Clinic Data
 

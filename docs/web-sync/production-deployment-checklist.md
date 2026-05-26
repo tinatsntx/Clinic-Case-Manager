@@ -39,6 +39,7 @@ Backend:
 - `DEV_AUTH_ENABLED=false`
 - `NODE_ENV=production`
 - `RUN_MIGRATIONS_ON_START=true` for first deploy, then review before leaving enabled
+- `ALLOW_AUTO_MIGRATIONS=true`: preflight-only acknowledgement required if `RUN_MIGRATIONS_ON_START=true`; prefer leaving auto migrations off after the first approved deploy
 - `SEED_SYNTHETIC_DATA=false`
 
 Web:
@@ -54,7 +55,7 @@ Web:
 - CSP `connect-src`: must include only the deployed backend origin and the approved OIDC authority/JWKS/token/userinfo origins. Do not use `*`, `unsafe-inline`, or `unsafe-eval`.
 - Docker/nginx deployments can set `CSP_CONNECT_SRC` at container build/runtime, for example `https://api.example.invalid https://idp.example.invalid`.
 - Docker/nginx deployments default `CSP_FRAME_SRC` to `'none'`; change it only if the approved IdP requires framed silent-renew behavior and the risk is reviewed.
-- Render static deployments use literal `headers` values in `deploy/render/web-sync-render.yaml`; replace the synthetic staging backend/IdP origin in the CSP with the approved production backend and IdP origins before any PHI pilot.
+- Render static deployments use literal `headers` values in `deploy/render/web-sync-render.yaml`; replace the synthetic staging backend/IdP origin in the CSP with the approved production backend and IdP origins before any PHI pilot. For preflight, set `CSP_CONNECT_SRC` in the local untracked env file to mirror the deployed CSP `connect-src` value.
 
 Auth and access:
 
@@ -80,6 +81,23 @@ Compliance:
   - `Permissions-Policy`
   - `X-Frame-Options: DENY` or equivalent `frame-ancestors 'none'`
   - `Cache-Control` freshness for the SPA shell and immutable caching for hashed static assets where supported
+
+## PHI Production Preflight
+
+Before creating or updating any PHI production Render services, run the no-secret preflight against a local untracked env file that mirrors the intended production settings:
+
+```powershell
+cd sync-backend
+npm run preflight:production -- --env-file ..\.env.production-web-sync.local
+```
+
+The env file must stay local and untracked. It can contain secret values from the production secret manager because the script prints only variable names, clear remediation text, and safe hostnames. It must not be committed. When `--env-file` is supplied, the file is treated as the source of truth and overrides same-named ambient shell variables so local developer settings cannot mask unsafe production settings captured in the file.
+
+Expected behavior:
+
+- A safe PHI production OIDC configuration prints `PASS`.
+- Token mode, dev auth, synthetic IdP, synthetic seed data, broad or localhost CORS, missing OIDC values, missing MFA requirement, unacknowledged automatic migrations, redirect URIs outside the web origin, and missing CSP backend/IdP origins print `FAIL`.
+- Failed output names the variable to fix but does not echo `DATABASE_URL`, client IDs, tokens, or other secret values.
 
 ## Migration and Seed Commands
 

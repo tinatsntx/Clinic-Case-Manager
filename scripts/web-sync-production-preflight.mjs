@@ -1,0 +1,323 @@
+#!/usr/bin/env node
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
+const FALSE_VALUES = new Set(["0", "false", "no", "off"]);
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"]);
+
+function trim(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function boolValue(value, defaultValue = false) {
+  const normalized = trim(value).toLowerCase();
+  if (!normalized) return defaultValue;
+  if (TRUE_VALUES.has(normalized)) return true;
+  if (FALSE_VALUES.has(normalized)) return false;
+  return defaultValue;
+}
+
+function isExplicitFalse(value) {
+  const normalized = trim(value).toLowerCase();
+  return FALSE_VALUES.has(normalized);
+}
+
+function hostOnly(url) {
+  return url.hostname || "(unknown host)";
+}
+
+function isLocalHost(hostname) {
+  const normalized = hostname.toLowerCase();
+  return (
+    LOCAL_HOSTS.has(normalized) ||
+    normalized.endsWith(".localhost") ||
+    normalized.startsWith("127.") ||
+    normalized === "0000:0000:0000:0000:0000:0000:0000:0001"
+  );
+}
+
+function parseUrl(name, value, failures, { requireHttps = true, blockLocal = true } = {}) {
+  const raw = trim(value);
+  if (!raw) {
+    failures.push({ name, action: `${name} is required.` });
+    return undefined;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    failures.push({ name, action: `${name} must be a valid URL.` });
+    return undefined;
+  }
+
+  if (requireHttps && parsed.protocol !== "https:") {
+    failures.push({ name, action: `${name} must use HTTPS for PHI production.` });
+  }
+  if (blockLocal && isLocalHost(parsed.hostname)) {
+    failures.push({ name, action: `${name} must not point at localhost or loopback for PHI production.` });
+  }
+  return parsed;
+}
+
+function parseEnvLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith("#")) return undefined;
+
+  const separator = trimmed.indexOf("=");
+  if (separator === -1) return undefined;
+
+  const key = trimmed.slice(0, separator).trim();
+  let value = trimmed.slice(separator + 1).trim();
+  if (!key) return undefined;
+
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    value = value.slice(1, -1);
+  }
+  return [key, value];
+}
+
+export function loadEnvFile(filePath) {
+  const resolved = resolve(filePath);
+  if (!existsSync(resolved)) {
+    throw new Error(`Env file not found: ${resolved}`);
+  }
+
+  const values = {};
+  for (const line of readFileSync(resolved, "utf8").split(/\r?\n/)) {
+    const parsed = parseEnvLine(line);
+    if (parsed) {
+      const [key, value] = parsed;
+      values[key] = value;
+    }
+  }
+  return values;
+}
+
+function extractConnectSources(value) {
+  const raw = trim(value);
+  if (!raw) return [];
+
+  const connectDirective = raw.match(/(?:^|;)\s*connect-src\s+([^;]+)/i);
+  const sourceText = connectDirective ? connectDirective[1] : raw;
+  return sourceText.split(/\s+/).map((part) => part.trim()).filter(Boolean);
+}
+
+function cspContainsOrigin(sources, origin) {
+  return sources.includes(origin);
+}
+
+function validateCsp(env, failures, apiUrl, oidcAuthorityUrl) {
+  const cspSetting = trim(env.CSP_CONNECT_SRC || env.WEB_CSP_CONNECT_SRC || env.RENDER_CSP_CONNECT_SRC);
+  if (!cspSetting) {
+    failures.push({
+      name: "CSP_CONNECT_SRC",
+      action:
+        "Provide the deployed CSP connect-src origins for preflight, including the production backend and IdP origins."
+    });
+    return;
+  }
+
+  if (/\*/.test(cspSetting) || /unsafe-inline|unsafe-eval/i.test(cspSetting)) {
+    failures.push({
+      name: "CSP_CONNECT_SRC",
+      action: "Remove wildcard origins, unsafe-inline, and unsafe-eval from CSP origin settings."
+    });
+  }
+
+  const sources = extractConnectSources(cspSetting);
+  const requiredOrigins = [
+    apiUrl?.origin,
+    oidcAuthorityUrl?.origin
+  ].filter(Boolean);
+
+  for (const origin of requiredOrigins) {
+    if (!cspContainsOrigin(sources, origin)) {
+      failures.push({
+        name: "CSP_CONNECT_SRC",
+        action: `CSP connect-src must include the approved origin host ${new URL(origin).hostname}.`
+      });
+    }
+  }
+}
+
+function pushIf(failures, condition, name, action) {
+  if (condition) {
+    failures.push({ name, action });
+  }
+}
+
+export function runPreflight(inputEnv = process.env) {
+  const env = { ...inputEnv };
+  const failures = [];
+  const safe = {};
+
+  pushIf(failures, trim(env.NODE_ENV) !== "production", "NODE_ENV", "Set NODE_ENV=production.");
+  pushIf(failures, trim(env.AUTH_MODE) !== "oidc", "AUTH_MODE", "Set AUTH_MODE=oidc for PHI staff access.");
+  pushIf(failures, !isExplicitFalse(env.DEV_AUTH_ENABLED), "DEV_AUTH_ENABLED", "Set DEV_AUTH_ENABLED=false.");
+  pushIf(
+    failures,
+    !isExplicitFalse(env.SYNTHETIC_OIDC_IDP_ENABLED),
+    "SYNTHETIC_OIDC_IDP_ENABLED",
+    "Set SYNTHETIC_OIDC_IDP_ENABLED=false for PHI production."
+  );
+  pushIf(failures, !isExplicitFalse(env.SEED_SYNTHETIC_DATA), "SEED_SYNTHETIC_DATA", "Set SEED_SYNTHETIC_DATA=false.");
+
+  const corsOrigin = parseUrl("CORS_ORIGIN", env.CORS_ORIGIN, failures);
+  if (trim(env.CORS_ORIGIN) === "*") {
+    failures.push({ name: "CORS_ORIGIN", action: "Set CORS_ORIGIN to the exact production web origin, never '*'." });
+  }
+  if (corsOrigin) {
+    safe.webHost = hostOnly(corsOrigin);
+  }
+
+  pushIf(failures, !trim(env.DATABASE_URL), "DATABASE_URL", "Set DATABASE_URL from the approved production database secret.");
+
+  const oidcIssuer = parseUrl("OIDC_ISSUER", env.OIDC_ISSUER, failures);
+  pushIf(failures, !trim(env.OIDC_AUDIENCE), "OIDC_AUDIENCE", "Set OIDC_AUDIENCE to the production API audience.");
+  const oidcJwks = parseUrl("OIDC_JWKS_URL", env.OIDC_JWKS_URL, failures);
+  pushIf(failures, !trim(env.OIDC_ROLE_CLAIM), "OIDC_ROLE_CLAIM", "Set OIDC_ROLE_CLAIM to the verified staff role claim.");
+  pushIf(
+    failures,
+    Boolean(trim(env.OIDC_MFA_CLAIM)) && !trim(env.OIDC_REQUIRED_MFA_VALUE),
+    "OIDC_REQUIRED_MFA_VALUE",
+    "Set OIDC_REQUIRED_MFA_VALUE whenever OIDC_MFA_CLAIM is configured."
+  );
+  if (oidcIssuer) safe.oidcIssuerHost = hostOnly(oidcIssuer);
+  if (oidcJwks) safe.oidcJwksHost = hostOnly(oidcJwks);
+
+  pushIf(
+    failures,
+    trim(env.SYNC_API_ROLE).toLowerCase() === "admin",
+    "SYNC_API_ROLE",
+    "Do not configure production token bridge settings with SYNC_API_ROLE=admin."
+  );
+
+  pushIf(
+    failures,
+    boolValue(env.RUN_MIGRATIONS_ON_START, false) && !boolValue(env.ALLOW_AUTO_MIGRATIONS, false),
+    "RUN_MIGRATIONS_ON_START",
+    "Set RUN_MIGRATIONS_ON_START=false or explicitly acknowledge with ALLOW_AUTO_MIGRATIONS=true for a gated migration window."
+  );
+
+  pushIf(failures, trim(env.VITE_AUTH_MODE) !== "oidc", "VITE_AUTH_MODE", "Set VITE_AUTH_MODE=oidc.");
+  pushIf(
+    failures,
+    !isExplicitFalse(env.VITE_DEV_AUTH_ENABLED),
+    "VITE_DEV_AUTH_ENABLED",
+    "Set VITE_DEV_AUTH_ENABLED=false."
+  );
+  const apiUrl = parseUrl("VITE_API_BASE_URL", env.VITE_API_BASE_URL, failures);
+  const oidcAuthority = parseUrl("VITE_OIDC_AUTHORITY", env.VITE_OIDC_AUTHORITY, failures);
+  pushIf(failures, !trim(env.VITE_OIDC_CLIENT_ID), "VITE_OIDC_CLIENT_ID", "Set VITE_OIDC_CLIENT_ID to the production web OIDC client.");
+  const redirectUrl = parseUrl("VITE_OIDC_REDIRECT_URI", env.VITE_OIDC_REDIRECT_URI, failures);
+
+  if (apiUrl) safe.apiHost = hostOnly(apiUrl);
+  if (oidcAuthority) safe.oidcAuthorityHost = hostOnly(oidcAuthority);
+
+  if (corsOrigin && redirectUrl && redirectUrl.origin !== corsOrigin.origin) {
+    failures.push({
+      name: "VITE_OIDC_REDIRECT_URI",
+      action: `Set VITE_OIDC_REDIRECT_URI under the production web origin host ${corsOrigin.hostname}.`
+    });
+  }
+
+  validateCsp(env, failures, apiUrl, oidcAuthority);
+
+  return {
+    ok: failures.length === 0,
+    failures,
+    safe,
+    checkedAt: new Date().toISOString()
+  };
+}
+
+export function formatReport(result) {
+  const lines = [];
+  if (result.ok) {
+    lines.push(`PASS: Web sync PHI production preflight passed (${Object.keys(result.safe).length} safe origin hosts recorded).`);
+  } else {
+    lines.push(`FAIL: Web sync PHI production preflight failed (${result.failures.length} check${result.failures.length === 1 ? "" : "s"}).`);
+  }
+
+  const safeEntries = [
+    ["web", result.safe.webHost],
+    ["backend", result.safe.apiHost],
+    ["OIDC authority", result.safe.oidcAuthorityHost],
+    ["OIDC issuer", result.safe.oidcIssuerHost],
+    ["OIDC JWKS", result.safe.oidcJwksHost]
+  ].filter(([, value]) => value);
+
+  if (safeEntries.length) {
+    lines.push("");
+    lines.push("Safe hostnames:");
+    for (const [label, value] of safeEntries) {
+      lines.push(`- ${label}: ${value}`);
+    }
+  }
+
+  if (result.failures.length) {
+    lines.push("");
+    lines.push("Failed checks:");
+    for (const failure of result.failures) {
+      lines.push(`- ${failure.name}: ${failure.action}`);
+    }
+  }
+
+  return `${lines.join("\n")}\n`;
+}
+
+export function mergePreflightEnv(baseEnv, fileEnv = {}) {
+  return { ...baseEnv, ...fileEnv };
+}
+
+function usage() {
+  return [
+    "Usage: node scripts/web-sync-production-preflight.mjs [--env-file <path>]",
+    "",
+    "The script reads process environment variables plus an optional local .env file.",
+    "When --env-file is supplied, file values override same-named process environment values.",
+    "Values are validated but secret values are never printed."
+  ].join("\n");
+}
+
+function parseArgs(argv) {
+  const args = { envFile: undefined, help: false };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--help" || arg === "-h") {
+      args.help = true;
+    } else if (arg === "--env-file") {
+      args.envFile = argv[index + 1];
+      index += 1;
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return args;
+}
+
+export function main(argv = process.argv.slice(2), baseEnv = process.env) {
+  const args = parseArgs(argv);
+  if (args.help) {
+    process.stdout.write(`${usage()}\n`);
+    return 0;
+  }
+
+  const fileEnv = args.envFile ? loadEnvFile(args.envFile) : {};
+  const result = runPreflight(args.envFile ? mergePreflightEnv(baseEnv, fileEnv) : { ...baseEnv });
+  process.stdout.write(formatReport(result));
+  return result.ok ? 0 : 1;
+}
+
+const currentFile = fileURLToPath(import.meta.url);
+if (process.argv[1] && resolve(process.argv[1]) === currentFile) {
+  try {
+    process.exitCode = main();
+  } catch (error) {
+    process.stderr.write(`FAIL: ${error instanceof Error ? error.message : "Unexpected preflight error"}\n`);
+    process.exitCode = 1;
+  }
+}

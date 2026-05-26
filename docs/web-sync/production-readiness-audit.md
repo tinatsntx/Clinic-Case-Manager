@@ -58,10 +58,10 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Vendor BAA/HIPAA posture is not confirmed | PHI would leave the iPhone and enter hosting, database, logs, backups, auth, and possibly monitoring systems. | Owner must confirm signed BAA/HIPAA-capable posture for every processor before PHI flows. |
 | Synthetic IdP is still the proven hosted OIDC path | Synthetic OIDC is useful for staging, but it is not real per-staff production identity. | Configure an owner-approved OIDC IdP or trusted access gateway. Set `SYNTHETIC_OIDC_IDP_ENABLED=false` in PHI production. |
 | MFA and staff role mapping are not owner-finalized | Backend can enforce exact MFA/role claims, but production claim source and staff assignments are not decided. | Choose MFA rule, role claim, onboarding/offboarding process, emergency access process, and viewer/operator/admin roster. |
-| Static web security headers/CSP still need hosted PHI-production smoke | This follow-up adds nginx and Render static header configuration, but the final production API and IdP origins must be substituted and tested before PHI renders in the browser. | Verify deployed CSP/security headers, OIDC login/callback/logout, no unsafe inline/script allowances, and no CSP violations against the owner-approved production IdP before PHI. |
+| Static web security headers/CSP still need hosted PHI-production smoke | The stack now has nginx and Render static header configuration, but the final production API and IdP origins must be substituted and tested before PHI renders in the browser. | Verify deployed CSP/security headers, OIDC login/callback/logout, no unsafe inline/script allowances, and no CSP violations against the owner-approved production IdP before PHI. |
 | Backup/restore and rollback drill has not been executed for PHI data | Database mistakes, bad deploys, or future sync bugs could disrupt clinic operations. | Prove database snapshot/restore, migration rollback, and web write rollback on non-production data. Require a fresh `.ccmbackup` before any iPhone connection. |
 | Production logging and log retention are not fully approved | Code redacts common secrets and audit avoids values, but the full Render/log pipeline must be treated as a PHI processor. | Review request/app/build logs, log drains, retention, access controls, and alerting. Confirm no request bodies, tokens, OCR, notes, attachments, database URLs, or patient identifiers are logged. |
-| Production Render env is not frozen | Incorrect mode/env values could start token auth, seed synthetic data, open wrong CORS, or auto-run migrations. | Create a production preflight checklist/script that verifies `AUTH_MODE=oidc`, `DEV_AUTH_ENABLED=false`, exact `CORS_ORIGIN`, OIDC values, `SEED_SYNTHETIC_DATA=false`, synthetic IdP disabled, and migration settings. |
+| Production Render env is not frozen | Incorrect mode/env values could start token auth, seed synthetic data, open wrong CORS, or auto-run migrations. | Run the PHI production preflight against the final untracked env file and require a `PASS` result before any PHI pilot. |
 
 ### P2 Hardening
 
@@ -73,7 +73,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Render template has `RUN_MIGRATIONS_ON_START=true` | This is convenient for first deploy but risky if left automatic once PHI exists. | Use manual migration approval for PHI production or explicitly document when auto-migrations are allowed. |
 | Audit endpoint is viewer-readable | Audit metadata does not include PHI values, but actor IDs and changed field names may still be sensitive. | Decide whether audit lookup should remain viewer-readable or move to operator/admin for PHI production. |
 | Conflict responses include full server and attempted records | Authenticated operators need this to resolve stale writes, but it includes patient identifiers. | Confirm conflict payloads are not logged and are acceptable for authorized staff only. |
-| Synthetic OIDC route exists in production code | It is gated by env and marked synthetic, but it should never be enabled in PHI production. | Add a production preflight fail if PHI production env enables synthetic OIDC. |
+| Synthetic OIDC route exists in production code | It is gated by env and marked synthetic, but it should never be enabled in PHI production. | Keep the production preflight in the release gate; it fails if PHI production env enables synthetic OIDC. |
 
 ### P3 Cleanup
 
@@ -118,7 +118,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 ## Technical PRs Needed
 
 - Verify production web security headers/CSP against the final deployed web, backend, and IdP origins, including OIDC callback/logout and browser devtools CSP checks.
-- Add a production env preflight script/checklist that fails on token staff auth, dev auth, synthetic IdP, broad CORS, seed data, missing OIDC values, or unsafe migration settings.
+- Run the production env preflight script against final Render/IdP settings and attach the no-secret `PASS` output to the PHI pilot release checklist.
 - Add production smoke-test scripts for `/health`, `/v1/me`, role enforcement, conflict `409`, audit lookup, and no-token/no-PHI log scanning.
 - Add database backup/restore and migration rollback drill documentation with owner signoff fields.
 - Add provider-specific OIDC configuration docs/tests after the owner chooses the IdP.
@@ -184,16 +184,16 @@ iPhone sync remains a separate project. Before any iPhone-to-backend connection:
 1. `security: add production web CSP and security headers`
    - Configure static web security headers, CSP, referrer policy, frame policy, OIDC-compatible connect policies, and hosted smoke checks for the final API/IdP origins.
 
-2. `ops: add PHI production env preflight checks`
-   - Add a no-secret script/runbook that verifies OIDC mode, dev auth off, exact CORS, synthetic IdP off, seed off, migration setting, and required OIDC values.
-
-3. `ops: add database backup restore and migration rollback drill`
+2. `ops: add database backup restore and migration rollback drill`
    - Document and test restore into an isolated database, rollback steps, and owner signoff gates.
 
-4. `auth: wire approved production IdP role mapping`
+3. `auth: wire approved production IdP role mapping`
    - After owner selects the provider, add provider-specific configuration docs/tests and run synthetic production-like smoke without PHI.
 
-5. `ops: add production synthetic smoke scripts`
+4. `ops: add production synthetic smoke scripts`
    - Add no-PHI smoke scripts for `/health`, `/v1/me`, role enforcement, conflict `409`, audit lookup, web headers, and no-token/no-PHI log scanning.
+
+5. `ops: require PHI preflight evidence in release checklist`
+   - Gate PHI pilot release notes on a fresh no-secret preflight `PASS`, hosted CSP/header smoke, backup restore proof, and owner signoff.
 
 Only after those pass should a PHI pilot PR be considered. iPhone sync should remain separate and disabled by default until its own backup, restore, conflict, and offline-safety gates are proven.

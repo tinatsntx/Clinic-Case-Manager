@@ -14,6 +14,7 @@ on:
       - "**/*.tsbuildinfo"
       - "docker-compose.web-sync.yml"
       - "deploy/render/web-sync-render.yaml"
+      - "scripts/**"
       - "docs/web-sync/**"
       - ".github/workflows/web-sync-ci.yml"
   push:
@@ -29,6 +30,7 @@ on:
       - "**/*.tsbuildinfo"
       - "docker-compose.web-sync.yml"
       - "deploy/render/web-sync-render.yaml"
+      - "scripts/**"
       - "docs/web-sync/**"
       - ".github/workflows/web-sync-ci.yml"
 
@@ -99,6 +101,7 @@ jobs:
               "docs/web-sync/**",
               "deploy/render/web-sync-render.yaml",
               "docker-compose.web-sync.yml",
+              "scripts/**",
               ".github/workflows/web-sync-ci.yml",
           ]
           files = subprocess.check_output(["git", "ls-files", "--", *pathspecs], text=True).splitlines()

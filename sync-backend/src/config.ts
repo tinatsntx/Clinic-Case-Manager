@@ -26,6 +26,9 @@ export interface AppConfig {
   rateLimitWindow: string;
   runMigrationsOnStart: boolean;
   seedSyntheticData: boolean;
+  syntheticOidcIdpEnabled: boolean;
+  syntheticOidcClientId: string;
+  syntheticOidcRedirectUri?: string;
 }
 
 function boolEnv(value: string | undefined, defaultValue: boolean): boolean {
@@ -97,6 +100,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const oidcMfaClaim = env.OIDC_MFA_CLAIM?.trim() || undefined;
   const oidcRequiredMfaValue = env.OIDC_REQUIRED_MFA_VALUE?.trim() || undefined;
   const corsOrigin = env.CORS_ORIGIN || "http://localhost:5173";
+  const syntheticOidcIdpEnabled = boolEnv(env.SYNTHETIC_OIDC_IDP_ENABLED, false);
+  const syntheticOidcClientId = (env.SYNTHETIC_OIDC_CLIENT_ID || "clinic-case-manager-synthetic-web").trim();
+  const syntheticOidcRedirectUri = env.SYNTHETIC_OIDC_REDIRECT_URI?.trim() || undefined;
 
   if (authMode === "oidc") {
     requiredOidcValue("OIDC_ISSUER", oidcIssuer);
@@ -107,6 +113,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (oidcMfaClaim && !oidcRequiredMfaValue) {
       throw new Error("OIDC_REQUIRED_MFA_VALUE is required when OIDC_MFA_CLAIM is set.");
     }
+  }
+
+  if (syntheticOidcIdpEnabled) {
+    if (authMode !== "oidc") {
+      throw new Error("SYNTHETIC_OIDC_IDP_ENABLED requires AUTH_MODE=oidc.");
+    }
+    requiredOidcValue("SYNTHETIC_OIDC_CLIENT_ID", syntheticOidcClientId);
+    requiredOidcValue("SYNTHETIC_OIDC_REDIRECT_URI", syntheticOidcRedirectUri);
   }
 
   if (nodeEnv === "production") {
@@ -125,6 +139,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (authMode === "oidc") {
       requireProductionHttpsUrl("OIDC_ISSUER", oidcIssuer);
       requireProductionHttpsUrl("OIDC_JWKS_URL", oidcJwksUrl);
+    }
+    if (syntheticOidcIdpEnabled) {
+      requireProductionHttpsUrl("SYNTHETIC_OIDC_REDIRECT_URI", syntheticOidcRedirectUri);
     }
     if (!corsOrigin || corsOrigin === "*") {
       throw new Error("CORS_ORIGIN must be a specific production origin.");
@@ -154,7 +171,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     rateLimitMax: intEnv(env.RATE_LIMIT_MAX, 300),
     rateLimitWindow: env.RATE_LIMIT_WINDOW || "1 minute",
     runMigrationsOnStart: boolEnv(env.RUN_MIGRATIONS_ON_START, false),
-    seedSyntheticData: boolEnv(env.SEED_SYNTHETIC_DATA, false)
+    seedSyntheticData: boolEnv(env.SEED_SYNTHETIC_DATA, false),
+    syntheticOidcIdpEnabled,
+    syntheticOidcClientId,
+    syntheticOidcRedirectUri
   };
 }
 
@@ -176,6 +196,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     rateLimitWindow: "1 minute",
     runMigrationsOnStart: false,
     seedSyntheticData: false,
+    syntheticOidcIdpEnabled: false,
+    syntheticOidcClientId: "clinic-case-manager-synthetic-web",
     ...overrides
   };
 }

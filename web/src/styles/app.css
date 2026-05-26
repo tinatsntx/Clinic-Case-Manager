@@ -85,6 +85,7 @@ label {
   display: grid;
   place-items: center;
   padding: 24px;
+  background: var(--ccm-background);
 }
 
 .login-panel {
@@ -96,6 +97,7 @@ label {
   border-radius: 8px;
   padding: 24px;
   box-shadow: 0 12px 30px rgba(22, 46, 81, 0.08);
+  border-top: 6px solid var(--ccm-navy);
 }
 
 .login-heading,
@@ -118,15 +120,19 @@ label {
   color: var(--ccm-secondary-text);
 }
 
-.brand-mark {
+.brand-logo {
   width: 44px;
   height: 44px;
   border-radius: 8px;
-  background: var(--ccm-navy);
-  color: var(--ccm-card);
-  display: grid;
-  place-items: center;
-  font-weight: 800;
+  object-fit: cover;
+  flex: 0 0 auto;
+  box-shadow: 0 2px 8px rgba(22, 46, 81, 0.22);
+}
+
+.login-panel .brand-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
 }
 
 .brand-title {
@@ -141,8 +147,9 @@ label {
 
 .sidebar {
   min-height: 100vh;
-  background: var(--ccm-card);
-  border-right: 1px solid var(--ccm-divider);
+  background: var(--ccm-navy);
+  color: var(--ccm-card);
+  border-right: 0;
   padding: 22px;
   display: flex;
   flex-direction: column;
@@ -158,6 +165,14 @@ label {
 .nav-stack button,
 .sidebar-footer button {
   justify-content: flex-start;
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.26);
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.nav-stack button:hover,
+.sidebar-footer button:hover {
+  border-color: rgba(255, 255, 255, 0.78);
 }
 
 .nav-stack button.active,
@@ -171,15 +186,24 @@ label {
   margin-top: auto;
 }
 
+.sidebar .brand-title {
+  color: var(--ccm-card);
+}
+
+.sidebar .brand-subtitle {
+  color: rgba(255, 255, 255, 0.72);
+}
+
 .signed-in {
   display: grid;
   gap: 4px;
-  padding: 10px 0;
-  color: var(--ccm-secondary-text);
+  padding: 12px 0;
+  color: rgba(255, 255, 255, 0.74);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 .signed-in strong {
-  color: var(--ccm-text);
+  color: var(--ccm-card);
 }
 
 .auth-note {

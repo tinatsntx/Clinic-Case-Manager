@@ -25,7 +25,7 @@ export function LoginPage({
       <main className="login-page">
         <section className="login-panel">
           <div className="login-heading">
-            <div className="brand-mark">CCM</div>
+            <img className="brand-logo" src="/ccm-logo.png" alt="" aria-hidden="true" />
             <div>
               <h1>Clinic Case Manager</h1>
               <p>Staff sign-in</p>
@@ -44,7 +44,7 @@ export function LoginPage({
     <main className="login-page">
       <section className="login-panel">
         <div className="login-heading">
-          <div className="brand-mark">CCM</div>
+          <img className="brand-logo" src="/ccm-logo.png" alt="" aria-hidden="true" />
           <div>
             <h1>Clinic Case Manager</h1>
             <p>{devAuthEnabled ? "Local dev access" : "Synthetic staging token"}</p>

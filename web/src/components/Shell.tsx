@@ -20,7 +20,7 @@ export function Shell({
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand-block">
-          <div className="brand-mark">CCM</div>
+          <img className="brand-logo" src="/ccm-logo.png" alt="" aria-hidden="true" />
           <div>
             <div className="brand-title">Clinic Case Manager</div>
             <div className="brand-subtitle">CDL sync dashboard</div>

@@ -1,0 +1,107 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+type DrillModule = typeof import("../../scripts/web-sync-db-restore-drill.mjs");
+
+async function loadDrill(): Promise<DrillModule> {
+  return import("../../scripts/web-sync-db-restore-drill.mjs") as Promise<DrillModule>;
+}
+
+function validEnv(overrides: Record<string, string | undefined> = {}) {
+  return {
+    ALLOW_SYNTHETIC_DB_DRILL: "true",
+    NODE_ENV: "development",
+    DATABASE_URL: "postgres://localhost:5433/ccm_sync_dev",
+    ...overrides
+  };
+}
+
+function failureNames(result: { failures: Array<{ name: string }> }) {
+  return result.failures.map((failure) => failure.name);
+}
+
+describe("web sync database restore drill", () => {
+  it("accepts a local synthetic drill database", async () => {
+    const { validateDrillEnv } = await loadDrill();
+
+    const result = validateDrillEnv(validEnv());
+
+    expect(result.ok).toBe(true);
+    expect(result.source?.databaseName).toBe("ccm_sync_dev");
+    expect(result.restore?.databaseName).toBe("ccm_sync_dev_restore_drill");
+  });
+
+  it("refuses without ALLOW_SYNTHETIC_DB_DRILL=true", async () => {
+    const { validateDrillEnv } = await loadDrill();
+
+    const result = validateDrillEnv(validEnv({ ALLOW_SYNTHETIC_DB_DRILL: "false" }));
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("ALLOW_SYNTHETIC_DB_DRILL");
+  });
+
+  it("refuses production-looking database hosts", async () => {
+    const { validateDrillEnv } = await loadDrill();
+
+    const result = validateDrillEnv(validEnv({ DATABASE_URL: "postgres://db.example.invalid/ccm_sync_staging" }));
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("DATABASE_URL");
+  });
+
+  it("refuses database names not marked dev, test, staging, synthetic, or drill", async () => {
+    const { validateDrillEnv } = await loadDrill();
+
+    const result = validateDrillEnv(validEnv({ DATABASE_URL: "postgres://localhost:5433/ccm_sync" }));
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("DATABASE_URL");
+  });
+
+  it("refuses NODE_ENV=production unless explicitly marked non-PHI", async () => {
+    const { validateDrillEnv } = await loadDrill();
+
+    const blocked = validateDrillEnv(validEnv({ NODE_ENV: "production" }));
+    const allowed = validateDrillEnv(validEnv({ NODE_ENV: "production", NON_PHI_DATABASE_CONFIRMED: "true" }));
+
+    expect(blocked.ok).toBe(false);
+    expect(failureNames(blocked)).toContain("NODE_ENV");
+    expect(allowed.ok).toBe(true);
+  });
+
+  it("redacts database passwords in output", async () => {
+    const { buildDrillPlan, formatPlan } = await loadDrill();
+    const databaseUrl = "postgres://drill_user:" + "secret-value" + "@localhost:5433/ccm_sync_dev";
+
+    const report = formatPlan(buildDrillPlan(validEnv({ DATABASE_URL: databaseUrl })));
+
+    expect(report).toContain("REDACTED");
+    expect(report).not.toContain("secret-value");
+  });
+
+  it("generates backup and restore commands", async () => {
+    const { buildDrillPlan } = await loadDrill();
+
+    const plan = buildDrillPlan(validEnv(), { backupFile: "backup.dump" });
+    const commandText = plan.commands.map((command) => `${command.command} ${command.args.join(" ")}`).join("\n");
+
+    expect(plan.ok).toBe(true);
+    expect(commandText).toContain("npm --prefix sync-backend run migrate");
+    expect(commandText).toContain("npm --prefix sync-backend run seed");
+    expect(commandText).toContain("pg_dump --format=custom");
+    expect(commandText).toContain("DROP DATABASE IF EXISTS");
+    expect(commandText).toContain("CREATE DATABASE");
+    expect(commandText).toContain("pg_restore --dbname");
+    expect(commandText).toContain("SELECT count(*) FROM cdl_cases;");
+  });
+
+  it("documents RPO, RTO, and owner signoff fields", () => {
+    const doc = readFileSync(resolve(process.cwd(), "../docs/web-sync/database-backup-restore-drill.md"), "utf8");
+
+    expect(doc).toContain("RPO");
+    expect(doc).toContain("RTO");
+    expect(doc).toContain("Owner Signoff");
+    expect(doc).toContain("fresh iPhone `.ccmbackup`");
+  });
+});

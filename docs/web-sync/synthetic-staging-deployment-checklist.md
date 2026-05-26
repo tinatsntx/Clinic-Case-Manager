@@ -49,6 +49,8 @@ If create, edit, archive, or conflict smoke testing is needed, use an isolated s
 
 Run these checks with synthetic data only:
 
+For backup/restore rehearsal, follow `docs/web-sync/database-backup-restore-drill.md` and restore into an isolated synthetic database only.
+
 1. Backend `GET /health` returns `ok: true`.
 2. Web app loads in Chrome from the staging web URL.
 3. Login uses the staging token; no token is committed or pasted into docs.

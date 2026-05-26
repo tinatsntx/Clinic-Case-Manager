@@ -1,0 +1,200 @@
+# Web Sync Production Readiness Audit
+
+Date: 2026-05-26
+
+Audited main SHA: `b4eb6ead7958d107e0ebbc6d6d1d6b12e1f4b72d`
+
+This audit covers the Chrome web app, sync backend, Render templates, Docker Compose local stack, CI, and web-sync documentation. It is an actionable punch list for the next PHI production pilot decision. It is not approval to use the current staging stack with real clinic data.
+
+## Current Staging Status
+
+Render synthetic staging is live and intentionally non-PHI:
+
+- Backend: `https://clinic-case-manager-sync-backend.onrender.com`
+- Web: `https://clinic-case-manager-web-synthetic-staging.onrender.com`
+- Backend service: `clinic-case-manager-sync-backend-synthetic-staging` (`srv-d8asr7j7uimc73ckr580`)
+- Web service: `clinic-case-manager-web-synthetic-staging` (`srv-d8asr87avr4c73ds81u0`)
+- Backend live deploy: `dep-d8auv1e7r5hc73fdldr0`, commit `b4eb6ead7958d107e0ebbc6d6d1d6b12e1f4b72d`
+- Web live deploy: `dep-d8autvgg4nts73b9ffog`, commit `b4eb6ead7958d107e0ebbc6d6d1d6b12e1f4b72d`
+- Current audit HTTP check: backend `/health` returned `ok: true`; web root returned HTTP `200`.
+- Recorded hosted smoke at this SHA: logo loads, OIDC sign-in works, dashboard loads, backend health is green, and no browser console warnings/errors were observed.
+
+Staging remains synthetic only. No PHI production deployment has happened. No iPhone sync is enabled.
+
+## Already Working
+
+- Local Docker Compose runs Postgres, backend, and web with synthetic seed data.
+- Backend supports health, `/v1/me`, CDL case list/detail/create/update/archive, sync pull/batch, conflict responses, and audit lookup.
+- Backend auth supports `AUTH_MODE=token` for synthetic staging/service bridge use and `AUTH_MODE=oidc` for verified OIDC/JWT auth.
+- Production config rejects `DEV_AUTH_ENABLED=true`.
+- OIDC mode validates issuer, audience, signature through JWKS, expiration, role claim, and exact MFA claim value when configured.
+- Backend roles are enforced server-side: viewer can read, operator can write, admin can archive.
+- Browser-controlled `X-User-Role` and `X-User-Id` are ignored outside local dev auth.
+- Web OIDC mode uses backend `/v1/me` to confirm actor and role before enabling edit/archive UI.
+- OIDC access tokens are stored in `sessionStorage`; token/dev mode remains separated from OIDC mode.
+- Audit events store actor ID, role, action, record ID, source client, timestamp, and changed field names only.
+- Backend delete route performs a soft delete through `deletedAt`; no CDL case API hard-delete path was found.
+- Seed data and tests use synthetic identifiers only.
+- Web Sync CI runs backend tests/build, web tests/build, and Docker Compose config on relevant PRs.
+
+## Still Synthetic Only
+
+- The live Render stack uses synthetic staging services and a synthetic OIDC provider path for OIDC smoke testing.
+- Token mode is still available for local development, synthetic staging, and narrow service use. It is not acceptable for routine staff PHI access.
+- The web app currently handles only the backend CDL case projection. It does not sync from the production iPhone app.
+- The iPhone app remains local-first and offline-capable. No iPhone sync client is enabled or connected.
+- Staging service names and docs clearly identify the stack as synthetic/non-PHI.
+
+## Required Before PHI Production Pilot
+
+### P0
+
+No active P0 requiring an immediate runtime hotfix was found during this audit.
+
+### P1 Blockers
+
+| Blocker | Why it blocks PHI pilot | Required action |
+| --- | --- | --- |
+| Vendor BAA/HIPAA posture is not confirmed | PHI would leave the iPhone and enter hosting, database, logs, backups, auth, and possibly monitoring systems. | Owner must confirm signed BAA/HIPAA-capable posture for every processor before PHI flows. |
+| Synthetic IdP is still the proven hosted OIDC path | Synthetic OIDC is useful for staging, but it is not real per-staff production identity. | Configure an owner-approved OIDC IdP or trusted access gateway. Set `SYNTHETIC_OIDC_IDP_ENABLED=false` in PHI production. |
+| MFA and staff role mapping are not owner-finalized | Backend can enforce exact MFA/role claims, but production claim source and staff assignments are not decided. | Choose MFA rule, role claim, onboarding/offboarding process, emergency access process, and viewer/operator/admin roster. |
+| Static web security headers/CSP are not production-reviewed | OIDC tokens are browser-held, and PHI will render in the browser. XSS and token exposure controls must be explicit. | Add production CSP/security headers, review session timeout/logout behavior, and verify no unsafe inline/script allowances before PHI. |
+| Backup/restore and rollback drill has not been executed for PHI data | Database mistakes, bad deploys, or future sync bugs could disrupt clinic operations. | Prove database snapshot/restore, migration rollback, and web write rollback on non-production data. Require a fresh `.ccmbackup` before any iPhone connection. |
+| Production logging and log retention are not fully approved | Code redacts common secrets and audit avoids values, but the full Render/log pipeline must be treated as a PHI processor. | Review request/app/build logs, log drains, retention, access controls, and alerting. Confirm no request bodies, tokens, OCR, notes, attachments, database URLs, or patient identifiers are logged. |
+| Production Render env is not frozen | Incorrect mode/env values could start token auth, seed synthetic data, open wrong CORS, or auto-run migrations. | Create a production preflight checklist/script that verifies `AUTH_MODE=oidc`, `DEV_AUTH_ENABLED=false`, exact `CORS_ORIGIN`, OIDC values, `SEED_SYNTHETIC_DATA=false`, synthetic IdP disabled, and migration settings. |
+
+### P2 Hardening
+
+| Item | Risk | Recommended action |
+| --- | --- | --- |
+| CI does not run `npm audit` or secret scanning | Local audits can be missed before merge. | Add Web Sync CI jobs for backend/web `npm audit`, dependency review, and a secret scan. |
+| Render public ingress is `0.0.0.0/0` | Public access is expected for web/backend, but PHI pilot may require tighter access or a gateway. | Decide whether production should use an access gateway, IP allow list, private networking, or WAF-style controls. |
+| Database TLS/backups/PITR need explicit production proof | Code supports `PGSSLMODE=require`, but production transport, at-rest encryption, backups, and restore are owner/vendor posture items. | Document and test DB TLS, encryption at rest, backup schedule, PITR availability, RPO/RTO, and restore ownership. |
+| Render template has `RUN_MIGRATIONS_ON_START=true` | This is convenient for first deploy but risky if left automatic once PHI exists. | Use manual migration approval for PHI production or explicitly document when auto-migrations are allowed. |
+| Audit endpoint is viewer-readable | Audit metadata does not include PHI values, but actor IDs and changed field names may still be sensitive. | Decide whether audit lookup should remain viewer-readable or move to operator/admin for PHI production. |
+| Conflict responses include full server and attempted records | Authenticated operators need this to resolve stale writes, but it includes patient identifiers. | Confirm conflict payloads are not logged and are acceptable for authorized staff only. |
+| Synthetic OIDC route exists in production code | It is gated by env and marked synthetic, but it should never be enabled in PHI production. | Add a production preflight fail if PHI production env enables synthetic OIDC. |
+
+### P3 Cleanup
+
+| Item | Impact | Recommendation |
+| --- | --- | --- |
+| Root README still calls the iOS app a demo app | Documentation tone mismatch for a production-critical clinic workflow. | Update wording in a later docs pass. |
+| `allowIdempotentUpsert` is used for seed/idempotent support only | It is not used by normal write routes, but it bypasses conflict handling by design. | Keep `SEED_SYNTHETIC_DATA=false` in PHI environments and document seed-only use. |
+| Token mode remains documented and implemented | Useful for staging/service bridge, but easy to misuse. | Keep docs blunt: no shared staff tokens for PHI access. |
+
+## Explicit Audit Checks
+
+| Check | Result |
+| --- | --- |
+| OIDC rejects missing/wrong issuer, audience, expiration, missing role, unknown role, and weak MFA claims | Passed by backend unit coverage in `sync-backend/tests/oidcAuth.test.ts`. Signature rejection is covered by `jose` verification through JWKS and negative-token tests. |
+| Token mode remains staging/service bridge only | Passed by docs/config review. Token mode ignores browser role/user headers and uses server-side `SYNC_API_ROLE` and `SYNC_API_ACTOR_ID`. |
+| Roles are backend-enforced | Passed. Routes use `requireRole` for viewer/operator/admin. |
+| Web UI relies on `/v1/me` instead of browser role claims | Passed. OIDC sessions are verified through backend `/v1/me`; OIDC requests do not send `X-User-Role` or `X-User-Id`. |
+| Audit logging avoids raw PHI values | Passed in code and tests. Audit stores changed field names, not field values. |
+| Browser console logging exposes tokens or case payloads | No app `console.log`, `console.warn`, `console.info`, or `console.debug` usage found. Only server startup/migration/seed errors use `console.error`. Recorded hosted smoke found no browser console warnings/errors. |
+| Backend logging exposes tokens, auth headers, database URLs, notes, OCR, attachments, or patient identifiers | No intentional raw payload logging found. Fastify redaction covers authorization headers, tokens, OAuth code fields, and database URL keys. Current audit scanned 100 recent backend Render log entries and found no `Bearer`, `Authorization`, access/id/refresh token, database URL, JWT-looking, or synthetic patient identifier patterns. |
+| CORS stays pinned to expected origin | Passed for config behavior: production rejects empty or `*`; Render/doc settings pin staging to the web origin. PHI production still needs exact production origin verification. |
+| Render env examples include required auth values | Mostly passed. Backend and web examples include token/OIDC values; production still needs owner-supplied IdP, CORS, DB, and secret-manager values. |
+| Staging URLs are marked synthetic only | Passed in docs and service names. |
+| Docs imply PHI production is already approved | No approving language found. Docs repeatedly state PHI production remains blocked. |
+| Backups/restore documented before PHI pilot | Partially passed. Docs require backup/restore gates, but no production database restore drill has been executed. |
+| Delete path is soft delete | Passed for backend API. DELETE routes call `softDeleteCase` and set `deletedAt`. |
+| iPhone sync is disabled/not implemented | Passed. No iPhone runtime sync client is enabled in the web stack work. |
+
+## Owner Decisions Needed
+
+- Which production IdP or access gateway will be used?
+- Which vendor plans and BAAs cover hosting, Postgres, logs, backups, auth, and any monitoring/error reporting?
+- Who receives `viewer`, `operator`, and `admin` roles?
+- Should the first PHI pilot be read-only, operator edit-capable, or admin archive-capable?
+- Which exact fields are approved for web display before iPhone sync exists?
+- What MFA claim/value will be enforced, if the IdP exposes one?
+- Who can approve onboarding/offboarding and emergency access?
+- What audit retention, export, and review cadence is required?
+- What are the production RPO/RTO targets for database restore?
+- Who signs off on the final synthetic production smoke before PHI entry?
+
+## Technical PRs Needed
+
+- Add web-sync CI security gates: `npm audit`, dependency review, secret scanning, and optional generated artifact checks.
+- Add production web security headers/CSP for the static web app and verify OIDC callback still works.
+- Add a production env preflight script/checklist that fails on token staff auth, dev auth, synthetic IdP, broad CORS, seed data, missing OIDC values, or unsafe migration settings.
+- Add production smoke-test scripts for `/health`, `/v1/me`, role enforcement, conflict `409`, audit lookup, and no-token/no-PHI log scanning.
+- Add database backup/restore and migration rollback drill documentation with owner signoff fields.
+- Add provider-specific OIDC configuration docs/tests after the owner chooses the IdP.
+
+## Render And Env Work Needed
+
+- Create separate PHI production services and database; do not reuse synthetic staging resources or database contents.
+- Set backend env: `NODE_ENV=production`, `AUTH_MODE=oidc`, `DEV_AUTH_ENABLED=false`, `DATABASE_URL` from the approved database, exact `CORS_ORIGIN`, real OIDC issuer/audience/JWKS/role claim, `SEED_SYNTHETIC_DATA=false`, and `SYNTHETIC_OIDC_IDP_ENABLED=false`.
+- Set web env: `VITE_AUTH_MODE=oidc`, `VITE_DEV_AUTH_ENABLED=false`, production API base URL, production OIDC authority/client/redirect/scope/audience.
+- Decide whether `RUN_MIGRATIONS_ON_START` is allowed after initial deploy; prefer manual gated migrations once PHI exists.
+- Configure backup retention, restore ownership, monitoring, log retention, and alert routing.
+- Review public ingress, IP allow lists, private networking, and any gateway/WAF requirement.
+
+## Auth And IdP Work Needed
+
+- Configure a real OIDC client/application with production callback and logout URLs.
+- Issue a verified role claim such as `ccm_role` with only `viewer`, `operator`, or `admin`.
+- Configure MFA and set `OIDC_MFA_CLAIM` plus exact `OIDC_REQUIRED_MFA_VALUE` only if the IdP provides a reliable claim.
+- Confirm offboarded users lose access quickly.
+- Confirm JWT key rotation and JWKS caching behavior with the chosen provider.
+- Run negative checks for wrong issuer, wrong audience, missing role, unknown role, and forged browser headers against the production-like IdP.
+
+## BAA/HIPAA And Vendor Posture Work Needed
+
+- Render hosting and Render Postgres posture, including plan choice and BAA status.
+- Auth provider BAA/HIPAA posture and MFA capability.
+- Log storage/log drain vendor posture.
+- Backup storage and restore tooling posture.
+- Any future email/SMS/AI/monitoring processor posture.
+- Written owner confirmation that synthetic staging success does not equal PHI production approval.
+
+## Logging And Redaction Work Needed
+
+- Keep request body logging disabled.
+- Keep bearer tokens, auth headers, OAuth code fields, database URLs, and secret names redacted.
+- Review Render runtime logs after production-like OIDC smoke with synthetic data.
+- Confirm no browser console logging of tokens, patient identifiers, case payloads, OCR, notes, attachments, or reports.
+- Confirm audit logs store field names and actor metadata only unless owner explicitly approves stronger protected audit payloads.
+
+## Backup, Restore, And Rollback Work Needed
+
+- Enable and document database backups before PHI data entry.
+- Run a restore drill into an isolated database and verify app startup plus case reads.
+- Document rollback from failed deploy, bad migration, bad web edit, conflict storm, and backend outage.
+- Keep web writes reversible through soft delete and audit review.
+- Require a fresh iPhone `.ccmbackup` before any future iPhone sync pilot.
+
+## iPhone Sync Blockers
+
+iPhone sync remains a separate project. Before any iPhone-to-backend connection:
+
+- Add a disabled-by-default iOS sync client PR.
+- Do not change SwiftData schema or `ModelContainer` without migration, backup, restore, and rollback tests.
+- Store tokens in Keychain.
+- Validate endpoints with the hardened outbound URL validator.
+- Prove no network calls occur while sync is disabled.
+- Add manual test connection and sync-now controls.
+- Add conflict handling that never silently overwrites local iPhone data.
+- Preserve offline/local-first clinic operation if backend auth, network, or Render is unavailable.
+
+## Suggested Next 5 PRs
+
+1. `ci: add web sync security gates`
+   - Add backend/web `npm audit` to CI, dependency review, secret scanning, and generated artifact checks.
+
+2. `security: add production web CSP and security headers`
+   - Configure static web security headers, CSP, referrer policy, frame policy, and OIDC-compatible script/connect policies.
+
+3. `ops: add PHI production env preflight checks`
+   - Add a no-secret script/runbook that verifies OIDC mode, dev auth off, exact CORS, synthetic IdP off, seed off, migration setting, and required OIDC values.
+
+4. `ops: add database backup restore and migration rollback drill`
+   - Document and test restore into an isolated database, rollback steps, and owner signoff gates.
+
+5. `auth: wire approved production IdP role mapping`
+   - After owner selects the provider, add provider-specific configuration docs/tests and run synthetic production-like smoke without PHI.
+
+Only after those pass should a PHI pilot PR be considered. iPhone sync should remain separate and disabled by default until its own backup, restore, conflict, and offline-safety gates are proven.

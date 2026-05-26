@@ -7,7 +7,7 @@ export async function seedSyntheticCases(databaseUrl: string): Promise<void> {
   const store = new PostgresCaseStore(databaseUrl);
   try {
     for (const seedCase of syntheticSeedCases) {
-      await store.saveCase(seedCase);
+      await store.saveCase(seedCase, { allowIdempotentUpsert: true });
     }
   } finally {
     await store.close();

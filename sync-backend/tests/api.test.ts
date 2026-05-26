@@ -4,6 +4,7 @@ import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
 import { syntheticSeedCases } from "../src/db/seedData";
 import type { CDLCaseSyncEnvelope } from "../src/types";
+import type { SaveCaseOptions } from "../src/db/types";
 
 const viewerHeaders = {
   "x-dev-user": "synthetic-viewer",
@@ -27,6 +28,13 @@ function appWithSeed(overrides = {}) {
   });
 }
 
+function appWithStore(store: MemoryCaseStore, overrides = {}) {
+  return buildApp({
+    config: testConfig(overrides),
+    store
+  });
+}
+
 function cloneCase(): CDLCaseSyncEnvelope {
   return JSON.parse(JSON.stringify(syntheticSeedCases[0])) as CDLCaseSyncEnvelope;
 }
@@ -44,6 +52,40 @@ function newSyntheticCase(): CDLCaseSyncEnvelope {
   item.sync.updateSource = "web";
   item.sync.sourceDeviceId = "synthetic-web-test";
   return item;
+}
+
+class InterleavedWriteStore extends MemoryCaseStore {
+  private hasInterleaved = false;
+
+  override async saveCase(
+    envelope: CDLCaseSyncEnvelope,
+    options: SaveCaseOptions = {}
+  ): Promise<CDLCaseSyncEnvelope | null> {
+    if (!this.hasInterleaved && options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+      this.hasInterleaved = true;
+      const current = await this.getCase(envelope.sync.stableId);
+      if (current) {
+        const concurrent: CDLCaseSyncEnvelope = {
+          ...current,
+          record: {
+            ...current.record,
+            status: "rework"
+          },
+          sync: {
+            ...current.sync,
+            syncVersion: current.sync.syncVersion + 1,
+            baseSyncVersion: current.sync.syncVersion,
+            updatedAt: "2026-05-26T18:00:00.000Z",
+            updateSource: "web",
+            sourceDeviceId: "synthetic-concurrent-writer",
+            updatedByUserId: "synthetic-concurrent-writer"
+          }
+        };
+        await super.saveCase(concurrent, { expectedSyncVersion: current.sync.syncVersion });
+      }
+    }
+    return super.saveCase(envelope, options);
+  }
 }
 
 describe("sync backend API", () => {
@@ -65,6 +107,67 @@ describe("sync backend API", () => {
     await app.close();
   });
 
+  it("ignores client-controlled role headers in production token mode", async () => {
+    const app = appWithSeed({
+      devAuthEnabled: false,
+      syncApiToken: "test-production-token-value",
+      syncApiRole: "viewer",
+      syncApiActorId: "configured-viewer"
+    });
+    const headers = {
+      authorization: "Bearer test-production-token-value",
+      "x-user-role": "admin",
+      "x-user-id": "client-claimed-admin"
+    };
+
+    const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers });
+    expect(list.statusCode).toBe(200);
+
+    const create = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases",
+      headers,
+      payload: newSyntheticCase()
+    });
+    expect(create.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("uses server-configured production actor and role after bearer authentication", async () => {
+    const app = appWithSeed({
+      devAuthEnabled: false,
+      syncApiToken: "test-production-token-value",
+      syncApiRole: "operator",
+      syncApiActorId: "configured-operator"
+    });
+    const headers = {
+      authorization: "Bearer test-production-token-value",
+      "x-user-role": "viewer",
+      "x-user-id": "client-claimed-viewer"
+    };
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases",
+      headers,
+      payload: newSyntheticCase()
+    });
+    expect(created.statusCode).toBe(201);
+
+    const audit = await app.inject({
+      method: "GET",
+      url: `/v1/audit/cdl-cases/${created.json().record.id}`,
+      headers
+    });
+    expect(audit.statusCode).toBe(200);
+    expect(audit.json().data[0]).toMatchObject({
+      actorId: "configured-operator",
+      role: "operator",
+      action: "create"
+    });
+    await app.close();
+  });
+
   it("refuses production config with dev auth enabled", () => {
     expect(() =>
       loadConfig({
@@ -75,6 +178,19 @@ describe("sync backend API", () => {
         CORS_ORIGIN: "https://example.invalid"
       })
     ).toThrow(/DEV_AUTH_ENABLED/);
+  });
+
+  it("rejects invalid production token roles at config load", () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        DEV_AUTH_ENABLED: "false",
+        DATABASE_URL: "postgres://example.invalid/synthetic",
+        SYNC_API_TOKEN: "long-enough-synthetic-token-value",
+        SYNC_API_ROLE: "admin-from-header",
+        CORS_ORIGIN: "https://example.invalid"
+      })
+    ).toThrow(/SYNC_API_ROLE/);
   });
 
   it("allows explicit dev auth mode", async () => {
@@ -177,6 +293,34 @@ describe("sync backend API", () => {
       resolutionRequired: true
     });
     expect(conflict.json().conflictingFields).toContain("status");
+    await app.close();
+  });
+
+  it("returns conflict when a concurrent write wins between service check and store save", async () => {
+    const app = appWithStore(new InterleavedWriteStore(syntheticSeedCases));
+    const attempted = cloneCase();
+    attempted.record.status = "completed";
+    attempted.record.receivedFromCdlAt = "2026-05-26T16:00:00.000Z";
+    attempted.record.completedAt = "2026-05-26T16:30:00.000Z";
+    attempted.sync.baseSyncVersion = 1;
+    attempted.sync.updatedAt = "2026-05-26T16:30:00.000Z";
+    attempted.sync.updateSource = "web";
+
+    const response = await app.inject({
+      method: "PUT",
+      url: `/v1/cdl-cases/${attempted.record.id}`,
+      headers: operatorHeaders,
+      payload: attempted
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: "sync_conflict",
+      stableId: attempted.record.id,
+      serverSyncVersion: 2,
+      clientBaseSyncVersion: 1,
+      resolutionRequired: true
+    });
+    expect(response.json().serverRecord.sync.sourceDeviceId).toBe("synthetic-concurrent-writer");
     await app.close();
   });
 

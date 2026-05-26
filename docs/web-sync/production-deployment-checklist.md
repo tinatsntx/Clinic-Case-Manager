@@ -20,6 +20,8 @@ Backend:
 
 - `DATABASE_URL`: Render-managed Postgres connection string or equivalent
 - `SYNC_API_TOKEN`: stored as a Render secret, at least 24 characters
+- `SYNC_API_ROLE`: server-side role for the shared token, default `viewer`; use the least privileged role possible
+- `SYNC_API_ACTOR_ID`: server-side audit actor for the shared token
 - `CORS_ORIGIN`: deployed web app origin
 - `DEV_AUTH_ENABLED=false`
 - `NODE_ENV=production`
@@ -36,6 +38,7 @@ Auth and access:
 - owner-approved identity provider or access gateway
 - MFA policy
 - role mapping for `viewer`, `operator`, and `admin`
+- no reliance on browser-controlled `X-User-Role` or `X-User-Id` headers; production token mode ignores them
 - documented staff onboarding/offboarding
 - server-side authorization verified through backend tests
 

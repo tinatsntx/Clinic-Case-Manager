@@ -1,8 +1,14 @@
 import { Pool } from "pg";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
-import type { CaseStore } from "./types";
+import type { CaseStore, SaveCaseOptions } from "./types";
 
 type CaseRow = Record<string, unknown>;
+type QueryResult = { rows: CaseRow[] };
+
+export interface QueryablePool {
+  query(text: string, values?: unknown[]): Promise<QueryResult>;
+  end(): Promise<void>;
+}
 
 function nullableIso(value: unknown): string | null {
   if (value === null || value === undefined) {
@@ -66,10 +72,10 @@ function rowToAuditEvent(row: CaseRow): AuditEvent {
 }
 
 export class PostgresCaseStore implements CaseStore {
-  private readonly pool: Pool;
+  private readonly pool: QueryablePool;
 
-  constructor(databaseUrl: string) {
-    this.pool = new Pool({
+  constructor(databaseUrl: string, pool?: QueryablePool) {
+    this.pool = pool ?? new Pool({
       connectionString: databaseUrl,
       ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
     });
@@ -90,22 +96,79 @@ export class PostgresCaseStore implements CaseStore {
     return result.rows[0] ? rowToEnvelope(result.rows[0]) : null;
   }
 
-  async saveCase(envelope: CDLCaseSyncEnvelope): Promise<CDLCaseSyncEnvelope> {
+  async saveCase(envelope: CDLCaseSyncEnvelope, options: SaveCaseOptions = {}): Promise<CDLCaseSyncEnvelope | null> {
     const record = envelope.record;
     const sync = envelope.sync;
-    const result = await this.pool.query(
-      `INSERT INTO cdl_cases (
-        stable_id, case_date, direction, status, provider_name, patient_identifier,
-        case_type, priority, lab_name, doctor_case_id, product, tooth, shade,
-        requested_return_date, sent_to_cdl_at, received_from_cdl_at, completed_at,
-        needs_review, created_at, updated_at, deleted_at, last_synced_at,
-        sync_version, base_sync_version, update_source, source_device_id,
-        updated_by_user_id, conflict_metadata
-      ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
-        $19,$20,$21,$22,$23,$24,$25,$26,$27,$28
-      )
-      ON CONFLICT (stable_id) DO UPDATE SET
+    const values = [
+      sync.stableId,
+      record.caseDate,
+      record.direction,
+      record.status,
+      record.providerName,
+      record.patientIdentifier,
+      record.caseType,
+      record.priority,
+      record.labName,
+      record.doctorCaseId,
+      record.product,
+      record.tooth,
+      record.shade,
+      record.requestedReturnDate,
+      record.sentToCdlAt,
+      record.receivedFromCdlAt,
+      record.completedAt,
+      record.needsReview,
+      sync.createdAt,
+      sync.updatedAt,
+      sync.deletedAt,
+      sync.lastSyncedAt,
+      sync.syncVersion,
+      sync.baseSyncVersion,
+      sync.updateSource,
+      sync.sourceDeviceId,
+      sync.updatedByUserId,
+      JSON.stringify(sync.conflict)
+    ];
+
+    if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+      const result = await this.pool.query(
+        `UPDATE cdl_cases SET
+          case_date = $2,
+          direction = $3,
+          status = $4,
+          provider_name = $5,
+          patient_identifier = $6,
+          case_type = $7,
+          priority = $8,
+          lab_name = $9,
+          doctor_case_id = $10,
+          product = $11,
+          tooth = $12,
+          shade = $13,
+          requested_return_date = $14,
+          sent_to_cdl_at = $15,
+          received_from_cdl_at = $16,
+          completed_at = $17,
+          needs_review = $18,
+          created_at = $19,
+          updated_at = $20,
+          deleted_at = $21,
+          last_synced_at = $22,
+          sync_version = $23,
+          base_sync_version = $24,
+          update_source = $25,
+          source_device_id = $26,
+          updated_by_user_id = $27,
+          conflict_metadata = $28
+        WHERE stable_id = $1 AND sync_version = $29
+        RETURNING *`,
+        [...values, options.expectedSyncVersion]
+      );
+      return result.rows[0] ? rowToEnvelope(result.rows[0]) : null;
+    }
+
+    const conflictClause = options.allowIdempotentUpsert
+      ? `ON CONFLICT (stable_id) DO UPDATE SET
         case_date = EXCLUDED.case_date,
         direction = EXCLUDED.direction,
         status = EXCLUDED.status,
@@ -132,40 +195,26 @@ export class PostgresCaseStore implements CaseStore {
         update_source = EXCLUDED.update_source,
         source_device_id = EXCLUDED.source_device_id,
         updated_by_user_id = EXCLUDED.updated_by_user_id,
-        conflict_metadata = EXCLUDED.conflict_metadata
+        conflict_metadata = EXCLUDED.conflict_metadata`
+      : "ON CONFLICT (stable_id) DO NOTHING";
+
+    const result = await this.pool.query(
+      `INSERT INTO cdl_cases (
+        stable_id, case_date, direction, status, provider_name, patient_identifier,
+        case_type, priority, lab_name, doctor_case_id, product, tooth, shade,
+        requested_return_date, sent_to_cdl_at, received_from_cdl_at, completed_at,
+        needs_review, created_at, updated_at, deleted_at, last_synced_at,
+        sync_version, base_sync_version, update_source, source_device_id,
+        updated_by_user_id, conflict_metadata
+      ) VALUES (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+        $19,$20,$21,$22,$23,$24,$25,$26,$27,$28
+      )
+      ${conflictClause}
       RETURNING *`,
-      [
-        sync.stableId,
-        record.caseDate,
-        record.direction,
-        record.status,
-        record.providerName,
-        record.patientIdentifier,
-        record.caseType,
-        record.priority,
-        record.labName,
-        record.doctorCaseId,
-        record.product,
-        record.tooth,
-        record.shade,
-        record.requestedReturnDate,
-        record.sentToCdlAt,
-        record.receivedFromCdlAt,
-        record.completedAt,
-        record.needsReview,
-        sync.createdAt,
-        sync.updatedAt,
-        sync.deletedAt,
-        sync.lastSyncedAt,
-        sync.syncVersion,
-        sync.baseSyncVersion,
-        sync.updateSource,
-        sync.sourceDeviceId,
-        sync.updatedByUserId,
-        JSON.stringify(sync.conflict)
-      ]
+      values
     );
-    return rowToEnvelope(result.rows[0]);
+    return result.rows[0] ? rowToEnvelope(result.rows[0]) : null;
   }
 
   async casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]> {

@@ -36,12 +36,10 @@ export function authenticate(request: FastifyRequest, config: AppConfig): Actor 
     return null;
   }
 
-  const role = normalizeRole(request.headers["x-user-role"]);
-  const id = String(request.headers["x-user-id"] ?? "").slice(0, 120);
-  if (!role || !id) {
-    return null;
-  }
-  return { id, role };
+  return {
+    id: config.syncApiActorId.slice(0, 120),
+    role: config.syncApiRole
+  };
 }
 
 export function requireRole(config: AppConfig, minimumRole: Role) {

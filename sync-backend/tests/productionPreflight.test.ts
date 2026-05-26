@@ -190,4 +190,27 @@ describe("web sync production preflight", () => {
     expect(report).not.toContain("do-not-print-this-client-id");
     expect(report).toContain("OIDC_ROLE_CLAIM");
   });
+
+  it("lets env-file values override ambient process env values", async () => {
+    const { mergePreflightEnv, runPreflight } = await loadPreflight();
+    const ambientEnv = validEnv({
+      AUTH_MODE: "oidc",
+      DEV_AUTH_ENABLED: "false",
+      VITE_DEV_AUTH_ENABLED: "false"
+    });
+    const fileEnv = {
+      AUTH_MODE: "token",
+      DEV_AUTH_ENABLED: "true",
+      VITE_DEV_AUTH_ENABLED: "true"
+    };
+
+    const result = runPreflight(mergePreflightEnv(ambientEnv, fileEnv));
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(expect.arrayContaining([
+      "AUTH_MODE",
+      "DEV_AUTH_ENABLED",
+      "VITE_DEV_AUTH_ENABLED"
+    ]));
+  });
 });

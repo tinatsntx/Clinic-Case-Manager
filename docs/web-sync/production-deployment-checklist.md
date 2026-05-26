@@ -91,7 +91,7 @@ cd sync-backend
 npm run preflight:production -- --env-file ..\.env.production-web-sync.local
 ```
 
-The env file must stay local and untracked. It can contain secret values from the production secret manager because the script prints only variable names, clear remediation text, and safe hostnames. It must not be committed.
+The env file must stay local and untracked. It can contain secret values from the production secret manager because the script prints only variable names, clear remediation text, and safe hostnames. It must not be committed. When `--env-file` is supplied, the file is treated as the source of truth and overrides same-named ambient shell variables so local developer settings cannot mask unsafe production settings captured in the file.
 
 Expected behavior:
 

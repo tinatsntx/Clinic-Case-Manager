@@ -269,11 +269,16 @@ export function formatReport(result) {
   return `${lines.join("\n")}\n`;
 }
 
+export function mergePreflightEnv(baseEnv, fileEnv = {}) {
+  return { ...baseEnv, ...fileEnv };
+}
+
 function usage() {
   return [
     "Usage: node scripts/web-sync-production-preflight.mjs [--env-file <path>]",
     "",
     "The script reads process environment variables plus an optional local .env file.",
+    "When --env-file is supplied, file values override same-named process environment values.",
     "Values are validated but secret values are never printed."
   ].join("\n");
 }
@@ -302,7 +307,7 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env) {
   }
 
   const fileEnv = args.envFile ? loadEnvFile(args.envFile) : {};
-  const result = runPreflight({ ...fileEnv, ...baseEnv });
+  const result = runPreflight(args.envFile ? mergePreflightEnv(baseEnv, fileEnv) : { ...baseEnv });
   process.stdout.write(formatReport(result));
   return result.ok ? 0 : 1;
 }

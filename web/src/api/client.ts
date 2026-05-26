@@ -1,0 +1,93 @@
+import type { AuditEvent, CDLCaseSyncEnvelope, HealthResponse, Session } from "../types";
+
+export interface ApiClient {
+  health(): Promise<HealthResponse>;
+  listCases(): Promise<CDLCaseSyncEnvelope[]>;
+  getCase(id: string): Promise<CDLCaseSyncEnvelope>;
+  createCase(payload: CDLCaseSyncEnvelope): Promise<CDLCaseSyncEnvelope>;
+  updateCase(id: string, payload: CDLCaseSyncEnvelope): Promise<CDLCaseSyncEnvelope>;
+  deleteCase(id: string): Promise<CDLCaseSyncEnvelope>;
+  syncSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
+  auditForCase(id: string): Promise<AuditEvent[]>;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: unknown
+  ) {
+    super(`API request failed with status ${status}`);
+  }
+}
+
+export interface CreateApiClientOptions {
+  baseUrl: string;
+  getSession: () => Session | null;
+  devAuthEnabled: boolean;
+}
+
+function authHeaders(session: Session | null, devAuthEnabled: boolean): HeadersInit {
+  if (!session) {
+    return {};
+  }
+  if (devAuthEnabled) {
+    return {
+      "X-Dev-User": session.userId,
+      "X-Dev-Role": session.role
+    };
+  }
+  return {
+    Authorization: session.apiToken ? `Bearer ${session.apiToken}` : "",
+    "X-User-Id": session.userId,
+    "X-User-Role": session.role
+  };
+}
+
+export function createApiClient({ baseUrl, getSession, devAuthEnabled }: CreateApiClientOptions): ApiClient {
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    headers.set("Accept", "application/json");
+    if (init.body) {
+      headers.set("Content-Type", "application/json");
+    }
+    for (const [key, value] of Object.entries(authHeaders(getSession(), devAuthEnabled))) {
+      if (value) {
+        headers.set(key, value);
+      }
+    }
+
+    const response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers,
+      credentials: "omit"
+    });
+    const text = await response.text();
+    const body = text ? JSON.parse(text) : null;
+    if (!response.ok) {
+      throw new ApiError(response.status, body);
+    }
+    return body as T;
+  }
+
+  return {
+    health: () => request<HealthResponse>("/health"),
+    listCases: async () => (await request<{ data: CDLCaseSyncEnvelope[] }>("/v1/cdl-cases")).data,
+    getCase: (id) => request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`),
+    createCase: (payload) =>
+      request<CDLCaseSyncEnvelope>("/v1/cdl-cases", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      }),
+    updateCase: (id, payload) =>
+      request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(payload)
+      }),
+    deleteCase: (id) => request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`, { method: "DELETE" }),
+    syncSince: async (since) =>
+      (await request<{ data: CDLCaseSyncEnvelope[] }>(`/v1/sync/cdl-cases${since ? `?since=${encodeURIComponent(since)}` : ""}`))
+        .data,
+    auditForCase: async (id) =>
+      (await request<{ data: AuditEvent[] }>(`/v1/audit/cdl-cases/${id}`)).data
+  };
+}

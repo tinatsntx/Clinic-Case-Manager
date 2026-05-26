@@ -1,0 +1,102 @@
+import type { FastifyInstance, FastifyReply } from "fastify";
+import { z } from "zod";
+import { requireRole } from "../auth/auth";
+import type { AppConfig } from "../config";
+import { CDLCaseService, NotFoundError, SyncConflictError } from "../services/cdlCaseService";
+import { batchSyncSchema, cdlCaseEnvelopeSchema, sinceQuerySchema } from "../validation/cdlCase";
+
+const idParamsSchema = z.object({ id: z.string().uuid() }).strict();
+
+function handleRouteError(error: unknown, reply: FastifyReply) {
+  if (error instanceof z.ZodError) {
+    return reply.code(400).send({ error: "validation_failed", issues: error.issues.map((issue) => issue.message) });
+  }
+  if (error instanceof NotFoundError) {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  if (error instanceof SyncConflictError) {
+    return reply.code(409).send(error.response);
+  }
+  throw error;
+}
+
+export function registerCDLCaseRoutes(
+  app: FastifyInstance,
+  config: AppConfig,
+  service: CDLCaseService
+): void {
+  app.get("/v1/cdl-cases", { preHandler: requireRole(config, "viewer") }, async (_request, reply) => {
+    const data = await service.listCases();
+    return reply.send({ data });
+  });
+
+  app.get("/v1/cdl-cases/:id", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+    try {
+      const { id } = idParamsSchema.parse(request.params);
+      return reply.send(await service.getCase(id));
+    } catch (error) {
+      return handleRouteError(error, reply);
+    }
+  });
+
+  app.post("/v1/cdl-cases", { preHandler: requireRole(config, "operator") }, async (request, reply) => {
+    try {
+      const payload = cdlCaseEnvelopeSchema.parse(request.body);
+      const saved = await service.createCase(payload, request.actor!);
+      return reply.code(201).send(saved);
+    } catch (error) {
+      return handleRouteError(error, reply);
+    }
+  });
+
+  app.put("/v1/cdl-cases/:id", { preHandler: requireRole(config, "operator") }, async (request, reply) => {
+    try {
+      const { id } = idParamsSchema.parse(request.params);
+      const payload = cdlCaseEnvelopeSchema.parse(request.body);
+      return reply.send(await service.updateCase(id, payload, request.actor!));
+    } catch (error) {
+      return handleRouteError(error, reply);
+    }
+  });
+
+  app.delete("/v1/cdl-cases/:id", { preHandler: requireRole(config, "admin") }, async (request, reply) => {
+    try {
+      const { id } = idParamsSchema.parse(request.params);
+      return reply.send(await service.softDeleteCase(id, request.actor!));
+    } catch (error) {
+      return handleRouteError(error, reply);
+    }
+  });
+
+  app.get("/v1/sync/cdl-cases", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+    try {
+      const query = sinceQuerySchema.parse(request.query);
+      const data = await service.casesSince(query.since);
+      return reply.send({ data, serverTime: new Date().toISOString() });
+    } catch (error) {
+      return handleRouteError(error, reply);
+    }
+  });
+
+  app.post(
+    "/v1/sync/cdl-cases/batch",
+    { preHandler: requireRole(config, "operator") },
+    async (request, reply) => {
+      try {
+        const payload = batchSyncSchema.parse(request.body);
+        return reply.send(await service.batchSync(payload.cases, request.actor!));
+      } catch (error) {
+        return handleRouteError(error, reply);
+      }
+    }
+  );
+
+  app.get("/v1/audit/cdl-cases/:id", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+    try {
+      const { id } = idParamsSchema.parse(request.params);
+      return reply.send({ data: await service.auditForCase(id) });
+    } catch (error) {
+      return handleRouteError(error, reply);
+    }
+  });
+}

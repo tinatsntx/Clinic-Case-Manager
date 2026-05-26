@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Clinic Case Manager">
+  <rect width="64" height="64" rx="10" fill="#162E51"/>
+  <path d="M17 18h30v28H17z" fill="#FFFFFF"/>
+  <path d="M23 25h18v4H23zm0 10h18v4H23z" fill="#005EA2"/>
+  <path d="M43 15v10M38 20h10" stroke="#FACE00" stroke-width="4" stroke-linecap="round"/>
+</svg>

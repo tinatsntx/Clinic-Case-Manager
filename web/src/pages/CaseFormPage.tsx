@@ -1,0 +1,232 @@
+import { AlertTriangle, Save } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useAuth } from "../auth/AuthContext";
+import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse } from "../types";
+
+const patientPattern = /^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$/u;
+
+function emptyRecord(): CDLCaseRecord {
+  return {
+    id: crypto.randomUUID(),
+    caseDate: new Date().toISOString(),
+    direction: "Outgoing",
+    status: "intake",
+    providerName: "",
+    patientIdentifier: "SYNTHETIC, S0000",
+    caseType: "",
+    priority: "routine",
+    labName: "CDL",
+    doctorCaseId: "",
+    product: "",
+    tooth: "",
+    shade: "",
+    requestedReturnDate: null,
+    sentToCdlAt: null,
+    receivedFromCdlAt: null,
+    completedAt: null,
+    needsReview: false
+  };
+}
+
+function toInputDate(value: string | null): string {
+  if (!value) return "";
+  return value.slice(0, 16);
+}
+
+function fromInputDate(value: string): string | null {
+  if (!value) return null;
+  return new Date(value).toISOString();
+}
+
+function normalizeOptional(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+export function CaseFormPage({
+  existing,
+  conflict,
+  onSubmit,
+  onCancel
+}: {
+  existing?: CDLCaseSyncEnvelope;
+  conflict: ConflictResponse | null;
+  onSubmit: (payload: CDLCaseSyncEnvelope) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const { session } = useAuth();
+  const [record, setRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
+  const [saving, setSaving] = useState(false);
+  const validation = useMemo(() => {
+    if (!record.providerName.trim()) return "Provider is required.";
+    if (!patientPattern.test(record.patientIdentifier)) return "Patient identifier must match LAST, I####.";
+    if (!record.caseType.trim()) return "Case type is required.";
+    return null;
+  }, [record]);
+
+  function update<K extends keyof CDLCaseRecord>(key: K, value: CDLCaseRecord[K]) {
+    setRecord((current) => ({ ...current, [key]: value }));
+  }
+
+  async function submit() {
+    if (validation || saving) return;
+    setSaving(true);
+    const timestamp = new Date().toISOString();
+    const payload: CDLCaseSyncEnvelope = {
+      contractVersion: 1,
+      recordType: "cdlCaseLog",
+      record: {
+        ...record,
+        providerName: record.providerName.trim(),
+        patientIdentifier: record.patientIdentifier.trim().toUpperCase(),
+        caseType: record.caseType.trim(),
+        labName: record.labName.trim() || "CDL",
+        doctorCaseId: normalizeOptional(record.doctorCaseId ?? ""),
+        product: normalizeOptional(record.product ?? ""),
+        tooth: normalizeOptional(record.tooth ?? ""),
+        shade: normalizeOptional(record.shade ?? "")
+      },
+      sync: {
+        stableId: record.id,
+        syncVersion: existing?.sync.syncVersion ?? 1,
+        createdAt: existing?.sync.createdAt ?? timestamp,
+        updatedAt: timestamp,
+        deletedAt: existing?.sync.deletedAt ?? null,
+        lastSyncedAt: existing?.sync.lastSyncedAt ?? null,
+        baseSyncVersion: existing?.sync.syncVersion ?? 0,
+        updateSource: "web",
+        sourceDeviceId: "chrome-web-app",
+        updatedByUserId: session?.userId ?? null,
+        conflict: null
+      }
+    };
+    await onSubmit(payload);
+    setSaving(false);
+  }
+
+  return (
+    <div className="page-stack">
+      <header className="page-header">
+        <div>
+          <h1>{existing ? "Edit CDL Case" : "New CDL Case"}</h1>
+          <p>{existing ? `Base version ${existing.sync.syncVersion}` : "Synthetic/local workflow ready"}</p>
+        </div>
+      </header>
+
+      {conflict ? (
+        <section className="conflict-panel" role="alert">
+          <AlertTriangle size={20} />
+          <div>
+            <strong>Sync conflict</strong>
+            <p>
+              Server version {conflict.serverSyncVersion} no longer matches base version {conflict.clientBaseSyncVersion}. Review fields:{" "}
+              {conflict.conflictingFields.join(", ") || "record metadata"}.
+            </p>
+          </div>
+        </section>
+      ) : null}
+
+      <section className="form-grid">
+        <label>
+          Patient identifier
+          <input value={record.patientIdentifier} onChange={(event) => update("patientIdentifier", event.target.value.toUpperCase())} />
+        </label>
+        <label>
+          Provider
+          <input value={record.providerName} onChange={(event) => update("providerName", event.target.value)} />
+        </label>
+        <label>
+          Lab
+          <input value={record.labName} onChange={(event) => update("labName", event.target.value)} />
+        </label>
+        <label>
+          Doctor case ID
+          <input value={record.doctorCaseId ?? ""} onChange={(event) => update("doctorCaseId", event.target.value)} />
+        </label>
+        <label>
+          Direction
+          <select value={record.direction} onChange={(event) => update("direction", event.target.value as CDLCaseRecord["direction"])}>
+            <option>Outgoing</option>
+            <option>Incoming</option>
+          </select>
+        </label>
+        <label>
+          Status
+          <select value={record.status} onChange={(event) => update("status", event.target.value as CDLCaseRecord["status"])}>
+            <option value="intake">intake</option>
+            <option value="at-CDL">at-CDL</option>
+            <option value="completed">completed</option>
+            <option value="rework">rework</option>
+          </select>
+        </label>
+        <label>
+          Case type
+          <input value={record.caseType} onChange={(event) => update("caseType", event.target.value)} />
+        </label>
+        <label>
+          Priority
+          <select value={record.priority} onChange={(event) => update("priority", event.target.value as CDLCaseRecord["priority"])}>
+            <option value="routine">routine</option>
+            <option value="urgent">urgent</option>
+            <option value="rush">rush</option>
+          </select>
+        </label>
+        <label>
+          Product
+          <input value={record.product ?? ""} onChange={(event) => update("product", event.target.value)} />
+        </label>
+        <label>
+          Tooth
+          <input value={record.tooth ?? ""} onChange={(event) => update("tooth", event.target.value)} />
+        </label>
+        <label>
+          Shade
+          <input value={record.shade ?? ""} onChange={(event) => update("shade", event.target.value)} />
+        </label>
+        <label>
+          Requested return
+          <input
+            type="datetime-local"
+            value={toInputDate(record.requestedReturnDate)}
+            onChange={(event) => update("requestedReturnDate", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label>
+          Sent to CDL
+          <input
+            type="datetime-local"
+            value={toInputDate(record.sentToCdlAt)}
+            onChange={(event) => update("sentToCdlAt", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label>
+          Received from CDL
+          <input
+            type="datetime-local"
+            value={toInputDate(record.receivedFromCdlAt)}
+            onChange={(event) => update("receivedFromCdlAt", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label>
+          Completed
+          <input
+            type="datetime-local"
+            value={toInputDate(record.completedAt)}
+            onChange={(event) => update("completedAt", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label className="checkbox-row">
+          <input type="checkbox" checked={record.needsReview} onChange={(event) => update("needsReview", event.target.checked)} />
+          Needs review
+        </label>
+      </section>
+      {validation ? <div className="form-error">{validation}</div> : null}
+      <div className="form-actions">
+        <button onClick={onCancel}>Cancel</button>
+        <button className="primary-button" disabled={Boolean(validation) || saving} onClick={submit}>
+          <Save size={18} /> {saving ? "Saving" : "Save"}
+        </button>
+      </div>
+    </div>
+  );
+}

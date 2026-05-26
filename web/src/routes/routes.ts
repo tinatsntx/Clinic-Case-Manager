@@ -1,0 +1,6 @@
+export type AppRoute =
+  | { name: "dashboard" }
+  | { name: "cases" }
+  | { name: "detail"; id: string }
+  | { name: "new" }
+  | { name: "edit"; id: string };

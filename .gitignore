@@ -1,3 +1,15 @@
 # Node proxy local artifacts
 ai-proxy/node_modules/
 ai-proxy/.env
+
+# Web sync local artifacts
+sync-backend/node_modules/
+sync-backend/dist/
+sync-backend/.env
+web/node_modules/
+web/dist/
+web/.env
+.playwright-mcp/
+*.tsbuildinfo
+web/vite.config.js
+web/vite.config.d.ts

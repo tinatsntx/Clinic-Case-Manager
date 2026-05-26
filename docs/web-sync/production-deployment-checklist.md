@@ -1,0 +1,86 @@
+# Production Deployment Checklist
+
+Production PHI must not flow through the web/backend stack until every item below is satisfied.
+
+## Render Path
+
+Template: `deploy/render/web-sync-render.yaml`
+
+The template provisions:
+
+- Render Postgres
+- `clinic-case-manager-sync-backend`
+- `clinic-case-manager-web`
+
+The existing root `render.yaml` for the AI proxy is intentionally unchanged.
+
+## Required Production Inputs
+
+Backend:
+
+- `DATABASE_URL`: Render-managed Postgres connection string or equivalent
+- `SYNC_API_TOKEN`: stored as a Render secret, at least 24 characters
+- `CORS_ORIGIN`: deployed web app origin
+- `DEV_AUTH_ENABLED=false`
+- `NODE_ENV=production`
+- `RUN_MIGRATIONS_ON_START=true` for first deploy, then review before leaving enabled
+- `SEED_SYNTHETIC_DATA=false`
+
+Web:
+
+- `VITE_API_BASE_URL`: deployed backend origin
+- `VITE_DEV_AUTH_ENABLED=false`
+
+Auth and access:
+
+- owner-approved identity provider or access gateway
+- MFA policy
+- role mapping for `viewer`, `operator`, and `admin`
+- documented staff onboarding/offboarding
+- server-side authorization verified through backend tests
+
+Compliance:
+
+- signed BAA/HIPAA-capable confirmation for hosting, database, logs, backups, auth, and any connected processor
+- encryption at rest and in transit confirmed
+- production logging reviewed for PHI redaction
+- retention and backup policies approved
+
+## Migration and Seed Commands
+
+Local:
+
+```powershell
+cd sync-backend
+npm run migrate
+npm run seed
+```
+
+Production:
+
+- Run migrations against the production database after confirming backup/snapshot settings.
+- Do not run the synthetic seed against a database that will contain production PHI unless it is a clearly isolated demo tenant.
+
+## Smoke Tests
+
+Use synthetic records only:
+
+1. `GET /health` returns `ok: true`.
+2. Viewer can list and open synthetic CDL cases.
+3. Viewer cannot create/edit/archive.
+4. Operator can create and edit a synthetic case.
+5. Admin can soft delete/archive a synthetic case.
+6. Stale update returns HTTP `409` with `sync_conflict`.
+7. Audit event exists with changed field names only.
+8. Browser console has no PHI/token output.
+9. No production iPhone sync is enabled by this deployment.
+
+## Manual QA Before Clinic Data
+
+- Confirm BAA/vendor posture in writing.
+- Confirm auth provider and role mapping.
+- Confirm database backups and restore test.
+- Confirm logs redact sensitive values.
+- Confirm owner approves whether patient identifiers can be shown in web.
+- Run a full synthetic CRUD/conflict/audit walkthrough.
+- Keep iPhone app local-first until a later tested sync client PR.

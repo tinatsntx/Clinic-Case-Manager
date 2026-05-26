@@ -49,3 +49,16 @@ Branch: `codex/production-web-sync-ship`
 - No live sync endpoint, backend, web app, production database URL, production token, or PHI fixture has been added.
 - No SwiftData schema or `ModelContainer` registration changes have been made on this branch.
 - Sync writes and two-way editing remain blocked until auth, authorization, audit, conflict handling, backup/restore, rollback, and BAA/vendor gates are proven.
+
+## Operational Web App Push
+
+Date: 2026-05-26
+Branch: `codex/operational-web-app`
+
+Implemented scope:
+
+- Add `sync-backend/` Node/TypeScript API with Postgres persistence, synthetic seed data, role enforcement, audit metadata, soft deletes, and sync conflict handling.
+- Add `web/` React/Vite Chrome app with dashboard, case list/detail, create/edit, archive controls, conflict display, and backend-unavailable state.
+- Add `docker-compose.web-sync.yml` for local Postgres/backend/web.
+- Add Render deployment template under `deploy/render/` without altering the existing AI proxy `render.yaml`.
+- Do not modify iPhone runtime behavior or SwiftData schema in this PR.

@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ccm_sync
+      POSTGRES_USER: ccm_sync
+      POSTGRES_PASSWORD: ccm_sync_dev
+    ports:
+      - "5433:5432"
+    volumes:
+      - ccm-sync-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ccm_sync -d ccm_sync"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  sync-backend:
+    build:
+      context: ./sync-backend
+    environment:
+      NODE_ENV: development
+      PORT: "8788"
+      DATABASE_URL: postgres://ccm_sync:ccm_sync_dev@postgres:5432/ccm_sync
+      DEV_AUTH_ENABLED: "true"
+      CORS_ORIGIN: http://localhost:5173
+      RUN_MIGRATIONS_ON_START: "true"
+      SEED_SYNTHETIC_DATA: "true"
+      LOG_LEVEL: info
+    ports:
+      - "8788:8788"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./web
+      args:
+        VITE_API_BASE_URL: http://localhost:8788
+        VITE_DEV_AUTH_ENABLED: "true"
+    ports:
+      - "5173:80"
+    depends_on:
+      - sync-backend
+
+volumes:
+  ccm-sync-postgres:

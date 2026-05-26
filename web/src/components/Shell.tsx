@@ -1,0 +1,58 @@
+import { Activity, ClipboardList, LogOut, Plus, RefreshCcw } from "lucide-react";
+import { useAuth } from "../auth/AuthContext";
+import type { AppRoute } from "../routes/routes";
+
+export function Shell({
+  children,
+  route,
+  setRoute,
+  onRefresh,
+  canCreate
+}: {
+  children: React.ReactNode;
+  route: AppRoute;
+  setRoute: (route: AppRoute) => void;
+  onRefresh: () => void;
+  canCreate: boolean;
+}) {
+  const { session, logout } = useAuth();
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand-block">
+          <div className="brand-mark">CCM</div>
+          <div>
+            <div className="brand-title">Clinic Case Manager</div>
+            <div className="brand-subtitle">CDL sync dashboard</div>
+          </div>
+        </div>
+        <nav className="nav-stack" aria-label="Primary">
+          <button className={route.name === "dashboard" ? "active" : ""} onClick={() => setRoute({ name: "dashboard" })}>
+            <Activity size={18} /> Dashboard
+          </button>
+          <button className={route.name === "cases" ? "active" : ""} onClick={() => setRoute({ name: "cases" })}>
+            <ClipboardList size={18} /> CDL Cases
+          </button>
+        </nav>
+        <div className="sidebar-footer">
+          <div className="signed-in">
+            <span>{session?.userId}</span>
+            <strong>{session?.role}</strong>
+          </div>
+          <button title="Refresh data" onClick={onRefresh}>
+            <RefreshCcw size={18} /> Refresh
+          </button>
+          {canCreate ? (
+            <button title="Create case" onClick={() => setRoute({ name: "new" })}>
+              <Plus size={18} /> New Case
+            </button>
+          ) : null}
+          <button title="Sign out" onClick={logout}>
+            <LogOut size={18} /> Sign out
+          </button>
+        </div>
+      </aside>
+      <main className="main-surface">{children}</main>
+    </div>
+  );
+}

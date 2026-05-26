@@ -95,6 +95,24 @@ Equipment and operational-system reminders:
 Proxy CI workflow:
 - `.github/workflows/ai-proxy-ci.yml` runs tests on proxy-related push/PR changes.
 
+## Operational Web Sync App (Local/Synthetic)
+
+The Chrome web app and sync backend live under `web/` and `sync-backend/`.
+
+Local full-stack run:
+
+- `docker compose -f docker-compose.web-sync.yml up --build`
+- Web app: `http://localhost:5173`
+- Backend health: `http://localhost:8788/health`
+
+The local stack uses synthetic seed data only. It does not change the iPhone app runtime, SwiftData schema, app launch, backup/restore, Google Sheets webhook, AI proxy, or doctor report behavior.
+
+Docs:
+
+- `docs/web-sync/local-dev-guide.md`
+- `docs/web-sync/operational-web-app-runbook.md`
+- `docs/web-sync/production-deployment-checklist.md`
+
 ### Wire App to Proxy
 
 In the iOS app:

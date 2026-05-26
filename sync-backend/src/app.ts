@@ -1,0 +1,79 @@
+import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import Fastify from "fastify";
+import type { AppConfig } from "./config";
+import { MemoryCaseStore } from "./db/memoryStore";
+import { PostgresCaseStore } from "./db/postgres";
+import type { CaseStore } from "./db/types";
+import { registerCDLCaseRoutes } from "./routes/cdlCases";
+import { CDLCaseService } from "./services/cdlCaseService";
+
+export interface BuildAppOptions {
+  config: AppConfig;
+  store?: CaseStore;
+}
+
+export function buildApp({ config, store }: BuildAppOptions) {
+  const caseStore: CaseStore =
+    store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
+  const service = new CDLCaseService(caseStore);
+
+  const app = Fastify({
+    logger:
+      config.logLevel === "silent"
+        ? false
+        : {
+            level: config.logLevel,
+            redact: [
+              "req.headers.authorization",
+              "headers.authorization",
+              "authorization",
+              "databaseUrl",
+              "DATABASE_URL",
+              "SYNC_API_TOKEN",
+              "token",
+              "*.token"
+            ]
+          },
+    bodyLimit: config.requestBodyLimitBytes
+  });
+
+  app.register(helmet, {
+    global: true
+  });
+  app.register(cors, {
+    origin: config.corsOrigin.split(",").map((origin) => origin.trim()),
+    credentials: false
+  });
+  app.register(rateLimit, {
+    max: config.rateLimitMax,
+    timeWindow: config.rateLimitWindow
+  });
+
+  app.get("/health", async () => ({
+    ok: true,
+    service: "clinic-case-manager-sync-backend",
+    time: new Date().toISOString()
+  }));
+
+  registerCDLCaseRoutes(app, config, service);
+
+  app.setErrorHandler((error, request, reply) => {
+    const statusCode =
+      typeof error === "object" && error !== null && "statusCode" in error
+        ? Number((error as { statusCode?: unknown }).statusCode)
+        : undefined;
+    if (statusCode && statusCode < 500) {
+      return reply.code(statusCode).send({ error: "request_failed" });
+    }
+    request.log.error({ err: error }, "Unhandled request failure");
+    return reply.code(500).send({ error: "internal_server_error" });
+  });
+
+  app.addHook("onClose", async () => {
+    await caseStore.close?.();
+  });
+
+  return app;
+}

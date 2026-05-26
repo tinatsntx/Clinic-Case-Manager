@@ -18,8 +18,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             caseType: "Crown",
             sentToCdlAt: makeDate(year: 2026, month: 2, day: 25, hour: 9, minute: 0, timeZone: timeZone),
             receivedFromCdlAt: makeDate(year: 2026, month: 2, day: 27, hour: 8, minute: 0, timeZone: timeZone),
-            requestedReturnDate: makeDate(year: 2026, month: 2, day: 28, hour: 0, minute: 0, timeZone: timeZone),
-            docCaseId: "CN100001-1"
+            docCaseId: "CN100001-1",
+            requestedReturnDate: makeDate(year: 2026, month: 2, day: 28, hour: 0, minute: 0, timeZone: timeZone)
         )
         // Same UUID to validate dedupe logic.
         let receivedDuplicate = CDLCaseLog(
@@ -32,8 +32,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             caseType: "Crown",
             sentToCdlAt: makeDate(year: 2026, month: 2, day: 25, hour: 9, minute: 0, timeZone: timeZone),
             receivedFromCdlAt: makeDate(year: 2026, month: 2, day: 27, hour: 8, minute: 0, timeZone: timeZone),
-            requestedReturnDate: makeDate(year: 2026, month: 2, day: 28, hour: 0, minute: 0, timeZone: timeZone),
-            docCaseId: "CN100001-1"
+            docCaseId: "CN100001-1",
+            requestedReturnDate: makeDate(year: 2026, month: 2, day: 28, hour: 0, minute: 0, timeZone: timeZone)
         )
         let atCDL = CDLCaseLog(
             date: reportDate,
@@ -43,8 +43,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             patientId: "REDACTED",
             caseType: "Bridge",
             sentToCdlAt: makeDate(year: 2026, month: 2, day: 26, hour: 12, minute: 0, timeZone: timeZone),
-            requestedReturnDate: makeDate(year: 2026, month: 3, day: 2, hour: 0, minute: 0, timeZone: timeZone),
-            docCaseId: "CN200002-1"
+            docCaseId: "CN200002-1",
+            requestedReturnDate: makeDate(year: 2026, month: 3, day: 2, hour: 0, minute: 0, timeZone: timeZone)
         )
         let late = CDLCaseLog(
             date: reportDate,
@@ -54,8 +54,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             patientId: "REDACTED",
             caseType: "Denture",
             sentToCdlAt: makeDate(year: 2026, month: 2, day: 10, hour: 12, minute: 0, timeZone: timeZone),
-            requestedReturnDate: makeDate(year: 2026, month: 2, day: 20, hour: 0, minute: 0, timeZone: timeZone),
-            docCaseId: "CN300003-1"
+            docCaseId: "CN300003-1",
+            requestedReturnDate: makeDate(year: 2026, month: 2, day: 20, hour: 0, minute: 0, timeZone: timeZone)
         )
         let otherDoctor = CDLCaseLog(
             date: reportDate,
@@ -65,8 +65,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             patientId: "REDACTED",
             caseType: "Crown",
             sentToCdlAt: makeDate(year: 2026, month: 2, day: 26, hour: 12, minute: 0, timeZone: timeZone),
-            requestedReturnDate: makeDate(year: 2026, month: 3, day: 1, hour: 0, minute: 0, timeZone: timeZone),
-            docCaseId: "CN900009-1"
+            docCaseId: "CN900009-1",
+            requestedReturnDate: makeDate(year: 2026, month: 3, day: 1, hour: 0, minute: 0, timeZone: timeZone)
         )
 
         let snapshot = DoctorDailyReportService.buildSnapshot(
@@ -129,8 +129,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             patientId: "SMITH, J1234",
             caseType: "Crown",
             sentToCdlAt: makeDate(year: 2026, month: 2, day: 25, hour: 9, minute: 0, timeZone: timeZone),
-            requestedReturnDate: makeDate(year: 2026, month: 2, day: 26, hour: 0, minute: 0, timeZone: timeZone),
-            docCaseId: "CN555000-1"
+            docCaseId: "CN555000-1",
+            requestedReturnDate: makeDate(year: 2026, month: 2, day: 26, hour: 0, minute: 0, timeZone: timeZone)
         )
 
         let snapshot = DoctorDailyReportService.buildSnapshot(
@@ -160,8 +160,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             patientId: "JOFFRION, J1980",
             caseType: "Crown",
             sentToCdlAt: makeDate(year: 2026, month: 4, day: 8, hour: 10, minute: 0, timeZone: timeZone),
-            requestedReturnDate: makeDate(year: 2026, month: 4, day: 15, hour: 0, minute: 0, timeZone: timeZone),
-            docCaseId: "CN889906-1"
+            docCaseId: "CN889906-1",
+            requestedReturnDate: makeDate(year: 2026, month: 4, day: 15, hour: 0, minute: 0, timeZone: timeZone)
         )
 
         let snapshot = DoctorDailyReportService.buildSnapshot(
@@ -186,8 +186,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             patientId: "JOFFRION, J1980",
             caseType: "Bridge",
             sentToCdlAt: makeDate(year: 2026, month: 4, day: 8, hour: 10, minute: 0, timeZone: timeZone),
-            requestedReturnDate: makeDate(year: 2026, month: 4, day: 15, hour: 0, minute: 0, timeZone: timeZone),
-            docCaseId: "CN889906-1"
+            docCaseId: "CN889906-1",
+            requestedReturnDate: makeDate(year: 2026, month: 4, day: 15, hour: 0, minute: 0, timeZone: timeZone)
         )
 
         let snapshot = DoctorDailyReportService.buildSnapshot(
@@ -277,8 +277,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             patientId: "REDACTED",
             caseType: "Crown",
             sentToCdlAt: makeDate(year: 2026, month: 2, day: 25, hour: 10, minute: 0, timeZone: timeZone),
-            requestedReturnDate: makeDate(year: 2026, month: 3, day: 1, hour: 0, minute: 0, timeZone: timeZone),
-            docCaseId: "CN900001-1"
+            docCaseId: "CN900001-1",
+            requestedReturnDate: makeDate(year: 2026, month: 3, day: 1, hour: 0, minute: 0, timeZone: timeZone)
         )
 
         let snapshots = DoctorDailyReportService.buildSendableSnapshots(

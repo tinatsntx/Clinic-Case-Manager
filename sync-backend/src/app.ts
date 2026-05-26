@@ -1,4 +1,5 @@
 import cors from "@fastify/cors";
+import formBody from "@fastify/formbody";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
@@ -7,6 +8,7 @@ import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore } from "./db/types";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
+import { registerSyntheticOidcIdpRoutes } from "./routes/syntheticOidcIdp";
 import { CDLCaseService } from "./services/cdlCaseService";
 
 export interface BuildAppOptions {
@@ -33,7 +35,13 @@ export function buildApp({ config, store }: BuildAppOptions) {
               "DATABASE_URL",
               "SYNC_API_TOKEN",
               "token",
-              "*.token"
+              "*.token",
+              "code",
+              "code_verifier",
+              "access_token",
+              "id_token",
+              "*.access_token",
+              "*.id_token"
             ]
           },
     bodyLimit: config.requestBodyLimitBytes
@@ -46,6 +54,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
     origin: config.corsOrigin.split(",").map((origin) => origin.trim()),
     credentials: false
   });
+  app.register(formBody);
   app.register(rateLimit, {
     max: config.rateLimitMax,
     timeWindow: config.rateLimitWindow
@@ -57,6 +66,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
     time: new Date().toISOString()
   }));
 
+  registerSyntheticOidcIdpRoutes(app, config);
   registerCDLCaseRoutes(app, config, service);
 
   app.setErrorHandler((error, request, reply) => {

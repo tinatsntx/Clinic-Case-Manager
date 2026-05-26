@@ -56,6 +56,12 @@ services:
         sync: false
       - key: OIDC_REQUIRED_MFA_VALUE
         sync: false
+      - key: SYNTHETIC_OIDC_IDP_ENABLED
+        value: "false"
+      - key: SYNTHETIC_OIDC_CLIENT_ID
+        value: clinic-case-manager-synthetic-web
+      - key: SYNTHETIC_OIDC_REDIRECT_URI
+        sync: false
       - key: RUN_MIGRATIONS_ON_START
         value: "true"
       - key: SEED_SYNTHETIC_DATA

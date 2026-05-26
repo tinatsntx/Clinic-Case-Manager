@@ -48,6 +48,8 @@ Production refuses to start when dev auth is enabled. The backend supports two a
 
 Production PHI use still requires an owner-approved identity provider, MFA policy, role mapping, and BAA/HIPAA posture confirmation.
 
+For synthetic Render OIDC staging only, the backend can expose a small test IdP when `SYNTHETIC_OIDC_IDP_ENABLED=true`. This provider issues synthetic `viewer`, `operator`, and `admin` roles for smoke testing the web OIDC redirect, callback, JWKS, and backend role path. Keep it disabled for PHI production and do not use real staff accounts or clinic data with it.
+
 ## Safety Notes
 
 - Seed data is synthetic only.

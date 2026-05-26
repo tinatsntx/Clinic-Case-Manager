@@ -134,9 +134,70 @@ OIDC-mode staging smoke status:
 - Missing web configuration included `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID`, and `VITE_OIDC_REDIRECT_URI`.
 - `OIDC_MFA_CLAIM` was not configured. If it is configured later, `OIDC_REQUIRED_MFA_VALUE` must also be configured with the exact required value.
 
-Remaining OIDC staging blocker:
+Historical OIDC staging blocker before PR #32:
 
 - Owner must provide a synthetic-only staging identity provider or trusted test IdP client with allowed redirect URL `https://clinic-case-manager-web-synthetic-staging.onrender.com/auth/callback`, verified role claims for `viewer`, `operator`, and optionally `admin`, and no PHI access.
+
+## OIDC Synthetic Staging Smoke Update
+
+Date: 2026-05-26
+
+PR #32, `feat: add synthetic OIDC staging provider`, was merged to `main` at commit `8a271d9ffc23a8b15d645e8b66aa721c8e7e0931`. It added a gated synthetic-only OIDC provider under the staging backend at `/synthetic-oidc` so OIDC mode can be tested without a production IdP, production staff accounts, or PHI.
+
+PR #33, `fix: prevent OIDC callback double completion`, was merged to `main` at commit `e8f21fa55587e261e8c0e4e7f55e35d137171da3`. Synthetic staging was redeployed from that commit only; this was not a PHI production deployment.
+
+OIDC staging IdP used:
+
+- Name: Clinic Case Manager Synthetic OIDC IdP.
+- Issuer: `https://clinic-case-manager-sync-backend.onrender.com/synthetic-oidc`.
+- Client ID: `clinic-case-manager-synthetic-web`.
+- Audience: `clinic-case-manager-sync-api`.
+- Redirect URI: `https://clinic-case-manager-web-synthetic-staging.onrender.com/auth/callback`.
+- MFA claim: not configured for this synthetic smoke. If MFA is configured later, `OIDC_MFA_CLAIM` and `OIDC_REQUIRED_MFA_VALUE` must both be set and must use an exact value match.
+
+Redeploys from commit `e8f21fa55587e261e8c0e4e7f55e35d137171da3`:
+
+- Backend OIDC-mode deploy: `dep-d8aule8g4nts73b90op0`, live on commit `e8f21fa55587e261e8c0e4e7f55e35d137171da3`.
+- Web OIDC-mode deploy: `dep-d8aulen7f7vs738qg03g`, live on commit `e8f21fa55587e261e8c0e4e7f55e35d137171da3`.
+
+OIDC-mode staging settings used:
+
+- Backend: `AUTH_MODE=oidc`, `DEV_AUTH_ENABLED=false`, `OIDC_USER_ID_CLAIM=sub`, `OIDC_EMAIL_CLAIM=email`, `OIDC_ROLE_CLAIM=ccm_role`, `CORS_ORIGIN=https://clinic-case-manager-web-synthetic-staging.onrender.com`, `SEED_SYNTHETIC_DATA=false`, and `RUN_MIGRATIONS_ON_START=false`.
+- Web: `VITE_AUTH_MODE=oidc`, `VITE_API_BASE_URL=https://clinic-case-manager-sync-backend.onrender.com`, `VITE_OIDC_AUTHORITY=https://clinic-case-manager-sync-backend.onrender.com/synthetic-oidc`, `VITE_OIDC_CLIENT_ID=clinic-case-manager-synthetic-web`, `VITE_OIDC_REDIRECT_URI=https://clinic-case-manager-web-synthetic-staging.onrender.com/auth/callback`, `VITE_OIDC_SCOPE=openid profile email`, and `VITE_OIDC_AUDIENCE=clinic-case-manager-sync-api`.
+
+OIDC smoke results:
+
+- Backend `GET /health`: passed.
+- Web HTTP load: passed with HTTP `200`.
+- Web OIDC sign-in screen replaced token login: passed.
+- Redirect to the synthetic staging IdP: passed.
+- Callback success returned to the web dashboard: passed after PR #33.
+- `GET /v1/me`: passed for synthetic `viewer`, `operator`, and `admin` roles with `authMode=oidc`.
+- Viewer list/open synthetic cases: passed with 3 synthetic seed cases.
+- Operator create/edit synthetic case: passed.
+- Stale write conflict: passed with HTTP `409` and `sync_conflict`.
+- Admin archive synthetic case: passed on an intentionally created synthetic smoke case.
+- Audit lookup: passed. Audit events used the verified OIDC actor IDs and roles and did not include synthetic patient identifier values, tokens, auth headers, notes, OCR, attachments, or database URLs.
+- Failed callback recovery: passed. An invalid callback showed a recovery screen and the `Return to sign in` button returned to `/`.
+- Browser console token review: passed. No tokens were present in console messages observed during the browser smoke. Browser resource errors were limited to a backend favicon `404` and expected post-sign-out `401` requests from stale detail/audit fetches.
+- Backend Render log token review: passed for 200 recent backend log entries from `2026-05-26T18:06:52Z` through `2026-05-26T18:51:52Z`; no `Bearer `, `Authorization`, `access_token`, `id_token`, `refresh_token`, or JWT-looking `eyJ` patterns were found.
+
+Negative OIDC checks:
+
+- Browser-supplied `X-User-Role=admin` and `X-User-Id=forged-admin` with a viewer token were ignored; `/v1/me` still returned the verified synthetic viewer actor and role.
+- Wrong-audience token check passed. Sending the synthetic ID token to `/v1/me` returned HTTP `401`.
+- Invalid role check passed. Requesting synthetic role `super-admin` returned HTTP `400`.
+- Wrong-issuer live smoke was not run because the synthetic IdP intentionally does not issue wrong-issuer valid-signed tokens; backend unit tests cover wrong issuer rejection.
+- Missing-role live smoke was not run because the synthetic IdP intentionally refuses unsupported roles before issuing tokens; backend unit tests cover missing role rejection.
+- MFA live smoke was not run because MFA gating was not configured for this synthetic IdP; backend config and auth tests cover the required exact MFA value behavior.
+
+Remaining blockers before PHI production:
+
+- Replace the synthetic IdP with an owner-approved production IdP or trusted access gateway.
+- Confirm BAA/HIPAA posture for hosting, database, logs, backups, auth, and every connected processor.
+- Configure real staff MFA, onboarding/offboarding, role mapping, audit retention, and emergency access procedures.
+- Complete log redaction review, database backup/restore test, synthetic production smoke, and owner signoff.
+- Keep iPhone sync disabled until a separate disabled-by-default iOS sync PR is implemented and tested.
 
 Safety confirmations:
 

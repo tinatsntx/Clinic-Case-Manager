@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest";
+
+type PreflightModule = typeof import("../../scripts/web-sync-production-preflight.mjs");
+
+async function loadPreflight(): Promise<PreflightModule> {
+  return import("../../scripts/web-sync-production-preflight.mjs") as Promise<PreflightModule>;
+}
+
+function validEnv(overrides: Record<string, string | undefined> = {}) {
+  return {
+    NODE_ENV: "production",
+    AUTH_MODE: "oidc",
+    DEV_AUTH_ENABLED: "false",
+    SYNTHETIC_OIDC_IDP_ENABLED: "false",
+    SEED_SYNTHETIC_DATA: "false",
+    CORS_ORIGIN: "https://ccm.example.invalid",
+    DATABASE_URL: "postgres://db.example.invalid/ccm",
+    OIDC_ISSUER: "https://idp.example.invalid/",
+    OIDC_AUDIENCE: "ccm-sync-api",
+    OIDC_JWKS_URL: "https://idp.example.invalid/.well-known/jwks.json",
+    OIDC_ROLE_CLAIM: "ccm_role",
+    RUN_MIGRATIONS_ON_START: "false",
+    SYNC_API_ROLE: "viewer",
+    VITE_AUTH_MODE: "oidc",
+    VITE_DEV_AUTH_ENABLED: "false",
+    VITE_API_BASE_URL: "https://api.example.invalid",
+    VITE_OIDC_AUTHORITY: "https://idp.example.invalid",
+    VITE_OIDC_CLIENT_ID: "ccm-web",
+    VITE_OIDC_REDIRECT_URI: "https://ccm.example.invalid/auth/callback",
+    CSP_CONNECT_SRC: "'self' https://api.example.invalid https://idp.example.invalid",
+    ...overrides
+  };
+}
+
+async function run(overrides: Record<string, string | undefined> = {}) {
+  const { runPreflight } = await loadPreflight();
+  return runPreflight(validEnv(overrides));
+}
+
+function failureNames(result: { failures: Array<{ name: string }> }) {
+  return result.failures.map((failure) => failure.name);
+}
+
+describe("web sync production preflight", () => {
+  it("passes a valid production OIDC environment", async () => {
+    const result = await run();
+
+    expect(result.ok).toBe(true);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("fails token mode", async () => {
+    const result = await run({ AUTH_MODE: "token" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("AUTH_MODE");
+  });
+
+  it("fails when dev auth is enabled", async () => {
+    const result = await run({ DEV_AUTH_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("DEV_AUTH_ENABLED");
+  });
+
+  it("fails when required false toggles are missing", async () => {
+    const result = await run({
+      DEV_AUTH_ENABLED: undefined,
+      SYNTHETIC_OIDC_IDP_ENABLED: undefined,
+      SEED_SYNTHETIC_DATA: undefined,
+      VITE_DEV_AUTH_ENABLED: undefined
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(expect.arrayContaining([
+      "DEV_AUTH_ENABLED",
+      "SYNTHETIC_OIDC_IDP_ENABLED",
+      "SEED_SYNTHETIC_DATA",
+      "VITE_DEV_AUTH_ENABLED"
+    ]));
+  });
+
+  it("fails when the synthetic IdP is enabled", async () => {
+    const result = await run({ SYNTHETIC_OIDC_IDP_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("SYNTHETIC_OIDC_IDP_ENABLED");
+  });
+
+  it("fails when synthetic seeding is enabled", async () => {
+    const result = await run({ SEED_SYNTHETIC_DATA: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("SEED_SYNTHETIC_DATA");
+  });
+
+  it("fails broad CORS", async () => {
+    const result = await run({ CORS_ORIGIN: "*" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("CORS_ORIGIN");
+  });
+
+  it("fails localhost origins", async () => {
+    const result = await run({
+      CORS_ORIGIN: "http://localhost:5173",
+      VITE_API_BASE_URL: "http://localhost:8788",
+      VITE_OIDC_REDIRECT_URI: "http://localhost:5173/auth/callback",
+      CSP_CONNECT_SRC: "'self' http://localhost:8788 https://idp.example.invalid"
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result).filter((name) => name === "CORS_ORIGIN")).not.toEqual([]);
+    expect(failureNames(result).filter((name) => name === "VITE_API_BASE_URL")).not.toEqual([]);
+  });
+
+  it("fails missing OIDC values", async () => {
+    const result = await run({
+      OIDC_ISSUER: "",
+      OIDC_AUDIENCE: "",
+      OIDC_JWKS_URL: "",
+      OIDC_ROLE_CLAIM: "",
+      VITE_OIDC_AUTHORITY: "",
+      VITE_OIDC_CLIENT_ID: ""
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(expect.arrayContaining([
+      "OIDC_ISSUER",
+      "OIDC_AUDIENCE",
+      "OIDC_JWKS_URL",
+      "OIDC_ROLE_CLAIM",
+      "VITE_OIDC_AUTHORITY",
+      "VITE_OIDC_CLIENT_ID"
+    ]));
+  });
+
+  it("fails MFA claim without an exact required value", async () => {
+    const result = await run({ OIDC_MFA_CLAIM: "amr", OIDC_REQUIRED_MFA_VALUE: "" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("OIDC_REQUIRED_MFA_VALUE");
+  });
+
+  it("fails automatic production migrations unless acknowledged", async () => {
+    const result = await run({ RUN_MIGRATIONS_ON_START: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("RUN_MIGRATIONS_ON_START");
+  });
+
+  it("allows automatic production migrations when explicitly acknowledged", async () => {
+    const result = await run({ RUN_MIGRATIONS_ON_START: "true", ALLOW_AUTO_MIGRATIONS: "true" });
+
+    expect(result.ok).toBe(true);
+  });
+
+  it("fails redirect URI outside the production web origin", async () => {
+    const result = await run({ VITE_OIDC_REDIRECT_URI: "https://other.example.invalid/auth/callback" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("VITE_OIDC_REDIRECT_URI");
+  });
+
+  it("fails missing CSP backend or IdP origins", async () => {
+    const result = await run({ CSP_CONNECT_SRC: "'self' https://api.example.invalid" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("CSP_CONNECT_SRC");
+  });
+
+  it("fails wildcard CSP origins", async () => {
+    const result = await run({ CSP_CONNECT_SRC: "'self' * https://api.example.invalid https://idp.example.invalid" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("CSP_CONNECT_SRC");
+  });
+
+  it("does not print sensitive env values in the report", async () => {
+    const { formatReport, runPreflight } = await loadPreflight();
+    const result = runPreflight(validEnv({
+      OIDC_AUDIENCE: "do-not-print-this-audience-value",
+      VITE_OIDC_CLIENT_ID: "do-not-print-this-client-id",
+      OIDC_ROLE_CLAIM: ""
+    }));
+
+    const report = formatReport(result);
+
+    expect(report).not.toContain("do-not-print-this-audience-value");
+    expect(report).not.toContain("do-not-print-this-client-id");
+    expect(report).toContain("OIDC_ROLE_CLAIM");
+  });
+});

@@ -3,6 +3,9 @@ ai-proxy/node_modules/
 ai-proxy/.env
 
 # Web sync local artifacts
+.env
+.env.local
+.env.*.local
 sync-backend/node_modules/
 sync-backend/dist/
 sync-backend/.env

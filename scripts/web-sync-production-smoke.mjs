@@ -306,7 +306,7 @@ export function syntheticSmokeCase(id = randomUUID()) {
       direction: "Outgoing",
       status: "intake",
       providerName: "Synthetic Smoke Provider",
-      patientIdentifier: "SYNTHETIC, SMOKE",
+      patientIdentifier: "SYNTHETIC, S9000",
       caseType: "Smoke Test",
       priority: "routine",
       labName: "CDL",

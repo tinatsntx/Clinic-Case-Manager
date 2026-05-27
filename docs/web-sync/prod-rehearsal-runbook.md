@@ -11,6 +11,68 @@ It is not PHI production approval. Do not enter real clinic data, do not connect
 - Render workspace inspection after PR #46 showed only the existing synthetic staging backend/database. The production-rehearsal resources listed below were not present yet.
 - This branch adds a separate Render Blueprint template: `deploy/render/web-sync-prod-rehearsal.yaml`.
 
+## 2026-05-27 Non-PHI Rehearsal Execution Record
+
+Main SHA used: `140651baa9f6984a5e093a638d1eb3c285d6c99f`.
+
+Render workspace and project:
+
+- Workspace: `My Workspace`
+- Project: `Clinic Case Manager`
+- Project/global env note: the `CCM` env group exists for the project, but prod-rehearsal database and OIDC values were set service-specifically. No synthetic-staging-only env values were copied into prod rehearsal without verification.
+
+Separate non-PHI Render resources were provisioned:
+
+- Backend service: `clinic-case-manager-sync-backend-prod-rehearsal` (`srv-d8bjeo6l51nc73db8i3g`)
+- Backend origin: `https://clinic-case-manager-sync-backend-prod.onrender.com`
+- Web service: `clinic-case-manager-web-prod-rehearsal` (`srv-d8bjeot7vvec739tppsg`)
+- Web origin: `https://clinic-case-manager-web-prod-rehearsal.onrender.com`
+- Database: `clinic-case-manager-sync-prod-rehearsal-db` (`dpg-d8bjdoi8qa3s73cmr8kg-a`)
+
+Deploy and migration evidence:
+
+- Backend deploy: `dep-d8bjeoel51nc73db8ing`, live from commit `140651baa9f6984a5e093a638d1eb3c285d6c99f`
+- Web deploy: `dep-d8bjep57vvec739tpqlg`, live from commit `140651baa9f6984a5e093a638d1eb3c285d6c99f`
+- First deploy migration: one-off Render job `job-d8bjgipo3t8c73cfu8cg` ran `npm run migrate` and succeeded.
+- `RUN_MIGRATIONS_ON_START=false` remained the steady-state service setting.
+
+Microsoft Entra rehearsal configuration used:
+
+- Issuer: `https://login.microsoftonline.com/457a7aa8-c607-4038-b524-feb766f50efe/v2.0`
+- Audience: `api://bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76`
+- JWKS URL: `https://login.microsoftonline.com/457a7aa8-c607-4038-b524-feb766f50efe/discovery/v2.0/keys`
+- User ID claim: `sub`
+- Email claim: `preferred_username`
+- Role claim: `roles`
+- Web OIDC authority: `https://login.microsoftonline.com/457a7aa8-c607-4038-b524-feb766f50efe/v2.0`
+- Web OIDC scope: `openid profile email api://bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76/ClinicCaseManager.Access`
+- MFA claim/value: not configured for this rehearsal because no reliable Entra MFA claim/value was supplied.
+
+Checks completed:
+
+- Backend `/health`: HTTP `200`, `ok: true`.
+- Web root: HTTP `200`.
+- Production preflight: `PASS` using an untracked local env file.
+- Invalid bearer token against `/v1/me`: HTTP `401`.
+- Unauthenticated case list: HTTP `401`.
+- Backend log review: 100 recent Render log entries reviewed with no hits for `Bearer`, `Authorization`, access/id/refresh token names, JWT-looking values, database URLs, synthetic patient identifiers, patient identifier patterns, or raw case payload field names.
+
+Checks blocked or not run:
+
+- Authenticated OIDC smoke runner: blocked because no temporary Microsoft Entra access token was available in an untracked local smoke env file. Before rerun, acquire a non-PHI rehearsal access token and confirm its `roles` claim includes the expected app role.
+- Authenticated role checks: not run for `viewer`, `operator`, or `admin` in prod rehearsal because the Entra token was unavailable.
+- Synthetic write/conflict/audit smoke: not run because read-only OIDC smoke has not passed yet.
+- Admin archive cleanup smoke: not run because authenticated admin OIDC smoke has not passed yet.
+- Database restore drill: the local dry-run script correctly refused the remote Render database because it only permits local/docker-safe synthetic databases. A real non-PHI Render restore drill still needs an isolated restore database or managed snapshot/restore path plus explicit owner approval.
+
+Safety confirmations:
+
+- No PHI production deployment happened.
+- No real clinic data was entered.
+- No iPhone sync was enabled.
+- No iPhone runtime files, SwiftData schema, or `ModelContainer` settings were changed.
+- No secrets, tokens, credentialed URLs, screenshots, backups, OCR dumps, or production credentials were committed.
+
 ## Required Render Resources
 
 Use separate Render resources. Do not reuse the synthetic staging database.
@@ -18,7 +80,7 @@ Use separate Render resources. Do not reuse the synthetic staging database.
 - Backend: `clinic-case-manager-sync-backend-prod-rehearsal`
 - Web: `clinic-case-manager-web-prod-rehearsal`
 - Database: `clinic-case-manager-sync-prod-rehearsal-db`
-- Backend origin: `https://clinic-case-manager-sync-backend-prod-rehearsal.onrender.com`
+- Backend origin: `https://clinic-case-manager-sync-backend-prod.onrender.com`
 - Web origin: `https://clinic-case-manager-web-prod-rehearsal.onrender.com`
 
 ## Before Provisioning
@@ -70,7 +132,7 @@ Configure the web service with:
 ```text
 VITE_AUTH_MODE=oidc
 VITE_DEV_AUTH_ENABLED=false
-VITE_API_BASE_URL=https://clinic-case-manager-sync-backend-prod-rehearsal.onrender.com
+VITE_API_BASE_URL=https://clinic-case-manager-sync-backend-prod.onrender.com
 VITE_OIDC_AUTHORITY=<chosen IdP authority HTTPS URL>
 VITE_OIDC_CLIENT_ID=<chosen SPA client ID>
 VITE_OIDC_REDIRECT_URI=https://clinic-case-manager-web-prod-rehearsal.onrender.com/auth/callback
@@ -91,7 +153,7 @@ https://replace-with-approved-idp-origin.example.invalid
 The deployed `connect-src` must include only:
 
 - `'self'`
-- `https://clinic-case-manager-sync-backend-prod-rehearsal.onrender.com`
+- `https://clinic-case-manager-sync-backend-prod.onrender.com`
 - the approved IdP/OIDC authority origin
 
 Do not use wildcard origins, `unsafe-inline`, or `unsafe-eval`.
@@ -134,11 +196,11 @@ OIDC_ROLE_CLAIM=ccm_role
 RUN_MIGRATIONS_ON_START=false
 VITE_AUTH_MODE=oidc
 VITE_DEV_AUTH_ENABLED=false
-VITE_API_BASE_URL=https://clinic-case-manager-sync-backend-prod-rehearsal.onrender.com
+VITE_API_BASE_URL=https://clinic-case-manager-sync-backend-prod.onrender.com
 VITE_OIDC_AUTHORITY=<chosen IdP authority HTTPS URL>
 VITE_OIDC_CLIENT_ID=<chosen SPA client ID>
 VITE_OIDC_REDIRECT_URI=https://clinic-case-manager-web-prod-rehearsal.onrender.com/auth/callback
-CSP_CONNECT_SRC=https://clinic-case-manager-sync-backend-prod-rehearsal.onrender.com <chosen IdP authority origin>
+CSP_CONNECT_SRC=https://clinic-case-manager-sync-backend-prod.onrender.com <chosen IdP authority origin>
 ```
 
 Run:
@@ -186,7 +248,7 @@ Run read-only smoke first with an untracked env file:
 
 ```text
 SMOKE_WEB_URL=https://clinic-case-manager-web-prod-rehearsal.onrender.com
-SMOKE_BACKEND_URL=https://clinic-case-manager-sync-backend-prod-rehearsal.onrender.com
+SMOKE_BACKEND_URL=https://clinic-case-manager-sync-backend-prod.onrender.com
 SMOKE_OIDC_ACCESS_TOKEN=<temporary access token from approved IdP>
 SMOKE_EXPECTED_AUTH_MODE=oidc
 SMOKE_EXPECTED_ROLE=viewer

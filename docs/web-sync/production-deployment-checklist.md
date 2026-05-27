@@ -30,6 +30,19 @@ Before any PHI pilot, run the production-like non-PHI rehearsal with separate Re
 
 Do not reuse the synthetic staging database or services for this rehearsal. The rehearsal must use OIDC mode with `SYNTHETIC_OIDC_IDP_ENABLED=false`, non-PHI synthetic records only, the production preflight script, backup/restore drill evidence, deployed smoke runner evidence, and log review.
 
+Current non-PHI prod-rehearsal status, recorded 2026-05-27:
+
+- Separate Render resources exist under the `Clinic Case Manager` project.
+- Backend service: `clinic-case-manager-sync-backend-prod-rehearsal` (`srv-d8bjeo6l51nc73db8i3g`), current origin `https://clinic-case-manager-sync-backend-prod.onrender.com`.
+- Web service: `clinic-case-manager-web-prod-rehearsal` (`srv-d8bjeot7vvec739tppsg`), origin `https://clinic-case-manager-web-prod-rehearsal.onrender.com`.
+- Database: `clinic-case-manager-sync-prod-rehearsal-db` (`dpg-d8bjdoi8qa3s73cmr8kg-a`).
+- Backend deploy `dep-d8bjeoel51nc73db8ing` and web deploy `dep-d8bjep57vvec739tpqlg` are live from `140651baa9f6984a5e093a638d1eb3c285d6c99f`.
+- One-off migration job `job-d8bjgipo3t8c73cfu8cg` succeeded; steady-state `RUN_MIGRATIONS_ON_START=false`.
+- Production preflight passed with Microsoft Entra OIDC config and no secrets printed.
+- Backend health, web root, invalid-token `401`, unauthenticated case-list `401`, and 100-line backend log-pattern review passed.
+- Full authenticated OIDC smoke is still blocked until a temporary non-PHI Microsoft Entra access token with the expected `roles` claim is available locally.
+- Remote Render backup/restore execution is still blocked until an isolated restore database or managed snapshot/restore path is approved.
+
 ## Required Production Inputs
 
 Backend:

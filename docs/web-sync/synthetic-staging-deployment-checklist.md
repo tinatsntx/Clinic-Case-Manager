@@ -299,6 +299,48 @@ Final staging state after write smoke:
 - The temporary operator token was rotated out.
 - No iPhone sync was enabled or connected.
 
+## Automated Admin Archive Cleanup Smoke Update
+
+Date: 2026-05-27
+
+PR #45, `docs: record hosted write smoke results`, was merged to `main` at commit `eadcf9bf85b804fa798ba97db48d05e253d3896d`. The deployed smoke runner was then executed from an untracked local `.env.synthetic-staging-admin-smoke.local` file using a freshly rotated temporary Render staging admin token. The token value was not committed or recorded.
+
+Admin archive-smoke staging settings used:
+
+- Backend: `AUTH_MODE=token`, `DEV_AUTH_ENABLED=false`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, `SYNC_API_ROLE=admin`, `SYNC_API_ACTOR_ID=synthetic-staging-admin`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and `CORS_ORIGIN=https://clinic-case-manager-web-synthetic-staging.onrender.com`.
+- Smoke runner: `SMOKE_EXPECTED_AUTH_MODE=token`, `SMOKE_EXPECTED_ROLE=admin`, `SMOKE_EXPECT_SYNTHETIC_ONLY=true`, `SMOKE_SKIP_WRITE_TESTS=false`, `SMOKE_ALLOW_SYNTHETIC_WRITE_TESTS=true`, and `SMOKE_ENVIRONMENT_LABEL=synthetic-staging`.
+
+Redeploys from commit `eadcf9bf85b804fa798ba97db48d05e253d3896d`:
+
+- Admin archive-smoke backend deploy: `dep-d8bgc0eq1p3s73ea1fm0`, live.
+- Post-smoke viewer backend deploy: `dep-d8bgdrj7uimc73aubhgg`, live.
+
+Automated admin archive-smoke results:
+
+- Smoke safety checks: passed.
+- Backend `GET /health`: passed.
+- Web root HTTP load: passed with HTTP `200`.
+- Authenticated `GET /v1/me`: passed with `authMode=token` and backend-confirmed `admin` role.
+- Authenticated `GET /v1/cdl-cases`: passed with `5` synthetic cases before the admin smoke case was created.
+- Invalid token rejection: passed with HTTP `401`.
+- Synthetic create/update/conflict/audit smoke: passed.
+- Stale write conflict: passed with HTTP `409` and `sync_conflict`.
+- Audit lookup: passed and did not print or expose the synthetic patient identifier in runner output.
+- Admin archive cleanup: passed. The admin-created synthetic smoke case was archived/soft-deleted, and the active case count remained `5` after the archive step.
+- Post-smoke viewer read-only smoke: passed with `authMode=token`, backend-confirmed `viewer` role, and `5` active synthetic cases.
+- Old admin token after rotation: passed, returning HTTP `401`.
+- Backend Render log token review: passed for 100 recent backend log entries from `2026-05-27T14:59:00Z`; no `Bearer `, `Authorization`, `access_token`, `id_token`, `refresh_token`, JWT-looking `eyJ` patterns, or `SYNTHETIC, S9000` smoke patient identifier values were found.
+
+Final staging state after admin archive smoke:
+
+- `AUTH_MODE=token`.
+- `DEV_AUTH_ENABLED=false`.
+- `SYNTHETIC_OIDC_IDP_ENABLED=false`.
+- `SYNC_API_ROLE=viewer`.
+- `SYNC_API_ACTOR_ID=synthetic-staging-actor`.
+- The temporary admin token was rotated out.
+- No iPhone sync was enabled or connected.
+
 Remaining blockers before PHI production:
 
 - Replace the synthetic IdP with an owner-approved production IdP or trusted access gateway.

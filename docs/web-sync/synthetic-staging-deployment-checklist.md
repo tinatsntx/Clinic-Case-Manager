@@ -51,6 +51,41 @@ Run these checks with synthetic data only:
 
 For backup/restore rehearsal, follow `docs/web-sync/database-backup-restore-drill.md` and restore into an isolated synthetic database only.
 
+For deployed smoke automation, create an untracked local env file such as `..\.env.synthetic-staging-smoke.local` and run:
+
+```powershell
+cd sync-backend
+npm run smoke:production -- --env-file ..\.env.synthetic-staging-smoke.local
+```
+
+Token-mode staging env example:
+
+```text
+SMOKE_WEB_URL=https://clinic-case-manager-web-synthetic-staging.onrender.com
+SMOKE_BACKEND_URL=https://clinic-case-manager-sync-backend.onrender.com
+SMOKE_EXPECTED_AUTH_MODE=token
+SMOKE_API_TOKEN=<temporary staging token from Render secret manager>
+SMOKE_EXPECTED_ROLE=viewer
+SMOKE_SKIP_WRITE_TESTS=true
+SMOKE_EXPECT_SYNTHETIC_ONLY=true
+SMOKE_ENVIRONMENT_LABEL=synthetic-staging
+```
+
+OIDC-mode staging env example:
+
+```text
+SMOKE_WEB_URL=https://clinic-case-manager-web-synthetic-staging.onrender.com
+SMOKE_BACKEND_URL=https://clinic-case-manager-sync-backend.onrender.com
+SMOKE_EXPECTED_AUTH_MODE=oidc
+SMOKE_OIDC_ACCESS_TOKEN=<temporary staging OIDC access token>
+SMOKE_EXPECTED_ROLE=viewer
+SMOKE_SKIP_WRITE_TESTS=true
+SMOKE_EXPECT_SYNTHETIC_ONLY=true
+SMOKE_ENVIRONMENT_LABEL=synthetic-staging
+```
+
+For temporary synthetic write smoke, set `SMOKE_ALLOW_SYNTHETIC_WRITE_TESTS=true`, `SMOKE_SKIP_WRITE_TESTS=false`, and use an isolated operator/admin token or OIDC role. Rotate token-mode credentials or remove temporary elevated OIDC access immediately afterward.
+
 1. Backend `GET /health` returns `ok: true`.
 2. Web app loads in Chrome from the staging web URL.
 3. Login uses the staging token; no token is committed or pasted into docs.

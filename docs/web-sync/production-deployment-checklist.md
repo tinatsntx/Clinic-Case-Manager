@@ -100,6 +100,53 @@ Expected behavior:
 - Token mode, dev auth, synthetic IdP, synthetic seed data, broad or localhost CORS, missing OIDC values, missing MFA requirement, unacknowledged automatic migrations, redirect URIs outside the web origin, and missing CSP backend/IdP origins print `FAIL`.
 - Failed output names the variable to fix but does not echo `DATABASE_URL`, client IDs, tokens, or other secret values.
 
+## Deployed Smoke Test Runner
+
+After preflight passes and before any PHI pilot, run the deployed smoke runner with an untracked env file. The runner prints only safe hostnames, endpoint names, counts, and PASS/FAIL status. It must not print bearer tokens, OIDC access tokens, raw JWTs, database URLs, patient identifiers, screenshots, or raw case payloads.
+
+Example read-only env file:
+
+```text
+SMOKE_WEB_URL=https://<web-origin>
+SMOKE_BACKEND_URL=https://<backend-origin>
+SMOKE_EXPECTED_AUTH_MODE=oidc
+SMOKE_OIDC_ACCESS_TOKEN=<temporary access token from approved IdP>
+SMOKE_EXPECTED_ROLE=viewer
+SMOKE_SKIP_WRITE_TESTS=true
+SMOKE_EXPECT_SYNTHETIC_ONLY=true
+```
+
+For token-mode synthetic staging only, use `SMOKE_EXPECTED_AUTH_MODE=token` and `SMOKE_API_TOKEN=<temporary staging token>` instead of `SMOKE_OIDC_ACCESS_TOKEN`.
+
+Run from `sync-backend`:
+
+```powershell
+npm run smoke:production -- --env-file ..\.env.production-web-sync-smoke.local
+```
+
+For synthetic write smoke only, add all of these to an isolated synthetic/staging/test/dev target:
+
+```text
+SMOKE_SKIP_WRITE_TESTS=false
+SMOKE_ALLOW_SYNTHETIC_WRITE_TESTS=true
+SMOKE_EXPECT_SYNTHETIC_ONLY=true
+SMOKE_EXPECTED_ROLE=operator
+```
+
+Use `SMOKE_EXPECTED_ROLE=admin` only when intentionally testing archive/soft-delete cleanup. If a temporary operator/admin token or role assignment is used for smoke, rotate the token or remove elevated access immediately after the smoke run.
+
+The smoke runner verifies:
+
+- Backend `GET /health`.
+- Web root HTTP `200`.
+- Authenticated `GET /v1/me` with expected `authMode` and optional role.
+- Authenticated case list without printing payloads.
+- Invalid token returns HTTP `401`.
+- OIDC browser-supplied `X-User-Role` / `X-User-Id` headers do not alter `/v1/me`.
+- Optional synthetic create/update/stale-write `409 sync_conflict`/audit checks when explicitly enabled.
+
+Wrong issuer and wrong audience checks remain provider-specific manual IdP checks unless a safe staging token source is available. Do not paste or commit tokens while performing those checks.
+
 ## Migration and Seed Commands
 
 Local:
@@ -150,7 +197,8 @@ Use synthetic records only:
 13. Backup/restore drill evidence exists: source count, restored count, known synthetic case, audit rows, backup ID/path, RPO/RTO, and owner signoff.
 14. Provider-specific OIDC negative checks pass: wrong issuer, wrong audience, missing role, unknown role, forged browser role/user headers, and missing or incorrect MFA value when MFA claim gating is configured.
 15. `SYNTHETIC_OIDC_IDP_ENABLED=false` is confirmed in production-like auth smoke.
-16. No production iPhone sync is enabled by this deployment.
+16. Deployed smoke runner passes with read-only mode first, then synthetic write mode only if the owner intentionally approves it.
+17. No production iPhone sync is enabled by this deployment.
 
 ## Manual QA Before Clinic Data
 
@@ -159,6 +207,7 @@ Use synthetic records only:
 - Confirm database backups and restore test.
 - Confirm migration rollback and failed deploy rollback procedures were rehearsed against an isolated database.
 - Confirm logs redact sensitive values.
+- Confirm deployed smoke runner output is attached to the release notes without secrets or PHI.
 - Confirm owner approves whether patient identifiers can be shown in web.
 - Run a full synthetic CRUD/conflict/audit walkthrough.
 - Keep iPhone app local-first until a later tested sync client PR.

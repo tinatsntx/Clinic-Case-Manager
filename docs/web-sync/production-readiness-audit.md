@@ -62,6 +62,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Backup/restore and rollback drill still needs execution evidence | The drill runbook and local synthetic script now exist, but the owner still needs a completed staging and PHI-production rehearsal before real clinic data. | Run the database backup/restore drill, restore into an isolated database, prove migration rollback, record RPO/RTO, and require a fresh `.ccmbackup` before any iPhone connection. |
 | Production logging and log retention are not fully approved | Code redacts common secrets and audit avoids values, but the full Render/log pipeline must be treated as a PHI processor. | Review request/app/build logs, log drains, retention, access controls, and alerting. Confirm no request bodies, tokens, OCR, notes, attachments, database URLs, or patient identifiers are logged. |
 | Production Render env is not frozen | Incorrect mode/env values could start token auth, seed synthetic data, open wrong CORS, or auto-run migrations. | Run the PHI production preflight against the final untracked env file and require a `PASS` result before any PHI pilot. |
+| Deployed smoke automation still needs production-like evidence | Local tests and staging smoke reduce risk, but the final web/backend/auth origins must be verified together before PHI. | Run `npm run smoke:production -- --env-file <untracked-smoke-env>` in read-only mode first, then synthetic write mode only with owner-approved non-PHI data and temporary elevated access. |
 
 ### P2 Hardening
 
@@ -119,7 +120,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 
 - Verify production web security headers/CSP against the final deployed web, backend, and IdP origins, including OIDC callback/logout and browser devtools CSP checks.
 - Run the production env preflight script against final Render/IdP settings and attach the no-secret `PASS` output to the PHI pilot release checklist.
-- Add production smoke-test scripts for `/health`, `/v1/me`, role enforcement, conflict `409`, audit lookup, and no-token/no-PHI log scanning.
+- Use the production smoke runner for `/health`, web root, `/v1/me`, role enforcement, case list, invalid-token rejection, OIDC header spoofing, optional synthetic conflict `409`, and audit lookup checks.
 - Execute the database backup/restore and migration rollback drill in staging and production-equivalent synthetic environments, then attach owner signoff evidence.
 - Use `docs/web-sync/production-oidc-provider-setup.md` to configure the owner-selected IdP, then add any provider-specific runtime mapping tests if the provider cannot emit `ccm_role` directly.
 
@@ -189,7 +190,7 @@ iPhone sync remains a separate project. Before any iPhone-to-backend connection:
    - After owner selects the provider, apply `docs/web-sync/production-oidc-provider-setup.md`, add any provider-specific claim mapping tests needed for the chosen IdP, and run synthetic production-like smoke without PHI.
 
 3. `ops: add production synthetic smoke scripts`
-   - Add no-PHI smoke scripts for `/health`, `/v1/me`, role enforcement, conflict `409`, audit lookup, web headers, and no-token/no-PHI log scanning.
+   - Add no-PHI smoke automation for `/health`, web root, `/v1/me`, role enforcement, conflict `409`, audit lookup, invalid-token rejection, and OIDC spoof checks.
 
 4. `ops: execute database restore drill and record evidence`
    - Run the drill against isolated staging/production-equivalent synthetic databases, attach backup ID, restored counts, RPO/RTO, and owner signoff.

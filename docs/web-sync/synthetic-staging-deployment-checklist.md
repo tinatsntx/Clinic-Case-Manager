@@ -228,6 +228,35 @@ Negative OIDC checks:
 - Missing-role live smoke was not run because the synthetic IdP intentionally refuses unsupported roles before issuing tokens; backend unit tests cover missing role rejection.
 - MFA live smoke was not run because MFA gating was not configured for this synthetic IdP; backend config and auth tests cover the required exact MFA value behavior.
 
+## Automated Token-Mode Smoke Runner Update
+
+Date: 2026-05-27
+
+PR #42, `ops: add web sync production smoke runner`, was merged to `main` at commit `544e3811b347a27e7f52a1e36c739c740ec41df1`. The deployed smoke runner was then executed from an untracked local `.env.synthetic-staging-smoke.local` file using a freshly rotated Render staging token. The token value was not committed or recorded.
+
+Token-mode staging settings used:
+
+- Backend: `AUTH_MODE=token`, `DEV_AUTH_ENABLED=false`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, `SYNC_API_ROLE=viewer`, `SYNC_API_ACTOR_ID=synthetic-staging-actor`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and `CORS_ORIGIN=https://clinic-case-manager-web-synthetic-staging.onrender.com`.
+- Web: `VITE_AUTH_MODE=token`, `VITE_DEV_AUTH_ENABLED=false`, and `VITE_API_BASE_URL=https://clinic-case-manager-sync-backend.onrender.com`.
+- Smoke runner: `SMOKE_EXPECTED_AUTH_MODE=token`, `SMOKE_EXPECTED_ROLE=viewer`, `SMOKE_EXPECT_SYNTHETIC_ONLY=true`, `SMOKE_SKIP_WRITE_TESTS=true`, and `SMOKE_ENVIRONMENT_LABEL=synthetic-staging`.
+
+Redeploys from commit `544e3811b347a27e7f52a1e36c739c740ec41df1`:
+
+- Backend token-mode deploy: `dep-d8bfpbjeo5us73atfuq0`, live after correcting `SYNTHETIC_OIDC_IDP_ENABLED=false`.
+- Web token-mode deploy: `dep-d8bfq9km0tmc73dgsv10`, live.
+- Earlier backend deploy `dep-d8bfocfavr4c7392t5u0` failed startup because `SYNTHETIC_OIDC_IDP_ENABLED=true` is intentionally rejected when `AUTH_MODE=token`.
+
+Automated smoke runner results:
+
+- Smoke safety checks: passed.
+- Backend `GET /health`: passed.
+- Web root HTTP load: passed with HTTP `200`.
+- Authenticated `GET /v1/me`: passed with `authMode=token` and backend-confirmed `viewer` role.
+- Authenticated `GET /v1/cdl-cases`: passed with `3` synthetic cases.
+- Invalid token rejection: passed with HTTP `401`.
+- Write tests: intentionally skipped for this viewer read-only smoke.
+- Backend Render log token review: passed for 100 recent backend log entries from `2026-05-27T14:17:00Z`; no `Bearer `, `Authorization`, `access_token`, `id_token`, `refresh_token`, or JWT-looking `eyJ` patterns were found.
+
 Remaining blockers before PHI production:
 
 - Replace the synthetic IdP with an owner-approved production IdP or trusted access gateway.

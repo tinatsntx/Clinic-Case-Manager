@@ -33,7 +33,17 @@ The rehearsal path now uses:
 - Web: `clinic-case-manager-web-prod-rehearsal`
 - Database: `clinic-case-manager-sync-prod-rehearsal-db`
 
-The rehearsal must not reuse the synthetic staging database. It must run with `AUTH_MODE=oidc`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, and non-PHI synthetic records only. Actual rehearsal deployment and smoke remain blocked until the owner supplies the chosen OIDC issuer, audience, JWKS URL, SPA client ID, role claim behavior, optional MFA claim/value, and approval for any paid Render resources.
+The rehearsal must not reuse the synthetic staging database. It must run with `AUTH_MODE=oidc`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, and non-PHI synthetic records only.
+
+2026-05-27 update: separate non-PHI prod-rehearsal Render resources were provisioned under the `Clinic Case Manager` project from main `140651baa9f6984a5e093a638d1eb3c285d6c99f`:
+
+- Backend: `clinic-case-manager-sync-backend-prod-rehearsal` (`srv-d8bjeo6l51nc73db8i3g`), origin `https://clinic-case-manager-sync-backend-prod.onrender.com`
+- Web: `clinic-case-manager-web-prod-rehearsal` (`srv-d8bjeot7vvec739tppsg`), origin `https://clinic-case-manager-web-prod-rehearsal.onrender.com`
+- Database: `clinic-case-manager-sync-prod-rehearsal-db` (`dpg-d8bjdoi8qa3s73cmr8kg-a`)
+
+Backend deploy `dep-d8bjeoel51nc73db8ing`, web deploy `dep-d8bjep57vvec739tpqlg`, and one-off migration job `job-d8bjgipo3t8c73cfu8cg` completed successfully. Production preflight passed, backend health returned HTTP `200`, web root returned HTTP `200`, invalid-token and unauthenticated-list checks returned HTTP `401`, and 100 recent backend logs had no token, database URL, patient identifier, or raw case payload pattern hits.
+
+Remaining prod-rehearsal blockers: authenticated Microsoft Entra OIDC smoke still needs a temporary non-PHI access token whose `roles` claim includes the expected role, and remote database restore evidence still needs an isolated restore database or approved managed snapshot/restore path. This remains non-PHI only and does not approve clinic production use.
 
 ## Already Working
 
@@ -73,10 +83,10 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Synthetic IdP is still the proven hosted OIDC path | Synthetic OIDC is useful for staging, but it is not real per-staff production identity. | Configure an owner-approved OIDC IdP or trusted access gateway using `docs/web-sync/production-oidc-provider-setup.md`. Set `SYNTHETIC_OIDC_IDP_ENABLED=false` in PHI production. |
 | MFA and staff role mapping are not owner-finalized | Backend can enforce exact MFA/role claims, but production claim source and staff assignments are not decided. | Choose MFA rule, role claim, onboarding/offboarding process, emergency access process, and viewer/operator/admin roster. |
 | Static web security headers/CSP still need hosted PHI-production smoke | The stack now has nginx and Render static header configuration, but the final production API and IdP origins must be substituted and tested before PHI renders in the browser. | Verify deployed CSP/security headers, OIDC login/callback/logout, no unsafe inline/script allowances, and no CSP violations against the owner-approved production IdP before PHI. |
-| Backup/restore and rollback drill still needs execution evidence | The drill runbook and local synthetic script now exist, but the owner still needs a completed staging and PHI-production rehearsal before real clinic data. | Run the database backup/restore drill, restore into an isolated database, prove migration rollback, record RPO/RTO, and require a fresh `.ccmbackup` before any iPhone connection. |
+| Backup/restore and rollback drill still needs execution evidence | The drill runbook and local synthetic script now exist. The 2026-05-27 prod-rehearsal dry run correctly refused the remote Render database because the script is local/docker-only, so managed Render restore or an isolated restore database still needs proof. | Run the database backup/restore drill, restore into an isolated database, prove migration rollback, record RPO/RTO, and require a fresh `.ccmbackup` before any iPhone connection. |
 | Production logging and log retention are not fully approved | Code redacts common secrets and audit avoids values, but the full Render/log pipeline must be treated as a PHI processor. | Review request/app/build logs, log drains, retention, access controls, and alerting. Confirm no request bodies, tokens, OCR, notes, attachments, database URLs, or patient identifiers are logged. |
 | Production Render env is not frozen | Incorrect mode/env values could start token auth, seed synthetic data, open wrong CORS, or auto-run migrations. | Run the PHI production preflight against the final untracked env file and require a `PASS` result before any PHI pilot. |
-| Deployed smoke automation still needs production-like evidence | Local tests and staging smoke reduce risk, but the final web/backend/auth origins must be verified together before PHI. | Run `npm run smoke:production -- --env-file <untracked-smoke-env>` in read-only mode first, then synthetic write mode only with owner-approved non-PHI data and temporary elevated access. |
+| Deployed smoke automation still needs full authenticated production-like evidence | Local tests and staging smoke reduce risk, and the 2026-05-27 prod-rehearsal confirmed health/web/preflight/401/log checks. Authenticated `/v1/me`, role, case-list, OIDC spoof, and write smoke still need a valid non-PHI Microsoft Entra access token. | Run `npm run smoke:production -- --env-file <untracked-smoke-env>` in read-only mode first, then synthetic write mode only with owner-approved non-PHI data and temporary elevated access. |
 
 ### P2 Hardening
 

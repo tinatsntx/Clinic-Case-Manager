@@ -176,4 +176,13 @@ describe("web sync production smoke runner", () => {
       expect.objectContaining({ key: "invalidToken", endpoint: "GET /v1/me" })
     ]));
   });
+
+  it("uses a backend-valid synthetic patient identifier for write smoke", async () => {
+    const { syntheticSmokeCase } = await loadSmoke();
+
+    const payload = syntheticSmokeCase("00000000-0000-0000-0000-000000009000");
+
+    expect(payload.record.patientIdentifier).toBe("SYNTHETIC, S9000");
+    expect(payload.record.patientIdentifier).toMatch(/^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$/u);
+  });
 });

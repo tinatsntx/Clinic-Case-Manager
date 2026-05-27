@@ -21,6 +21,20 @@ Render synthetic staging is live and intentionally non-PHI:
 
 Staging remains synthetic only. No PHI production deployment has happened. No iPhone sync is enabled.
 
+## Production-Like Non-PHI Rehearsal Status
+
+As of PR #46, hosted synthetic staging has passed viewer, operator, admin, conflict, audit, archive/soft-delete, token rotation, old-token rejection, and log-pattern review. The next gate is a separate production-like non-PHI Render rehearsal, not more synthetic staging.
+
+The rehearsal path now uses:
+
+- Render Blueprint: `deploy/render/web-sync-prod-rehearsal.yaml`
+- Runbook: `docs/web-sync/prod-rehearsal-runbook.md`
+- Backend: `clinic-case-manager-sync-backend-prod-rehearsal`
+- Web: `clinic-case-manager-web-prod-rehearsal`
+- Database: `clinic-case-manager-sync-prod-rehearsal-db`
+
+The rehearsal must not reuse the synthetic staging database. It must run with `AUTH_MODE=oidc`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, and non-PHI synthetic records only. Actual rehearsal deployment and smoke remain blocked until the owner supplies the chosen OIDC issuer, audience, JWKS URL, SPA client ID, role claim behavior, optional MFA claim/value, and approval for any paid Render resources.
+
 ## Already Working
 
 - Local Docker Compose runs Postgres, backend, and web with synthetic seed data.

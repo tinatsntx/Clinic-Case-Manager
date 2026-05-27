@@ -13,7 +13,7 @@ on:
       - ".playwright-mcp/**"
       - "**/*.tsbuildinfo"
       - "docker-compose.web-sync.yml"
-      - "deploy/render/web-sync-render.yaml"
+      - "deploy/render/**"
       - "scripts/**"
       - "docs/web-sync/**"
       - ".github/workflows/web-sync-ci.yml"
@@ -29,7 +29,7 @@ on:
       - ".playwright-mcp/**"
       - "**/*.tsbuildinfo"
       - "docker-compose.web-sync.yml"
-      - "deploy/render/web-sync-render.yaml"
+      - "deploy/render/**"
       - "scripts/**"
       - "docs/web-sync/**"
       - ".github/workflows/web-sync-ci.yml"
@@ -99,7 +99,7 @@ jobs:
               "sync-backend/**",
               "web/**",
               "docs/web-sync/**",
-              "deploy/render/web-sync-render.yaml",
+              "deploy/render/**",
               "docker-compose.web-sync.yml",
               "scripts/**",
               ".github/workflows/web-sync-ci.yml",

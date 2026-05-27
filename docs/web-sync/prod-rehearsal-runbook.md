@@ -54,6 +54,7 @@ Microsoft Entra rehearsal configuration used:
 
 Checks completed:
 
+- Follow-up validation from main `81b8925625d09facdd93b2c409baa6d70e06c829`: backend `/health` returned HTTP `200`, web root returned HTTP `200`, Render env confirmed `OIDC_AUDIENCE=bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`.
 - Backend `/health`: HTTP `200`, `ok: true`.
 - Web root: HTTP `200`.
 - Web bundle backend-origin check after redeploy: passed. The deployed JS contains `https://clinic-case-manager-sync-backend-prod.onrender.com` and no stale backend origin.
@@ -64,15 +65,19 @@ Checks completed:
 - Backend `OIDC_AUDIENCE` was corrected to the Microsoft Entra client/application ID, `bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76`.
 - Browser OIDC callback retry passed after the audience correction: the web dashboard loaded, `/v1/me` verified `authMode=oidc`, and the signed-in rehearsal user was shown as `admin`.
 - After the successful retry, `OIDC_AUTH_DIAGNOSTICS_ENABLED` was set back to `false`, the backend was redeployed, backend `/health` returned HTTP `200`, the dashboard still loaded, and invalid-token `/v1/me` returned only `{ "error": "authentication_required" }`.
+- Browser admin create smoke: passed for one synthetic non-PHI case, `SYNTHETIC, S9201`; the detail view loaded with provider/lab/case metadata, `syncVersion=1`, and an audit summary with one `create` event.
+- Local database restore drill dry-run: passed safety checks against local/docker-safe placeholder URLs and printed the redacted command plan for migrations, seed, backup, isolated restore database creation, restore, source/restored count verification, and sample `stable_id` comparison.
+- Post-smoke backend log review: 100 recent backend log entries reviewed with zero pattern hits for `Bearer`, `Authorization`, access/id/refresh token names, JWT-looking values, database URLs, synthetic patient identifiers, patient identifier patterns, or raw case payload field names.
+- Local temporary device-code, PKCE, smoke env, and restore-drill env files were deleted after the run; no untracked token/env/helper files remained.
 - Backend log review: 100 recent Render log entries reviewed with no hits for `Bearer`, `Authorization`, access/id/refresh token names, JWT-looking values, database URLs, synthetic patient identifiers, patient identifier patterns, or raw case payload field names.
 
 Checks blocked or not run:
 
-- CLI smoke runner with a supplied OIDC access token was still not run because no untracked local smoke env file/token was provided. The browser-based OIDC callback and `/v1/me` path did pass with the owner account assigned to the `admin` app role.
-- Viewer and operator role checks were not run in prod rehearsal; only the assigned admin role was verified.
-- Synthetic write/conflict/audit smoke: not run because the rehearsal database currently has no synthetic cases and browser smoke stopped at read-only dashboard verification.
-- Admin archive cleanup smoke: not run because no synthetic case was intentionally created in prod rehearsal.
-- Database restore drill: the local dry-run script correctly refused the remote Render database because it only permits local/docker-safe synthetic databases. A real non-PHI Render restore drill still needs an isolated restore database or managed snapshot/restore path plus explicit owner approval.
+- CLI smoke runner with a supplied OIDC access token: blocked. The working web app stores its access token in browser session storage, which was not inspected. Microsoft Entra device-code token acquisition also failed because the app registration requires a client secret/public-client configuration for that flow. The browser-based OIDC callback and `/v1/me` path did pass with the owner account assigned to the `admin` app role.
+- Viewer and operator role checks were not run in prod rehearsal; only the assigned admin role was verified. Temporary viewer/operator test users or role assignments are still needed for role-matrix proof.
+- Synthetic update/conflict smoke: blocked because the CLI smoke runner could not obtain an access token. A browser edit attempt against `SYNTHETIC, S9201` returned "Save failed. The backend did not accept the case."
+- Admin archive cleanup smoke: attempted through the browser but did not pass; the UI returned "Archive failed. Check your role and backend connection." The synthetic `SYNTHETIC, S9201` case remains in the non-PHI prod-rehearsal database for later cleanup.
+- Database restore drill: local dry-run evidence exists, but an actual Render restore is still blocked until an isolated restore database or managed snapshot/restore path is approved and provisioned.
 
 Safety confirmations:
 

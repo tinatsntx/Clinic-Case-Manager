@@ -45,6 +45,8 @@ Backend deploy `dep-d8bl63bbc2fs738gb4d0`, cache-cleared web deploy `dep-d8bjvcr
 
 2026-05-27 update: a browser-based Microsoft Entra OIDC callback passed after temporary safe OIDC diagnostics identified `oidc_invalid_audience` and backend `OIDC_AUDIENCE` was corrected to the Entra client/application ID, `bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76`. `/v1/me` verified the signed-in rehearsal user as `admin`, the dashboard loaded, diagnostics were disabled again, and invalid-token `/v1/me` returned only the generic authentication error. Remaining prod-rehearsal blockers: CLI smoke runner with an untracked access token, viewer/operator role checks, synthetic write/conflict/audit smoke, and remote database restore evidence. This remains non-PHI only and does not approve clinic production use.
 
+2026-05-27 follow-up from main `81b8925625d09facdd93b2c409baa6d70e06c829`: backend and web health checks passed, Render still had `OIDC_AUDIENCE=bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76` and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`, browser admin create smoke created one synthetic case with audit metadata, and a 100-line backend log review had zero token/PHI pattern hits. CLI smoke remains blocked because no access token was safely available outside browser session storage and Entra device-code flow requires public-client/client-secret configuration. Browser edit/archive cleanup failed, leaving `SYNTHETIC, S9201` in the non-PHI rehearsal database. Local restore dry-run evidence passed, but actual Render restore evidence remains blocked until an isolated restore database or managed snapshot/restore path is approved.
+
 ## Already Working
 
 - Local Docker Compose runs Postgres, backend, and web with synthetic seed data.

@@ -29,6 +29,13 @@ function highestRecognizedRole(value: unknown): Role | null {
   return normalizeRole(value);
 }
 
+function roleFailureReason(value: unknown): string {
+  if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) {
+    return "oidc_missing_role";
+  }
+  return "oidc_unknown_role";
+}
+
 function bearerTokenFrom(request: FastifyRequest): string | null {
   const header = request.headers.authorization;
   if (!header || Array.isArray(header)) {
@@ -39,6 +46,11 @@ function bearerTokenFrom(request: FastifyRequest): string | null {
 }
 
 const jwksCache = new Map<string, unknown>();
+
+interface AuthResult {
+  actor: Actor | null;
+  reason?: string;
+}
 
 function stringClaim(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -51,9 +63,28 @@ function mfaMatches(value: unknown, requiredValue: string): boolean {
   return String(value) === requiredValue;
 }
 
-async function authenticateOidc(token: string, config: AppConfig): Promise<Actor | null> {
+function jwtFailureReason(error: unknown): string {
+  const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
+  const claim =
+    typeof error === "object" && error !== null && "claim" in error ? String((error as { claim?: unknown }).claim) : "";
+
+  if (code === "ERR_JWT_EXPIRED") {
+    return "oidc_token_expired";
+  }
+  if (code === "ERR_JWT_CLAIM_VALIDATION_FAILED") {
+    if (claim === "aud") return "oidc_invalid_audience";
+    if (claim === "iss") return "oidc_invalid_issuer";
+    return "oidc_invalid_claim";
+  }
+  if (code === "ERR_JWS_SIGNATURE_VERIFICATION_FAILED" || code === "ERR_JWKS_NO_MATCHING_KEY") {
+    return "oidc_invalid_signature";
+  }
+  return "oidc_jwt_verification_failed";
+}
+
+async function authenticateOidc(token: string, config: AppConfig): Promise<AuthResult> {
   if (!config.oidcIssuer || !config.oidcAudience || !config.oidcJwksUrl) {
-    return null;
+    return { actor: null, reason: "oidc_missing_config" };
   }
 
   try {
@@ -69,35 +100,37 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<Actor
     });
     const claims = payload as Record<string, unknown>;
     if (config.oidcMfaClaim && (!config.oidcRequiredMfaValue || !mfaMatches(claims[config.oidcMfaClaim], config.oidcRequiredMfaValue))) {
-      return null;
+      return { actor: null, reason: "oidc_mfa_required" };
     }
     const id = stringClaim(claims[config.oidcUserIdClaim]);
     const role = highestRecognizedRole(claims[config.oidcRoleClaim]);
     if (!id || !role) {
-      return null;
+      return { actor: null, reason: !id ? "oidc_missing_subject" : roleFailureReason(claims[config.oidcRoleClaim]) };
     }
     const email = stringClaim(claims[config.oidcEmailClaim]) ?? undefined;
     return {
-      id: id.slice(0, 120),
-      role,
-      email,
-      authMode: "oidc"
+      actor: {
+        id: id.slice(0, 120),
+        role,
+        email,
+        authMode: "oidc"
+      }
     };
-  } catch {
-    return null;
+  } catch (error) {
+    return { actor: null, reason: jwtFailureReason(error) };
   }
 }
 
-export async function authenticate(request: FastifyRequest, config: AppConfig): Promise<Actor | null> {
+async function authenticateDetailed(request: FastifyRequest, config: AppConfig): Promise<AuthResult> {
   if (config.devAuthEnabled) {
     const role = normalizeRole(request.headers["x-dev-role"]) ?? "viewer";
     const id = String(request.headers["x-dev-user"] ?? "local-dev-user").slice(0, 120);
-    return { id, role, authMode: "dev" };
+    return { actor: { id, role, authMode: "dev" } };
   }
 
   const token = bearerTokenFrom(request);
   if (!token) {
-    return null;
+    return { actor: null, reason: "missing_bearer_token" };
   }
 
   if (config.authMode === "oidc") {
@@ -105,21 +138,40 @@ export async function authenticate(request: FastifyRequest, config: AppConfig): 
   }
 
   if (!config.syncApiToken || token !== config.syncApiToken) {
-    return null;
+    return { actor: null, reason: "token_auth_failed" };
   }
 
   return {
-    id: config.syncApiActorId.slice(0, 120),
-    role: config.syncApiRole,
-    authMode: "token"
+    actor: {
+      id: config.syncApiActorId.slice(0, 120),
+      role: config.syncApiRole,
+      authMode: "token"
+    }
   };
+}
+
+export async function authenticate(request: FastifyRequest, config: AppConfig): Promise<Actor | null> {
+  return (await authenticateDetailed(request, config)).actor;
 }
 
 export function requireRole(config: AppConfig, minimumRole: Role) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    const actor = await authenticate(request, config);
+    const { actor, reason } = await authenticateDetailed(request, config);
     if (!actor) {
-      return reply.code(401).send({ error: "authentication_required" });
+      const responseBody: { error: string; reason?: string } = { error: "authentication_required" };
+      if (config.authMode === "oidc" && config.oidcAuthDiagnosticsEnabled && reason) {
+        responseBody.reason = reason;
+        request.log.warn(
+          {
+            reason,
+            authMode: config.authMode,
+            method: request.method,
+            path: request.url.split("?")[0]
+          },
+          "Authentication rejected"
+        );
+      }
+      return reply.code(401).send(responseBody);
     }
     if (roleRank[actor.role] < roleRank[minimumRole]) {
       return reply.code(403).send({ error: "insufficient_role" });

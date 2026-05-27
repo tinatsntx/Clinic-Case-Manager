@@ -205,6 +205,55 @@ describe("OIDC auth", () => {
     await app.close();
   });
 
+  it("returns safe OIDC diagnostic reasons only when diagnostics are enabled", async () => {
+    const defaultApp = oidcApp();
+    const wrongAudience = await harness.token({ ccm_role: "viewer" }, { audience: "wrong-audience" });
+    const defaultResponse = await defaultApp.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: { authorization: `Bearer ${wrongAudience}` }
+    });
+    expect(defaultResponse.statusCode).toBe(401);
+    expect(defaultResponse.json()).toEqual({ error: "authentication_required" });
+    await defaultApp.close();
+
+    const diagnosticsApp = oidcApp({ oidcAuthDiagnosticsEnabled: true });
+    const diagnosticResponse = await diagnosticsApp.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: { authorization: `Bearer ${wrongAudience}` }
+    });
+    expect(diagnosticResponse.statusCode).toBe(401);
+    expect(diagnosticResponse.json()).toEqual({
+      error: "authentication_required",
+      reason: "oidc_invalid_audience"
+    });
+
+    const missingRole = await diagnosticsApp.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: undefined })
+    });
+    expect(missingRole.statusCode).toBe(401);
+    expect(missingRole.json()).toEqual({
+      error: "authentication_required",
+      reason: "oidc_missing_role"
+    });
+
+    const unknownRole = await diagnosticsApp.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ ccm_role: "super-admin" })
+    });
+    expect(unknownRole.statusCode).toBe(401);
+    expect(unknownRole.json()).toEqual({
+      error: "authentication_required",
+      reason: "oidc_unknown_role"
+    });
+    expect(JSON.stringify(diagnosticResponse.json())).not.toContain(wrongAudience);
+    await diagnosticsApp.close();
+  });
+
   it("rejects missing and unknown roles", async () => {
     const app = oidcApp();
     const missingRole = await app.inject({

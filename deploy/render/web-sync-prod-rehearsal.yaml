@@ -55,6 +55,8 @@ services:
         sync: false
       - key: OIDC_REQUIRED_MFA_VALUE
         sync: false
+      - key: OIDC_AUTH_DIAGNOSTICS_ENABLED
+        value: "false"
       - key: SYNC_API_ROLE
         value: viewer
       - key: SYNC_API_ACTOR_ID

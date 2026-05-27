@@ -19,6 +19,7 @@ export interface AppConfig {
   oidcRoleClaim: string;
   oidcMfaClaim?: string;
   oidcRequiredMfaValue?: string;
+  oidcAuthDiagnosticsEnabled: boolean;
   corsOrigin: string;
   logLevel: string;
   requestBodyLimitBytes: number;
@@ -99,6 +100,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const oidcRoleClaim = (env.OIDC_ROLE_CLAIM || "ccm_role").trim();
   const oidcMfaClaim = env.OIDC_MFA_CLAIM?.trim() || undefined;
   const oidcRequiredMfaValue = env.OIDC_REQUIRED_MFA_VALUE?.trim() || undefined;
+  const oidcAuthDiagnosticsEnabled = boolEnv(env.OIDC_AUTH_DIAGNOSTICS_ENABLED, false);
   const corsOrigin = env.CORS_ORIGIN || "http://localhost:5173";
   const syntheticOidcIdpEnabled = boolEnv(env.SYNTHETIC_OIDC_IDP_ENABLED, false);
   const syntheticOidcClientId = (env.SYNTHETIC_OIDC_CLIENT_ID || "clinic-case-manager-synthetic-web").trim();
@@ -165,6 +167,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     oidcRoleClaim,
     oidcMfaClaim,
     oidcRequiredMfaValue,
+    oidcAuthDiagnosticsEnabled,
     corsOrigin,
     logLevel: env.LOG_LEVEL || (nodeEnv === "production" ? "info" : "warn"),
     requestBodyLimitBytes: intEnv(env.REQUEST_BODY_LIMIT_BYTES, 1_048_576),
@@ -189,6 +192,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     oidcUserIdClaim: "sub",
     oidcEmailClaim: "email",
     oidcRoleClaim: "ccm_role",
+    oidcAuthDiagnosticsEnabled: false,
     corsOrigin: "http://localhost:5173",
     logLevel: "silent",
     requestBodyLimitBytes: 1_048_576,

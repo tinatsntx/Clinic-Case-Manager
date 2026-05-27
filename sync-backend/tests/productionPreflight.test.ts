@@ -94,6 +94,13 @@ describe("web sync production preflight", () => {
     expect(failureNames(result)).toContain("SEED_SYNTHETIC_DATA");
   });
 
+  it("fails when OIDC auth diagnostics are enabled for PHI production", async () => {
+    const result = await run({ OIDC_AUTH_DIAGNOSTICS_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("OIDC_AUTH_DIAGNOSTICS_ENABLED");
+  });
+
   it("fails broad CORS", async () => {
     const result = await run({ CORS_ORIGIN: "*" });
 

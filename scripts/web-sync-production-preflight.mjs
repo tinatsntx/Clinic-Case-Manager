@@ -163,6 +163,12 @@ export function runPreflight(inputEnv = process.env) {
     "Set SYNTHETIC_OIDC_IDP_ENABLED=false for PHI production."
   );
   pushIf(failures, !isExplicitFalse(env.SEED_SYNTHETIC_DATA), "SEED_SYNTHETIC_DATA", "Set SEED_SYNTHETIC_DATA=false.");
+  pushIf(
+    failures,
+    trim(env.OIDC_AUTH_DIAGNOSTICS_ENABLED).toLowerCase() === "true",
+    "OIDC_AUTH_DIAGNOSTICS_ENABLED",
+    "Keep OIDC_AUTH_DIAGNOSTICS_ENABLED disabled for PHI production; use it only for temporary non-PHI rehearsal troubleshooting."
+  );
 
   const corsOrigin = parseUrl("CORS_ORIGIN", env.CORS_ORIGIN, failures);
   if (trim(env.CORS_ORIGIN) === "*") {

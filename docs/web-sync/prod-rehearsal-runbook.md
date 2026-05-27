@@ -121,6 +121,7 @@ OIDC_EMAIL_CLAIM=email
 OIDC_ROLE_CLAIM=ccm_role
 OIDC_MFA_CLAIM=<only if reliable>
 OIDC_REQUIRED_MFA_VALUE=<required if OIDC_MFA_CLAIM is set>
+OIDC_AUTH_DIAGNOSTICS_ENABLED=false
 SEED_SYNTHETIC_DATA=false
 RUN_MIGRATIONS_ON_START=false
 LOG_LEVEL=info
@@ -210,6 +211,8 @@ npm run preflight:production -- --env-file ..\.env.prod-rehearsal-preflight.loca
 ```
 
 Expected result: `PASS`. Any `FAIL` blocks the rehearsal until fixed.
+
+If prod-rehearsal OIDC callback troubleshooting needs backend rejection detail, temporarily set `OIDC_AUTH_DIAGNOSTICS_ENABLED=true` only on the non-PHI rehearsal backend, redeploy, retry one synthetic sign-in, record only the safe rejection reason, then immediately set it back to `false` and redeploy. Do not enable diagnostic auth reasons for PHI production; the production preflight must fail if this flag is true.
 
 ## Backup/Restore Drill
 

@@ -10,6 +10,10 @@ Production authentication and role mapping must follow `docs/web-sync/production
 
 Template: `deploy/render/web-sync-render.yaml`
 
+Production-like non-PHI rehearsal template: `deploy/render/web-sync-prod-rehearsal.yaml`
+
+Rehearsal runbook: `docs/web-sync/prod-rehearsal-runbook.md`
+
 The template provisions:
 
 - Render Postgres
@@ -17,6 +21,14 @@ The template provisions:
 - `clinic-case-manager-web`
 
 The existing root `render.yaml` for the AI proxy is intentionally unchanged.
+
+Before any PHI pilot, run the production-like non-PHI rehearsal with separate Render resources:
+
+- `clinic-case-manager-sync-backend-prod-rehearsal`
+- `clinic-case-manager-web-prod-rehearsal`
+- `clinic-case-manager-sync-prod-rehearsal-db`
+
+Do not reuse the synthetic staging database or services for this rehearsal. The rehearsal must use OIDC mode with `SYNTHETIC_OIDC_IDP_ENABLED=false`, non-PHI synthetic records only, the production preflight script, backup/restore drill evidence, deployed smoke runner evidence, and log review.
 
 ## Required Production Inputs
 

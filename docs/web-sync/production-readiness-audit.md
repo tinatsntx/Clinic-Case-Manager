@@ -56,7 +56,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Blocker | Why it blocks PHI pilot | Required action |
 | --- | --- | --- |
 | Vendor BAA/HIPAA posture is not confirmed | PHI would leave the iPhone and enter hosting, database, logs, backups, auth, and possibly monitoring systems. | Owner must confirm signed BAA/HIPAA-capable posture for every processor before PHI flows. |
-| Synthetic IdP is still the proven hosted OIDC path | Synthetic OIDC is useful for staging, but it is not real per-staff production identity. | Configure an owner-approved OIDC IdP or trusted access gateway. Set `SYNTHETIC_OIDC_IDP_ENABLED=false` in PHI production. |
+| Synthetic IdP is still the proven hosted OIDC path | Synthetic OIDC is useful for staging, but it is not real per-staff production identity. | Configure an owner-approved OIDC IdP or trusted access gateway using `docs/web-sync/production-oidc-provider-setup.md`. Set `SYNTHETIC_OIDC_IDP_ENABLED=false` in PHI production. |
 | MFA and staff role mapping are not owner-finalized | Backend can enforce exact MFA/role claims, but production claim source and staff assignments are not decided. | Choose MFA rule, role claim, onboarding/offboarding process, emergency access process, and viewer/operator/admin roster. |
 | Static web security headers/CSP still need hosted PHI-production smoke | The stack now has nginx and Render static header configuration, but the final production API and IdP origins must be substituted and tested before PHI renders in the browser. | Verify deployed CSP/security headers, OIDC login/callback/logout, no unsafe inline/script allowances, and no CSP violations against the owner-approved production IdP before PHI. |
 | Backup/restore and rollback drill still needs execution evidence | The drill runbook and local synthetic script now exist, but the owner still needs a completed staging and PHI-production rehearsal before real clinic data. | Run the database backup/restore drill, restore into an isolated database, prove migration rollback, record RPO/RTO, and require a fresh `.ccmbackup` before any iPhone connection. |
@@ -121,7 +121,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 - Run the production env preflight script against final Render/IdP settings and attach the no-secret `PASS` output to the PHI pilot release checklist.
 - Add production smoke-test scripts for `/health`, `/v1/me`, role enforcement, conflict `409`, audit lookup, and no-token/no-PHI log scanning.
 - Execute the database backup/restore and migration rollback drill in staging and production-equivalent synthetic environments, then attach owner signoff evidence.
-- Add provider-specific OIDC configuration docs/tests after the owner chooses the IdP.
+- Use `docs/web-sync/production-oidc-provider-setup.md` to configure the owner-selected IdP, then add any provider-specific runtime mapping tests if the provider cannot emit `ccm_role` directly.
 
 ## Render And Env Work Needed
 
@@ -135,6 +135,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 ## Auth And IdP Work Needed
 
 - Configure a real OIDC client/application with production callback and logout URLs.
+- Follow `docs/web-sync/production-oidc-provider-setup.md` for provider-neutral requirements and Auth0/Okta/Microsoft Entra/Cloudflare Access-style mappings.
 - Issue a verified role claim such as `ccm_role` with only `viewer`, `operator`, or `admin`.
 - Configure MFA and set `OIDC_MFA_CLAIM` plus exact `OIDC_REQUIRED_MFA_VALUE` only if the IdP provides a reliable claim.
 - Confirm offboarded users lose access quickly.
@@ -185,7 +186,7 @@ iPhone sync remains a separate project. Before any iPhone-to-backend connection:
    - Configure static web security headers, CSP, referrer policy, frame policy, OIDC-compatible connect policies, and hosted smoke checks for the final API/IdP origins.
 
 2. `auth: wire approved production IdP role mapping`
-   - After owner selects the provider, add provider-specific configuration docs/tests and run synthetic production-like smoke without PHI.
+   - After owner selects the provider, apply `docs/web-sync/production-oidc-provider-setup.md`, add any provider-specific claim mapping tests needed for the chosen IdP, and run synthetic production-like smoke without PHI.
 
 3. `ops: add production synthetic smoke scripts`
    - Add no-PHI smoke scripts for `/health`, `/v1/me`, role enforcement, conflict `409`, audit lookup, web headers, and no-token/no-PHI log scanning.

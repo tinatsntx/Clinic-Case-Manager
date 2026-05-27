@@ -32,7 +32,8 @@ Separate non-PHI Render resources were provisioned:
 Deploy and migration evidence:
 
 - Backend deploy: `dep-d8bjeoel51nc73db8ing`, live from commit `140651baa9f6984a5e093a638d1eb3c285d6c99f`
-- Web deploy: `dep-d8bjep57vvec739tpqlg`, live from commit `140651baa9f6984a5e093a638d1eb3c285d6c99f`
+- Initial web deploy: `dep-d8bjep57vvec739tpqlg`, live from commit `140651baa9f6984a5e093a638d1eb3c285d6c99f`
+- Web origin rebuild after backend-origin correction: `dep-d8bjvcrbc2fs73eoc0tg`, live from commit `97db7ea16131994d5a242342407329dbf84e21dc`
 - First deploy migration: one-off Render job `job-d8bjgipo3t8c73cfu8cg` ran `npm run migrate` and succeeded.
 - `RUN_MIGRATIONS_ON_START=false` remained the steady-state service setting.
 
@@ -52,6 +53,7 @@ Checks completed:
 
 - Backend `/health`: HTTP `200`, `ok: true`.
 - Web root: HTTP `200`.
+- Web bundle backend-origin check after redeploy: passed. The deployed JS contains `https://clinic-case-manager-sync-backend-prod.onrender.com` and no stale backend origin.
 - Production preflight: `PASS` using an untracked local env file.
 - Invalid bearer token against `/v1/me`: HTTP `401`.
 - Unauthenticated case list: HTTP `401`.
@@ -60,6 +62,7 @@ Checks completed:
 Checks blocked or not run:
 
 - Authenticated OIDC smoke runner: blocked because no temporary Microsoft Entra access token was available in an untracked local smoke env file. Before rerun, acquire a non-PHI rehearsal access token and confirm its `roles` claim includes the expected app role.
+- Browser callback retry: the first observed prod-rehearsal callback failed because the deployed JS bundle still referenced the stale backend URL while CSP allowed only the corrected backend origin. The web service was cache-cleared and redeployed from current `main`; users should return to sign in and retry with a fresh Entra authorization code.
 - Authenticated role checks: not run for `viewer`, `operator`, or `admin` in prod rehearsal because the Entra token was unavailable.
 - Synthetic write/conflict/audit smoke: not run because read-only OIDC smoke has not passed yet.
 - Admin archive cleanup smoke: not run because authenticated admin OIDC smoke has not passed yet.
@@ -144,11 +147,7 @@ For Microsoft Entra, include the exposed API scope in `VITE_OIDC_SCOPE`, for exa
 
 ## CSP Header Gate
 
-Render static headers are literal. Before deploying `deploy/render/web-sync-prod-rehearsal.yaml`, replace the placeholder IdP origin in the web CSP:
-
-```text
-https://replace-with-approved-idp-origin.example.invalid
-```
+Render static headers are literal. Before deploying `deploy/render/web-sync-prod-rehearsal.yaml`, confirm the web CSP is aligned to the actual prod-rehearsal backend and IdP origins.
 
 The deployed `connect-src` must include only:
 

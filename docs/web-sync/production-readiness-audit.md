@@ -41,7 +41,7 @@ The rehearsal must not reuse the synthetic staging database. It must run with `A
 - Web: `clinic-case-manager-web-prod-rehearsal` (`srv-d8bjeot7vvec739tppsg`), origin `https://clinic-case-manager-web-prod-rehearsal.onrender.com`
 - Database: `clinic-case-manager-sync-prod-rehearsal-db` (`dpg-d8bjdoi8qa3s73cmr8kg-a`)
 
-Backend deploy `dep-d8bjeoel51nc73db8ing`, web deploy `dep-d8bjep57vvec739tpqlg`, and one-off migration job `job-d8bjgipo3t8c73cfu8cg` completed successfully. Production preflight passed, backend health returned HTTP `200`, web root returned HTTP `200`, invalid-token and unauthenticated-list checks returned HTTP `401`, and 100 recent backend logs had no token, database URL, patient identifier, or raw case payload pattern hits.
+Backend deploy `dep-d8bjeoel51nc73db8ing`, cache-cleared web deploy `dep-d8bjvcrbc2fs73eoc0tg`, and one-off migration job `job-d8bjgipo3t8c73cfu8cg` completed successfully. Production preflight passed, backend health returned HTTP `200`, web root returned HTTP `200`, the deployed JS bundle uses the live backend origin, invalid-token and unauthenticated-list checks returned HTTP `401`, and 100 recent backend logs had no token, database URL, patient identifier, or raw case payload pattern hits.
 
 Remaining prod-rehearsal blockers: authenticated Microsoft Entra OIDC smoke still needs a temporary non-PHI access token whose `roles` claim includes the expected role, and remote database restore evidence still needs an isolated restore database or approved managed snapshot/restore path. This remains non-PHI only and does not approve clinic production use.
 

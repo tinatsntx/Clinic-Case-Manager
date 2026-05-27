@@ -29,6 +29,10 @@ describe("production OIDC provider setup docs", () => {
     expect(doc).toContain("Okta Example Mapping");
     expect(doc).toContain("Microsoft Entra Example Mapping");
     expect(doc).toContain("Cloudflare Access-Style Path");
+    expect(doc).toContain("VITE_OIDC_SCOPE=openid profile email api://<application-id-uri>/<scope-name>");
+    expect(doc).toContain("Leave `VITE_OIDC_AUDIENCE` blank for Entra");
+    expect(doc).toContain("Confirm `aud` exactly matches backend `OIDC_AUDIENCE`");
+    expect(doc).toContain("access token for the backend API rather than only an ID token");
     expect(doc).toContain("Provider BAA/HIPAA posture confirmed");
     expect(doc).toContain("Role roster approved for `viewer`");
     expect(doc).toContain("Role roster approved for `operator`");

@@ -148,6 +148,7 @@ Suggested setup:
 - Redirect URI: `https://<web-origin>/auth/callback`.
 - Front-channel logout URL or return URL: `https://<web-origin>/`.
 - Expose an API or use an application ID URI as the sync API audience.
+- Request the exposed API permission through the web app scope request. For Entra, the SPA should include the API scope in `VITE_OIDC_SCOPE`, for example `api://<application-id-uri>/<scope-name>`.
 - App roles: define `viewer`, `operator`, and `admin`, or map security groups to a `ccm_role` claim through token claims configuration.
 - MFA: enforce through Conditional Access. Configure `OIDC_MFA_CLAIM` only if the token contains a reviewed exact claim/value proving MFA.
 
@@ -155,16 +156,20 @@ Environment mapping:
 
 ```text
 OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0
-OIDC_AUDIENCE=<application ID URI or client/application ID expected in access tokens>
+OIDC_AUDIENCE=<aud value observed in Entra access token, often the application ID URI or API app/client ID>
 OIDC_JWKS_URL=https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys
 OIDC_ROLE_CLAIM=ccm_role
 VITE_OIDC_AUTHORITY=https://login.microsoftonline.com/<tenant-id>/v2.0
-VITE_OIDC_AUDIENCE=<API scope/audience if requested by the provider>
+VITE_OIDC_SCOPE=openid profile email api://<application-id-uri>/<scope-name>
+VITE_OIDC_AUDIENCE=
 ```
 
 Validation notes:
 
+- Entra API access is normally requested through `scope`, not an Auth0-style `audience` query parameter. Leave `VITE_OIDC_AUDIENCE` blank for Entra unless the chosen client library and provider configuration specifically require it.
+- Inspect a staging access token without committing or pasting it into docs. Confirm `aud` exactly matches backend `OIDC_AUDIENCE`, the expected role claim is present, and the token is an access token for the backend API rather than only an ID token.
 - If Entra emits `roles` or `groups` instead of `ccm_role`, either configure a `ccm_role` claim transformation or set `OIDC_ROLE_CLAIM` to the reviewed claim. The backend accepts arrays and uses the highest recognized app role.
+- `GET /v1/me` must pass with the Entra access token before any PHI pilot.
 - Confirm guest users and external accounts are blocked unless explicitly approved.
 - Confirm offboarding removes role assignment and invalidates future token acquisition.
 

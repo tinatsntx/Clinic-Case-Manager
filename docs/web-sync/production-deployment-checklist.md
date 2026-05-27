@@ -58,6 +58,7 @@ Backend:
 - `OIDC_ROLE_CLAIM`: defaults to `ccm_role`; must map to `viewer`, `operator`, or `admin`
 - `OIDC_MFA_CLAIM`: optional verified token claim for MFA assurance
 - `OIDC_REQUIRED_MFA_VALUE`: required whenever `OIDC_MFA_CLAIM` is set; backend startup must fail unless the required value is configured, and tokens must exactly match that value
+- `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`: PHI production must keep diagnostic auth rejection reasons disabled; use only temporarily in non-PHI rehearsal troubleshooting
 - `SYNC_API_TOKEN`: only when `AUTH_MODE=token`; stored as a Render secret, at least 24 characters
 - `SYNC_API_ROLE`: token-mode server-side role, default `viewer`; use the least privileged role possible
 - `SYNC_API_ACTOR_ID`: token-mode server-side audit actor

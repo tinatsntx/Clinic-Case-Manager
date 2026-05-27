@@ -127,6 +127,10 @@ function defaultRestoreDatabaseName(databaseName) {
   return `${databaseName}_restore_drill`;
 }
 
+function isAllowedAdminDatabaseName(databaseName) {
+  return databaseName === "postgres" || databaseName === "template1" || SAFE_DB_NAME_PATTERN.test(databaseName);
+}
+
 export function validateDrillEnv(inputEnv = process.env) {
   const env = { ...inputEnv };
   const failures = [];
@@ -147,6 +151,7 @@ export function validateDrillEnv(inputEnv = process.env) {
 
   const source = parseDatabaseUrl("DATABASE_URL", env.DATABASE_URL, failures);
   let restore;
+  let admin;
   if (source) {
     if (!isAllowedLocalHost(source.host)) {
       failures.push({
@@ -186,11 +191,38 @@ export function validateDrillEnv(inputEnv = process.env) {
     }
   }
 
+  if (restore) {
+    const adminUrl = trim(env.RESTORE_ADMIN_DATABASE_URL) || maintenanceUrlFor(restore);
+    admin = parseDatabaseUrl("RESTORE_ADMIN_DATABASE_URL", adminUrl, failures);
+  }
+
+  if (admin) {
+    if (!isAllowedLocalHost(admin.host)) {
+      failures.push({
+        name: "RESTORE_ADMIN_DATABASE_URL",
+        action: "RESTORE_ADMIN_DATABASE_URL host must be localhost, 127.0.0.1, or a local Docker service name such as postgres."
+      });
+    }
+    if (!isAllowedAdminDatabaseName(admin.databaseName)) {
+      failures.push({
+        name: "RESTORE_ADMIN_DATABASE_URL",
+        action: "RESTORE_ADMIN_DATABASE_URL database name must be postgres, template1, or include dev, test, staging, synthetic, or drill."
+      });
+    }
+    if (!SAFE_DB_IDENTIFIER_PATTERN.test(admin.databaseName)) {
+      failures.push({
+        name: "RESTORE_ADMIN_DATABASE_URL",
+        action: "RESTORE_ADMIN_DATABASE_URL database name may contain only letters, numbers, and underscores."
+      });
+    }
+  }
+
   return {
     ok: failures.length === 0,
     failures,
     source,
     restore,
+    admin,
     env
   };
 }
@@ -204,12 +236,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
   const backupFile = options.backupFile || join(mkdtempSync(join(tmpdir(), "ccm-db-restore-drill-")), "ccm-sync.dump");
   const commands = [];
 
-  if (!validation.source || !validation.restore) {
+  if (!validation.source || !validation.restore || !validation.admin) {
     return { ...validation, backupFile, commands };
   }
 
   const restoreDatabaseName = validation.restore.databaseName;
-  const adminUrl = maintenanceUrlFor(validation.restore);
+  const adminUrl = validation.admin.raw;
   const sourceUrlPlaceholder = "$DATABASE_URL";
   const restoreUrlPlaceholder = "$RESTORE_DATABASE_URL";
   const adminUrlPlaceholder = "$RESTORE_ADMIN_DATABASE_URL";
@@ -227,12 +259,14 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
   commands.push({
     label: "Record source case count",
     command: "psql",
-    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM cdl_cases;"]
+    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM cdl_cases;"],
+    captureKey: "sourceCaseCount"
   });
   commands.push({
     label: "Record a known synthetic case identifier",
     command: "psql",
-    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC LIMIT 1;"]
+    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC LIMIT 1;"],
+    captureKey: "sourceSampleStableId"
   });
   commands.push({
     label: "Create custom-format backup",
@@ -257,12 +291,14 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
   commands.push({
     label: "Verify restored case count",
     command: "psql",
-    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM cdl_cases;"]
+    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM cdl_cases;"],
+    captureKey: "restoredCaseCount"
   });
   commands.push({
     label: "Verify restored synthetic sample exists",
     command: "psql",
-    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC LIMIT 1;"]
+    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC LIMIT 1;"],
+    captureKey: "restoredSampleStableId"
   });
 
   return {
@@ -276,6 +312,14 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
 function toolExists(command) {
   const result = spawnSync(command, ["--version"], { encoding: "utf8" });
   return result.status === 0;
+}
+
+function captureStdout(stdout) {
+  const values = String(stdout ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return values.at(-1) ?? "";
 }
 
 function runCommand(command, env, cwd) {
@@ -298,6 +342,68 @@ function runCommand(command, env, cwd) {
   };
 }
 
+export function buildRunEnv(env, plan) {
+  return {
+    ...env,
+    DATABASE_URL: plan.source.raw,
+    RESTORE_DATABASE_URL: plan.restore.raw,
+    RESTORE_ADMIN_DATABASE_URL: plan.admin.raw
+  };
+}
+
+export function validateRestoreVerification(captures) {
+  const sourceCaseCount = trim(captures.sourceCaseCount);
+  const restoredCaseCount = trim(captures.restoredCaseCount);
+  const sourceSampleStableId = trim(captures.sourceSampleStableId);
+  const restoredSampleStableId = trim(captures.restoredSampleStableId);
+  const failures = [];
+
+  if (!sourceCaseCount) {
+    failures.push("Source case count was empty.");
+  }
+  if (!restoredCaseCount) {
+    failures.push("Restored case count was empty.");
+  }
+  if (sourceCaseCount && !/^\d+$/.test(sourceCaseCount)) {
+    failures.push("Source case count was not numeric.");
+  }
+  if (restoredCaseCount && !/^\d+$/.test(restoredCaseCount)) {
+    failures.push("Restored case count was not numeric.");
+  }
+  if (/^\d+$/.test(sourceCaseCount) && /^\d+$/.test(restoredCaseCount) && sourceCaseCount !== restoredCaseCount) {
+    failures.push(`Source/restored case counts differ (${sourceCaseCount} vs ${restoredCaseCount}).`);
+  }
+  if (!sourceSampleStableId) {
+    failures.push("Source sample stable_id was empty.");
+  }
+  if (!restoredSampleStableId) {
+    failures.push("Restored sample stable_id was empty.");
+  }
+  if (sourceSampleStableId && restoredSampleStableId && sourceSampleStableId !== restoredSampleStableId) {
+    failures.push("Source/restored sample stable_id values differ.");
+  }
+
+  return {
+    ok: failures.length === 0,
+    failures,
+    sourceCaseCount,
+    restoredCaseCount,
+    sourceSampleStableId,
+    restoredSampleStableId
+  };
+}
+
+export function formatRestoreVerificationResult(result) {
+  if (result.ok) {
+    return `PASS: Restore verification matched source count ${result.sourceCaseCount} and sample stable_id.\n`;
+  }
+
+  return [
+    "FAIL: Restored data did not match the source backup verification.",
+    ...result.failures.map((failure) => `- ${failure}`)
+  ].join("\n") + "\n";
+}
+
 export function formatPlan(plan) {
   const lines = [];
   if (!plan.ok) {
@@ -317,6 +423,8 @@ export function formatPlan(plan) {
   lines.push(`- source database: ${plan.source.databaseName}`);
   lines.push(`- restore host: ${plan.restore.host}`);
   lines.push(`- restore database: ${plan.restore.databaseName}`);
+  lines.push(`- admin host: ${plan.admin.host}`);
+  lines.push(`- admin database: ${plan.admin.databaseName}`);
   lines.push(`- backup file: ${plan.backupFile}`);
   lines.push("");
   lines.push("Dry-run command plan (the script executes these from the repository root):");
@@ -385,12 +493,8 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env, cwd = 
     return 1;
   }
 
-  const runEnv = {
-    ...env,
-    DATABASE_URL: plan.source.raw,
-    RESTORE_DATABASE_URL: plan.restore.raw,
-    RESTORE_ADMIN_DATABASE_URL: plan.adminUrl
-  };
+  const runEnv = buildRunEnv(env, plan);
+  const captures = {};
 
   for (const command of plan.commands) {
     process.stdout.write(`Running: ${command.label}\n`);
@@ -400,7 +504,17 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env, cwd = 
       if (result.stderr) process.stderr.write(result.stderr);
       return result.status;
     }
-    if (result.stdout) process.stdout.write(result.stdout);
+    if (command.captureKey) {
+      captures[command.captureKey] = captureStdout(result.stdout);
+    } else if (result.stdout) {
+      process.stdout.write(result.stdout);
+    }
+  }
+
+  const verification = validateRestoreVerification(captures);
+  process.stdout.write(formatRestoreVerificationResult(verification));
+  if (!verification.ok) {
+    return 1;
   }
 
   process.stdout.write("PASS: Database backup/restore drill completed against local synthetic databases.\n");

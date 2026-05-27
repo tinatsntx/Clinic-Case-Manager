@@ -43,6 +43,8 @@ The dry run must print `PASS`, safe host/database names, and a command plan. It 
 
 To execute the local drill, install PostgreSQL client tools so `pg_dump`, `pg_restore`, and `psql` are available. Then run the same command without `--dry-run`.
 
+If create/drop database commands need a separate maintenance connection, set `RESTORE_ADMIN_DATABASE_URL` to a local/docker-safe database such as `postgres` or `template1`. If it is omitted, the drill derives the admin connection from `RESTORE_DATABASE_URL` by using the `postgres` database. Dry-run output must show only redacted admin connection details.
+
 If the tools are unavailable, use the printed dry-run command plan manually after installing them. Do not mark the restore drill complete until an actual restore into an isolated database has been verified.
 
 ## Backup Or Snapshot Creation

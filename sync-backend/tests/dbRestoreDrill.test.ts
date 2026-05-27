@@ -80,6 +80,68 @@ describe("web sync database restore drill", () => {
     expect(report).not.toContain("secret-value");
   });
 
+  it("uses an explicit restore admin database URL in the plan", async () => {
+    const { buildDrillPlan } = await loadDrill();
+    const adminUrl = "postgres://admin_user:" + "admin-password" + "@postgres:5432/postgres";
+
+    const plan = buildDrillPlan(validEnv({
+      RESTORE_DATABASE_URL: "postgres://localhost:5433/ccm_sync_dev_restore_drill",
+      RESTORE_ADMIN_DATABASE_URL: adminUrl
+    }));
+
+    expect(plan.ok).toBe(true);
+    expect(plan.adminUrl).toBe(adminUrl);
+    expect(plan.admin?.databaseName).toBe("postgres");
+    expect(plan.commands.some((command) => command.args.includes("$RESTORE_ADMIN_DATABASE_URL"))).toBe(true);
+  });
+
+  it("derives the restore admin URL from the restore database when no override is provided", async () => {
+    const { buildDrillPlan } = await loadDrill();
+
+    const plan = buildDrillPlan(validEnv({
+      RESTORE_DATABASE_URL: "postgres://localhost:5433/ccm_sync_dev_restore_drill"
+    }));
+
+    expect(plan.ok).toBe(true);
+    expect(plan.adminUrl).toBe("postgres://localhost:5433/postgres");
+  });
+
+  it("refuses unsafe explicit restore admin URLs", async () => {
+    const { validateDrillEnv } = await loadDrill();
+
+    const result = validateDrillEnv(validEnv({
+      RESTORE_ADMIN_DATABASE_URL: "postgres://db.example.invalid/postgres"
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("RESTORE_ADMIN_DATABASE_URL");
+  });
+
+  it("redacts restore admin database passwords in output", async () => {
+    const { buildDrillPlan, formatPlan } = await loadDrill();
+    const password = "admin-password-value";
+    const adminUrl = "postgres://admin_user:" + password + "@postgres:5432/postgres";
+
+    const report = formatPlan(buildDrillPlan(validEnv({
+      RESTORE_ADMIN_DATABASE_URL: adminUrl
+    })));
+
+    expect(report).toContain("REDACTED");
+    expect(report).not.toContain(password);
+    expect(report).not.toContain(adminUrl);
+  });
+
+  it("preserves explicit restore admin URL in execution env", async () => {
+    const { buildDrillPlan, buildRunEnv } = await loadDrill();
+    const adminUrl = "postgres://admin_user:" + "admin-password" + "@postgres:5432/postgres";
+    const env = validEnv({ RESTORE_ADMIN_DATABASE_URL: adminUrl });
+    const plan = buildDrillPlan(env);
+
+    const runEnv = buildRunEnv({ RESTORE_ADMIN_DATABASE_URL: "postgres://localhost:5433/postgres" }, plan);
+
+    expect(runEnv.RESTORE_ADMIN_DATABASE_URL).toBe(adminUrl);
+  });
+
   it("generates backup and restore commands", async () => {
     const { buildDrillPlan } = await loadDrill();
 
@@ -94,6 +156,93 @@ describe("web sync database restore drill", () => {
     expect(commandText).toContain("CREATE DATABASE");
     expect(commandText).toContain("pg_restore --dbname");
     expect(commandText).toContain("SELECT count(*) FROM cdl_cases;");
+  });
+
+  it("marks source and restored verification commands for capture", async () => {
+    const { buildDrillPlan } = await loadDrill();
+
+    const plan = buildDrillPlan(validEnv(), { backupFile: "backup.dump" });
+
+    expect(plan.commands).toEqual(expect.arrayContaining([
+      expect.objectContaining({ captureKey: "sourceCaseCount" }),
+      expect.objectContaining({ captureKey: "sourceSampleStableId" }),
+      expect.objectContaining({ captureKey: "restoredCaseCount" }),
+      expect.objectContaining({ captureKey: "restoredSampleStableId" })
+    ]));
+  });
+
+  it("passes restore verification when source and restored values match", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+    const stableId = "11111111-1111-4111-8111-111111111111";
+
+    const result = validateRestoreVerification({
+      sourceCaseCount: "3",
+      restoredCaseCount: "3",
+      sourceSampleStableId: stableId,
+      restoredSampleStableId: stableId
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
+  it("fails restore verification when case counts differ", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+    const stableId = "11111111-1111-4111-8111-111111111111";
+
+    const result = validateRestoreVerification({
+      sourceCaseCount: "3",
+      restoredCaseCount: "2",
+      sourceSampleStableId: stableId,
+      restoredSampleStableId: stableId
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("case counts differ");
+  });
+
+  it("fails restore verification when sample stable IDs differ", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification({
+      sourceCaseCount: "3",
+      restoredCaseCount: "3",
+      sourceSampleStableId: "11111111-1111-4111-8111-111111111111",
+      restoredSampleStableId: "22222222-2222-4222-8222-222222222222"
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("stable_id values differ");
+  });
+
+  it("fails restore verification when a sample stable ID is empty", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification({
+      sourceCaseCount: "3",
+      restoredCaseCount: "3",
+      sourceSampleStableId: "",
+      restoredSampleStableId: "22222222-2222-4222-8222-222222222222"
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("Source sample stable_id was empty");
+  });
+
+  it("does not print database passwords or URLs in restore verification failures", async () => {
+    const { formatRestoreVerificationResult, validateRestoreVerification } = await loadDrill();
+    const password = "restore-password-value";
+    const databaseUrl = "postgres://restore_user:" + password + "@localhost:5433/ccm_sync_dev";
+
+    const report = formatRestoreVerificationResult(validateRestoreVerification({
+      sourceCaseCount: "3",
+      restoredCaseCount: "2",
+      sourceSampleStableId: databaseUrl,
+      restoredSampleStableId: ""
+    }));
+
+    expect(report).not.toContain(password);
+    expect(report).not.toContain(databaseUrl);
+    expect(report).toContain("FAIL");
   });
 
   it("documents RPO, RTO, and owner signoff fields", () => {

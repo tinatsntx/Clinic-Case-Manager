@@ -42,8 +42,10 @@ Current non-PHI prod-rehearsal status, recorded 2026-05-27:
 - Production preflight passed with Microsoft Entra OIDC config and no secrets printed.
 - Backend health, web root, deployed JS backend-origin check, invalid-token `401`, unauthenticated case-list `401`, and 100-line backend log-pattern review passed.
 - Browser-based Microsoft Entra OIDC callback passed after backend `OIDC_AUDIENCE` was corrected to `bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76`; `/v1/me` verified the signed-in rehearsal user as `admin` and the dashboard loaded.
-- CLI smoke runner with an untracked OIDC access token is still not run.
-- Remote Render backup/restore execution is still blocked until an isolated restore database or managed snapshot/restore path is approved.
+- Follow-up from main `81b8925625d09facdd93b2c409baa6d70e06c829`: Render still had the corrected audience and diagnostics disabled, backend/web health checks passed, browser admin create smoke created one synthetic case with an audit event, and a 100-line backend log review had zero token/PHI pattern hits.
+- CLI smoke runner with an untracked OIDC access token is still blocked because no token was safely available outside browser session storage and Entra device-code flow requires public-client/client-secret configuration.
+- Browser edit/archive cleanup did not pass; the synthetic `SYNTHETIC, S9201` case remains for cleanup after CLI/API access is available.
+- Local restore dry-run evidence passed, but remote Render backup/restore execution is still blocked until an isolated restore database or managed snapshot/restore path is approved.
 
 ## Required Production Inputs
 

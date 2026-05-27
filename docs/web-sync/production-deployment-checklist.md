@@ -36,12 +36,13 @@ Current non-PHI prod-rehearsal status, recorded 2026-05-27:
 - Backend service: `clinic-case-manager-sync-backend-prod-rehearsal` (`srv-d8bjeo6l51nc73db8i3g`), current origin `https://clinic-case-manager-sync-backend-prod.onrender.com`.
 - Web service: `clinic-case-manager-web-prod-rehearsal` (`srv-d8bjeot7vvec739tppsg`), origin `https://clinic-case-manager-web-prod-rehearsal.onrender.com`.
 - Database: `clinic-case-manager-sync-prod-rehearsal-db` (`dpg-d8bjdoi8qa3s73cmr8kg-a`).
-- Backend deploy `dep-d8bjeoel51nc73db8ing` is live from `140651baa9f6984a5e093a638d1eb3c285d6c99f`.
+- Backend deploy `dep-d8bl63bbc2fs738gb4d0` is live from `3c38e88fd528470efc696b26857e42cb8068a926` after the Entra audience correction and diagnostics-off redeploy.
 - Web deploy `dep-d8bjvcrbc2fs73eoc0tg` is live from `97db7ea16131994d5a242342407329dbf84e21dc` after a cache-cleared rebuild picked up the corrected backend origin.
 - One-off migration job `job-d8bjgipo3t8c73cfu8cg` succeeded; steady-state `RUN_MIGRATIONS_ON_START=false`.
 - Production preflight passed with Microsoft Entra OIDC config and no secrets printed.
 - Backend health, web root, deployed JS backend-origin check, invalid-token `401`, unauthenticated case-list `401`, and 100-line backend log-pattern review passed.
-- Full authenticated OIDC smoke is still blocked until a temporary non-PHI Microsoft Entra access token with the expected `roles` claim is available locally.
+- Browser-based Microsoft Entra OIDC callback passed after backend `OIDC_AUDIENCE` was corrected to `bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76`; `/v1/me` verified the signed-in rehearsal user as `admin` and the dashboard loaded.
+- CLI smoke runner with an untracked OIDC access token is still not run.
 - Remote Render backup/restore execution is still blocked until an isolated restore database or managed snapshot/restore path is approved.
 
 ## Required Production Inputs

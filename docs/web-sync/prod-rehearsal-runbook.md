@@ -34,13 +34,16 @@ Deploy and migration evidence:
 - Backend deploy: `dep-d8bjeoel51nc73db8ing`, live from commit `140651baa9f6984a5e093a638d1eb3c285d6c99f`
 - Initial web deploy: `dep-d8bjep57vvec739tpqlg`, live from commit `140651baa9f6984a5e093a638d1eb3c285d6c99f`
 - Web origin rebuild after backend-origin correction: `dep-d8bjvcrbc2fs73eoc0tg`, live from commit `97db7ea16131994d5a242342407329dbf84e21dc`
+- Backend safe OIDC diagnostics deploy: `dep-d8bl3j8g4nts73fqgpqg`, live from commit `3c38e88fd528470efc696b26857e42cb8068a926`
+- Backend Entra audience correction deploy: `dep-d8bl59navr4c73er98k0`, live from commit `3c38e88fd528470efc696b26857e42cb8068a926`
+- Backend diagnostics-off deploy: `dep-d8bl63bbc2fs738gb4d0`, live from commit `3c38e88fd528470efc696b26857e42cb8068a926`
 - First deploy migration: one-off Render job `job-d8bjgipo3t8c73cfu8cg` ran `npm run migrate` and succeeded.
 - `RUN_MIGRATIONS_ON_START=false` remained the steady-state service setting.
 
 Microsoft Entra rehearsal configuration used:
 
 - Issuer: `https://login.microsoftonline.com/457a7aa8-c607-4038-b524-feb766f50efe/v2.0`
-- Audience: `api://bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76`
+- Audience: `bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76`
 - JWKS URL: `https://login.microsoftonline.com/457a7aa8-c607-4038-b524-feb766f50efe/discovery/v2.0/keys`
 - User ID claim: `sub`
 - Email claim: `preferred_username`
@@ -57,15 +60,18 @@ Checks completed:
 - Production preflight: `PASS` using an untracked local env file.
 - Invalid bearer token against `/v1/me`: HTTP `401`.
 - Unauthenticated case list: HTTP `401`.
+- Temporary safe OIDC diagnostics identified the first authenticated callback failure as `oidc_invalid_audience`; no token or raw claims were printed or committed.
+- Backend `OIDC_AUDIENCE` was corrected to the Microsoft Entra client/application ID, `bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76`.
+- Browser OIDC callback retry passed after the audience correction: the web dashboard loaded, `/v1/me` verified `authMode=oidc`, and the signed-in rehearsal user was shown as `admin`.
+- After the successful retry, `OIDC_AUTH_DIAGNOSTICS_ENABLED` was set back to `false`, the backend was redeployed, backend `/health` returned HTTP `200`, the dashboard still loaded, and invalid-token `/v1/me` returned only `{ "error": "authentication_required" }`.
 - Backend log review: 100 recent Render log entries reviewed with no hits for `Bearer`, `Authorization`, access/id/refresh token names, JWT-looking values, database URLs, synthetic patient identifiers, patient identifier patterns, or raw case payload field names.
 
 Checks blocked or not run:
 
-- Authenticated OIDC smoke runner: blocked because no temporary Microsoft Entra access token was available in an untracked local smoke env file. Before rerun, acquire a non-PHI rehearsal access token and confirm its `roles` claim includes the expected app role.
-- Browser callback retry: the first observed prod-rehearsal callback failed because the deployed JS bundle still referenced the stale backend URL while CSP allowed only the corrected backend origin. The web service was cache-cleared and redeployed from current `main`; users should return to sign in and retry with a fresh Entra authorization code.
-- Authenticated role checks: not run for `viewer`, `operator`, or `admin` in prod rehearsal because the Entra token was unavailable.
-- Synthetic write/conflict/audit smoke: not run because read-only OIDC smoke has not passed yet.
-- Admin archive cleanup smoke: not run because authenticated admin OIDC smoke has not passed yet.
+- CLI smoke runner with a supplied OIDC access token was still not run because no untracked local smoke env file/token was provided. The browser-based OIDC callback and `/v1/me` path did pass with the owner account assigned to the `admin` app role.
+- Viewer and operator role checks were not run in prod rehearsal; only the assigned admin role was verified.
+- Synthetic write/conflict/audit smoke: not run because the rehearsal database currently has no synthetic cases and browser smoke stopped at read-only dashboard verification.
+- Admin archive cleanup smoke: not run because no synthetic case was intentionally created in prod rehearsal.
 - Database restore drill: the local dry-run script correctly refused the remote Render database because it only permits local/docker-safe synthetic databases. A real non-PHI Render restore drill still needs an isolated restore database or managed snapshot/restore path plus explicit owner approval.
 
 Safety confirmations:

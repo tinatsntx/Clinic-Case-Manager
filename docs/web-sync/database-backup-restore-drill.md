@@ -1,0 +1,221 @@
+# Database Backup, Restore, And Migration Rollback Drill
+
+This drill is required before any PHI production pilot for the web sync backend. It is not approval to use the current web sync stack with real clinic data.
+
+Run the drill in this order:
+
+1. Local synthetic database.
+2. Synthetic-only staging database.
+3. PHI production database rehearsal before go-live, using an isolated restore target and owner signoff.
+
+Do not connect the iPhone app or enable iPhone sync during this drill. Before any future iPhone connection, export a fresh iPhone `.ccmbackup` and keep the iPhone workflow local-first and offline-capable.
+
+## Scope And Safety Rules
+
+- Use synthetic data only until the owner explicitly approves a PHI production pilot.
+- Do not restore into an existing production database.
+- Restore only into an isolated database that is clearly marked drill, dev, test, staging, or synthetic.
+- Do not run the synthetic seed against a database that contains or will contain production PHI.
+- Do not print or commit database passwords, connection strings, backups, dumps, screenshots, OCR output, or real patient data.
+- Keep `SEED_SYNTHETIC_DATA=false` in PHI production.
+- Keep `RUN_MIGRATIONS_ON_START=false` after initial approved setup unless a migration window is explicitly approved.
+
+## Local Synthetic Drill
+
+Create or use a local PostgreSQL database whose name includes `dev`, `test`, `staging`, `synthetic`, or `drill`, for example `ccm_sync_dev`.
+
+From the repository root, start the local stack if needed:
+
+```powershell
+docker compose -f docker-compose.web-sync.yml up -d postgres
+```
+
+From `sync-backend`, run a dry run first:
+
+```powershell
+$env:ALLOW_SYNTHETIC_DB_DRILL="true"
+$env:NODE_ENV="development"
+$env:DATABASE_URL="postgres://localhost:5433/ccm_sync_dev"
+npm run drill:db-restore -- --dry-run
+```
+
+The dry run must print `PASS`, safe host/database names, and a command plan. It must not print passwords.
+
+To execute the local drill, install PostgreSQL client tools so `pg_dump`, `pg_restore`, and `psql` are available. Then run the same command without `--dry-run`.
+
+If create/drop database commands need a separate maintenance connection, set `RESTORE_ADMIN_DATABASE_URL` to a local/docker-safe database such as `postgres` or `template1`. If it is omitted, the drill derives the admin connection from `RESTORE_DATABASE_URL` by using the `postgres` database. Dry-run output must show only redacted admin connection details.
+
+If the tools are unavailable, use the printed dry-run command plan manually after installing them. Do not mark the restore drill complete until an actual restore into an isolated database has been verified.
+
+## Backup Or Snapshot Creation
+
+For local/staging PostgreSQL, create a custom-format backup:
+
+```powershell
+pg_dump --format=custom --no-owner --no-privileges --file ccm-sync-backup.dump $env:DATABASE_URL
+```
+
+For Render or another managed database, also capture a provider snapshot before any migration or PHI pilot. Record:
+
+- Snapshot ID or provider backup identifier.
+- Backup timestamp.
+- Database name.
+- Environment name.
+- Operator.
+- Whether PITR is enabled.
+
+Do not store backup files in this repository.
+
+## Restore Into Isolated Database
+
+Restore into a separate database, not the source database:
+
+```powershell
+$env:RESTORE_DATABASE_URL="postgres://localhost:5433/ccm_sync_dev_restore_drill"
+createdb ccm_sync_dev_restore_drill
+pg_restore --dbname $env:RESTORE_DATABASE_URL --clean --if-exists --no-owner ccm-sync-backup.dump
+```
+
+If using `psql` instead of `createdb`, connect to a maintenance database and create an isolated restore target:
+
+```powershell
+psql $env:RESTORE_ADMIN_DATABASE_URL -v ON_ERROR_STOP=1 -c "CREATE DATABASE ccm_sync_dev_restore_drill;"
+```
+
+## Verification Checks After Restore
+
+Run these checks against the restored database:
+
+```sql
+SELECT count(*) FROM cdl_cases;
+SELECT count(*) FROM audit_events;
+SELECT stable_id, patient_identifier, status, updated_at
+FROM cdl_cases
+ORDER BY updated_at DESC
+LIMIT 5;
+```
+
+Verification must confirm:
+
+- Restored case count matches the source count recorded before backup.
+- A known synthetic case ID exists after restore.
+- Audit rows restore successfully.
+- Soft-deleted rows remain soft-deleted through `deleted_at`, not hard deleted.
+- The backend can start against the restored database with synthetic-only configuration.
+- No PHI, real patient identifiers, screenshots, backups, or dumps are committed.
+
+## Migration Rollback Procedure
+
+The current migration runner applies idempotent SQL files from `sync-backend/src/db/migrations`. There is not yet a down-migration framework. Treat rollback as snapshot restore unless a later migration PR adds a tested down migration.
+
+Before any production migration:
+
+1. Confirm Web Sync CI is green.
+2. Run `npm run preflight:production` against the intended production env file.
+3. Confirm a fresh provider snapshot exists.
+4. Confirm the previous deploy image/commit can be redeployed.
+5. Run migrations first against an isolated restored database.
+6. Verify `/health`, `/v1/me`, case list, case detail, conflict `409`, and audit lookup with synthetic data.
+7. Get owner signoff for the migration window.
+
+If migration validation fails:
+
+1. Stop the deployment.
+2. Keep the iPhone workflow local-first and disconnected.
+3. Restore the last known-good snapshot into an isolated database.
+4. Point staging/backend rollback candidate at the restored database.
+5. Verify case count, known case, audit rows, and health checks.
+6. Redeploy the previous backend/web commit if needed.
+7. Do not retry migration until the failure is fixed and reviewed.
+
+## Failed Deploy Rollback
+
+If a backend or web deploy fails:
+
+1. Do not enter real clinic data through the web app.
+2. Revert to the previous known-good deploy in the hosting provider.
+3. Confirm the database was not migrated. If it was migrated, follow the migration rollback procedure.
+4. Run synthetic smoke: `/health`, web load, login, case list, case detail, conflict `409`, audit lookup.
+5. Review logs for tokens, database URLs, and PHI before declaring recovery complete.
+
+## Bad Web Edit Rollback
+
+The backend soft-deletes and audits changed field names, but it does not yet provide a point-and-click undo feature.
+
+For a bad web edit:
+
+1. Identify the affected case ID from the audit event.
+2. Stop additional web edits if the issue may affect more records.
+3. Use audit metadata and backup/snapshot evidence to determine the prior value.
+4. Correct the case through an authorized operator/admin flow, or restore an isolated snapshot and copy back the corrected synthetic/approved value.
+5. Record actor, time, affected fields, and correction notes outside the app according to the clinic audit process.
+
+For PHI production, this rollback path requires owner approval before web editing is enabled.
+
+## Conflict Storm Rollback
+
+A conflict storm means many clients or staff actions are receiving stale-write `409 sync_conflict` responses.
+
+1. Pause web editing by limiting access to viewer role or disabling operator/admin access.
+2. Keep iPhone sync disabled unless a separate iOS sync PR has been built and tested.
+3. Preserve the database and logs for investigation.
+4. Export affected conflict/audit metadata without raw PHI values.
+5. Restore a snapshot into an isolated database if data integrity is uncertain.
+6. Resume writes only after conflict cause, affected records, and manual resolution workflow are documented.
+
+## Backend Outage Rollback
+
+The iPhone app must remain operational offline and local-first.
+
+If the backend is unavailable:
+
+1. Keep the clinic operating from the iPhone local data.
+2. Disable or hide web editing for staff until backend health is restored.
+3. Verify database health and provider status.
+4. Redeploy the last known-good backend image/commit if the outage is deploy-related.
+5. If database corruption is suspected, restore the latest backup into an isolated database and verify before switching traffic.
+
+## Production PHI Drill Requirements Before Go-Live
+
+Before any PHI pilot, complete a production-like drill with synthetic data in production-equivalent infrastructure:
+
+- BAA/HIPAA-capable posture confirmed for hosting, database, logs, backups, and auth.
+- Provider backup/snapshot enabled and tested.
+- Restore into isolated database completed.
+- Migration rollback rehearsal completed.
+- PHI production preflight prints `PASS`.
+- Web CSP/header smoke passes on the final production origins.
+- Backend and web smoke tests pass with synthetic data only.
+- Log review confirms no request bodies, tokens, database URLs, OCR, notes, attachments, or patient identifiers are logged.
+- Owner signs off on RPO, RTO, and go/no-go.
+
+## RPO/RTO Fields
+
+Fill these before go-live:
+
+- Target RPO:
+- Actual backup frequency:
+- Last backup timestamp:
+- Target RTO:
+- Actual restore drill duration:
+- Restore operator:
+- Verification operator:
+- Backup provider/tool:
+- Restore target database:
+- Snapshot or backup ID:
+- Related deploy commit:
+
+## Owner Signoff
+
+- Owner name:
+- Date:
+- Environment:
+- Confirmed synthetic-only drill completed:
+- Confirmed PHI production drill completed before PHI use:
+- Confirmed BAA/HIPAA vendor posture:
+- Confirmed fresh iPhone `.ccmbackup` required before future iPhone sync:
+- Confirmed iPhone sync remains disabled:
+- Approved RPO:
+- Approved RTO:
+- Go/no-go decision:
+- Notes:

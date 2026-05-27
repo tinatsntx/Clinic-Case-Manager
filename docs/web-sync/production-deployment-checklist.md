@@ -113,6 +113,20 @@ Production:
 
 - Run migrations against the production database after confirming backup/snapshot settings.
 - Do not run the synthetic seed against a database that will contain production PHI unless it is a clearly isolated demo tenant.
+- Complete the database backup/restore and migration rollback drill in `docs/web-sync/database-backup-restore-drill.md` before PHI go-live.
+- Record the approved RPO, RTO, restore operator, backup ID, and owner signoff from the drill.
+
+Local synthetic drill dry run:
+
+```powershell
+cd sync-backend
+$env:ALLOW_SYNTHETIC_DB_DRILL="true"
+$env:NODE_ENV="development"
+$env:DATABASE_URL="postgres://localhost:5433/ccm_sync_dev"
+npm run drill:db-restore -- --dry-run
+```
+
+Do not run the drill against a production or Render staging database unless it is explicitly isolated, synthetic/non-PHI, and approved for that drill.
 
 ## Smoke Tests
 
@@ -132,13 +146,15 @@ Use synthetic records only:
 11. HTTP response headers on a built asset include CSP and immutable asset cache behavior where supported:
     `curl -I https://<web-origin>/assets/<built-asset>.js`
 12. CSP `connect-src` contains the production backend and approved IdP origins only; it does not contain wildcard origins, `unsafe-inline`, or `unsafe-eval`.
-13. No production iPhone sync is enabled by this deployment.
+13. Backup/restore drill evidence exists: source count, restored count, known synthetic case, audit rows, backup ID/path, RPO/RTO, and owner signoff.
+14. No production iPhone sync is enabled by this deployment.
 
 ## Manual QA Before Clinic Data
 
 - Confirm BAA/vendor posture in writing.
 - Confirm auth provider and role mapping.
 - Confirm database backups and restore test.
+- Confirm migration rollback and failed deploy rollback procedures were rehearsed against an isolated database.
 - Confirm logs redact sensitive values.
 - Confirm owner approves whether patient identifiers can be shown in web.
 - Run a full synthetic CRUD/conflict/audit walkthrough.

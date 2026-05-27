@@ -4,7 +4,7 @@ Production PHI must not flow through the web/backend stack until every item belo
 
 For synthetic-only Render staging, use `docs/web-sync/synthetic-staging-deployment-checklist.md` instead. Passing staging smoke tests does not unblock production PHI use.
 
-Production authentication and role mapping must follow `docs/web-sync/production-auth-plan.md` before any PHI use.
+Production authentication and role mapping must follow `docs/web-sync/production-auth-plan.md` and the provider-specific setup guide in `docs/web-sync/production-oidc-provider-setup.md` before any PHI use.
 
 ## Render Path
 
@@ -60,6 +60,7 @@ Web:
 Auth and access:
 
 - owner-approved identity provider or access gateway
+- provider-specific OIDC setup completed from `docs/web-sync/production-oidc-provider-setup.md`
 - MFA policy
 - role mapping for `viewer`, `operator`, and `admin`
 - no reliance on browser-controlled `X-User-Role` or `X-User-Id` headers; production token mode ignores them
@@ -147,12 +148,14 @@ Use synthetic records only:
     `curl -I https://<web-origin>/assets/<built-asset>.js`
 12. CSP `connect-src` contains the production backend and approved IdP origins only; it does not contain wildcard origins, `unsafe-inline`, or `unsafe-eval`.
 13. Backup/restore drill evidence exists: source count, restored count, known synthetic case, audit rows, backup ID/path, RPO/RTO, and owner signoff.
-14. No production iPhone sync is enabled by this deployment.
+14. Provider-specific OIDC negative checks pass: wrong issuer, wrong audience, missing role, unknown role, forged browser role/user headers, and missing or incorrect MFA value when MFA claim gating is configured.
+15. `SYNTHETIC_OIDC_IDP_ENABLED=false` is confirmed in production-like auth smoke.
+16. No production iPhone sync is enabled by this deployment.
 
 ## Manual QA Before Clinic Data
 
 - Confirm BAA/vendor posture in writing.
-- Confirm auth provider and role mapping.
+- Confirm auth provider and role mapping using `docs/web-sync/production-oidc-provider-setup.md`.
 - Confirm database backups and restore test.
 - Confirm migration rollback and failed deploy rollback procedures were rehearsed against an isolated database.
 - Confirm logs redact sensitive values.

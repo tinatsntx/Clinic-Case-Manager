@@ -257,6 +257,48 @@ Automated smoke runner results:
 - Write tests: intentionally skipped for this viewer read-only smoke.
 - Backend Render log token review: passed for 100 recent backend log entries from `2026-05-27T14:17:00Z`; no `Bearer `, `Authorization`, `access_token`, `id_token`, `refresh_token`, or JWT-looking `eyJ` patterns were found.
 
+## Automated Token-Mode Write Smoke Update
+
+Date: 2026-05-27
+
+PR #44, `fix: use valid synthetic smoke patient identifier`, was merged to `main` at commit `246337116b880371cc9b62172f0cd476a02c5e2c` after the first hosted write-smoke attempt showed that the runner's `SYNTHETIC, SMOKE` fixture was correctly rejected by backend patient identifier validation. The deployed smoke runner was then rerun from updated `main` with a freshly rotated Render staging token. The token value was not committed or recorded.
+
+Operator write-smoke staging settings used:
+
+- Backend: `AUTH_MODE=token`, `DEV_AUTH_ENABLED=false`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, `SYNC_API_ROLE=operator`, `SYNC_API_ACTOR_ID=synthetic-staging-operator`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and `CORS_ORIGIN=https://clinic-case-manager-web-synthetic-staging.onrender.com`.
+- Smoke runner: `SMOKE_EXPECTED_AUTH_MODE=token`, `SMOKE_EXPECTED_ROLE=operator`, `SMOKE_EXPECT_SYNTHETIC_ONLY=true`, `SMOKE_SKIP_WRITE_TESTS=false`, `SMOKE_ALLOW_SYNTHETIC_WRITE_TESTS=true`, and `SMOKE_ENVIRONMENT_LABEL=synthetic-staging`.
+
+Redeploys from commit `246337116b880371cc9b62172f0cd476a02c5e2c`:
+
+- Operator write-smoke backend deploy: `dep-d8bg30ernols73csie5g`, live.
+- Post-smoke viewer backend deploy: `dep-d8bg3qsm0tmc73dh4hh0`, live.
+
+Automated write-smoke results:
+
+- Smoke safety checks: passed.
+- Backend `GET /health`: passed.
+- Web root HTTP load: passed with HTTP `200`.
+- Authenticated `GET /v1/me`: passed with `authMode=token` and backend-confirmed `operator` role.
+- Authenticated `GET /v1/cdl-cases`: passed with `4` synthetic cases before the new write-smoke case was created.
+- Invalid token rejection: passed with HTTP `401`.
+- Synthetic create/update/conflict/audit smoke: passed.
+- Stale write conflict: passed with HTTP `409` and `sync_conflict`.
+- Audit lookup: passed and did not print or expose the synthetic patient identifier in runner output.
+- Archive cleanup: intentionally not performed because the smoke actor was `operator`, not `admin`.
+- Post-smoke viewer read-only smoke: passed with `authMode=token`, backend-confirmed `viewer` role, and `5` synthetic cases.
+- Old operator token after rotation: passed, returning HTTP `401`.
+- Backend Render log token review: passed for 100 recent backend log entries from `2026-05-27T14:37:00Z`; no `Bearer `, `Authorization`, `access_token`, `id_token`, `refresh_token`, JWT-looking `eyJ` patterns, or `SYNTHETIC, S9000` smoke patient identifier values were found.
+
+Final staging state after write smoke:
+
+- `AUTH_MODE=token`.
+- `DEV_AUTH_ENABLED=false`.
+- `SYNTHETIC_OIDC_IDP_ENABLED=false`.
+- `SYNC_API_ROLE=viewer`.
+- `SYNC_API_ACTOR_ID=synthetic-staging-actor`.
+- The temporary operator token was rotated out.
+- No iPhone sync was enabled or connected.
+
 Remaining blockers before PHI production:
 
 - Replace the synthetic IdP with an owner-approved production IdP or trusted access gateway.

@@ -38,6 +38,10 @@ const REQUIRED_TRUE_FLAGS = [
   [
     "PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS",
     "Confirm the PHI production database has no synthetic staging/rehearsal audit rows."
+  ],
+  [
+    "PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND",
+    "Confirm the configured API origin routes to the separate clean PHI production backend."
   ]
 ];
 const REQUIRED_RESOURCE_NAMES = [
@@ -129,6 +133,9 @@ function parseHttpsUrl(name, value, failures) {
     if (url.protocol !== "https:") {
       failures.push({ name, action: `${name} must use HTTPS for PHI production.` });
     }
+    if (isLoopbackHost(url.hostname)) {
+      failures.push({ name, action: `${name} cannot use localhost or a loopback host for PHI production.` });
+    }
     return url;
   } catch {
     failures.push({ name, action: `${name} must be a valid HTTPS URL.` });
@@ -138,6 +145,19 @@ function parseHttpsUrl(name, value, failures) {
 
 function hostOnly(url) {
   return url?.hostname || "(unknown host)";
+}
+
+function isLoopbackHost(hostname) {
+  const host = normalized(hostname).replace(/^\[|\]$/g, "");
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "0.0.0.0" ||
+    host === "::" ||
+    host === "::1" ||
+    host.startsWith("127.") ||
+    host.startsWith("::ffff:127.")
+  );
 }
 
 function containsBlockedResourceTerm(value) {
@@ -221,12 +241,24 @@ function validateDomainAlignment(failures, urls) {
         action: `PHI_ENTRA_REDIRECT_URI must be under the PHI web origin host ${urls.web.hostname}.`
       });
     }
-    if (!urls.redirect.pathname.endsWith("/auth/callback")) {
+    if (urls.redirect.pathname !== "/auth/callback") {
       failures.push({
         name: "PHI_ENTRA_REDIRECT_URI",
         action: "PHI_ENTRA_REDIRECT_URI must use the web app /auth/callback path."
       });
     }
+  }
+}
+
+function validateApiBackendCutover(failures, urls) {
+  if (!urls.backend || !urls.api) return;
+
+  if (urls.backend.origin !== urls.api.origin) {
+    failures.push({
+      name: "PHI_API_ORIGIN",
+      action:
+        "PHI_API_ORIGIN differs from PHI_BACKEND_ORIGIN; confirm the custom/API domain cutover with PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true."
+    });
   }
 }
 
@@ -253,6 +285,9 @@ export function runPhiProductionGate(inputEnv = process.env) {
     redirect: validateUrlResource(env, failures, "PHI_ENTRA_REDIRECT_URI")
   };
   validateDomainAlignment(failures, urls);
+  if (!boolValue(env.PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND, false)) {
+    validateApiBackendCutover(failures, urls);
+  }
 
   pushIf(failures, trim(env.AUTH_MODE) !== "oidc", "AUTH_MODE", "Set AUTH_MODE=oidc for PHI staff access.");
   validateFalseFlag(env, failures, "DEV_AUTH_ENABLED", "Set DEV_AUTH_ENABLED=false.");

@@ -47,9 +47,10 @@ The local env file must include explicit confirmations for:
 - Backup/restore approval.
 - Log review approval.
 - Clean database start with no synthetic rehearsal rows or rehearsal audit rows.
+- `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` after the API domain is cut over to the separate clean PHI backend.
 - `IPHONE_SYNC_ENABLED=false`.
 
-The gate also checks OIDC production settings, diagnostics disabled, synthetic IdP disabled, synthetic seeding disabled, migration auto-run disabled unless explicitly approved for that deploy, CORS/web-origin alignment, and Entra callback alignment. It prints only safe service names, safe hostnames, variable names, and remediation text; it must not print tokens, JWTs, database URLs, client secrets, authorization headers, or connection strings.
+The gate also checks OIDC production settings, diagnostics disabled, synthetic IdP disabled, synthetic seeding disabled, migration auto-run disabled unless explicitly approved for that deploy, no localhost/loopback PHI origins, CORS/web-origin alignment, and an exact Entra callback path of `/auth/callback`. It prints only safe service names, safe hostnames, variable names, and remediation text; it must not print tokens, JWTs, database URLs, client secrets, authorization headers, or connection strings.
 
 ## Required Domain Cutover
 
@@ -58,7 +59,7 @@ Before the PHI pilot, choose one domain path:
 1. Move `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` to the separate clean PHI production web/API services.
 2. Create distinct PHI production web/API domains and update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src` to match.
 
-After cutover, rerun all PHI production validation checks below. The current non-PHI prod-rehearsal custom-domain smoke cannot be reused as PHI production approval.
+After cutover, rerun all PHI production validation checks below. The current non-PHI prod-rehearsal custom-domain smoke cannot be reused as PHI production approval. Do not set `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` until the API origin has been verified to route to the clean PHI production backend.
 
 ## Final Custom-Domain Configuration
 

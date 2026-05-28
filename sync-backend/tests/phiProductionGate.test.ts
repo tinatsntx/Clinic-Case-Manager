@@ -19,6 +19,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     PHI_DATABASE_CLEAN_START_CONFIRMED: "true",
     PHI_DATABASE_HAS_NO_SYNTHETIC_REHEARSAL_ROWS: "true",
     PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS: "true",
+    PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND: "true",
     IPHONE_SYNC_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
@@ -151,6 +152,13 @@ describe("PHI production resource gate", () => {
     expect(failureNames(result)).toContain("PHI_WEB_ORIGIN");
   });
 
+  it("fails loopback origins", async () => {
+    const result = await run({ PHI_API_ORIGIN: "https://localhost" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_API_ORIGIN");
+  });
+
   it("fails CORS/web origin mismatch", async () => {
     const result = await run({ PHI_CORS_ORIGIN: "https://cliniccasemanager.app" });
 
@@ -166,10 +174,23 @@ describe("PHI production resource gate", () => {
   });
 
   it("fails Entra callback paths outside /auth/callback", async () => {
-    const result = await run({ PHI_ENTRA_REDIRECT_URI: "https://www.cliniccasemanager.app/login" });
+    const result = await run({ PHI_ENTRA_REDIRECT_URI: "https://www.cliniccasemanager.app/foo/auth/callback" });
 
     expect(result.ok).toBe(false);
     expect(failureNames(result)).toContain("PHI_ENTRA_REDIRECT_URI");
+  });
+
+  it("fails if API origin cutover to the PHI backend is not confirmed", async () => {
+    const result = await run({
+      PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND: "false",
+      PHI_BACKEND_ORIGIN: "https://clinic-case-manager-sync-backend-prod.onrender.com",
+      PHI_API_ORIGIN: "https://api.cliniccasemanager.app"
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(
+      expect.arrayContaining(["PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND", "PHI_API_ORIGIN"])
+    );
   });
 
   it("lets env-file values override ambient env values", async () => {

@@ -52,7 +52,9 @@ export function buildApp({ config, store }: BuildAppOptions) {
   });
   app.register(cors, {
     origin: config.corsOrigin.split(",").map((origin) => origin.trim()),
-    credentials: false
+    credentials: false,
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Accept", "Authorization", "Content-Type", "X-Dev-Role", "X-Dev-User"]
   });
   app.register(formBody);
   app.register(rateLimit, {

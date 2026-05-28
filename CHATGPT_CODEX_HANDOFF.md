@@ -1,0 +1,205 @@
+# ChatGPT Codex Handoff
+
+This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
+It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
+
+## Session Baseline
+
+- Date: 2026-05-28
+- Repository: `tinatsntx/Clinic-Case-Manager`
+- Worktree: `C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop`
+- Branch: `codex/autonomous-chatgpt-loop`
+- Base SHA: `276e10acc0f6afb677814841581c568b924305de`
+- Main status at baseline: no open PRs found before this autonomous loop handoff.
+- Original checkout note: `C:\Users\mstin\code\Clinic-Case-Manager` had unrelated local changes before this loop. This worktree was created to avoid touching or reverting them.
+
+## Stack Summary
+
+- iOS app:
+  - SwiftUI + SwiftData under `Sources/` and `Supporting/`.
+  - XcodeGen project definition in `project.yml`.
+  - Minimum iOS deployment target: iOS 17.
+  - Local iOS build/test requires macOS/Xcode and cannot run on this Windows host.
+- Web sync backend:
+  - `sync-backend/`
+  - Node.js 20+, TypeScript, Fastify, Postgres, Zod, `jose`, Vitest.
+  - Auth modes: `AUTH_MODE=token` for local/synthetic/service bridge use; `AUTH_MODE=oidc` for production staff auth path.
+  - Key scripts: `npm test`, `npm run build`, `npm audit --audit-level=high`, `npm run preflight:production`, `npm run smoke:production`, `npm run drill:db-restore`.
+- Web app:
+  - `web/`
+  - React 18, TypeScript, Vite, `oidc-client-ts`, Vitest/testing-library.
+  - Key scripts: `npm test`, `npm run build`, `npm audit --audit-level=high`.
+- AI proxy:
+  - `ai-proxy/`
+  - Node.js 20+, ESM, native Node test runner.
+  - Key scripts: `npm test`, `npm start`, `npm run dev`.
+- Local web sync stack:
+  - `docker compose -f docker-compose.web-sync.yml up --build`
+  - Web: `http://localhost:5173`
+  - Backend health: `http://localhost:8788/health`
+
+## CI And Verification
+
+- Web Sync CI: `.github/workflows/web-sync-ci.yml`
+  - Jobs: `backend`, `web`, `compose-config`, `security-scan`, `artifact-guard`.
+  - Runs backend/web tests, builds, `npm audit --audit-level=high`, Docker compose config, secret-pattern scanning, and generated artifact guards.
+- iOS unsigned build CI: `.github/workflows/build-ios-ipa.yml`
+- AI proxy CI: `.github/workflows/ai-proxy-ci.yml`
+
+## Current Product State
+
+- Non-PHI production rehearsal is technically complete.
+- Custom domains currently point to the non-PHI prod-rehearsal stack:
+  - Web: `https://www.cliniccasemanager.app`
+  - API: `https://api.cliniccasemanager.app`
+- Current custom-domain rehearsal evidence:
+  - Microsoft Entra OIDC login works.
+  - Backend `/v1/me` verifies the signed-in actor/role.
+  - Viewer/operator/admin roles have been proven.
+  - Browser create/edit/archive, CLI smoke, conflict handling, audit lookup, archive/soft-delete cleanup, and isolated restore evidence have been proven with synthetic/non-PHI data.
+  - Active cases returned to `0`.
+  - Live CSP no longer includes the old Render backend origin.
+- Safety gate:
+  - Do not enter PHI into the non-PHI prod-rehearsal stack.
+  - Separate clean PHI production backend, web/static service, database, env vars/secrets, domain cutover or distinct PHI domains, final preflight, final smoke, restore evidence, log review, BAA/HIPAA posture, and owner signoff are required before PHI entry.
+  - iPhone sync remains disabled and must not be enabled without a separate disabled-by-default tested PR.
+
+## Environment And Config Patterns
+
+- Backend env examples: `sync-backend/.env.example`
+- Web env examples: `web/.env.example`
+- AI proxy env examples: `ai-proxy/.env.example`
+- Production OIDC values are configured through environment variables and must not be committed.
+- `OIDC_REQUIRED_MFA_VALUE` is required whenever `OIDC_MFA_CLAIM` is set.
+- `OIDC_AUTH_DIAGNOSTICS_ENABLED` must remain `false` outside narrow non-PHI troubleshooting.
+
+## ChatGPT Pro Coordination Log
+
+### 2026-05-28 - Initial Handoff Prepared
+
+- Action: Baseline repository structure, stack, CI, scripts, current web-sync production-rehearsal state, and PHI gate were inspected and summarized.
+- Result: Chrome extension-backed access was established through the bundled browser client. Claimed the existing ChatGPT Pro project chat titled `Clinic Case Manager - Web app sync query` and sent the initial handoff prompt.
+
+### 2026-05-28 - ChatGPT Pro Step 1 Received
+
+- Goal from ChatGPT Pro: add a PHI production resource separation gate so the working custom-domain rehearsal stack cannot be mistaken for clean PHI production.
+- Scope: script, tests, docs, and this handoff file. No runtime app behavior, no iPhone runtime files, no PHI deployment, and no PHI data.
+- Planned command: `cd sync-backend && npm run preflight:phi-production -- --env-file ..\.env.phi-production.local`
+
+## Implementation Log
+
+### Step 1 - PHI Production Resource Gate
+
+- Added `scripts/web-sync-phi-production-gate.mjs`.
+- Added `sync-backend` npm script `preflight:phi-production`.
+- Added `sync-backend/tests/phiProductionGate.test.ts`.
+- Updated PHI pilot, production deployment, readiness audit, and prod-rehearsal docs to require the new gate.
+- Verification passed locally. No commit or PR was created because the standing instruction says not to commit unless explicitly asked.
+
+## Commands And Results
+
+- `git status --short --branch`
+  - Result: clean worktree on `codex/autonomous-chatgpt-loop`, based on `origin/main`.
+- `git rev-parse HEAD`
+  - Result: `276e10acc0f6afb677814841581c568b924305de`
+- Read baseline files:
+  - `README.md`
+  - `project.yml`
+  - `.github/workflows/web-sync-ci.yml`
+  - `.github/workflows/build-ios-ipa.yml`
+  - `.github/workflows/ai-proxy-ci.yml`
+  - `sync-backend/package.json`
+  - `web/package.json`
+  - `ai-proxy/package.json`
+  - `sync-backend/src/config.ts`
+  - `sync-backend/src/auth/auth.ts`
+  - `web/src/config.ts`
+  - `web/src/App.tsx`
+  - `web/src/auth/oidc.ts`
+  - `sync-backend/.env.example`
+  - `web/.env.example`
+  - `docs/web-sync/phi-pilot-go-no-go.md`
+  - `docs/web-sync/production-deployment-checklist.md`
+  - `docs/web-sync/production-readiness-audit.md`
+
+### Step 1 Validation Commands
+
+- `cd sync-backend && npm ci`
+  - Result: passed; 0 vulnerabilities.
+- `cd sync-backend && npm test -- phiProductionGate`
+  - Result: passed; 1 test file, 19 tests.
+- `cd sync-backend && npm test`
+  - Result: passed; 10 test files, 114 tests.
+- `cd sync-backend && npm run build`
+  - Result: passed.
+- `cd sync-backend && npm audit --audit-level=high`
+  - Result: passed; 0 vulnerabilities.
+- `cd web && npm ci`
+  - Result: passed; 0 vulnerabilities.
+- `cd web && npm test`
+  - Result: passed; 2 test files, 19 tests.
+- `cd web && npm run build`
+  - Result: passed.
+- `cd web && npm audit --audit-level=high`
+  - Result: passed; 0 vulnerabilities.
+- `docker compose -f docker-compose.web-sync.yml config`
+  - Result: passed.
+- Local `npm run preflight:phi-production` safe-pass example with an untracked env file
+  - Result: `Status: PASS`; safe service names/hostnames only; env file deleted afterward.
+- Local `npm run preflight:phi-production` intentional failure with the known prod-rehearsal database
+  - Result: `Status: FAIL`; rejected `clinic-case-manager-sync-prod-rehearsal-db`; env file deleted afterward.
+- `git diff --check`
+  - Result: passed.
+- Changed-doc/new-script PII/secret scan
+  - Result: passed; no real email, bearer, JWT, credentialed DB URL, or OpenAI key patterns found.
+- Web Sync CI-style secret scan, including untracked gate files
+  - Result: passed; no obvious secret patterns found.
+- Web Sync CI-style artifact guard
+  - Result: passed; no generated artifacts tracked and expected artifact paths are ignored.
+
+## Blockers
+
+- 2026-05-28 update: ChatGPT Pro reviewed the local PHI production resource gate implementation and instructed Codex to commit it, open a PR titled `ops: add PHI production resource separation gate`, and wait for CI/review signal.
+- 2026-05-28 update: User explicitly approved commit, push, PR creation, merge, and shipping for branch `codex/autonomous-chatgpt-loop`; Codex resumed the GitHub publish path.
+- Stop if a requested next step requires PHI deployment, real PHI entry, iPhone sync enablement, production resource cutover approval, destructive database work, credentials, payment approval, or security-sensitive runtime/auth changes without explicit approval.
+
+## Manual Handoff Packet If Chrome Coordination Remains Blocked
+
+Paste this into the existing Clinic Case Manager ChatGPT Pro project chat:
+
+```text
+Act as the product lead, architect, planner, reviewer, and QA strategist for this app. Codex is connected as the autonomous implementation engineer.
+
+Your job is to guide the product app through completion. Give Codex one implementation step at a time. Codex will implement it, test it, report back, and then continue with your next instruction automatically.
+
+Please provide the next single highest-value implementation step using this structure:
+
+1. Goal
+2. Why this matters
+3. User-facing behavior
+4. Files or areas likely involved
+5. Functional requirements
+6. UX requirements
+7. Edge cases
+8. Acceptance criteria
+9. Verification commands/checks Codex should run
+10. What Codex should report back after finishing
+
+Current repository summary from Codex:
+
+- Repo: tinatsntx/Clinic-Case-Manager
+- Worktree: C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop
+- Branch: codex/autonomous-chatgpt-loop
+- Base SHA: 276e10acc0f6afb677814841581c568b924305de
+- Original checkout had unrelated dirty changes; Codex is using a separate clean worktree and will not touch them.
+- iOS app: SwiftUI + SwiftData under Sources/ and Supporting/, XcodeGen project.yml, iOS 17 target. Local Windows host cannot run Xcode checks.
+- Web backend: sync-backend, Node 20, TypeScript, Fastify, Postgres, Zod, jose, Vitest. Scripts include npm test, npm run build, npm audit --audit-level=high, preflight:production, smoke:production, drill:db-restore.
+- Web app: web, React 18, TypeScript, Vite, oidc-client-ts, Vitest/testing-library. Scripts include npm test, npm run build, npm audit --audit-level=high.
+- AI proxy: ai-proxy, Node 20, native node:test.
+- Web Sync CI: backend, web, compose-config, security-scan, artifact-guard.
+- Current product state: non-PHI production rehearsal is technically complete. Custom domains currently point to the non-PHI prod-rehearsal stack: https://www.cliniccasemanager.app and https://api.cliniccasemanager.app. OIDC, roles, browser create/edit/archive, CLI smoke, conflict/audit, archive cleanup, isolated restore evidence, log review, and active-case cleanup are proven with synthetic/non-PHI data.
+- Critical safety gate: Do not enter PHI into the non-PHI prod-rehearsal stack. Separate clean PHI production backend, web/static service, database, env vars/secrets, domain cutover or distinct PHI domains, final preflight, final smoke, restore evidence, log review, BAA/HIPAA posture, and owner signoff are required before PHI entry. iPhone sync remains disabled.
+- A root handoff file has been created locally at CHATGPT_CODEX_HANDOFF.md.
+
+Please give Codex the first implementation step.
+```

@@ -16,6 +16,7 @@
     "seed": "tsx src/db/seed.ts",
     "admin:archive-synthetic": "node dist/admin/archiveSyntheticCase.js",
     "preflight:production": "node ../scripts/web-sync-production-preflight.mjs",
+    "preflight:phi-production": "node ../scripts/web-sync-phi-production-gate.mjs",
     "drill:db-restore": "node ../scripts/web-sync-db-restore-drill.mjs",
     "smoke:production": "node ../scripts/web-sync-production-smoke.mjs"
   },

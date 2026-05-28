@@ -26,6 +26,31 @@ Before any PHI entry, create and validate separate PHI production resources:
 
 The PHI production database must start clean or contain only an owner-approved pilot seed state. It must not contain synthetic rehearsal cases or audit rows.
 
+## Required PHI Production Resource Gate
+
+Before the owner signs `GO`, run the no-secret PHI production resource gate against an untracked env file that mirrors the final PHI production Render and IdP settings:
+
+```powershell
+cd sync-backend
+npm run preflight:phi-production -- --env-file ..\.env.phi-production.local
+```
+
+Expected result before any PHI entry: `PASS`.
+
+The gate is intentionally stricter than the general production preflight. It fails if the target values still reference `prod-rehearsal`, `rehearsal`, `synthetic`, `synthetic-staging`, `staging`, `test`, or `dev`, or if they match known non-PHI service/database names such as `clinic-case-manager-web-prod-rehearsal`, `clinic-case-manager-sync-backend-prod-rehearsal`, or `clinic-case-manager-sync-prod-rehearsal-db`.
+
+The local env file must include explicit confirmations for:
+
+- Separate PHI backend, web/static, and clean database resources.
+- Owner go/no-go.
+- BAA/HIPAA/vendor posture.
+- Backup/restore approval.
+- Log review approval.
+- Clean database start with no synthetic rehearsal rows or rehearsal audit rows.
+- `IPHONE_SYNC_ENABLED=false`.
+
+The gate also checks OIDC production settings, diagnostics disabled, synthetic IdP disabled, synthetic seeding disabled, migration auto-run disabled unless explicitly approved for that deploy, CORS/web-origin alignment, and Entra callback alignment. It prints only safe service names, safe hostnames, variable names, and remediation text; it must not print tokens, JWTs, database URLs, client secrets, authorization headers, or connection strings.
+
 ## Required Domain Cutover
 
 Before the PHI pilot, choose one domain path:
@@ -115,6 +140,7 @@ Complete each line before the owner approves PHI entry:
 - Final PHI production smoke runner passed.
 - Final PHI production backup/restore evidence exists, or an owner-approved managed restore procedure is documented.
 - Final PHI production log review passed.
+- PHI production resource gate `PASS` recorded from `npm run preflight:phi-production`.
 - Fresh database backup/snapshot confirmed immediately before pilot start.
 - Owner go/no-go decision signed.
 
@@ -156,15 +182,16 @@ Run these in order after owner signoff:
 3. Cut over `www`/`api` custom domains to the PHI production services, or confirm distinct PHI production domains are configured.
 4. Confirm Microsoft Entra callback, backend CORS, web API base URL, web OIDC redirect URI, and CSP `connect-src` match the approved PHI production origins.
 5. Confirm final production env preflight passes.
-6. Confirm PHI production backend `/health`, web root, Entra login, `/v1/me`, role checks or approved role scope, smoke runner, backup/restore path, and log review all pass.
-7. Confirm fresh database backup/snapshot exists.
-8. Confirm logs are clean before PHI entry.
-9. Confirm Entra `viewer`, `operator`, and `admin` assignments match the approved roster.
-10. Enter one limited pilot case only.
-11. Verify the dashboard, detail view, and role-limited actions behave as expected.
-12. Verify audit metadata exists for the pilot action.
-13. Review backend and web logs for PHI, tokens, credentialed URLs, raw payloads, OCR, notes, attachments, or reports.
-14. Stop and execute rollback if any issue appears.
+6. Confirm the PHI production resource gate passes with `npm run preflight:phi-production`.
+7. Confirm PHI production backend `/health`, web root, Entra login, `/v1/me`, role checks or approved role scope, smoke runner, backup/restore path, and log review all pass.
+8. Confirm fresh database backup/snapshot exists.
+9. Confirm logs are clean before PHI entry.
+10. Confirm Entra `viewer`, `operator`, and `admin` assignments match the approved roster.
+11. Enter one limited pilot case only.
+12. Verify the dashboard, detail view, and role-limited actions behave as expected.
+13. Verify audit metadata exists for the pilot action.
+14. Review backend and web logs for PHI, tokens, credentialed URLs, raw payloads, OCR, notes, attachments, or reports.
+15. Stop and execute rollback if any issue appears.
 
 ## Go Criteria
 
@@ -177,6 +204,7 @@ The PHI pilot may start only if all are true:
 - No synthetic rehearsal cases, soft-deleted synthetic smoke rows, or rehearsal audit rows exist in the PHI production database.
 - Vendor/BAA/HIPAA posture is confirmed.
 - Final production preflight passed.
+- PHI production resource gate passed.
 - Final production smoke runner passed.
 - Final production log review passed.
 - Fresh backup/snapshot is confirmed.

@@ -145,6 +145,47 @@ Expected behavior:
 - Token mode, dev auth, synthetic IdP, synthetic seed data, broad or localhost CORS, missing OIDC values, missing MFA requirement, unacknowledged automatic migrations, redirect URIs outside the web origin, and missing CSP backend/IdP origins print `FAIL`.
 - Failed output names the variable to fix but does not echo `DATABASE_URL`, client IDs, tokens, or other secret values.
 
+## PHI Production Resource Gate
+
+After the general production preflight passes and before any owner go/no-go signature, run the separate PHI production resource gate:
+
+```powershell
+cd sync-backend
+npm run preflight:phi-production -- --env-file ..\.env.phi-production.local
+```
+
+The untracked env file must describe the final PHI production resources and confirmations, not the non-PHI prod-rehearsal resources. Required values include:
+
+```text
+PHI_PRODUCTION_RESOURCE_CONFIRMATION=true
+PHI_OWNER_GO_NO_GO_CONFIRMED=true
+PHI_VENDOR_BAA_CONFIRMED=true
+PHI_BACKUP_RESTORE_CONFIRMED=true
+PHI_LOG_REVIEW_CONFIRMED=true
+PHI_DATABASE_CLEAN_START_CONFIRMED=true
+PHI_DATABASE_HAS_NO_SYNTHETIC_REHEARSAL_ROWS=true
+PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS=true
+IPHONE_SYNC_ENABLED=false
+PHI_BACKEND_SERVICE_NAME=<separate PHI backend service name>
+PHI_WEB_SERVICE_NAME=<separate PHI web/static service name>
+PHI_DATABASE_NAME=<separate clean PHI database name>
+PHI_BACKEND_ORIGIN=<PHI backend origin>
+PHI_WEB_ORIGIN=<PHI web origin>
+PHI_API_ORIGIN=<PHI API origin>
+PHI_CORS_ORIGIN=<PHI web origin>
+PHI_ENTRA_REDIRECT_URI=<PHI web origin>/auth/callback
+AUTH_MODE=oidc
+DEV_AUTH_ENABLED=false
+SYNTHETIC_OIDC_IDP_ENABLED=false
+OIDC_AUTH_DIAGNOSTICS_ENABLED=false
+SEED_SYNTHETIC_DATA=false
+RUN_MIGRATIONS_ON_START=false
+```
+
+The gate fails if any target service, database, or origin still references `prod-rehearsal`, `rehearsal`, `synthetic`, `synthetic-staging`, `staging`, `test`, or `dev`, or if it matches known non-PHI resource names. If `RUN_MIGRATIONS_ON_START=true` is needed for a specific first PHI production deploy, add `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY=true` only for that approved migration window and record the reason.
+
+Do not proceed to PHI smoke or PHI data entry unless this gate prints `Status: PASS`. It prints only safe service names, hostnames, variable names, and remediation text; it must not print tokens, JWTs, database URLs, connection strings, client secrets, or authorization headers.
+
 ## Deployed Smoke Test Runner
 
 After preflight passes and before any PHI pilot, run the deployed smoke runner with an untracked env file. The runner prints only safe hostnames, endpoint names, counts, and PASS/FAIL status. It must not print bearer tokens, OIDC access tokens, raw JWTs, database URLs, patient identifiers, screenshots, or raw case payloads.

@@ -12,6 +12,8 @@ Final PHI pilot owner signoff must follow `docs/web-sync/phi-pilot-go-no-go.md`.
 
 Before the PHI pilot, either move the custom domains to the separate clean PHI production services or create distinct PHI production domains and update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src`. After cutover, rerun production preflight, backend `/health`, web root, Entra login, `/v1/me`, role checks or approved pilot role scope, smoke runner, backup/restore validation, log review, and clean-database checks.
 
+Use `docs/web-sync/phi-production-runbook.md` and `deploy/render/web-sync-phi-production.yaml` for the separate clean PHI production package. Do not use `deploy/render/web-sync-prod-rehearsal.yaml` for PHI.
+
 ## Render Path
 
 Template: `deploy/render/web-sync-render.yaml`
@@ -19,6 +21,10 @@ Template: `deploy/render/web-sync-render.yaml`
 Production-like non-PHI rehearsal template: `deploy/render/web-sync-prod-rehearsal.yaml`
 
 Rehearsal runbook: `docs/web-sync/prod-rehearsal-runbook.md`
+
+Clean PHI production template: `deploy/render/web-sync-phi-production.yaml`
+
+Clean PHI production runbook: `docs/web-sync/phi-production-runbook.md`
 
 The template provisions:
 
@@ -147,7 +153,7 @@ Expected behavior:
 
 ## PHI Production Resource Gate
 
-After the general production preflight passes and before any owner go/no-go signature, run the separate PHI production resource gate:
+After the general production preflight, hosted smoke, restore proof, log review, and owner evidence review are complete, run the separate PHI production resource gate as the final no-secret GO record:
 
 ```powershell
 cd sync-backend

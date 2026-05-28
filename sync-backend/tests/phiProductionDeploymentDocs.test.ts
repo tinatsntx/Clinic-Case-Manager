@@ -1,0 +1,58 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+function readRepoFile(path: string): string {
+  return readFileSync(resolve(process.cwd(), "..", path), "utf8");
+}
+
+describe("PHI production deployment package docs", () => {
+  it("defines separate clean PHI production Render resources", () => {
+    const blueprint = readRepoFile("deploy/render/web-sync-phi-production.yaml");
+
+    expect(blueprint).toContain("clinic-case-manager-sync-backend-phi-production");
+    expect(blueprint).toContain("clinic-case-manager-web-phi-production");
+    expect(blueprint).toContain("clinic-case-manager-sync-phi-production-db");
+    expect(blueprint).toContain("AUTH_MODE");
+    expect(blueprint).toContain("value: oidc");
+    expect(blueprint).toContain("OIDC_AUTH_DIAGNOSTICS_ENABLED");
+    expect(blueprint).toContain('value: "false"');
+    expect(blueprint).toContain("https://api.cliniccasemanager.app");
+    expect(blueprint).toContain("https://www.cliniccasemanager.app/auth/callback");
+    expect(blueprint).not.toContain("clinic-case-manager-sync-prod-rehearsal-db");
+    expect(blueprint).not.toContain("clinic-case-manager-web-prod-rehearsal");
+    expect(blueprint).not.toContain("clinic-case-manager-web-synthetic-staging");
+  });
+
+  it("documents PHI resource gate and owner safety requirements", () => {
+    const runbook = readRepoFile("docs/web-sync/phi-production-runbook.md");
+
+    expect(runbook).toContain("Do not enter PHI into the non-PHI prod-rehearsal stack.");
+    expect(runbook).toContain("clinic-case-manager-sync-backend-phi-production");
+    expect(runbook).toContain("clinic-case-manager-web-phi-production");
+    expect(runbook).toContain("clinic-case-manager-sync-phi-production-db");
+    expect(runbook).toContain("PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true");
+    expect(runbook).toContain("OIDC_AUTH_DIAGNOSTICS_ENABLED=false");
+    expect(runbook).toContain("IPHONE_SYNC_ENABLED=false");
+    expect(runbook).toContain("BAA/HIPAA/vendor posture");
+    expect(runbook).toContain("Owner should not authorize the final gate run");
+    expect(runbook).toContain("Owner cannot allow PHI entry before that pass is recorded.");
+    const restoreProofStep = runbook.indexOf("Complete backup/restore proof");
+    const finalGateStep = runbook.indexOf("Run the PHI production resource gate as the final `GO` record");
+
+    expect(restoreProofStep).toBeGreaterThanOrEqual(0);
+    expect(finalGateStep).toBeGreaterThanOrEqual(0);
+    expect(restoreProofStep).toBeLessThan(finalGateStep);
+    expect(runbook).toContain("Do not leave the Render backend service-origin fallback in CSP");
+  });
+
+  it("links existing go-live docs to the PHI production runbook", () => {
+    const goNoGo = readRepoFile("docs/web-sync/phi-pilot-go-no-go.md");
+    const deployment = readRepoFile("docs/web-sync/production-deployment-checklist.md");
+    const readiness = readRepoFile("docs/web-sync/production-readiness-audit.md");
+
+    expect(goNoGo).toContain("docs/web-sync/phi-production-runbook.md");
+    expect(deployment).toContain("docs/web-sync/phi-production-runbook.md");
+    expect(readiness).toContain("docs/web-sync/phi-production-runbook.md");
+  });
+});

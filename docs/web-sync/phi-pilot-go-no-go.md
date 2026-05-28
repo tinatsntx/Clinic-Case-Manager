@@ -12,6 +12,8 @@ The current custom domains `https://www.cliniccasemanager.app` and `https://api.
 
 The owner cannot sign `GO` until a separate clean PHI production stack exists and the approved web/API domains are cut over to that stack, or until distinct PHI production domains are created and validated.
 
+Use `docs/web-sync/phi-production-runbook.md` and `deploy/render/web-sync-phi-production.yaml` for the clean PHI production package. The prod-rehearsal Blueprint and database must not be reused for PHI.
+
 ## Required Clean PHI Production Stack
 
 Before any PHI entry, create and validate separate PHI production resources:
@@ -28,14 +30,14 @@ The PHI production database must start clean or contain only an owner-approved p
 
 ## Required PHI Production Resource Gate
 
-Before the owner signs `GO`, run the no-secret PHI production resource gate against an untracked env file that mirrors the final PHI production Render and IdP settings:
+After production preflight, smoke, restore proof, log review, and owner evidence review are complete, run the no-secret PHI production resource gate against an untracked env file that mirrors the final PHI production Render and IdP settings:
 
 ```powershell
 cd sync-backend
 npm run preflight:phi-production -- --env-file ..\.env.phi-production.local
 ```
 
-Expected result before any PHI entry: `PASS`.
+Expected result before any PHI entry: `PASS`. Set `PHI_OWNER_GO_NO_GO_CONFIRMED=true` only after the owner has reviewed the evidence and is ready for the final gate run. The gate pass is the final no-secret GO record, not an early preflight substitute.
 
 The gate is intentionally stricter than the general production preflight. It fails if the target values still reference `prod-rehearsal`, `rehearsal`, `synthetic`, `synthetic-staging`, `staging`, `test`, or `dev`, or if they match known non-PHI service/database names such as `clinic-case-manager-web-prod-rehearsal`, `clinic-case-manager-sync-backend-prod-rehearsal`, or `clinic-case-manager-sync-prod-rehearsal-db`.
 

@@ -78,6 +78,7 @@ Backend deploy `dep-d8bl63bbc2fs738gb4d0`, cache-cleared web deploy `dep-d8bjvcr
 - Web OIDC mode uses backend `/v1/me` to confirm actor and role before enabling edit/archive UI.
 - The non-PHI prod-rehearsal custom domains are verified for OIDC browser use: `https://www.cliniccasemanager.app` for web and `https://api.cliniccasemanager.app` for the backend API.
 - The final PHI pilot owner decision package is `docs/web-sync/phi-pilot-go-no-go.md`.
+- The clean PHI production package is `docs/web-sync/phi-production-runbook.md` plus `deploy/render/web-sync-phi-production.yaml`; prod-rehearsal resources remain non-PHI only.
 - OIDC access tokens are stored in `sessionStorage`; token/dev mode remains separated from OIDC mode.
 - Audit events store actor ID, role, action, record ID, source client, timestamp, and changed field names only.
 - Backend delete route performs a soft delete through `deletedAt`; no CDL case API hard-delete path was found.
@@ -171,7 +172,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 
 - Verify production web security headers/CSP against the final deployed web, backend, and IdP origins, including OIDC callback/logout and browser devtools CSP checks.
 - Run the production env preflight script against final Render/IdP settings and attach the no-secret `PASS` output to the PHI pilot release checklist.
-- Run the PHI production resource gate with `npm run preflight:phi-production -- --env-file ..\.env.phi-production.local` and attach the no-secret `Status: PASS` output. This gate rejects non-PHI prod-rehearsal, synthetic staging, test, dev, localhost, and loopback resource identifiers before PHI entry. It also requires the Entra callback path to be exactly `/auth/callback` and requires `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` after verifying the API origin routes to the clean PHI backend.
+- After PHI production preflight, hosted smoke, restore proof, log review, and owner evidence review are complete, run the PHI production resource gate with `npm run preflight:phi-production -- --env-file ..\.env.phi-production.local` and attach the no-secret `Status: PASS` output as the final GO record. This gate rejects non-PHI prod-rehearsal, synthetic staging, test, dev, localhost, and loopback resource identifiers before PHI entry. It also requires the Entra callback path to be exactly `/auth/callback` and requires `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` after verifying the API origin routes to the clean PHI backend.
 - Use the production smoke runner for `/health`, web root, `/v1/me`, role enforcement, case list, invalid-token rejection, OIDC header spoofing, optional synthetic conflict `409`, and audit lookup checks.
 - Attach the completed non-PHI prod-rehearsal restore evidence to `docs/web-sync/phi-pilot-go-no-go.md`, then require owner signoff and final production environment evidence before clinic data is entered.
 - Use `docs/web-sync/production-oidc-provider-setup.md` to configure the owner-selected IdP, then add any provider-specific runtime mapping tests if the provider cannot emit `ccm_role` directly.

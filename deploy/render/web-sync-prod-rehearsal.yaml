@@ -6,7 +6,7 @@
 #
 # Render static headers are literal values; they are not interpolated from
 # service env vars. Keep the CSP backend and identity-provider origins aligned
-# with the actual prod-rehearsal Render services and OIDC provider.
+# with the actual prod-rehearsal custom domains and OIDC provider.
 
 databases:
   - name: clinic-case-manager-sync-prod-rehearsal-db
@@ -38,7 +38,7 @@ services:
       - key: SYNTHETIC_OIDC_IDP_ENABLED
         value: "false"
       - key: CORS_ORIGIN
-        value: https://clinic-case-manager-web-prod-rehearsal.onrender.com
+        value: https://www.cliniccasemanager.app
       - key: OIDC_ISSUER
         sync: false
       - key: OIDC_AUDIENCE
@@ -80,7 +80,7 @@ services:
       - path: /*
         name: Content-Security-Policy
         value: >-
-          default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://clinic-case-manager-sync-backend-prod.onrender.com https://login.microsoftonline.com; frame-src 'none'; manifest-src 'self'; worker-src 'self'
+          default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://api.cliniccasemanager.app https://login.microsoftonline.com; frame-src 'none'; manifest-src 'self'; worker-src 'self'
       - path: /*
         name: X-Content-Type-Options
         value: nosniff
@@ -126,13 +126,13 @@ services:
       - key: VITE_DEV_AUTH_ENABLED
         value: "false"
       - key: VITE_API_BASE_URL
-        value: https://clinic-case-manager-sync-backend-prod.onrender.com
+        value: https://api.cliniccasemanager.app
       - key: VITE_OIDC_AUTHORITY
         sync: false
       - key: VITE_OIDC_CLIENT_ID
         sync: false
       - key: VITE_OIDC_REDIRECT_URI
-        value: https://clinic-case-manager-web-prod-rehearsal.onrender.com/auth/callback
+        value: https://www.cliniccasemanager.app/auth/callback
       - key: VITE_OIDC_SCOPE
         value: openid profile email api://bbbe8a8e-e6d9-48ad-ab51-4af8ea006b76/ClinicCaseManager.Access
       - key: VITE_OIDC_AUDIENCE

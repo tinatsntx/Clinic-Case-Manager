@@ -37,7 +37,10 @@ describe("web deployment security headers", () => {
     expect(renderBlueprint).toContain("headers:");
     expect(renderBlueprint).toContain("name: Content-Security-Policy");
     expect(renderBlueprint).toContain("default-src 'self'");
-    expect(renderBlueprint).toContain("connect-src 'self' https://clinic-case-manager-sync-backend.onrender.com");
+    expect(renderBlueprint).toContain(
+      "connect-src 'self' https://api.cliniccasemanager.app https://login.microsoftonline.com",
+    );
+    expect(renderBlueprint).not.toContain("https://clinic-case-manager-sync-backend.onrender.com");
     expect(renderBlueprint).toContain("name: X-Content-Type-Options");
     expect(renderBlueprint).toContain("value: nosniff");
     expect(renderBlueprint).toContain("name: Referrer-Policy");

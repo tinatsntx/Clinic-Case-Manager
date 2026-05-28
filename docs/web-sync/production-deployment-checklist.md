@@ -6,6 +6,12 @@ For synthetic-only Render staging, use `docs/web-sync/synthetic-staging-deployme
 
 Production authentication and role mapping must follow `docs/web-sync/production-auth-plan.md` and the provider-specific setup guide in `docs/web-sync/production-oidc-provider-setup.md` before any PHI use.
 
+Final PHI pilot owner signoff must follow `docs/web-sync/phi-pilot-go-no-go.md`. The technical non-PHI rehearsal is not sufficient by itself; owner go/no-go, BAA/HIPAA posture, backup/log ownership, MFA policy, role roster, and pilot scope are still required before clinic data is entered.
+
+**P0: Do not enter PHI into the non-PHI prod-rehearsal stack.** The current custom domains `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` point to the non-PHI prod-rehearsal stack. That stack has synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. Before any PHI entry, create separate clean PHI production backend, web/static, and database resources with separate production env vars/secrets. Do not reuse the synthetic staging database, the non-PHI prod-rehearsal database, or any database containing synthetic smoke cases/audit rows.
+
+Before the PHI pilot, either move the custom domains to the separate clean PHI production services or create distinct PHI production domains and update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src`. After cutover, rerun production preflight, backend `/health`, web root, Entra login, `/v1/me`, role checks or approved pilot role scope, smoke runner, backup/restore validation, log review, and clean-database checks.
+
 ## Render Path
 
 Template: `deploy/render/web-sync-render.yaml`
@@ -49,13 +55,16 @@ Current non-PHI prod-rehearsal status, recorded 2026-05-27:
 - Follow-up from main `e7de12485482af6982ddb6d5e6464d98e19c2ef1`: browser edit/archive failure was reproduced as a backend CORS preflight gap for authenticated write methods. Commit `867bfc2b5420c73ecfcc01dcd169d8cb32a18209` added explicit CORS support for `GET`, `POST`, `PUT`, `DELETE`, and `OPTIONS`, plus regression coverage. Prod-rehearsal backend deploy `dep-d8c52c7avr4c73efpn4g` went live from that commit. Hosted browser UI smoke then passed for synthetic create `201`, edit `200`, archive/soft-delete `200`, `0` active cases afterward, `3` audit events, and `0` browser console issues. A 100-line backend log review passed with no token/PHI/payload pattern hits.
 - Follow-up from main `35847f3bd6eb90d84f2f36fcea45f7f4d8f1ca9e`: temporary Entra app-role assignments were used to prove viewer and operator behavior with fresh local device-code access tokens. Viewer read-only smoke passed, and direct synthetic `POST`, `PUT`, and `DELETE` attempts returned HTTP `403`. Operator synthetic write smoke passed for create, update, stale-write `409 sync_conflict`, and audit lookup, while direct archive returned HTTP `403`. The account was returned to `admin`, admin cleanup soft-deleted the operator-created synthetic case, active cases returned to `0`, and a 100-line backend log review passed with no token/PHI/payload pattern hits. Local smoke env, Graph token, and device-code files were deleted.
 - Follow-up from main `9dfb2c01fde72fb4037c157f353b5d60f2732410`: actual isolated Render restore evidence passed. Render PITR restored source database `clinic-case-manager-sync-prod-rehearsal-db` (`dpg-d8bjdoi8qa3s73cmr8kg-a`) into isolated restore database `clinic-case-manager-sync-prod-rehearsal-restore-db` (`dpg-d8c5t2vavr4c73egndo0-a`) at restore time `2026-05-28T15:10:00Z`. Source/restored counts matched: `total=7`, `active=0`, `soft_deleted=7`, sample `stable_id=1a6c97f8-aef0-48dd-b94a-0d5050a29031`, and `audit=18`. Restore duration to available was approximately 2.5 minutes, followed by a successful compare job. A temporary Render API key env var used only by the compare job was deleted and verified absent. Post-restore log review passed.
-- Follow-up from main `31a439abb793c3db0ccd0d3bab732ffad2b485be`: custom-domain OIDC smoke passed on the non-PHI rehearsal stack. Chrome confirmed the working browser origin as `https://www.cliniccasemanager.app`; the dashboard loaded as `verified Entra admin-role user` with role `admin`, backend online, and `0` open cases. Backend custom-domain health `https://api.cliniccasemanager.app/health` returned HTTP `200`. Render env confirmed `CORS_ORIGIN=https://www.cliniccasemanager.app`, `VITE_API_BASE_URL=https://api.cliniccasemanager.app`, and `VITE_OIDC_REDIRECT_URI=https://www.cliniccasemanager.app/auth/callback`; this is the Entra callback URL used for the working login. The deployed CSP `connect-src` includes `https://api.cliniccasemanager.app` and `https://login.microsoftonline.com`. It also currently includes the backend Render service origin `https://clinic-case-manager-sync-backend-prod.onrender.com` as a fallback; remove that fallback before PHI pilot signoff if the custom API domain remains final. Browser CORS preflight from `https://www.cliniccasemanager.app` to `https://api.cliniccasemanager.app/v1/me` returned HTTP `204` and allowed `GET, POST, PUT, DELETE, OPTIONS`.
+- Follow-up from main `31a439abb793c3db0ccd0d3bab732ffad2b485be`: custom-domain OIDC smoke passed on the non-PHI rehearsal stack. Chrome confirmed the working browser origin as `https://www.cliniccasemanager.app`; the dashboard loaded as `verified Entra admin-role user` with role `admin`, backend online, and `0` open cases. Backend custom-domain health `https://api.cliniccasemanager.app/health` returned HTTP `200`. Render env confirmed `CORS_ORIGIN=https://www.cliniccasemanager.app`, `VITE_API_BASE_URL=https://api.cliniccasemanager.app`, and `VITE_OIDC_REDIRECT_URI=https://www.cliniccasemanager.app/auth/callback`; this is the Entra callback URL used for the working login. At that time, the deployed CSP still included the backend Render service origin fallback. That fallback was removed by the later custom-domain cutover follow-up below. Browser CORS preflight from `https://www.cliniccasemanager.app` to `https://api.cliniccasemanager.app/v1/me` returned HTTP `204` and allowed `GET, POST, PUT, DELETE, OPTIONS`.
 - Follow-up from main `00858cac7bead0eb610eff59631e8af6faec1434`: custom-domain cutover hardening chose `https://www.cliniccasemanager.app` as the canonical web origin and `https://api.cliniccasemanager.app` as the backend API origin. The Render Blueprints now use the custom API origin in web CSP `connect-src` and remove the Render backend service-origin fallback from the desired cutover config. The prod-rehearsal Blueprint also pins backend CORS and the web OIDC callback to the `www` origin.
+- Follow-up from main `7faec3493dd3cc69e58fa20864dd3bd7982f306c`: PR #61 was merged and the prod-rehearsal web service was redeployed from that merge commit. Live custom-domain smoke passed at `https://www.cliniccasemanager.app` with Microsoft Entra login, backend-confirmed `admin` role through `/v1/me`, backend online, and `0` active cases. `https://api.cliniccasemanager.app/health` returned `ok: true`. Browser console review found no CSP or CORS warnings/errors. Live CSP `connect-src` is now exactly `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com` and no longer includes the old Render backend service origin.
 
 ## Required Production Inputs
 
 Backend:
 
+- Separate PHI production backend service; do not reuse `clinic-case-manager-sync-backend-prod-rehearsal`.
+- Separate clean PHI production database; do not reuse `clinic-case-manager-sync-prod-rehearsal-db`, the restore database, synthetic staging DB, or any DB containing synthetic smoke rows/audit rows.
 - `DATABASE_URL`: Render-managed Postgres connection string or equivalent
 - `AUTH_MODE=oidc` for staff PHI access
 - `OIDC_ISSUER`: approved identity provider issuer; must be HTTPS in production
@@ -79,15 +88,16 @@ Backend:
 
 Web:
 
-- `VITE_API_BASE_URL`: deployed backend origin
+- Separate PHI production web/static service; do not reuse `clinic-case-manager-web-prod-rehearsal` for PHI entry unless it is rebuilt as the approved clean PHI production service and disconnected from the rehearsal database.
+- `VITE_API_BASE_URL`: deployed backend origin, currently `https://api.cliniccasemanager.app`
 - `VITE_DEV_AUTH_ENABLED=false`
 - `VITE_AUTH_MODE=oidc` for staff PHI access
 - `VITE_OIDC_AUTHORITY`: approved identity provider authority
 - `VITE_OIDC_CLIENT_ID`: web application client ID
-- `VITE_OIDC_REDIRECT_URI`: deployed web callback URL, for example `/auth/callback` on the web origin
+- `VITE_OIDC_REDIRECT_URI`: deployed web callback URL, currently `https://www.cliniccasemanager.app/auth/callback`
 - `VITE_OIDC_SCOPE`: defaults to `openid profile email`
 - `VITE_OIDC_AUDIENCE`: set if the provider requires an audience request parameter
-- CSP `connect-src`: must include only the deployed backend origin and the approved OIDC authority/JWKS/token/userinfo origins. Do not use `*`, `unsafe-inline`, or `unsafe-eval`.
+- CSP `connect-src`: must include only the deployed backend origin and the approved OIDC authority/JWKS/token/userinfo origins. Current custom-domain value: `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`. Do not use `*`, `unsafe-inline`, or `unsafe-eval`.
 - Docker/nginx deployments can set `CSP_CONNECT_SRC` at container build/runtime, for example `https://api.example.invalid https://idp.example.invalid`.
 - Docker/nginx deployments default `CSP_FRAME_SRC` to `'none'`; change it only if the approved IdP requires framed silent-renew behavior and the risk is reviewed.
 - Render static deployments use literal `headers` values in `deploy/render/web-sync-render.yaml`; replace the synthetic staging backend/IdP origin in the CSP with the approved production backend and IdP origins before any PHI pilot. For preflight, set `CSP_CONNECT_SRC` in the local untracked env file to mirror the deployed CSP `connect-src` value.
@@ -120,7 +130,7 @@ Compliance:
 
 ## PHI Production Preflight
 
-Before creating or updating any PHI production Render services, run the no-secret preflight against a local untracked env file that mirrors the intended production settings:
+Before creating or updating any PHI production Render services, run the no-secret preflight against a local untracked env file that mirrors the intended production settings. Run it again after the custom-domain cutover to the separate clean PHI production services.
 
 ```powershell
 cd sync-backend
@@ -215,28 +225,35 @@ Do not run the drill against a production or Render staging database unless it i
 
 Use synthetic records only:
 
-1. `GET /health` returns `ok: true`.
-2. Viewer can list and open synthetic CDL cases.
-3. Viewer cannot create/edit/archive.
-4. Operator can create and edit a synthetic case.
-5. Admin can soft delete/archive a synthetic case.
-6. Stale update returns HTTP `409` with `sync_conflict`.
-7. Audit event exists with changed field names only.
-8. Browser console has no PHI/token output.
-9. Browser devtools reports no CSP violations during OIDC login, `/auth/callback`, dashboard load, case detail open, create/edit, and logout.
-10. HTTP response headers on the web root include CSP, `nosniff`, referrer policy, permissions policy, frame protection, and no-store cache behavior:
+1. Confirm the target is the separate clean PHI production stack, not the non-PHI prod-rehearsal stack.
+2. Confirm the PHI production database starts clean or contains only owner-approved pilot seed state.
+3. Confirm no synthetic rehearsal cases, soft-deleted synthetic smoke rows, or rehearsal audit rows are present.
+4. `GET /health` returns `ok: true`.
+5. Viewer can list and open synthetic CDL cases.
+6. Viewer cannot create/edit/archive.
+7. Operator can create and edit a synthetic case.
+8. Admin can soft delete/archive a synthetic case.
+9. Stale update returns HTTP `409` with `sync_conflict`.
+10. Audit event exists with changed field names only.
+11. Browser console has no PHI/token output.
+12. Browser devtools reports no CSP violations during OIDC login, `/auth/callback`, dashboard load, case detail open, create/edit, and logout.
+13. HTTP response headers on the web root include CSP, `nosniff`, referrer policy, permissions policy, frame protection, and no-store cache behavior:
     `curl -I https://<web-origin>/`
-11. HTTP response headers on a built asset include CSP and immutable asset cache behavior where supported:
+14. HTTP response headers on a built asset include CSP and immutable asset cache behavior where supported:
     `curl -I https://<web-origin>/assets/<built-asset>.js`
-12. CSP `connect-src` contains the production backend and approved IdP origins only; it does not contain wildcard origins, `unsafe-inline`, or `unsafe-eval`.
-13. Backup/restore drill evidence exists: source count, restored count, known synthetic case, audit rows, backup ID/path, RPO/RTO, and owner signoff. Current prod-rehearsal status: actual isolated Render PITR restore evidence passed using restore target `clinic-case-manager-sync-prod-rehearsal-restore-db`; source/restored counts, sample `stable_id`, and audit rows matched. PHI production still needs owner signoff and final production environment evidence before clinic data is entered.
-14. Provider-specific OIDC negative checks pass: wrong issuer, wrong audience, missing role, unknown role, forged browser role/user headers, and missing or incorrect MFA value when MFA claim gating is configured.
-15. `SYNTHETIC_OIDC_IDP_ENABLED=false` is confirmed in production-like auth smoke.
-16. Deployed smoke runner passes with read-only mode first, then synthetic write mode only if the owner intentionally approves it.
-17. No production iPhone sync is enabled by this deployment.
+15. CSP `connect-src` contains the production backend and approved IdP origins only; it does not contain wildcard origins, `unsafe-inline`, or `unsafe-eval`.
+16. Backup/restore drill evidence exists: source count, restored count, known synthetic case if intentionally seeded, audit rows, backup ID/path, RPO/RTO, and owner signoff. Current prod-rehearsal status: actual isolated Render PITR restore evidence passed using restore target `clinic-case-manager-sync-prod-rehearsal-restore-db`; source/restored counts, sample `stable_id`, and audit rows matched. PHI production still needs owner signoff and final production environment evidence before clinic data is entered.
+17. Provider-specific OIDC negative checks pass: wrong issuer, wrong audience, missing role, unknown role, forged browser role/user headers, and missing or incorrect MFA value when MFA claim gating is configured.
+18. `SYNTHETIC_OIDC_IDP_ENABLED=false` is confirmed in production-like auth smoke.
+19. Deployed smoke runner passes with read-only mode first, then synthetic write mode only if the owner intentionally approves it.
+20. No production iPhone sync is enabled by this deployment.
 
 ## Manual QA Before Clinic Data
 
+- Complete and sign `docs/web-sync/phi-pilot-go-no-go.md`.
+- Confirm separate clean PHI production backend, web/static, and database resources exist.
+- Confirm the custom domains were cut over to the clean PHI production services, or distinct PHI production domains were configured and validated.
+- Confirm no synthetic rehearsal cases, soft-deleted synthetic smoke rows, or rehearsal audit rows exist in the PHI production database.
 - Confirm BAA/vendor posture in writing.
 - Confirm auth provider and role mapping using `docs/web-sync/production-oidc-provider-setup.md`.
 - Confirm database backups and restore test.

@@ -95,6 +95,7 @@ export interface HealthResponse {
 
 export interface IPhoneBackupImportSummary {
   source: "iphone_backup";
+  sourceType: "metadata_json" | "ccmbackup_package";
   schemaVersion: number;
   recordsFound: number;
   newCases: number;

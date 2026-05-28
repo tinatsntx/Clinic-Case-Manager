@@ -196,7 +196,7 @@ Do not proceed to PHI smoke or PHI data entry unless this gate prints `Status: P
 
 ## iPhone Backup Import Gate
 
-The one-time iPhone backup import bridge is documented in `docs/web-sync/iphone-backup-import.md`. It imports `metadata.json` from an exported `.ccmbackup` package into the web backend. It is not live iPhone sync and does not change data on the iPhone.
+The one-time iPhone backup import bridge is documented in `docs/web-sync/iphone-backup-import.md`. It imports an exported `.ccmbackup` package folder, or `metadata.json` from that package, into the web backend. It is not live iPhone sync and does not change data on the iPhone.
 
 Non-PHI prod-rehearsal evidence from main `8cc58b83699cde7128909dfffa14b577159fb014` proves the hosted backend API path with a synthetic two-record metadata fixture: dry-run, commit, idempotent re-import, metadata-only audit lookup, soft-delete cleanup, active cases returning to `0`, OIDC/import-disabled restoration, temporary token removal, and backend log review all passed. This evidence does not approve real clinic backup import and does not replace a final browser/operator import window in the separate clean PHI production stack.
 

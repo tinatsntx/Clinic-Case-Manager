@@ -6,7 +6,7 @@ This runbook covers the one-time iPhone backup import bridge for the web sync ba
 
 - `IPHONE_BACKUP_IMPORT_ENABLED=false` by default.
 - Import endpoints are admin-only.
-- Import is one-way from an exported iPhone backup metadata file into the web backend.
+- Import is one-way from an exported iPhone `.ccmbackup` package or backup metadata JSON file into the web backend.
 - The iPhone app remains local-first and unchanged by this flow.
 - Do not import real clinic data until the PHI production resource gate, owner go/no-go, vendor posture, backup/restore path, log review, and import-specific owner approval are complete.
 - Do not upload screenshots, backup packages, raw logs, access tokens, database URLs, or real clinic data to git or issue/PR comments.
@@ -20,7 +20,7 @@ The current iPhone backup export creates a `.ccmbackup` package. The package con
 
 The current package schema is version `5`. The app also supports older backup metadata versions. The web import accepts JSON metadata with schema versions `1` through `5`.
 
-For the web import, choose `metadata.json` from the `.ccmbackup` package, or choose a legacy JSON backup file. Do not upload image files or the whole backup directory as binary data.
+For the web import, either choose the `.ccmbackup` package folder directly or choose `metadata.json` from inside the package. Legacy JSON backup files are also accepted. The `.ccmbackup` package is a directory-style package, not a zip archive. If package images are included in the folder upload, the web importer ignores them and reports a count-style warning; it does not import attachments or photos.
 
 ## Imported Scope
 
@@ -64,7 +64,7 @@ IPHONE_BACKUP_IMPORT_MAX_BYTES=5242880
 REQUEST_BODY_LIMIT_BYTES=5242880
 ```
 
-Keep `REQUEST_BODY_LIMIT_BYTES` at least as large as `IPHONE_BACKUP_IMPORT_MAX_BYTES`, because the web app posts the selected JSON metadata to the backend. Keep both values as small as practical for the approved import window.
+Keep `REQUEST_BODY_LIMIT_BYTES` at least as large as `IPHONE_BACKUP_IMPORT_MAX_BYTES`, because the web app posts either selected JSON metadata or multipart `.ccmbackup` package contents to the backend. Keep both values as small as practical for the approved import window.
 
 Production-like PHI import also requires:
 
@@ -95,6 +95,7 @@ The dry-run response is count-only:
 ```json
 {
   "source": "iphone_backup",
+  "sourceType": "ccmbackup_package",
   "schemaVersion": 5,
   "recordsFound": 0,
   "newCases": 0,
@@ -118,6 +119,8 @@ The commit response uses the same summary shape with `committed=true`.
 - Commit creates metadata-only audit events with action `iphone_backup_import`.
 - Audit events store actor ID, role, action, record ID, source client, timestamp, and changed field names only.
 - The importer does not hard-delete records.
+- Multipart package uploads extract only the first root-level `metadata.json` path from the `.ccmbackup` package and reject missing, ambiguous, or unsafe archive paths.
+- Binary zip/archive uploads are not parsed; use the directory-style `.ccmbackup` package folder or its `metadata.json` file.
 
 ## Hosted Non-PHI Rehearsal Evidence
 
@@ -137,13 +140,15 @@ The hosted smoke used an in-memory synthetic `metadata.json` fixture with two sy
 
 This proves the hosted backend import API path for non-PHI synthetic data only. It does not approve real clinic backup import, does not prove browser file-picker upload in Chrome, does not enable live iPhone sync, and does not replace the separate clean PHI production resource gate and owner-approved import window.
 
+Local automated coverage now also proves direct `.ccmbackup` package-folder multipart upload with synthetic files: the backend extracts root `metadata.json`, ignores `images/`, rejects missing/ambiguous metadata and path traversal, preserves idempotency, and keeps legacy JSON metadata import working.
+
 ## Web Flow
 
 Admins see `Import Backup` in the web app navigation.
 
 The page flow is:
 
-1. Choose `metadata.json` from a `.ccmbackup` package or a legacy JSON backup file.
+1. Choose an iPhone `.ccmbackup` package folder, choose `metadata.json` from inside the package, or choose a legacy JSON backup file.
 2. Run `Preview import`.
 3. Review the count-only summary and warnings.
 4. Run `Import cases` only after the dry-run summary is acceptable.

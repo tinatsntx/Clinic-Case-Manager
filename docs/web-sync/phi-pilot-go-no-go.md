@@ -56,7 +56,7 @@ The gate also checks OIDC production settings, diagnostics disabled, synthetic I
 
 ## Optional iPhone Backup Import Gate
 
-The web stack now has a one-time iPhone backup import bridge documented in `docs/web-sync/iphone-backup-import.md`. This bridge imports CDL case records from `metadata.json` inside an exported `.ccmbackup` package. It is not live iPhone sync and does not change iPhone data.
+The web stack now has a one-time iPhone backup import bridge documented in `docs/web-sync/iphone-backup-import.md`. This bridge imports CDL case records from an exported `.ccmbackup` package folder or from `metadata.json` inside that package. It is not live iPhone sync and does not change iPhone data.
 
 The owner cannot approve real clinic backup import until:
 
@@ -212,7 +212,7 @@ Run these in order after owner signoff:
 8. Confirm fresh database backup/snapshot exists.
 9. Confirm logs are clean before PHI entry.
 10. Confirm Entra `viewer`, `operator`, and `admin` assignments match the approved roster.
-11. If the owner approved iPhone backup import, enable `IPHONE_BACKUP_IMPORT_ENABLED` only for the import window, upload only `metadata.json` from the fresh `.ccmbackup`, run dry-run, review count-only warnings, commit, verify import audit metadata, review logs, and disable the flag again.
+11. If the owner approved iPhone backup import, enable `IPHONE_BACKUP_IMPORT_ENABLED` only for the import window, upload only the fresh `.ccmbackup` package folder or its `metadata.json`, run dry-run, review count-only warnings, commit, verify import audit metadata, review logs, and disable the flag again.
 12. If the pilot starts with manual entry instead of import, enter one limited pilot case only.
 13. Verify the dashboard, detail view, and role-limited actions behave as expected.
 14. Verify audit metadata exists for the pilot action or import.

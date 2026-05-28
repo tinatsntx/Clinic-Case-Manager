@@ -127,6 +127,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     ]),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
+      sourceType: "metadata_json",
       schemaVersion: 5,
       recordsFound: 1,
       newCases: 1,
@@ -139,6 +140,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     }),
     commitIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
+      sourceType: "metadata_json",
       schemaVersion: 5,
       recordsFound: 1,
       newCases: 1,
@@ -151,6 +153,14 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     }),
     ...overrides
   };
+}
+
+function fileWithRelativePath(file: File, relativePath: string): File {
+  Object.defineProperty(file, "webkitRelativePath", {
+    configurable: true,
+    value: relativePath
+  });
+  return file;
 }
 
 describe("Clinic Case Manager web app", () => {
@@ -436,7 +446,7 @@ describe("Clinic Case Manager web app", () => {
       "metadata.json",
       { type: "application/json" }
     );
-    await user.upload(screen.getByLabelText(/iPhone backup metadata/i), file);
+    await user.upload(screen.getByLabelText(/iPhone backup file/i), file);
     const previewButton = screen.getByRole("button", { name: /Preview import/i });
     await waitFor(() => expect(previewButton).toBeEnabled());
     await user.click(previewButton);
@@ -449,6 +459,50 @@ describe("Clinic Case Manager web app", () => {
     expect(api.dryRunIphoneBackup).toHaveBeenCalledTimes(1);
     expect(api.commitIphoneBackup).toHaveBeenCalledTimes(1);
     expect(api.listCases).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets admins choose a .ccmbackup package folder and sends the package files", async () => {
+    const api = makeApi({
+      dryRunIphoneBackup: vi.fn().mockResolvedValue({
+        source: "iphone_backup",
+        sourceType: "ccmbackup_package",
+        schemaVersion: 5,
+        recordsFound: 1,
+        newCases: 1,
+        updates: 0,
+        unchanged: 0,
+        conflicts: 0,
+        skipped: 0,
+        warnings: [],
+        committed: false
+      })
+    });
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={adminSession} />);
+    await screen.findByText("CDL Dashboard");
+
+    await user.click(screen.getByRole("button", { name: /Import Backup/i }));
+    const metadata = fileWithRelativePath(
+      new File([JSON.stringify({ schemaVersion: 5, cdlCases: [{ patientId: "SYNTHETIC, S9998" }] })], "metadata.json", {
+        type: "application/json"
+      }),
+      "ClinicCaseManager-backup-20260528.ccmbackup/metadata.json"
+    );
+    const image = fileWithRelativePath(
+      new File(["synthetic-image"], "synthetic-photo.jpg", { type: "image/jpeg" }),
+      "ClinicCaseManager-backup-20260528.ccmbackup/images/synthetic-photo.jpg"
+    );
+
+    await user.upload(screen.getByLabelText(/iPhone \.ccmbackup package folder/i), [metadata, image]);
+    const previewButton = screen.getByRole("button", { name: /Preview import/i });
+    await waitFor(() => expect(previewButton).toBeEnabled());
+    await user.click(previewButton);
+
+    expect(await screen.findByText("Dry-run summary")).toBeInTheDocument();
+    expect(screen.getByText(/Source: iPhone \.ccmbackup/)).toBeInTheDocument();
+    const submitted = vi.mocked(api.dryRunIphoneBackup).mock.calls[0][0];
+    expect(submitted).toBeInstanceOf(FormData);
+    expect(screen.queryByText("SYNTHETIC, S9998")).not.toBeInTheDocument();
   });
 
   it("hides iPhone backup import from non-admin users", async () => {
@@ -465,7 +519,7 @@ describe("Clinic Case Manager web app", () => {
     await user.click(screen.getByRole("button", { name: /Import Backup/i }));
     const file = new File(["not-json"], "metadata.json", { type: "application/json" });
 
-    await user.upload(screen.getByLabelText(/iPhone backup metadata/i), file);
+    await user.upload(screen.getByLabelText(/iPhone backup file/i), file);
 
     expect(await screen.findByText("The selected backup file is not valid JSON.")).toBeInTheDocument();
     expect(api.dryRunIphoneBackup).not.toHaveBeenCalled();
@@ -483,7 +537,7 @@ describe("Clinic Case Manager web app", () => {
       type: "application/json"
     });
 
-    await user.upload(screen.getByLabelText(/iPhone backup metadata/i), file);
+    await user.upload(screen.getByLabelText(/iPhone backup file/i), file);
     const previewButton = screen.getByRole("button", { name: /Preview import/i });
     await waitFor(() => expect(previewButton).toBeEnabled());
     await user.click(previewButton);

@@ -247,6 +247,43 @@ describe("iPhone backup import", () => {
     await app.close();
   });
 
+  it("rejects multipart package uploads when ignored image bytes exceed the aggregate import limit", async () => {
+    const metadataContent = JSON.stringify(backupPayload([backupRecord()]));
+    const app = appWithStore(new MemoryCaseStore(), {
+      iphoneBackupImportMaxBytes: Buffer.byteLength(metadataContent) + 8
+    });
+    const packageFiles = multipartPayload([
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/metadata.json",
+        type: "application/json",
+        content: metadataContent
+      },
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/images/ignored-one.jpg",
+        type: "image/jpeg",
+        content: "12345"
+      },
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/images/ignored-two.jpg",
+        type: "image/jpeg",
+        content: "67890"
+      }
+    ]);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/commit",
+      headers: { ...adminHeaders, ...packageFiles.headers },
+      payload: packageFiles.payload
+    });
+    const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
+
+    expect(response.statusCode).toBe(413);
+    expect(response.json()).toEqual({ error: "file_too_large" });
+    expect(list.json().data).toHaveLength(0);
+    await app.close();
+  });
+
   it("rejects .ccmbackup package uploads with missing, ambiguous, or unsafe metadata paths", async () => {
     const app = appWithStore();
     const missing = multipartPayload([

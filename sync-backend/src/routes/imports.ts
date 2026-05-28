@@ -24,7 +24,7 @@ interface MultipartFilePart {
   filename?: string;
   mimetype?: string;
   fieldname: string;
-  toBuffer(): Promise<Buffer>;
+  file: AsyncIterable<Buffer | Uint8Array | string>;
 }
 
 type MultipartCapableRequest = FastifyRequest & {
@@ -33,15 +33,47 @@ type MultipartCapableRequest = FastifyRequest & {
 };
 
 function isMultipartFilePart(part: unknown): part is MultipartFilePart {
+  const file = (part as { file?: unknown } | null)?.file;
   return (
     typeof part === "object" &&
     part !== null &&
     (part as { type?: unknown }).type === "file" &&
-    typeof (part as { toBuffer?: unknown }).toBuffer === "function"
+    typeof (file as AsyncIterable<unknown> | undefined)?.[Symbol.asyncIterator] === "function"
   );
 }
 
-async function uploadedFiles(request: FastifyRequest): Promise<IPhoneBackupImportUploadFile[] | null> {
+function chunkBuffer(chunk: Buffer | Uint8Array | string): Buffer {
+  return Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+}
+
+async function bufferPartWithinTotalLimit(
+  part: MultipartFilePart,
+  state: { maxBytes: number; totalBytes: number }
+): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let exceeded = false;
+
+  for await (const chunk of part.file) {
+    const buffer = chunkBuffer(chunk);
+    state.totalBytes += buffer.byteLength;
+    if (state.totalBytes > state.maxBytes) {
+      exceeded = true;
+      chunks.length = 0;
+      continue;
+    }
+    if (!exceeded) {
+      chunks.push(buffer);
+    }
+  }
+
+  if (exceeded) {
+    throw new IPhoneBackupImportError("file_too_large", "iPhone backup import file is too large.");
+  }
+
+  return Buffer.concat(chunks);
+}
+
+async function uploadedFiles(request: FastifyRequest, maxBytes: number): Promise<IPhoneBackupImportUploadFile[] | null> {
   const multipartRequest = request as MultipartCapableRequest;
   if (!multipartRequest.isMultipart?.()) {
     return null;
@@ -51,14 +83,22 @@ async function uploadedFiles(request: FastifyRequest): Promise<IPhoneBackupImpor
     return [];
   }
   const files: IPhoneBackupImportUploadFile[] = [];
+  const state = { maxBytes, totalBytes: 0 };
   for await (const part of parts) {
     if (!isMultipartFilePart(part)) {
       continue;
     }
+    let buffer: Buffer;
+    try {
+      buffer = await bufferPartWithinTotalLimit(part, state);
+    } catch (error) {
+      files.length = 0;
+      throw error;
+    }
     files.push({
       filename: part.filename || part.fieldname,
       mimetype: part.mimetype,
-      buffer: await part.toBuffer()
+      buffer
     });
   }
   return files;
@@ -77,7 +117,7 @@ export function registerImportRoutes(
         return disabled(reply);
       }
       try {
-        const files = await uploadedFiles(request);
+        const files = await uploadedFiles(request, config.iphoneBackupImportMaxBytes);
         return reply.send(files ? await importService.dryRunFiles(files) : await importService.dryRun(request.body));
       } catch (error) {
         return handleImportError(error, reply);
@@ -93,7 +133,7 @@ export function registerImportRoutes(
         return disabled(reply);
       }
       try {
-        const files = await uploadedFiles(request);
+        const files = await uploadedFiles(request, config.iphoneBackupImportMaxBytes);
         return reply.send(
           files ? await importService.commitFiles(files, request.actor!) : await importService.commit(request.body, request.actor!)
         );

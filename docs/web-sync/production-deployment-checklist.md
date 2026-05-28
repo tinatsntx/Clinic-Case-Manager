@@ -8,6 +8,10 @@ Production authentication and role mapping must follow `docs/web-sync/production
 
 Final PHI pilot owner signoff must follow `docs/web-sync/phi-pilot-go-no-go.md`. The technical non-PHI rehearsal is not sufficient by itself; owner go/no-go, BAA/HIPAA posture, backup/log ownership, MFA policy, role roster, and pilot scope are still required before clinic data is entered.
 
+**P0: Do not enter PHI into the non-PHI prod-rehearsal stack.** The current custom domains `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` point to the non-PHI prod-rehearsal stack. That stack has synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. Before any PHI entry, create separate clean PHI production backend, web/static, and database resources with separate production env vars/secrets. Do not reuse the synthetic staging database, the non-PHI prod-rehearsal database, or any database containing synthetic smoke cases/audit rows.
+
+Before the PHI pilot, either move the custom domains to the separate clean PHI production services or create distinct PHI production domains and update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src`. After cutover, rerun production preflight, backend `/health`, web root, Entra login, `/v1/me`, role checks or approved pilot role scope, smoke runner, backup/restore validation, log review, and clean-database checks.
+
 ## Render Path
 
 Template: `deploy/render/web-sync-render.yaml`
@@ -59,6 +63,8 @@ Current non-PHI prod-rehearsal status, recorded 2026-05-27:
 
 Backend:
 
+- Separate PHI production backend service; do not reuse `clinic-case-manager-sync-backend-prod-rehearsal`.
+- Separate clean PHI production database; do not reuse `clinic-case-manager-sync-prod-rehearsal-db`, the restore database, synthetic staging DB, or any DB containing synthetic smoke rows/audit rows.
 - `DATABASE_URL`: Render-managed Postgres connection string or equivalent
 - `AUTH_MODE=oidc` for staff PHI access
 - `OIDC_ISSUER`: approved identity provider issuer; must be HTTPS in production
@@ -82,6 +88,7 @@ Backend:
 
 Web:
 
+- Separate PHI production web/static service; do not reuse `clinic-case-manager-web-prod-rehearsal` for PHI entry unless it is rebuilt as the approved clean PHI production service and disconnected from the rehearsal database.
 - `VITE_API_BASE_URL`: deployed backend origin, currently `https://api.cliniccasemanager.app`
 - `VITE_DEV_AUTH_ENABLED=false`
 - `VITE_AUTH_MODE=oidc` for staff PHI access
@@ -123,7 +130,7 @@ Compliance:
 
 ## PHI Production Preflight
 
-Before creating or updating any PHI production Render services, run the no-secret preflight against a local untracked env file that mirrors the intended production settings:
+Before creating or updating any PHI production Render services, run the no-secret preflight against a local untracked env file that mirrors the intended production settings. Run it again after the custom-domain cutover to the separate clean PHI production services.
 
 ```powershell
 cd sync-backend
@@ -218,29 +225,35 @@ Do not run the drill against a production or Render staging database unless it i
 
 Use synthetic records only:
 
-1. `GET /health` returns `ok: true`.
-2. Viewer can list and open synthetic CDL cases.
-3. Viewer cannot create/edit/archive.
-4. Operator can create and edit a synthetic case.
-5. Admin can soft delete/archive a synthetic case.
-6. Stale update returns HTTP `409` with `sync_conflict`.
-7. Audit event exists with changed field names only.
-8. Browser console has no PHI/token output.
-9. Browser devtools reports no CSP violations during OIDC login, `/auth/callback`, dashboard load, case detail open, create/edit, and logout.
-10. HTTP response headers on the web root include CSP, `nosniff`, referrer policy, permissions policy, frame protection, and no-store cache behavior:
+1. Confirm the target is the separate clean PHI production stack, not the non-PHI prod-rehearsal stack.
+2. Confirm the PHI production database starts clean or contains only owner-approved pilot seed state.
+3. Confirm no synthetic rehearsal cases, soft-deleted synthetic smoke rows, or rehearsal audit rows are present.
+4. `GET /health` returns `ok: true`.
+5. Viewer can list and open synthetic CDL cases.
+6. Viewer cannot create/edit/archive.
+7. Operator can create and edit a synthetic case.
+8. Admin can soft delete/archive a synthetic case.
+9. Stale update returns HTTP `409` with `sync_conflict`.
+10. Audit event exists with changed field names only.
+11. Browser console has no PHI/token output.
+12. Browser devtools reports no CSP violations during OIDC login, `/auth/callback`, dashboard load, case detail open, create/edit, and logout.
+13. HTTP response headers on the web root include CSP, `nosniff`, referrer policy, permissions policy, frame protection, and no-store cache behavior:
     `curl -I https://<web-origin>/`
-11. HTTP response headers on a built asset include CSP and immutable asset cache behavior where supported:
+14. HTTP response headers on a built asset include CSP and immutable asset cache behavior where supported:
     `curl -I https://<web-origin>/assets/<built-asset>.js`
-12. CSP `connect-src` contains the production backend and approved IdP origins only; it does not contain wildcard origins, `unsafe-inline`, or `unsafe-eval`.
-13. Backup/restore drill evidence exists: source count, restored count, known synthetic case, audit rows, backup ID/path, RPO/RTO, and owner signoff. Current prod-rehearsal status: actual isolated Render PITR restore evidence passed using restore target `clinic-case-manager-sync-prod-rehearsal-restore-db`; source/restored counts, sample `stable_id`, and audit rows matched. PHI production still needs owner signoff and final production environment evidence before clinic data is entered.
-14. Provider-specific OIDC negative checks pass: wrong issuer, wrong audience, missing role, unknown role, forged browser role/user headers, and missing or incorrect MFA value when MFA claim gating is configured.
-15. `SYNTHETIC_OIDC_IDP_ENABLED=false` is confirmed in production-like auth smoke.
-16. Deployed smoke runner passes with read-only mode first, then synthetic write mode only if the owner intentionally approves it.
-17. No production iPhone sync is enabled by this deployment.
+15. CSP `connect-src` contains the production backend and approved IdP origins only; it does not contain wildcard origins, `unsafe-inline`, or `unsafe-eval`.
+16. Backup/restore drill evidence exists: source count, restored count, known synthetic case if intentionally seeded, audit rows, backup ID/path, RPO/RTO, and owner signoff. Current prod-rehearsal status: actual isolated Render PITR restore evidence passed using restore target `clinic-case-manager-sync-prod-rehearsal-restore-db`; source/restored counts, sample `stable_id`, and audit rows matched. PHI production still needs owner signoff and final production environment evidence before clinic data is entered.
+17. Provider-specific OIDC negative checks pass: wrong issuer, wrong audience, missing role, unknown role, forged browser role/user headers, and missing or incorrect MFA value when MFA claim gating is configured.
+18. `SYNTHETIC_OIDC_IDP_ENABLED=false` is confirmed in production-like auth smoke.
+19. Deployed smoke runner passes with read-only mode first, then synthetic write mode only if the owner intentionally approves it.
+20. No production iPhone sync is enabled by this deployment.
 
 ## Manual QA Before Clinic Data
 
 - Complete and sign `docs/web-sync/phi-pilot-go-no-go.md`.
+- Confirm separate clean PHI production backend, web/static, and database resources exist.
+- Confirm the custom domains were cut over to the clean PHI production services, or distinct PHI production domains were configured and validated.
+- Confirm no synthetic rehearsal cases, soft-deleted synthetic smoke rows, or rehearsal audit rows exist in the PHI production database.
 - Confirm BAA/vendor posture in writing.
 - Confirm auth provider and role mapping using `docs/web-sync/production-oidc-provider-setup.md`.
 - Confirm database backups and restore test.

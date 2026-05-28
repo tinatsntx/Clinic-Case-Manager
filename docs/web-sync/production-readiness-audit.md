@@ -63,7 +63,7 @@ Backend deploy `dep-d8bl63bbc2fs738gb4d0`, cache-cleared web deploy `dep-d8bjvcr
 
 2026-05-28 custom-domain cutover hardening from main `00858cac7bead0eb610eff59631e8af6faec1434`: `https://www.cliniccasemanager.app` is the canonical OIDC/CORS web origin and `https://api.cliniccasemanager.app` is the backend API origin. The Render Blueprints now remove the backend Render service-origin fallback from web CSP `connect-src`; desired custom-domain CSP is `'self'`, `https://api.cliniccasemanager.app`, and `https://login.microsoftonline.com`. The prod-rehearsal Blueprint also pins `CORS_ORIGIN` and `VITE_OIDC_REDIRECT_URI` to the canonical `www` origin.
 
-2026-05-28 final custom-domain cutover from main `7faec3493dd3cc69e58fa20864dd3bd7982f306c`: PR #61 was merged and `clinic-case-manager-web-prod-rehearsal` was redeployed from the merge commit. Live `https://www.cliniccasemanager.app` returned HTTP `200`; `https://api.cliniccasemanager.app/health` returned `ok: true`; backend CORS preflight from `https://www.cliniccasemanager.app` returned HTTP `204`; the dashboard loaded through Microsoft Entra OIDC with backend-confirmed `admin` role, backend online, and `0` active cases; browser console review found no CSP or CORS warnings/errors. Live CSP `connect-src` is now `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`, with the old Render backend service-origin fallback removed.
+2026-05-28 final custom-domain cutover from main `7faec3493dd3cc69e58fa20864dd3bd7982f306c`: PR #61 was merged and `clinic-case-manager-web-prod-rehearsal` was redeployed from the merge commit. Live `https://www.cliniccasemanager.app` returned HTTP `200`; `https://api.cliniccasemanager.app/health` returned `ok: true`; backend CORS preflight from `https://www.cliniccasemanager.app` returned HTTP `204`; the dashboard loaded through Microsoft Entra OIDC with backend-confirmed `admin` role, backend online, and `0` active cases; browser console review found no CSP or CORS warnings/errors. Live CSP `connect-src` is now `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`, with the old Render backend service-origin fallback removed. These custom domains still point to the non-PHI prod-rehearsal stack until a later PHI production cutover.
 
 ## Already Working
 
@@ -97,6 +97,12 @@ Backend deploy `dep-d8bl63bbc2fs738gb4d0`, cache-cleared web deploy `dep-d8bjvcr
 ### P0
 
 No active P0 requiring an immediate runtime hotfix was found during this audit.
+
+### P0 PHI Resource-Separation Gate
+
+| Gate | Why it blocks PHI pilot | Required action |
+| --- | --- | --- |
+| Current custom domains still point to non-PHI prod-rehearsal resources | The rehearsal database contains synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. Entering PHI there would violate the staging/rehearsal separation that the rollout relies on. | Before PHI entry, create separate clean PHI production backend, web/static, and database resources with separate env vars/secrets. Move `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` to those clean PHI services, or create distinct PHI production domains and update Entra, CORS, CSP, and web env accordingly. Verify the PHI production database has no synthetic rehearsal cases or audit rows. |
 
 ### P1 Blockers
 
@@ -172,6 +178,8 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 ## Render And Env Work Needed
 
 - Create separate PHI production services and database; do not reuse synthetic staging resources or database contents.
+- Do not reuse the non-PHI prod-rehearsal database, restore database, or any database containing synthetic smoke cases, soft-deleted synthetic rows, or rehearsal audit rows.
+- Cut over `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` to the clean PHI production services, or create distinct PHI production domains and update Entra, CORS, CSP, and web env accordingly.
 - Set backend env: `NODE_ENV=production`, `AUTH_MODE=oidc`, `DEV_AUTH_ENABLED=false`, `DATABASE_URL` from the approved database, exact `CORS_ORIGIN`, real OIDC issuer/audience/JWKS/role claim, `SEED_SYNTHETIC_DATA=false`, and `SYNTHETIC_OIDC_IDP_ENABLED=false`.
 - Set web env: `VITE_AUTH_MODE=oidc`, `VITE_DEV_AUTH_ENABLED=false`, production API base URL, production OIDC authority/client/redirect/scope/audience.
 - Decide whether `RUN_MIGRATIONS_ON_START` is allowed after initial deploy; prefer manual gated migrations once PHI exists.
@@ -238,7 +246,7 @@ iPhone sync remains a separate project. Before any iPhone-to-backend connection:
    - Add no-PHI smoke automation for `/health`, web root, `/v1/me`, role enforcement, conflict `409`, audit lookup, invalid-token rejection, and OIDC spoof checks.
 
 4. `ops: finalize PHI go/no-go release evidence`
-   - Complete `docs/web-sync/phi-pilot-go-no-go.md` with vendor posture, fresh no-secret preflight `PASS`, hosted CSP/header smoke, owner signoff, and PHI pilot scope.
+   - Complete `docs/web-sync/phi-pilot-go-no-go.md` with separate clean PHI production resources, custom-domain cutover or distinct PHI domains, vendor posture, fresh no-secret preflight `PASS`, hosted CSP/header smoke, owner signoff, and PHI pilot scope.
 
 5. `ops: require PHI preflight evidence in release checklist`
    - Gate PHI pilot release notes on a fresh no-secret preflight `PASS`, hosted CSP/header smoke, backup restore proof, and owner signoff.

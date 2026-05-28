@@ -4,6 +4,8 @@ This runbook is the bridge between synthetic staging and any later PHI pilot. It
 
 It is not PHI production approval. Do not enter real clinic data, do not connect the iPhone app, and do not enable iPhone sync in this environment.
 
+**Do not enter PHI into the non-PHI prod-rehearsal stack.** The current custom domains may point to this rehearsal stack, but the rehearsal database contains synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. Before any PHI pilot, create separate clean PHI production backend, web/static, and database resources, then either move the custom domains to those clean PHI services or create distinct PHI production domains and update Microsoft Entra, backend CORS, web env, and CSP.
+
 ## Current Status
 
 - PR #46 merged into `main` at `92386b5f5dc0ed21b41b3a4c7b4a2f9287e7859a`.
@@ -94,7 +96,7 @@ Checks completed:
 
 Checks blocked or not run:
 
-- No current non-PHI prod-rehearsal restore blocker remains. PHI production still requires owner go/no-go, BAA/HIPAA vendor posture, final production env preflight, production-origin CSP/header smoke, and fresh iPhone `.ccmbackup` before any future iPhone sync pilot.
+- No current non-PHI prod-rehearsal restore blocker remains. PHI production still requires separate clean PHI production resources, custom-domain cutover or distinct PHI domains, owner go/no-go, BAA/HIPAA vendor posture, final production env preflight, production-origin CSP/header smoke, and fresh iPhone `.ccmbackup` before any future iPhone sync pilot.
 
 Safety confirmations:
 

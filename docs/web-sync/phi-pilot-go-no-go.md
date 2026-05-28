@@ -4,19 +4,48 @@ Date: 2026-05-28
 
 Final technical rehearsal main SHA: `7faec3493dd3cc69e58fa20864dd3bd7982f306c`
 
-This package is the final owner decision checklist before any limited PHI pilot for the web sync stack. It does not approve PHI entry by itself. No real clinic data should be entered until the owner signs off on the business, vendor, access, backup, logging, and pilot-scope items below.
+This package is the final owner decision checklist before any limited PHI pilot for the web sync stack. It does not approve PHI entry by itself. No real clinic data should be entered until the owner signs off on the business, vendor, access, backup, logging, production-resource, and pilot-scope items below.
+
+**P0 warning: Do not enter PHI into the non-PHI prod-rehearsal stack.**
+
+The current custom domains `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` point to the non-PHI prod-rehearsal stack. That stack has intentionally used synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. It is proof that the mechanics work; it is not approved for PHI entry.
+
+The owner cannot sign `GO` until a separate clean PHI production stack exists and the approved web/API domains are cut over to that stack, or until distinct PHI production domains are created and validated.
+
+## Required Clean PHI Production Stack
+
+Before any PHI entry, create and validate separate PHI production resources:
+
+- Separate PHI production backend service.
+- Separate PHI production web service or static site.
+- Separate clean PHI production database.
+- Separate PHI production environment variables and secrets.
+- No reuse of the non-PHI prod-rehearsal database.
+- No reuse of the synthetic staging database.
+- No reuse of any database that contains synthetic smoke cases, soft-deleted synthetic rows, or rehearsal audit rows.
+
+The PHI production database must start clean or contain only an owner-approved pilot seed state. It must not contain synthetic rehearsal cases or audit rows.
+
+## Required Domain Cutover
+
+Before the PHI pilot, choose one domain path:
+
+1. Move `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` to the separate clean PHI production web/API services.
+2. Create distinct PHI production web/API domains and update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src` to match.
+
+After cutover, rerun all PHI production validation checks below. The current non-PHI prod-rehearsal custom-domain smoke cannot be reused as PHI production approval.
 
 ## Final Custom-Domain Configuration
 
-- Production web origin: `https://www.cliniccasemanager.app`
-- Production API origin: `https://api.cliniccasemanager.app`
-- Microsoft Entra callback URL: `https://www.cliniccasemanager.app/auth/callback`
-- Backend CORS origin: `https://www.cliniccasemanager.app`
-- Web API base URL: `https://api.cliniccasemanager.app`
-- Web OIDC redirect URI: `https://www.cliniccasemanager.app/auth/callback`
-- Web CSP `connect-src`: `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`
+- Current rehearsed web origin: `https://www.cliniccasemanager.app`
+- Current rehearsed API origin: `https://api.cliniccasemanager.app`
+- Current rehearsed Microsoft Entra callback URL: `https://www.cliniccasemanager.app/auth/callback`
+- Current rehearsed backend CORS origin: `https://www.cliniccasemanager.app`
+- Current rehearsed web API base URL: `https://api.cliniccasemanager.app`
+- Current rehearsed web OIDC redirect URI: `https://www.cliniccasemanager.app/auth/callback`
+- Current rehearsed web CSP `connect-src`: `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`
 
-The apex `https://cliniccasemanager.app` may serve the static app, but the canonical OIDC/CORS origin for the pilot is `https://www.cliniccasemanager.app`.
+The apex `https://cliniccasemanager.app` may serve the static app, but the canonical rehearsed OIDC/CORS origin is `https://www.cliniccasemanager.app`. These origins are PHI-ready only after they are moved to separate clean PHI production services and pass final validation.
 
 ## Final Technical Rehearsal
 
@@ -43,6 +72,8 @@ Final custom-domain smoke after PR #61 merge and web redeploy:
 - Case list showed `0` active cases.
 - Browser console had no CSP or CORS warnings/errors.
 
+This evidence is rehearsal evidence only. It proves the web/OIDC/Render mechanics, role model, restore path, and custom-domain configuration. It does not approve entering PHI into the rehearsal database or services.
+
 ## Explicit Safety Statements
 
 - No PHI production deployment has happened yet.
@@ -56,6 +87,14 @@ Final custom-domain smoke after PR #61 merge and web redeploy:
 
 Complete each line before the owner approves PHI entry:
 
+- Separate clean PHI production backend service created.
+- Separate clean PHI production web/static service created.
+- Separate clean PHI production database created.
+- Separate PHI production env vars/secrets configured.
+- Confirmed no PHI production service uses the synthetic staging database.
+- Confirmed no PHI production service uses the non-PHI prod-rehearsal database.
+- Confirmed the PHI production database has no synthetic rehearsal cases, soft-deleted synthetic smoke rows, or rehearsal audit rows.
+- Custom domains cut over to the clean PHI production services, or distinct PHI production domains created and validated.
 - BAA/HIPAA vendor posture confirmed for Render hosting and database.
 - BAA/HIPAA vendor posture confirmed for Microsoft Entra/Microsoft 365 identity.
 - BAA/HIPAA posture confirmed for logs, backups, monitoring, and any connected subprocessors.
@@ -69,12 +108,24 @@ Complete each line before the owner approves PHI entry:
 - Emergency access process approved.
 - PHI pilot scope approved, including which fields may be visible in web.
 - Final pre-PHI production env preflight `PASS` recorded.
+- Final PHI production backend `/health` passed after cutover.
+- Final PHI production web root passed after cutover.
+- Final PHI production Entra login and `/v1/me` passed after cutover.
+- Final PHI production viewer/operator/admin role checks passed, or the approved limited pilot role scope is written down.
+- Final PHI production smoke runner passed.
+- Final PHI production backup/restore evidence exists, or an owner-approved managed restore procedure is documented.
+- Final PHI production log review passed.
 - Fresh database backup/snapshot confirmed immediately before pilot start.
 - Owner go/no-go decision signed.
 
 ## Owner Go/No-Go
 
 - Decision: `GO` / `NO-GO`
+- Clean PHI production backend service:
+- Clean PHI production web/static service:
+- Clean PHI production database:
+- Approved PHI production web origin:
+- Approved PHI production API origin:
 - Pilot start date/time:
 - Pilot scope:
 - Approved users/roles:
@@ -100,24 +151,34 @@ If any security, auth, data, logging, or workflow issue appears during pilot:
 
 Run these in order after owner signoff:
 
-1. Confirm final production env preflight passes.
-2. Confirm fresh database backup/snapshot exists.
-3. Confirm logs are clean before PHI entry.
-4. Confirm Entra `viewer`, `operator`, and `admin` assignments match the approved roster.
-5. Confirm web CSP and backend CORS still match the custom-domain configuration above.
-6. Enter one limited pilot case only.
-7. Verify the dashboard, detail view, and role-limited actions behave as expected.
-8. Verify audit metadata exists for the pilot action.
-9. Review backend and web logs for PHI, tokens, credentialed URLs, raw payloads, OCR, notes, attachments, or reports.
-10. Stop and execute rollback if any issue appears.
+1. Confirm separate clean PHI production resources exist.
+2. Confirm the PHI production database has no synthetic rehearsal cases, soft-deleted synthetic smoke rows, or rehearsal audit rows.
+3. Cut over `www`/`api` custom domains to the PHI production services, or confirm distinct PHI production domains are configured.
+4. Confirm Microsoft Entra callback, backend CORS, web API base URL, web OIDC redirect URI, and CSP `connect-src` match the approved PHI production origins.
+5. Confirm final production env preflight passes.
+6. Confirm PHI production backend `/health`, web root, Entra login, `/v1/me`, role checks or approved role scope, smoke runner, backup/restore path, and log review all pass.
+7. Confirm fresh database backup/snapshot exists.
+8. Confirm logs are clean before PHI entry.
+9. Confirm Entra `viewer`, `operator`, and `admin` assignments match the approved roster.
+10. Enter one limited pilot case only.
+11. Verify the dashboard, detail view, and role-limited actions behave as expected.
+12. Verify audit metadata exists for the pilot action.
+13. Review backend and web logs for PHI, tokens, credentialed URLs, raw payloads, OCR, notes, attachments, or reports.
+14. Stop and execute rollback if any issue appears.
 
 ## Go Criteria
 
 The PHI pilot may start only if all are true:
 
 - Owner signed `GO`.
+- Separate clean PHI production backend, web/static service, and database exist.
+- Approved PHI production domains point to the clean PHI production services.
+- PHI production database is clean or has only owner-approved pilot seed state.
+- No synthetic rehearsal cases, soft-deleted synthetic smoke rows, or rehearsal audit rows exist in the PHI production database.
 - Vendor/BAA/HIPAA posture is confirmed.
 - Final production preflight passed.
+- Final production smoke runner passed.
+- Final production log review passed.
 - Fresh backup/snapshot is confirmed.
 - Restore owner and rollback owner are assigned.
 - Approved role roster is active.
@@ -131,6 +192,10 @@ The PHI pilot may start only if all are true:
 Do not start the PHI pilot if any are true:
 
 - Vendor/BAA/HIPAA posture is incomplete.
+- Any PHI would be entered into the non-PHI prod-rehearsal stack.
+- The custom domains still point to non-PHI prod-rehearsal resources.
+- Separate clean PHI production backend, web/static service, or database is missing.
+- PHI production database contains synthetic rehearsal cases, soft-deleted synthetic smoke rows, or rehearsal audit rows.
 - Owner has not signed off.
 - Backup/snapshot or restore ownership is unclear.
 - MFA, role roster, onboarding, or offboarding is unclear.

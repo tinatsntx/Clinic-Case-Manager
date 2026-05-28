@@ -193,6 +193,30 @@ The gate fails if any target service, database, or origin still references `prod
 
 Do not proceed to PHI smoke or PHI data entry unless this gate prints `Status: PASS`. It prints only safe service names, hostnames, variable names, and remediation text; it must not print tokens, JWTs, database URLs, connection strings, client secrets, or authorization headers.
 
+## iPhone Backup Import Gate
+
+The one-time iPhone backup import bridge is documented in `docs/web-sync/iphone-backup-import.md`. It imports `metadata.json` from an exported `.ccmbackup` package into the web backend. It is not live iPhone sync and does not change data on the iPhone.
+
+Keep the import disabled unless the owner has approved a specific local/synthetic test or a specific PHI production import window:
+
+```text
+IPHONE_BACKUP_IMPORT_ENABLED=false
+```
+
+For any approved real clinic import, all of these must be true before enabling the flag:
+
+- Separate clean PHI production resources exist and the PHI production resource gate has passed.
+- Owner has signed the PHI go/no-go package and has separately approved the iPhone backup import window.
+- A fresh iPhone `.ccmbackup` exists and is preserved outside git.
+- `REQUEST_BODY_LIMIT_BYTES` is at least as large as `IPHONE_BACKUP_IMPORT_MAX_BYTES`.
+- `IPHONE_SYNC_ENABLED=false`; this import does not enable ongoing sync.
+- The admin dry-run summary is reviewed before commit.
+- Import audit events are checked after commit.
+- Backend and browser logs are reviewed after import.
+- `IPHONE_BACKUP_IMPORT_ENABLED` is turned off again after the approved import window unless the owner explicitly approves keeping it enabled.
+
+Do not commit backup files, `metadata.json`, screenshots, tokens, raw import payloads, OCR text, notes, attachments, or logs.
+
 ## Deployed Smoke Test Runner
 
 After preflight passes and before any PHI pilot, run the deployed smoke runner with an untracked env file. The runner prints only safe hostnames, endpoint names, counts, and PASS/FAIL status. It must not print bearer tokens, OIDC access tokens, raw JWTs, database URLs, patient identifiers, screenshots, or raw case payloads.
@@ -309,5 +333,6 @@ Use synthetic records only:
 - Confirm logs redact sensitive values.
 - Confirm deployed smoke runner output is attached to the release notes without secrets or PHI.
 - Confirm owner approves whether patient identifiers can be shown in web.
+- If importing from iPhone backup, complete `docs/web-sync/iphone-backup-import.md`, review the dry-run summary, and confirm `IPHONE_BACKUP_IMPORT_ENABLED` is disabled again after the approved import window.
 - Run a full synthetic CRUD/conflict/audit walkthrough.
 - Keep iPhone app local-first until a later tested sync client PR.

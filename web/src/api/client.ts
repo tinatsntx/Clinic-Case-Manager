@@ -1,4 +1,12 @@
-import type { AuditEvent, AuthenticatedActor, CDLCaseSyncEnvelope, HealthResponse, Session, WebAuthMode } from "../types";
+import type {
+  AuditEvent,
+  AuthenticatedActor,
+  CDLCaseSyncEnvelope,
+  HealthResponse,
+  IPhoneBackupImportSummary,
+  Session,
+  WebAuthMode
+} from "../types";
 
 export interface ApiClient {
   health(): Promise<HealthResponse>;
@@ -10,6 +18,8 @@ export interface ApiClient {
   deleteCase(id: string): Promise<CDLCaseSyncEnvelope>;
   syncSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   auditForCase(id: string): Promise<AuditEvent[]>;
+  dryRunIphoneBackup(payload: unknown): Promise<IPhoneBackupImportSummary>;
+  commitIphoneBackup(payload: unknown): Promise<IPhoneBackupImportSummary>;
 }
 
 export class ApiError extends Error {
@@ -94,6 +104,16 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       (await request<{ data: CDLCaseSyncEnvelope[] }>(`/v1/sync/cdl-cases${since ? `?since=${encodeURIComponent(since)}` : ""}`))
         .data,
     auditForCase: async (id) =>
-      (await request<{ data: AuditEvent[] }>(`/v1/audit/cdl-cases/${id}`)).data
+      (await request<{ data: AuditEvent[] }>(`/v1/audit/cdl-cases/${id}`)).data,
+    dryRunIphoneBackup: (payload) =>
+      request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/dry-run", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      }),
+    commitIphoneBackup: (payload) =>
+      request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/commit", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      })
   };
 }

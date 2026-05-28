@@ -54,6 +54,27 @@ The local env file must include explicit confirmations for:
 
 The gate also checks OIDC production settings, diagnostics disabled, synthetic IdP disabled, synthetic seeding disabled, migration auto-run disabled unless explicitly approved for that deploy, no localhost/loopback PHI origins, CORS/web-origin alignment, and an exact Entra callback path of `/auth/callback`. It prints only safe service names, safe hostnames, variable names, and remediation text; it must not print tokens, JWTs, database URLs, client secrets, authorization headers, or connection strings.
 
+## Optional iPhone Backup Import Gate
+
+The web stack now has a one-time iPhone backup import bridge documented in `docs/web-sync/iphone-backup-import.md`. This bridge imports CDL case records from `metadata.json` inside an exported `.ccmbackup` package. It is not live iPhone sync and does not change iPhone data.
+
+The owner cannot approve real clinic backup import until:
+
+- This go/no-go package is signed.
+- The separate clean PHI production stack exists.
+- The PHI production resource gate has passed.
+- Backup/restore and rollback ownership are confirmed.
+- A fresh iPhone `.ccmbackup` is preserved outside git.
+- The import window and import operator are approved.
+- `IPHONE_SYNC_ENABLED=false`.
+- `IPHONE_BACKUP_IMPORT_ENABLED=true` is enabled only for the approved import window.
+- Dry-run count-only summary is reviewed before commit.
+- Import audit metadata is verified after commit.
+- Logs are reviewed after import.
+- `IPHONE_BACKUP_IMPORT_ENABLED=false` is restored after the import window unless the owner explicitly approves otherwise.
+
+Do not attach or commit the backup package, `metadata.json`, screenshots, raw payloads, notes, OCR text, attachments, database URLs, or tokens.
+
 ## Required Domain Cutover
 
 Before the PHI pilot, choose one domain path:
@@ -144,6 +165,7 @@ Complete each line before the owner approves PHI entry:
 - Final PHI production backup/restore evidence exists, or an owner-approved managed restore procedure is documented.
 - Final PHI production log review passed.
 - PHI production resource gate `PASS` recorded from `npm run preflight:phi-production`.
+- If iPhone backup import is part of the pilot start, `docs/web-sync/iphone-backup-import.md` is completed and the dry-run summary is approved.
 - Fresh database backup/snapshot confirmed immediately before pilot start.
 - Owner go/no-go decision signed.
 
@@ -190,11 +212,12 @@ Run these in order after owner signoff:
 8. Confirm fresh database backup/snapshot exists.
 9. Confirm logs are clean before PHI entry.
 10. Confirm Entra `viewer`, `operator`, and `admin` assignments match the approved roster.
-11. Enter one limited pilot case only.
-12. Verify the dashboard, detail view, and role-limited actions behave as expected.
-13. Verify audit metadata exists for the pilot action.
-14. Review backend and web logs for PHI, tokens, credentialed URLs, raw payloads, OCR, notes, attachments, or reports.
-15. Stop and execute rollback if any issue appears.
+11. If the owner approved iPhone backup import, enable `IPHONE_BACKUP_IMPORT_ENABLED` only for the import window, upload only `metadata.json` from the fresh `.ccmbackup`, run dry-run, review count-only warnings, commit, verify import audit metadata, review logs, and disable the flag again.
+12. If the pilot starts with manual entry instead of import, enter one limited pilot case only.
+13. Verify the dashboard, detail view, and role-limited actions behave as expected.
+14. Verify audit metadata exists for the pilot action or import.
+15. Review backend and web logs for PHI, tokens, credentialed URLs, raw payloads, OCR, notes, attachments, or reports.
+16. Stop and execute rollback if any issue appears.
 
 ## Go Criteria
 
@@ -217,6 +240,7 @@ The PHI pilot may start only if all are true:
 - Logs and audit access are restricted to approved owners.
 - Web custom-domain smoke is clean.
 - iPhone sync remains off.
+- Any iPhone backup import is owner-approved, dry-run reviewed, audit-verified, and disabled again after the import window.
 
 ## No-Go Criteria
 
@@ -234,3 +258,5 @@ Do not start the PHI pilot if any are true:
 - Logs show tokens, credentialed URLs, raw payloads, OCR, notes, attachments, reports, or patient identifiers.
 - Active cases are not in the expected state before pilot start.
 - iPhone sync has been enabled without a separate tested PR.
+- `IPHONE_BACKUP_IMPORT_ENABLED=true` is left on without an active owner-approved import window.
+- Real iPhone backup files or `metadata.json` would be committed, pasted into tickets, or uploaded outside the approved PHI production import flow.

@@ -1,0 +1,325 @@
+import { describe, expect, it } from "vitest";
+import { buildApp } from "../src/app";
+import { testConfig } from "../src/config";
+import { MemoryCaseStore } from "../src/db/memoryStore";
+import { syntheticSeedCases } from "../src/db/seedData";
+import type { CDLCaseSyncEnvelope } from "../src/types";
+
+const viewerHeaders = {
+  "x-dev-user": "synthetic-viewer",
+  "x-dev-role": "viewer"
+};
+
+const operatorHeaders = {
+  "x-dev-user": "synthetic-operator",
+  "x-dev-role": "operator"
+};
+
+const adminHeaders = {
+  "x-dev-user": "synthetic-admin",
+  "x-dev-role": "admin"
+};
+
+function appWithStore(store = new MemoryCaseStore(), overrides = {}) {
+  return buildApp({
+    config: testConfig({ iphoneBackupImportEnabled: true, ...overrides }),
+    store
+  });
+}
+
+function backupRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "00000000-0000-0000-0000-000000001001",
+    date: "2026-05-20T14:00:00Z",
+    direction: "Outgoing",
+    status: "at-CDL",
+    provider: "Synthetic Provider Import",
+    patientId: "SYNTHETIC, S1001",
+    caseType: "Crown",
+    priority: "routine",
+    sentToCdlAt: "2026-05-20T15:00:00Z",
+    receivedFromCdlAt: null,
+    completedAt: null,
+    notes: null,
+    caseKey: "2026-05-20 | synthetic, s1001 | synthetic provider import | crown",
+    label: "Synthetic label",
+    digitalCase: true,
+    deliveryMode: "courier",
+    labName: "CDL",
+    docCaseId: "SYN-IMPORT-1001",
+    product: "Synthetic Crown",
+    tooth: "12",
+    shade: "A1",
+    shipDate: null,
+    estimatedArrivalAtCdl: null,
+    requestedReturnDate: "2026-05-27T20:00:00Z",
+    nextWalkoverDate: null,
+    rxInstructionsRaw: null,
+    chartingNotesRaw: null,
+    needsReview: false,
+    attachments: null,
+    handoffBatchCode: null,
+    handoffDeliveredAt: null,
+    handoffDeliveredTo: null,
+    handoffBoxCount: null,
+    handoffNote: null,
+    handoffProofAttachments: null,
+    createdAt: "2026-05-20T14:05:00Z",
+    updatedAt: "2026-05-20T14:10:00Z",
+    ...overrides
+  };
+}
+
+function backupPayload(cdlCases: unknown[], overrides: Record<string, unknown> = {}) {
+  return {
+    schemaVersion: 5,
+    exportedAt: "2026-05-28T12:00:00Z",
+    patients: [],
+    caseRecords: [],
+    tasks: [],
+    notes: [],
+    appointments: [],
+    cdlCases,
+    labWorkLogs: [],
+    doctorContacts: [],
+    doctorReportLogs: [],
+    operationalAssets: [],
+    imageFilenames: [],
+    ...overrides
+  };
+}
+
+function caseToBackup(item: CDLCaseSyncEnvelope, overrides: Record<string, unknown> = {}) {
+  return backupRecord({
+    id: item.record.id,
+    date: item.record.caseDate,
+    direction: item.record.direction,
+    status: item.record.status,
+    provider: item.record.providerName,
+    patientId: item.record.patientIdentifier,
+    caseType: item.record.caseType,
+    priority: item.record.priority,
+    sentToCdlAt: item.record.sentToCdlAt,
+    receivedFromCdlAt: item.record.receivedFromCdlAt,
+    completedAt: item.record.completedAt,
+    labName: item.record.labName,
+    docCaseId: item.record.doctorCaseId,
+    product: item.record.product,
+    tooth: item.record.tooth,
+    shade: item.record.shade,
+    requestedReturnDate: item.record.requestedReturnDate,
+    needsReview: item.record.needsReview,
+    createdAt: item.sync.createdAt,
+    updatedAt: item.sync.updatedAt,
+    ...overrides
+  });
+}
+
+describe("iPhone backup import", () => {
+  it("keeps import endpoints disabled by default", async () => {
+    const app = buildApp({ config: testConfig(), store: new MemoryCaseStore() });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: adminHeaders,
+      payload: backupPayload([backupRecord()])
+    });
+    expect(response.statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("requires admin role", async () => {
+    const app = appWithStore();
+    const viewer = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: viewerHeaders,
+      payload: backupPayload([backupRecord()])
+    });
+    const operator = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/commit",
+      headers: operatorHeaders,
+      payload: backupPayload([backupRecord()])
+    });
+
+    expect(viewer.statusCode).toBe(403);
+    expect(operator.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("dry-runs with a safe count-only summary and writes nothing", async () => {
+    const app = appWithStore();
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: adminHeaders,
+      payload: backupPayload([backupRecord({ notes: "Synthetic note", attachments: ["synthetic-photo.jpg"] })])
+    });
+    const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      source: "iphone_backup",
+      schemaVersion: 5,
+      recordsFound: 1,
+      newCases: 1,
+      committed: false
+    });
+    expect(JSON.stringify(response.json())).not.toContain("SYNTHETIC, S1001");
+    expect(response.json().warnings).toContain("Attachment/photo references were present and were not imported.");
+    expect(response.json().warnings).toContain("Free-text notes were present and were not imported.");
+    expect(list.json().data).toHaveLength(0);
+    await app.close();
+  });
+
+  it("commits new synthetic cases and writes metadata-only import audit events", async () => {
+    const app = appWithStore();
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/commit",
+      headers: adminHeaders,
+      payload: backupPayload([backupRecord()])
+    });
+    const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
+    const imported = list.json().data[0] as CDLCaseSyncEnvelope;
+    const audit = await app.inject({
+      method: "GET",
+      url: `/v1/audit/cdl-cases/${imported.record.id}`,
+      headers: viewerHeaders
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ newCases: 1, updates: 0, committed: true });
+    expect(imported.record.patientIdentifier).toBe("SYNTHETIC, S1001");
+    expect(imported.sync.updateSource).toBe("iphone");
+    expect(imported.sync.sourceDeviceId).toBe("web-import");
+    expect(audit.json().data[0]).toMatchObject({
+      actorId: "synthetic-admin",
+      role: "admin",
+      action: "iphone_backup_import",
+      sourceClient: "web-import"
+    });
+    expect(JSON.stringify(audit.json().data)).not.toContain("SYNTHETIC, S1001");
+    await app.close();
+  });
+
+  it("is idempotent when the same backup is imported twice", async () => {
+    const app = appWithStore();
+    const payload = backupPayload([backupRecord()]);
+
+    await app.inject({ method: "POST", url: "/v1/imports/iphone-backup/commit", headers: adminHeaders, payload });
+    const second = await app.inject({ method: "POST", url: "/v1/imports/iphone-backup/commit", headers: adminHeaders, payload });
+    const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
+
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toMatchObject({ newCases: 0, updates: 0, unchanged: 1, committed: true });
+    expect(list.json().data).toHaveLength(1);
+    await app.close();
+  });
+
+  it("updates when the backup record is newer and conflicts when the backend is newer", async () => {
+    const store = new MemoryCaseStore(syntheticSeedCases);
+    const app = appWithStore(store);
+    const newer = caseToBackup(syntheticSeedCases[0], {
+      status: "completed",
+      receivedFromCdlAt: "2026-05-26T16:00:00Z",
+      completedAt: "2026-05-26T17:00:00Z",
+      updatedAt: "2026-05-26T17:00:00Z"
+    });
+    const older = caseToBackup(syntheticSeedCases[1], {
+      status: "completed",
+      updatedAt: "2026-05-24T00:00:00Z"
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/commit",
+      headers: adminHeaders,
+      payload: backupPayload([newer, older])
+    });
+    const updated = await app.inject({
+      method: "GET",
+      url: `/v1/cdl-cases/${syntheticSeedCases[0].record.id}`,
+      headers: viewerHeaders
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ updates: 1, conflicts: 1, committed: true });
+    expect(response.json().warnings).toContain("Some records were skipped because the backend record is newer or already archived.");
+    expect(updated.json().record.status).toBe("completed");
+    expect(updated.json().sync.syncVersion).toBe(2);
+    await app.close();
+  });
+
+  it("skips malformed, duplicate, and missing-patient records without leaking payload values", async () => {
+    const app = appWithStore();
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: adminHeaders,
+      payload: backupPayload([
+        backupRecord(),
+        backupRecord({ doctorCaseId: "SYN-DUPLICATE-SECRET" }),
+        backupRecord({ id: "00000000-0000-0000-0000-000000001002", patientId: "" }),
+        "not-a-record"
+      ])
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ recordsFound: 4, newCases: 1, skipped: 3 });
+    expect(response.json().warnings).toContain("Duplicate case IDs were skipped.");
+    expect(response.json().warnings).toContain("Some records were skipped because patient identifiers were missing or invalid.");
+    expect(JSON.stringify(response.json())).not.toContain("SYN-DUPLICATE-SECRET");
+    await app.close();
+  });
+
+  it("rejects invalid and unsupported backup payloads", async () => {
+    const app = appWithStore();
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: adminHeaders,
+      payload: { cdlCases: [] }
+    });
+    const unsupported = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: adminHeaders,
+      payload: backupPayload([], { schemaVersion: 99 })
+    });
+
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toEqual({ error: "invalid_backup" });
+    expect(unsupported.statusCode).toBe(400);
+    expect(unsupported.json()).toEqual({ error: "unsupported_schema" });
+    await app.close();
+  });
+
+  it("rejects a missing JSON body as an invalid backup instead of throwing", async () => {
+    const app = appWithStore();
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: adminHeaders
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "invalid_backup" });
+    await app.close();
+  });
+
+  it("refuses files over the configured import size limit", async () => {
+    const app = appWithStore(new MemoryCaseStore(), { iphoneBackupImportMaxBytes: 120 });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: adminHeaders,
+      payload: backupPayload([backupRecord()])
+    });
+
+    expect(response.statusCode).toBe(413);
+    expect(response.json()).toEqual({ error: "file_too_large" });
+    await app.close();
+  });
+});

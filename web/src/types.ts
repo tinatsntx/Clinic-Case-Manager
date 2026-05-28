@@ -74,7 +74,7 @@ export interface AuditEvent {
   id: string;
   actorId: string;
   role: Role;
-  action: "create" | "update" | "soft_delete" | "batch_create" | "batch_update";
+  action: "create" | "update" | "soft_delete" | "batch_create" | "batch_update" | "iphone_backup_import";
   recordId: string;
   sourceClient: string;
   timestamp: string;
@@ -91,4 +91,17 @@ export interface HealthResponse {
   ok: boolean;
   service: string;
   time: string;
+}
+
+export interface IPhoneBackupImportSummary {
+  source: "iphone_backup";
+  schemaVersion: number;
+  recordsFound: number;
+  newCases: number;
+  updates: number;
+  unchanged: number;
+  conflicts: number;
+  skipped: number;
+  warnings: string[];
+  committed: boolean;
 }

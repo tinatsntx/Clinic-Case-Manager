@@ -79,6 +79,7 @@ Backend deploy `dep-d8bl63bbc2fs738gb4d0`, cache-cleared web deploy `dep-d8bjvcr
 - The non-PHI prod-rehearsal custom domains are verified for OIDC browser use: `https://www.cliniccasemanager.app` for web and `https://api.cliniccasemanager.app` for the backend API.
 - The final PHI pilot owner decision package is `docs/web-sync/phi-pilot-go-no-go.md`.
 - The clean PHI production package is `docs/web-sync/phi-production-runbook.md` plus `deploy/render/web-sync-phi-production.yaml`; prod-rehearsal resources remain non-PHI only.
+- A disabled-by-default iPhone backup import bridge exists for admin-only one-time import of `metadata.json` from `.ccmbackup` packages. The runbook is `docs/web-sync/iphone-backup-import.md`. It is not live iPhone sync and remains blocked for real clinic data until PHI production gate, owner go/no-go, backup/restore, log review, and import-window approval are complete.
 - OIDC access tokens are stored in `sessionStorage`; token/dev mode remains separated from OIDC mode.
 - Audit events store actor ID, role, action, record ID, source client, timestamp, and changed field names only.
 - Backend delete route performs a soft delete through `deletedAt`; no CDL case API hard-delete path was found.
@@ -115,6 +116,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Static web security headers/CSP need owner PHI-pilot signoff | The non-PHI custom-domain rehearsal proves the custom API origin works with OIDC, CORS, and CSP, and live CSP no longer includes the backend service-origin fallback. PHI production still needs owner signoff before clinic data entry. | Preserve the deployed CSP/security headers and record the final custom-domain smoke in the go/no-go package before PHI. |
 | Production logging and log retention are not fully approved | Code redacts common secrets and audit avoids values, but the full Render/log pipeline must be treated as a PHI processor. | Review request/app/build logs, log drains, retention, access controls, and alerting. Confirm no request bodies, tokens, OCR, notes, attachments, database URLs, or patient identifiers are logged. |
 | Production Render env is not frozen | Incorrect mode/env values could start token auth, seed synthetic data, open wrong CORS, or auto-run migrations. | Run the PHI production preflight against the final untracked env file and require a `PASS` result before any PHI pilot. |
+| iPhone backup import is disabled and not owner-approved for PHI | The import bridge can bring existing iPhone CDL cases into the web backend, but real backup metadata is PHI-bearing and the target database must be clean PHI production. | Follow `docs/web-sync/iphone-backup-import.md`, enable `IPHONE_BACKUP_IMPORT_ENABLED` only during an approved import window, keep `IPHONE_SYNC_ENABLED=false`, review dry-run counts, verify metadata-only audit events, review logs, and disable the flag after import. |
 
 ### P2 Hardening
 
@@ -127,6 +129,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Audit endpoint is viewer-readable | Audit metadata does not include PHI values, but actor IDs and changed field names may still be sensitive. | Decide whether audit lookup should remain viewer-readable or move to operator/admin for PHI production. |
 | Conflict responses include full server and attempted records | Authenticated operators need this to resolve stale writes, but it includes patient identifiers. | Confirm conflict payloads are not logged and are acceptable for authorized staff only. |
 | Synthetic OIDC route exists in production code | It is gated by env and marked synthetic, but it should never be enabled in PHI production. | Keep the production preflight in the release gate; it fails if PHI production env enables synthetic OIDC. |
+| iPhone backup import endpoint exists in production code | It is gated by env and admin role, but should not be exposed outside an approved local/synthetic or PHI import window. | Keep `IPHONE_BACKUP_IMPORT_ENABLED=false` by default, require owner import approval, and turn the flag off after use. |
 
 ### P3 Cleanup
 
@@ -176,6 +179,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 - Use the production smoke runner for `/health`, web root, `/v1/me`, role enforcement, case list, invalid-token rejection, OIDC header spoofing, optional synthetic conflict `409`, and audit lookup checks.
 - Attach the completed non-PHI prod-rehearsal restore evidence to `docs/web-sync/phi-pilot-go-no-go.md`, then require owner signoff and final production environment evidence before clinic data is entered.
 - Use `docs/web-sync/production-oidc-provider-setup.md` to configure the owner-selected IdP, then add any provider-specific runtime mapping tests if the provider cannot emit `ccm_role` directly.
+- If the first PHI pilot needs existing iPhone lab data, follow `docs/web-sync/iphone-backup-import.md` for the disabled-by-default admin import flow. Import only `metadata.json` from a fresh `.ccmbackup`, never commit backup files, and keep iPhone sync disabled.
 
 ## Render And Env Work Needed
 
@@ -188,6 +192,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 - Decide whether `RUN_MIGRATIONS_ON_START` is allowed after initial deploy; prefer manual gated migrations once PHI exists.
 - Configure backup retention, restore ownership, monitoring, log retention, and alert routing.
 - Review public ingress, IP allow lists, private networking, and any gateway/WAF requirement.
+- Decide whether the first PHI pilot includes iPhone backup import. If yes, set `IPHONE_BACKUP_IMPORT_ENABLED=true` only for the approved import window and ensure `REQUEST_BODY_LIMIT_BYTES` is at least `IPHONE_BACKUP_IMPORT_MAX_BYTES`.
 
 ## Auth And IdP Work Needed
 

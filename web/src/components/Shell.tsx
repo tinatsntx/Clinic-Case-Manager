@@ -1,4 +1,4 @@
-import { Activity, ClipboardList, LogOut, Plus, RefreshCcw } from "lucide-react";
+import { Activity, ClipboardList, LogOut, Plus, RefreshCcw, Upload } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
 
@@ -7,13 +7,15 @@ export function Shell({
   route,
   setRoute,
   onRefresh,
-  canCreate
+  canCreate,
+  canImport
 }: {
   children: React.ReactNode;
   route: AppRoute;
   setRoute: (route: AppRoute) => void;
   onRefresh: () => void;
   canCreate: boolean;
+  canImport: boolean;
 }) {
   const { session, logout } = useAuth();
   return (
@@ -33,6 +35,11 @@ export function Shell({
           <button className={route.name === "cases" ? "active" : ""} onClick={() => setRoute({ name: "cases" })}>
             <ClipboardList size={18} /> CDL Cases
           </button>
+          {canImport ? (
+            <button className={route.name === "import" ? "active" : ""} onClick={() => setRoute({ name: "import" })}>
+              <Upload size={18} /> Import Backup
+            </button>
+          ) : null}
         </nav>
         <div className="sidebar-footer">
           <div className="signed-in">

@@ -8,8 +8,10 @@ import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore } from "./db/types";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
+import { registerImportRoutes } from "./routes/imports";
 import { registerSyntheticOidcIdpRoutes } from "./routes/syntheticOidcIdp";
 import { CDLCaseService } from "./services/cdlCaseService";
+import { IPhoneBackupImportService } from "./services/iphoneBackupImportService";
 
 export interface BuildAppOptions {
   config: AppConfig;
@@ -20,6 +22,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
   const service = new CDLCaseService(caseStore);
+  const importService = new IPhoneBackupImportService(caseStore, config.iphoneBackupImportMaxBytes);
 
   const app = Fastify({
     logger:
@@ -70,6 +73,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
 
   registerSyntheticOidcIdpRoutes(app, config);
   registerCDLCaseRoutes(app, config, service);
+  registerImportRoutes(app, config, importService);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

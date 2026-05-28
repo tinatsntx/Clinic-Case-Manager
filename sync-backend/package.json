@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "migrate": "tsx src/db/migrate.ts",
     "seed": "tsx src/db/seed.ts",
+    "admin:archive-synthetic": "node dist/admin/archiveSyntheticCase.js",
     "preflight:production": "node ../scripts/web-sync-production-preflight.mjs",
     "drill:db-restore": "node ../scripts/web-sync-db-restore-drill.mjs",
     "smoke:production": "node ../scripts/web-sync-production-smoke.mjs"

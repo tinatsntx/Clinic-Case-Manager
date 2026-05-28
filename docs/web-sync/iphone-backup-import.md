@@ -119,6 +119,24 @@ The commit response uses the same summary shape with `committed=true`.
 - Audit events store actor ID, role, action, record ID, source client, timestamp, and changed field names only.
 - The importer does not hard-delete records.
 
+## Hosted Non-PHI Rehearsal Evidence
+
+2026-05-28 hosted API smoke used the non-PHI prod-rehearsal backend from main `8cc58b83699cde7128909dfffa14b577159fb014`. Backend deploy `dep-d8cbh6v7f7vs73d2qkpg`, web deploy `dep-d8cbh76l51nc739o2b70`, and migration job `job-d8cbhqek1jcs738ppbv0` completed from that main SHA before the import smoke.
+
+For the import window only, the non-PHI prod-rehearsal backend was temporarily switched to token auth with an admin service actor, `IPHONE_BACKUP_IMPORT_ENABLED=true`, and 5 MB request/import limits. A fresh temporary token was stored only in Render/local process memory and was not printed or committed. After the smoke, the backend was restored to OIDC mode with `IPHONE_BACKUP_IMPORT_ENABLED=false`; restore deploy `dep-d8cbqbkua31s73at1of0` went live, `SYNC_API_TOKEN` was removed from Render env, and an invalid token returned HTTP `401`.
+
+The hosted smoke used an in-memory synthetic `metadata.json` fixture with two synthetic CDL case records. Results:
+
+- `/v1/me` verified token-mode `admin` access for the temporary smoke actor.
+- Active cases before import: `0`.
+- Dry-run returned `recordsFound=2`, `newCases=2`, `updates=0`, `unchanged=0`, `conflicts=0`, `skipped=0`, `committed=false`, and left active cases at `0`.
+- Commit returned `recordsFound=2`, `newCases=2`, `committed=true`, created two active imported synthetic cases, and produced one metadata-only `iphone_backup_import` audit event per imported case.
+- Re-running dry-run and commit reported `newCases=0` and `unchanged=2`, proving idempotency/no duplicates.
+- Admin cleanup soft-deleted both imported synthetic cases through the normal archive path; both ended at `syncVersion=2`, and active cases returned to `0`.
+- Backend log review scanned 100 recent prod-rehearsal log entries with zero hits for bearer/auth header terms, access/id/refresh token names, JWT-looking values, database URLs, synthetic import identifiers, patient identifier field names, or raw case payload field names.
+
+This proves the hosted backend import API path for non-PHI synthetic data only. It does not approve real clinic backup import, does not prove browser file-picker upload in Chrome, does not enable live iPhone sync, and does not replace the separate clean PHI production resource gate and owner-approved import window.
+
 ## Web Flow
 
 Admins see `Import Backup` in the web app navigation.

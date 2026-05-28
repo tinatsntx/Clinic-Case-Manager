@@ -156,7 +156,8 @@ function isLoopbackHost(hostname) {
     host === "::" ||
     host === "::1" ||
     host.startsWith("127.") ||
-    host.startsWith("::ffff:127.")
+    host.startsWith("::ffff:127.") ||
+    host.startsWith("::ffff:7f")
   );
 }
 

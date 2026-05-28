@@ -159,6 +159,13 @@ describe("PHI production resource gate", () => {
     expect(failureNames(result)).toContain("PHI_API_ORIGIN");
   });
 
+  it("fails IPv4-mapped IPv6 loopback origins", async () => {
+    const result = await run({ PHI_API_ORIGIN: "https://[::ffff:127.0.0.1]" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_API_ORIGIN");
+  });
+
   it("fails CORS/web origin mismatch", async () => {
     const result = await run({ PHI_CORS_ORIGIN: "https://cliniccasemanager.app" });
 

@@ -78,6 +78,7 @@ Backend deploy `dep-d8bl63bbc2fs738gb4d0`, cache-cleared web deploy `dep-d8bjvcr
 - Web OIDC mode uses backend `/v1/me` to confirm actor and role before enabling edit/archive UI.
 - The non-PHI prod-rehearsal custom domains are verified for OIDC browser use: `https://www.cliniccasemanager.app` for web and `https://api.cliniccasemanager.app` for the backend API.
 - The final PHI pilot owner decision package is `docs/web-sync/phi-pilot-go-no-go.md`.
+- The clean PHI production package is `docs/web-sync/phi-production-runbook.md` plus `deploy/render/web-sync-phi-production.yaml`; prod-rehearsal resources remain non-PHI only.
 - OIDC access tokens are stored in `sessionStorage`; token/dev mode remains separated from OIDC mode.
 - Audit events store actor ID, role, action, record ID, source client, timestamp, and changed field names only.
 - Backend delete route performs a soft delete through `deletedAt`; no CDL case API hard-delete path was found.

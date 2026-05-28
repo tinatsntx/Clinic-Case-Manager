@@ -12,6 +12,8 @@ The current custom domains `https://www.cliniccasemanager.app` and `https://api.
 
 The owner cannot sign `GO` until a separate clean PHI production stack exists and the approved web/API domains are cut over to that stack, or until distinct PHI production domains are created and validated.
 
+Use `docs/web-sync/phi-production-runbook.md` and `deploy/render/web-sync-phi-production.yaml` for the clean PHI production package. The prod-rehearsal Blueprint and database must not be reused for PHI.
+
 ## Required Clean PHI Production Stack
 
 Before any PHI entry, create and validate separate PHI production resources:

@@ -97,6 +97,27 @@ describe("sync backend API", () => {
     await app.close();
   });
 
+  it("allows browser preflight for authenticated write methods", async () => {
+    const origin = "https://clinic-case-manager-web-prod-rehearsal.onrender.com";
+    const app = appWithSeed({ corsOrigin: origin });
+    const response = await app.inject({
+      method: "OPTIONS",
+      url: "/v1/cdl-cases/00000000-0000-0000-0000-000000000201",
+      headers: {
+        origin,
+        "access-control-request-method": "PUT",
+        "access-control-request-headers": "authorization,content-type"
+      }
+    });
+
+    expect(response.statusCode).toBe(204);
+    expect(response.headers["access-control-allow-origin"]).toBe(origin);
+    expect(response.headers["access-control-allow-methods"]).toContain("PUT");
+    expect(response.headers["access-control-allow-methods"]).toContain("DELETE");
+    expect(String(response.headers["access-control-allow-headers"]).toLowerCase()).toContain("authorization");
+    await app.close();
+  });
+
   it("requires auth when dev auth is disabled", async () => {
     const app = appWithSeed({
       devAuthEnabled: false,

@@ -115,6 +115,28 @@ function caseToBackup(item: CDLCaseSyncEnvelope, overrides: Record<string, unkno
   });
 }
 
+function multipartPayload(files: { filename: string; content: string; type?: string }[]) {
+  const boundary = "----ccm-import-test-boundary";
+  const chunks: Buffer[] = [];
+  for (const file of files) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\n` +
+          `Content-Disposition: form-data; name="backup"; filename="${file.filename}"\r\n` +
+          `Content-Type: ${file.type ?? "application/octet-stream"}\r\n\r\n`,
+        "utf8"
+      ),
+      Buffer.from(file.content, "utf8"),
+      Buffer.from("\r\n", "utf8")
+    );
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`, "utf8"));
+  return {
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    payload: Buffer.concat(chunks)
+  };
+}
+
 describe("iPhone backup import", () => {
   it("keeps import endpoints disabled by default", async () => {
     const app = buildApp({ config: testConfig(), store: new MemoryCaseStore() });
@@ -161,6 +183,7 @@ describe("iPhone backup import", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
       source: "iphone_backup",
+      sourceType: "metadata_json",
       schemaVersion: 5,
       recordsFound: 1,
       newCases: 1,
@@ -170,6 +193,124 @@ describe("iPhone backup import", () => {
     expect(response.json().warnings).toContain("Attachment/photo references were present and were not imported.");
     expect(response.json().warnings).toContain("Free-text notes were present and were not imported.");
     expect(list.json().data).toHaveLength(0);
+    await app.close();
+  });
+
+  it("imports a .ccmbackup package upload by extracting root metadata.json and ignoring images", async () => {
+    const app = appWithStore();
+    const packageFiles = multipartPayload([
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/metadata.json",
+        type: "application/json",
+        content: JSON.stringify(backupPayload([backupRecord()], { imageFilenames: ["synthetic-photo.jpg"] }))
+      },
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/images/synthetic-photo.jpg",
+        type: "image/jpeg",
+        content: "synthetic image bytes ignored by web import"
+      }
+    ]);
+
+    const dryRun = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: { ...adminHeaders, ...packageFiles.headers },
+      payload: packageFiles.payload
+    });
+    const commit = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/commit",
+      headers: { ...adminHeaders, ...packageFiles.headers },
+      payload: packageFiles.payload
+    });
+    const second = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/commit",
+      headers: { ...adminHeaders, ...packageFiles.headers },
+      payload: packageFiles.payload
+    });
+    const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
+
+    expect(dryRun.statusCode).toBe(200);
+    expect(dryRun.json()).toMatchObject({
+      sourceType: "ccmbackup_package",
+      recordsFound: 1,
+      newCases: 1,
+      committed: false
+    });
+    expect(dryRun.json().warnings).toContain("Attachment/photo references were present and were not imported.");
+    expect(commit.statusCode).toBe(200);
+    expect(commit.json()).toMatchObject({ sourceType: "ccmbackup_package", newCases: 1, committed: true });
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toMatchObject({ newCases: 0, unchanged: 1, committed: true });
+    expect(list.json().data).toHaveLength(1);
+    await app.close();
+  });
+
+  it("rejects .ccmbackup package uploads with missing, ambiguous, or unsafe metadata paths", async () => {
+    const app = appWithStore();
+    const missing = multipartPayload([
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/images/synthetic-photo.jpg",
+        content: "synthetic image bytes"
+      }
+    ]);
+    const ambiguous = multipartPayload([
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/metadata.json",
+        content: JSON.stringify(backupPayload([]))
+      },
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/nested/metadata.json",
+        content: JSON.stringify(backupPayload([]))
+      }
+    ]);
+    const traversal = multipartPayload([
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/../metadata.json",
+        content: JSON.stringify(backupPayload([]))
+      }
+    ]);
+    const nestedOnly = multipartPayload([
+      {
+        filename: "ClinicCaseManager-backup-20260528.ccmbackup/nested/metadata.json",
+        content: JSON.stringify(backupPayload([]))
+      }
+    ]);
+
+    const missingResponse = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: { ...adminHeaders, ...missing.headers },
+      payload: missing.payload
+    });
+    const ambiguousResponse = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: { ...adminHeaders, ...ambiguous.headers },
+      payload: ambiguous.payload
+    });
+    const traversalResponse = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: { ...adminHeaders, ...traversal.headers },
+      payload: traversal.payload
+    });
+    const nestedOnlyResponse = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: { ...adminHeaders, ...nestedOnly.headers },
+      payload: nestedOnly.payload
+    });
+
+    expect(missingResponse.statusCode).toBe(400);
+    expect(missingResponse.json()).toEqual({ error: "missing_metadata" });
+    expect(ambiguousResponse.statusCode).toBe(400);
+    expect(ambiguousResponse.json()).toEqual({ error: "ambiguous_metadata" });
+    expect(traversalResponse.statusCode).toBe(400);
+    expect(traversalResponse.json()).toEqual({ error: "invalid_archive_path" });
+    expect(nestedOnlyResponse.statusCode).toBe(400);
+    expect(nestedOnlyResponse.json()).toEqual({ error: "invalid_archive_path" });
     await app.close();
   });
 

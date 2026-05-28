@@ -15,6 +15,7 @@ export class IPhoneBackupImportError extends Error {
 
 export interface IPhoneBackupImportSummary {
   source: "iphone_backup";
+  sourceType: "metadata_json" | "ccmbackup_package";
   schemaVersion: number;
   recordsFound: number;
   newCases: number;
@@ -24,6 +25,18 @@ export interface IPhoneBackupImportSummary {
   skipped: number;
   warnings: string[];
   committed: boolean;
+}
+
+export interface IPhoneBackupImportUploadFile {
+  filename: string;
+  mimetype?: string;
+  buffer: Buffer;
+}
+
+interface ImportInput {
+  payload: z.infer<typeof backupPayloadSchema>;
+  sourceType: IPhoneBackupImportSummary["sourceType"];
+  warningKeys: Set<string>;
 }
 
 interface PreparedCase {
@@ -194,13 +207,8 @@ function auditEvent(actor: Actor, recordId: string, changedFields: string[], tim
   };
 }
 
-function payloadFromBody(body: unknown, maxBytes: number): z.infer<typeof backupPayloadSchema> {
-  if (byteLength(body) > maxBytes) {
-    throw new IPhoneBackupImportError("file_too_large", "iPhone backup import file is too large.");
-  }
-  const maybeWrapper = asObject(body);
-  const candidate = maybeWrapper && "backup" in maybeWrapper ? maybeWrapper.backup : body;
-  const parsed = backupPayloadSchema.safeParse(candidate);
+function parsePayload(value: unknown): z.infer<typeof backupPayloadSchema> {
+  const parsed = backupPayloadSchema.safeParse(value);
   if (!parsed.success) {
     throw new IPhoneBackupImportError("invalid_backup", "Expected an iPhone backup metadata JSON payload.");
   }
@@ -208,6 +216,118 @@ function payloadFromBody(body: unknown, maxBytes: number): z.infer<typeof backup
     throw new IPhoneBackupImportError("unsupported_schema", "Unsupported iPhone backup schema version.");
   }
   return parsed.data;
+}
+
+function importInputFromBody(body: unknown, maxBytes: number): ImportInput {
+  if (byteLength(body) > maxBytes) {
+    throw new IPhoneBackupImportError("file_too_large", "iPhone backup import file is too large.");
+  }
+  const maybeWrapper = asObject(body);
+  const candidate = maybeWrapper && "backup" in maybeWrapper ? maybeWrapper.backup : body;
+  return {
+    payload: parsePayload(candidate),
+    sourceType: "metadata_json",
+    warningKeys: new Set()
+  };
+}
+
+function normalizedUploadPath(filename: string): string {
+  return filename.replace(/\\/g, "/").trim();
+}
+
+function isUnsafeUploadPath(filename: string): boolean {
+  const normalized = normalizedUploadPath(filename);
+  if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) {
+    return true;
+  }
+  return normalized.split("/").some((segment) => segment === ".." || segment === "");
+}
+
+function parseJsonBuffer(buffer: Buffer): unknown {
+  try {
+    return JSON.parse(buffer.toString("utf8"));
+  } catch {
+    throw new IPhoneBackupImportError("invalid_backup", "Expected an iPhone backup metadata JSON payload.");
+  }
+}
+
+function isMetadataFilename(filename: string): boolean {
+  const segments = filename.split("/");
+  return segments[segments.length - 1]?.toLowerCase() === "metadata.json";
+}
+
+function isRootMetadataPath(filename: string): boolean {
+  const segments = filename.split("/");
+  if (segments.length === 1) {
+    return segments[0]?.toLowerCase() === "metadata.json";
+  }
+  return segments.length === 2 && segments[0]?.toLowerCase().endsWith(".ccmbackup") && segments[1]?.toLowerCase() === "metadata.json";
+}
+
+function importInputFromFiles(files: IPhoneBackupImportUploadFile[], maxBytes: number): ImportInput {
+  if (files.length === 0) {
+    throw new IPhoneBackupImportError("invalid_backup", "Expected an iPhone backup metadata JSON payload.");
+  }
+
+  let totalBytes = 0;
+  const safeFiles = files.map((file) => {
+    const filename = normalizedUploadPath(file.filename);
+    if (isUnsafeUploadPath(filename)) {
+      throw new IPhoneBackupImportError("invalid_archive_path", "Backup package contains unsupported file paths.");
+    }
+    totalBytes += file.buffer.byteLength;
+    return { ...file, filename };
+  });
+
+  if (totalBytes > maxBytes) {
+    throw new IPhoneBackupImportError("file_too_large", "iPhone backup import file is too large.");
+  }
+
+  const metadataLikeFiles = safeFiles.filter((file) => isMetadataFilename(file.filename));
+  const metadataFiles = metadataLikeFiles.filter((file) => isRootMetadataPath(file.filename));
+
+  const packageLike =
+    safeFiles.length > 1 ||
+    safeFiles.some((file) => file.filename.toLowerCase().includes(".ccmbackup/")) ||
+    safeFiles.some((file) => file.filename.toLowerCase().endsWith(".ccmbackup"));
+
+  if (metadataLikeFiles.length > 1) {
+    throw new IPhoneBackupImportError("ambiguous_metadata", "Backup package contains multiple metadata.json files.");
+  }
+
+  if (metadataLikeFiles.length === 1 && metadataFiles.length === 0) {
+    throw new IPhoneBackupImportError("invalid_archive_path", "Backup package contains unsupported file paths.");
+  }
+
+  if (metadataFiles.length === 1) {
+    const metadataFile = metadataFiles[0];
+    if (metadataFile.buffer.byteLength > maxBytes) {
+      throw new IPhoneBackupImportError("file_too_large", "iPhone backup metadata is too large.");
+    }
+    const warningKeys = new Set<string>();
+    if (safeFiles.some((file) => file.filename.toLowerCase().includes("/images/"))) {
+      addWarning(warningKeys, "attachments_present");
+    }
+    return {
+      payload: parsePayload(parseJsonBuffer(metadataFile.buffer)),
+      sourceType: packageLike ? "ccmbackup_package" : "metadata_json",
+      warningKeys
+    };
+  }
+
+  if (safeFiles.length === 1 && safeFiles[0].filename.toLowerCase().endsWith(".json")) {
+    return {
+      payload: parsePayload(parseJsonBuffer(safeFiles[0].buffer)),
+      sourceType: "metadata_json",
+      warningKeys: new Set()
+    };
+  }
+
+  if (packageLike) {
+    throw new IPhoneBackupImportError("missing_metadata", "No metadata.json was found in this .ccmbackup file.");
+  }
+
+  throw new IPhoneBackupImportError("unsupported_archive", "This backup format is not supported yet.");
 }
 
 function prepareCase(raw: unknown, seenIds: Set<string>): PreparedCase | null {
@@ -354,9 +474,16 @@ async function decisionsFor(store: CaseStore, payload: z.infer<typeof backupPayl
   return decisions;
 }
 
-function summarize(schemaVersion: number, decisions: ImportDecision[], warningKeys: Set<string>, committed: boolean): IPhoneBackupImportSummary {
+function summarize(
+  sourceType: IPhoneBackupImportSummary["sourceType"],
+  schemaVersion: number,
+  decisions: ImportDecision[],
+  warningKeys: Set<string>,
+  committed: boolean
+): IPhoneBackupImportSummary {
   const summary: IPhoneBackupImportSummary = {
     source: "iphone_backup",
+    sourceType,
     schemaVersion,
     recordsFound: decisions.length,
     newCases: 0,
@@ -391,15 +518,31 @@ export class IPhoneBackupImportService {
   ) {}
 
   async dryRun(body: unknown): Promise<IPhoneBackupImportSummary> {
-    const payload = payloadFromBody(body, this.maxBytes);
-    const warnings = new Set<string>();
-    const decisions = await decisionsFor(this.store, payload, warnings);
-    return summarize(payload.schemaVersion, decisions, warnings, false);
+    return this.dryRunInput(importInputFromBody(body, this.maxBytes));
+  }
+
+  async dryRunFiles(files: IPhoneBackupImportUploadFile[]): Promise<IPhoneBackupImportSummary> {
+    return this.dryRunInput(importInputFromFiles(files, this.maxBytes));
   }
 
   async commit(body: unknown, actor: Actor): Promise<IPhoneBackupImportSummary> {
-    const payload = payloadFromBody(body, this.maxBytes);
-    const warnings = new Set<string>();
+    return this.commitInput(importInputFromBody(body, this.maxBytes), actor);
+  }
+
+  async commitFiles(files: IPhoneBackupImportUploadFile[], actor: Actor): Promise<IPhoneBackupImportSummary> {
+    return this.commitInput(importInputFromFiles(files, this.maxBytes), actor);
+  }
+
+  private async dryRunInput(input: ImportInput): Promise<IPhoneBackupImportSummary> {
+    const { payload, sourceType } = input;
+    const warnings = new Set(input.warningKeys);
+    const decisions = await decisionsFor(this.store, payload, warnings);
+    return summarize(sourceType, payload.schemaVersion, decisions, warnings, false);
+  }
+
+  private async commitInput(input: ImportInput, actor: Actor): Promise<IPhoneBackupImportSummary> {
+    const { payload, sourceType } = input;
+    const warnings = new Set(input.warningKeys);
     const decisions = await decisionsFor(this.store, payload, warnings);
 
     for (const decision of decisions) {
@@ -450,6 +593,6 @@ export class IPhoneBackupImportService {
       }
     }
 
-    return summarize(payload.schemaVersion, decisions, warnings, true);
+    return summarize(sourceType, payload.schemaVersion, decisions, warnings, true);
   }
 }

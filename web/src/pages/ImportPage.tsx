@@ -9,7 +9,22 @@ function importErrorMessage(error: unknown): string {
       return "iPhone backup import is not enabled for this environment or your role.";
     }
     if (error.status === 413) {
-      return "The selected backup metadata file is too large.";
+      return "The selected backup file is too large for this import window.";
+    }
+    const code = typeof error.body === "object" && error.body !== null && "error" in error.body
+      ? String((error.body as { error?: unknown }).error)
+      : "";
+    if (code === "missing_metadata") {
+      return "No metadata.json was found in this .ccmbackup file.";
+    }
+    if (code === "ambiguous_metadata") {
+      return "More than one metadata.json file was found. Choose the original .ccmbackup package.";
+    }
+    if (code === "invalid_archive_path") {
+      return "This .ccmbackup package has unsupported file paths.";
+    }
+    if (code === "unsupported_archive") {
+      return "This backup format is not supported yet.";
     }
     return "The backend could not process that backup metadata file.";
   }
@@ -28,13 +43,28 @@ function readFileAsText(file: File): Promise<string> {
   });
 }
 
+function backupFormData(files: File[]): FormData {
+  const formData = new FormData();
+  for (const file of files) {
+    const relativePath = typeof file.webkitRelativePath === "string" && file.webkitRelativePath
+      ? file.webkitRelativePath
+      : file.name;
+    formData.append("backup", file, relativePath);
+  }
+  return formData;
+}
+
+function sourceLabel(summary: IPhoneBackupImportSummary): string {
+  return summary.sourceType === "ccmbackup_package" ? "Source: iPhone .ccmbackup" : "Source: metadata.json";
+}
+
 function SummaryBlock({ title, summary }: { title: string; summary: IPhoneBackupImportSummary }) {
   return (
     <section className="content-band import-summary" aria-label={title}>
       <div className="section-heading">
         <div>
           <h2>{title}</h2>
-          <span>Schema v{summary.schemaVersion}</span>
+          <span>{sourceLabel(summary)} · Schema v{summary.schemaVersion}</span>
         </div>
         {summary.committed ? <CheckCircle2 aria-hidden="true" /> : <FileJson aria-hidden="true" />}
       </div>
@@ -82,7 +112,7 @@ export function ImportPage({
   onImported: () => Promise<void>;
 }) {
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
-  const [backupPayload, setBackupPayload] = useState<unknown | null>(null);
+  const [backupPayload, setBackupPayload] = useState<unknown | FormData | null>(null);
   const [dryRun, setDryRun] = useState<IPhoneBackupImportSummary | null>(null);
   const [commitResult, setCommitResult] = useState<IPhoneBackupImportSummary | null>(null);
   const [loading, setLoading] = useState<"dry-run" | "commit" | null>(null);
@@ -107,15 +137,49 @@ export function ImportPage({
       return;
     }
     try {
-      setBackupPayload(JSON.parse(await readFileAsText(file)));
+      if (lowerName.endsWith(".json")) {
+        setBackupPayload(JSON.parse(await readFileAsText(file)));
+        return;
+      }
+      setBackupPayload(backupFormData([file]));
     } catch {
       setError("The selected backup file is not valid JSON.");
     }
   }
 
+  function selectPackage(files: FileList | null) {
+    setError(null);
+    setDryRun(null);
+    setCommitResult(null);
+    setBackupPayload(null);
+    const fileList = files ? Array.from(files) : [];
+    setSelectedFileName(fileList.length ? `${fileList.length} files from .ccmbackup package` : null);
+    if (fileList.length === 0) {
+      return;
+    }
+    const unsafe = fileList.some((file) => {
+      const relativePath = file.webkitRelativePath || file.name;
+      return relativePath.includes("..") || relativePath.startsWith("/") || relativePath.startsWith("\\");
+    });
+    if (unsafe) {
+      setError("This .ccmbackup package has unsupported file paths.");
+      return;
+    }
+    const metadataFiles = fileList.filter((file) => file.name.toLowerCase() === "metadata.json");
+    if (metadataFiles.length === 0) {
+      setError("No metadata.json was found in this .ccmbackup file.");
+      return;
+    }
+    if (metadataFiles.length > 1) {
+      setError("More than one metadata.json file was found. Choose the original .ccmbackup package.");
+      return;
+    }
+    setBackupPayload(backupFormData(fileList));
+  }
+
   async function runDryRun() {
     if (!backupPayload) {
-      setError("Choose an iPhone backup metadata JSON file first.");
+      setError("Choose an iPhone .ccmbackup package or backup metadata JSON file first.");
       return;
     }
     setLoading("dry-run");
@@ -166,15 +230,24 @@ export function ImportPage({
           <span>3. Import cases</span>
         </div>
         <p className="muted-note">
-          Use <strong>metadata.json</strong> from an exported .ccmbackup package or a legacy JSON backup. Do not import
-          real clinic data unless the PHI production gate and owner signoff are complete.
+          Upload your iPhone <strong>.ccmbackup</strong> package, or upload the <strong>metadata.json</strong> file from
+          inside the backup. Do not import real clinic data unless the PHI production gate and owner signoff are complete.
         </p>
         <label>
-          iPhone backup metadata
+          iPhone backup file
           <input
             type="file"
-            accept=".json,.ccmbackup,application/json"
+            accept=".json,.ccmbackup,application/json,application/zip,application/octet-stream"
             onChange={(event) => void selectFile(event.target.files?.[0])}
+          />
+        </label>
+        <label>
+          iPhone .ccmbackup package folder
+          <input
+            type="file"
+            multiple
+            {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+            onChange={(event) => selectPackage(event.target.files)}
           />
         </label>
         {selectedFileName ? <p className="muted-note">Selected: {selectedFileName}</p> : null}

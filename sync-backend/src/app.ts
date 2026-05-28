@@ -1,6 +1,7 @@
 import cors from "@fastify/cors";
 import formBody from "@fastify/formbody";
 import helmet from "@fastify/helmet";
+import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import type { AppConfig } from "./config";
@@ -60,6 +61,13 @@ export function buildApp({ config, store }: BuildAppOptions) {
     allowedHeaders: ["Accept", "Authorization", "Content-Type", "X-Dev-Role", "X-Dev-User"]
   });
   app.register(formBody);
+  app.register(multipart, {
+    preservePath: true,
+    limits: {
+      fileSize: config.iphoneBackupImportMaxBytes,
+      files: 64
+    }
+  });
   app.register(rateLimit, {
     max: config.rateLimitMax,
     timeWindow: config.rateLimitWindow

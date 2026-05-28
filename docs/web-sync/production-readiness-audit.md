@@ -181,7 +181,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 - Use the production smoke runner for `/health`, web root, `/v1/me`, role enforcement, case list, invalid-token rejection, OIDC header spoofing, optional synthetic conflict `409`, and audit lookup checks.
 - Attach the completed non-PHI prod-rehearsal restore evidence to `docs/web-sync/phi-pilot-go-no-go.md`, then require owner signoff and final production environment evidence before clinic data is entered.
 - Use `docs/web-sync/production-oidc-provider-setup.md` to configure the owner-selected IdP, then add any provider-specific runtime mapping tests if the provider cannot emit `ccm_role` directly.
-- If the first PHI pilot needs existing iPhone lab data, follow `docs/web-sync/iphone-backup-import.md` for the disabled-by-default admin import flow. Import only `metadata.json` from a fresh `.ccmbackup`, never commit backup files, and keep iPhone sync disabled.
+- If the first PHI pilot needs existing iPhone lab data, follow `docs/web-sync/iphone-backup-import.md` for the disabled-by-default admin import flow. Import only a fresh `.ccmbackup` package folder or its `metadata.json`, never commit backup files, and keep iPhone sync disabled.
 
 ## Render And Env Work Needed
 

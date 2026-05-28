@@ -18,8 +18,8 @@ export interface ApiClient {
   deleteCase(id: string): Promise<CDLCaseSyncEnvelope>;
   syncSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   auditForCase(id: string): Promise<AuditEvent[]>;
-  dryRunIphoneBackup(payload: unknown): Promise<IPhoneBackupImportSummary>;
-  commitIphoneBackup(payload: unknown): Promise<IPhoneBackupImportSummary>;
+  dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
+  commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
 }
 
 export class ApiError extends Error {
@@ -58,11 +58,15 @@ function authHeaders(session: Session | null, devAuthEnabled: boolean, authMode:
   };
 }
 
+function isFormData(value: unknown): value is FormData {
+  return typeof FormData !== "undefined" && value instanceof FormData;
+}
+
 export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode }: CreateApiClientOptions): ApiClient {
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
-    if (init.body) {
+    if (init.body && !isFormData(init.body)) {
       headers.set("Content-Type", "application/json");
     }
     for (const [key, value] of Object.entries(authHeaders(getSession(), devAuthEnabled, authMode))) {
@@ -108,12 +112,12 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     dryRunIphoneBackup: (payload) =>
       request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/dry-run", {
         method: "POST",
-        body: JSON.stringify(payload)
+        body: isFormData(payload) ? payload : JSON.stringify(payload)
       }),
     commitIphoneBackup: (payload) =>
       request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/commit", {
         method: "POST",
-        body: JSON.stringify(payload)
+        body: isFormData(payload) ? payload : JSON.stringify(payload)
       })
   };
 }

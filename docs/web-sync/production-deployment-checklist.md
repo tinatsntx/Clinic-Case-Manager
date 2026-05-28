@@ -153,7 +153,7 @@ Expected behavior:
 
 ## PHI Production Resource Gate
 
-After the general production preflight passes and before any owner go/no-go signature, run the separate PHI production resource gate:
+After the general production preflight, hosted smoke, restore proof, log review, and owner evidence review are complete, run the separate PHI production resource gate as the final no-secret GO record:
 
 ```powershell
 cd sync-backend

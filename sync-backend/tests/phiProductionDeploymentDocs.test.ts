@@ -35,7 +35,10 @@ describe("PHI production deployment package docs", () => {
     expect(runbook).toContain("OIDC_AUTH_DIAGNOSTICS_ENABLED=false");
     expect(runbook).toContain("IPHONE_SYNC_ENABLED=false");
     expect(runbook).toContain("BAA/HIPAA/vendor posture");
-    expect(runbook).toContain("Owner cannot sign `GO`");
+    expect(runbook).toContain("Owner cannot authorize the final gate run or allow PHI entry");
+    expect(runbook.indexOf("Complete backup/restore proof")).toBeLessThan(
+      runbook.indexOf("Run the PHI production resource gate as the final `GO` record")
+    );
     expect(runbook).toContain("Do not leave the Render backend service-origin fallback in CSP");
   });
 

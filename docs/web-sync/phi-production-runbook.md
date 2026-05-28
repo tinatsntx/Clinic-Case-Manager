@@ -28,12 +28,12 @@ The PHI production database must start clean or contain only owner-approved pilo
 1. Provision clean PHI resources from `deploy/render/web-sync-phi-production.yaml`.
 2. Configure PHI production env values in Render only.
 3. Confirm BAA/HIPAA/vendor posture for Render, Microsoft Entra/Microsoft 365, logs, backups, and any connected processor.
-4. Run the PHI production resource gate.
-5. Run the production env preflight.
-6. Deploy backend and web from the approved main SHA.
-7. Smoke test the final PHI production origins.
-8. Complete backup/restore proof and backend log review on PHI production resources.
-9. Obtain owner `GO`.
+4. Run the production env preflight.
+5. Deploy backend and web from the approved main SHA.
+6. Smoke test the final PHI production origins.
+7. Complete backup/restore proof and backend log review on PHI production resources.
+8. Owner reviews the evidence and authorizes the final no-secret gate run.
+9. Run the PHI production resource gate as the final `GO` record before PHI entry.
 10. Begin the limited web-only PHI pilot.
 
 Do not cut `https://www.cliniccasemanager.app` or `https://api.cliniccasemanager.app` to PHI production until this sequence reaches the final validation steps. If distinct PHI production domains are chosen instead, update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src` before smoke testing.
@@ -119,20 +119,20 @@ SEED_SYNTHETIC_DATA=false
 RUN_MIGRATIONS_ON_START=false
 ```
 
-Run:
+Run this only after production preflight, smoke, restore proof, log review, and owner evidence review are complete:
 
 ```powershell
 cd sync-backend
 npm run preflight:phi-production -- --env-file ..\.env.phi-production.local
 ```
 
-Expected result before any PHI entry: `Status: PASS`.
+Expected result before any PHI entry: `Status: PASS`. This final pass is the no-secret record that the owner-approved evidence package is complete.
 
 Do not set `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` until `https://api.cliniccasemanager.app` is verified to route to `clinic-case-manager-sync-backend-phi-production`.
 
-## Production Preflight And Smoke
+## Production Preflight, Smoke, Restore, And Logs
 
-After the PHI resource gate passes, run:
+Before the final PHI resource gate, run:
 
 ```powershell
 cd sync-backend
@@ -155,7 +155,7 @@ Required smoke checks:
 
 ## Owner GO
 
-Owner cannot sign `GO` until:
+Owner cannot authorize the final gate run or allow PHI entry until:
 
 - Separate clean PHI production resources exist.
 - BAA/HIPAA/vendor posture is confirmed.
@@ -167,6 +167,8 @@ Owner cannot sign `GO` until:
 - Pilot scope is written down.
 - Rollback owner is named.
 - iPhone sync remains disabled unless a separate iOS sync PR and owner approval exist.
+
+After those items are true, set `PHI_OWNER_GO_NO_GO_CONFIRMED=true` in the untracked gate env file and run `npm run preflight:phi-production`. A `Status: PASS` result is the final no-secret GO record. Do not enter PHI before that pass is recorded.
 
 ## Rollback
 

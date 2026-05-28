@@ -155,11 +155,10 @@ Required smoke checks:
 
 ## Owner GO
 
-Owner cannot authorize the final gate run or allow PHI entry until:
+Owner should not authorize the final gate run until:
 
 - Separate clean PHI production resources exist.
 - BAA/HIPAA/vendor posture is confirmed.
-- PHI production resource gate passes.
 - Production env preflight passes.
 - Production smoke passes.
 - Restore path is approved and evidenced.
@@ -168,7 +167,7 @@ Owner cannot authorize the final gate run or allow PHI entry until:
 - Rollback owner is named.
 - iPhone sync remains disabled unless a separate iOS sync PR and owner approval exist.
 
-After those items are true, set `PHI_OWNER_GO_NO_GO_CONFIRMED=true` in the untracked gate env file and run `npm run preflight:phi-production`. A `Status: PASS` result is the final no-secret GO record. Do not enter PHI before that pass is recorded.
+After those items are true, set `PHI_OWNER_GO_NO_GO_CONFIRMED=true` in the untracked gate env file and run `npm run preflight:phi-production`. A `Status: PASS` result is the final no-secret GO record. Owner cannot allow PHI entry before that pass is recorded.
 
 ## Rollback
 

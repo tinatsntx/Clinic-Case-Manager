@@ -35,7 +35,8 @@ describe("PHI production deployment package docs", () => {
     expect(runbook).toContain("OIDC_AUTH_DIAGNOSTICS_ENABLED=false");
     expect(runbook).toContain("IPHONE_SYNC_ENABLED=false");
     expect(runbook).toContain("BAA/HIPAA/vendor posture");
-    expect(runbook).toContain("Owner cannot authorize the final gate run or allow PHI entry");
+    expect(runbook).toContain("Owner should not authorize the final gate run");
+    expect(runbook).toContain("Owner cannot allow PHI entry before that pass is recorded.");
     expect(runbook.indexOf("Complete backup/restore proof")).toBeLessThan(
       runbook.indexOf("Run the PHI production resource gate as the final `GO` record")
     );

@@ -4,7 +4,16 @@ This runbook is the bridge between synthetic staging and any later PHI pilot. It
 
 It is not PHI production approval. Do not enter real clinic data, do not connect the iPhone app, and do not enable iPhone sync in this environment.
 
-**Do not enter PHI into the non-PHI prod-rehearsal stack.** The current custom domains may point to this rehearsal stack, but the rehearsal database contains synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. Before any PHI pilot, create separate clean PHI production backend, web/static, and database resources, then either move the custom domains to those clean PHI services or create distinct PHI production domains and update Microsoft Entra, backend CORS, web env, and CSP.
+**Do not enter PHI into the non-PHI prod-rehearsal stack.** The current custom domains may point to this rehearsal stack, but the rehearsal database contains synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. Before any PHI pilot, create separate clean PHI production backend, web/static, and database resources, then either move the custom domains to those clean PHI services or create distinct PHI production domains and update Microsoft Entra, backend CORS, web env, and CSP. The PHI gate requires `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` only after the API origin is verified to route to the clean PHI backend.
+
+The PHI pilot must also pass the separate resource gate:
+
+```powershell
+cd sync-backend
+npm run preflight:phi-production -- --env-file ..\.env.phi-production.local
+```
+
+This gate must fail for the prod-rehearsal service names, database name, and any env values containing rehearsal, synthetic, staging, test, or dev. A passing non-PHI rehearsal does not satisfy this gate and must not be reused as PHI production approval.
 
 ## Current Status
 

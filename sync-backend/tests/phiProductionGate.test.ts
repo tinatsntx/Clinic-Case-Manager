@@ -1,0 +1,243 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+type PhiGateModule = typeof import("../../scripts/web-sync-phi-production-gate.mjs");
+
+async function loadGate(): Promise<PhiGateModule> {
+  return import("../../scripts/web-sync-phi-production-gate.mjs") as Promise<PhiGateModule>;
+}
+
+function validEnv(overrides: Record<string, string | undefined> = {}) {
+  return {
+    PHI_PRODUCTION_RESOURCE_CONFIRMATION: "true",
+    PHI_OWNER_GO_NO_GO_CONFIRMED: "true",
+    PHI_VENDOR_BAA_CONFIRMED: "true",
+    PHI_BACKUP_RESTORE_CONFIRMED: "true",
+    PHI_LOG_REVIEW_CONFIRMED: "true",
+    PHI_DATABASE_CLEAN_START_CONFIRMED: "true",
+    PHI_DATABASE_HAS_NO_SYNTHETIC_REHEARSAL_ROWS: "true",
+    PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS: "true",
+    PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND: "true",
+    IPHONE_SYNC_ENABLED: "false",
+    PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
+    PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
+    PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-db",
+    PHI_BACKEND_ORIGIN: "https://api.cliniccasemanager.app",
+    PHI_WEB_ORIGIN: "https://www.cliniccasemanager.app",
+    PHI_API_ORIGIN: "https://api.cliniccasemanager.app",
+    PHI_CORS_ORIGIN: "https://www.cliniccasemanager.app",
+    PHI_ENTRA_REDIRECT_URI: "https://www.cliniccasemanager.app/auth/callback",
+    AUTH_MODE: "oidc",
+    DEV_AUTH_ENABLED: "false",
+    SYNTHETIC_OIDC_IDP_ENABLED: "false",
+    OIDC_AUTH_DIAGNOSTICS_ENABLED: "false",
+    SEED_SYNTHETIC_DATA: "false",
+    RUN_MIGRATIONS_ON_START: "false",
+    ...overrides
+  };
+}
+
+async function run(overrides: Record<string, string | undefined> = {}) {
+  const { runPhiProductionGate } = await loadGate();
+  return runPhiProductionGate(validEnv(overrides));
+}
+
+function failureNames(result: { failures: Array<{ name: string }> }) {
+  return result.failures.map((failure) => failure.name);
+}
+
+describe("PHI production resource gate", () => {
+  it("passes a separate clean PHI production environment", async () => {
+    const result = await run();
+
+    expect(result.ok).toBe(true);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("rejects the known prod-rehearsal backend service", async () => {
+    const result = await run({ PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod-rehearsal" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_BACKEND_SERVICE_NAME");
+  });
+
+  it("rejects the known prod-rehearsal web service", async () => {
+    const result = await run({ PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod-rehearsal" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_WEB_SERVICE_NAME");
+  });
+
+  it("rejects the known prod-rehearsal database", async () => {
+    const result = await run({ PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-rehearsal-db" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_DATABASE_NAME");
+  });
+
+  it("rejects synthetic staging resources", async () => {
+    const result = await run({
+      PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-synthetic-staging",
+      PHI_BACKEND_ORIGIN: "https://clinic-case-manager-sync-backend-synthetic-staging.onrender.com"
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(expect.arrayContaining(["PHI_WEB_SERVICE_NAME", "PHI_BACKEND_ORIGIN"]));
+  });
+
+  it("fails missing BAA confirmation", async () => {
+    const result = await run({ PHI_VENDOR_BAA_CONFIRMED: "false" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_VENDOR_BAA_CONFIRMED");
+  });
+
+  it("fails missing owner go/no-go", async () => {
+    const result = await run({ PHI_OWNER_GO_NO_GO_CONFIRMED: "" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_OWNER_GO_NO_GO_CONFIRMED");
+  });
+
+  it("fails if iPhone sync is enabled", async () => {
+    const result = await run({ IPHONE_SYNC_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("IPHONE_SYNC_ENABLED");
+  });
+
+  it("fails if OIDC diagnostics are enabled", async () => {
+    const result = await run({ OIDC_AUTH_DIAGNOSTICS_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("OIDC_AUTH_DIAGNOSTICS_ENABLED");
+  });
+
+  it("fails if the synthetic IdP is enabled", async () => {
+    const result = await run({ SYNTHETIC_OIDC_IDP_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("SYNTHETIC_OIDC_IDP_ENABLED");
+  });
+
+  it("fails if synthetic seed data is enabled", async () => {
+    const result = await run({ SEED_SYNTHETIC_DATA: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("SEED_SYNTHETIC_DATA");
+  });
+
+  it("fails automatic migrations unless explicitly approved for this deploy", async () => {
+    const result = await run({ RUN_MIGRATIONS_ON_START: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("RUN_MIGRATIONS_ON_START");
+  });
+
+  it("allows explicitly approved automatic migrations", async () => {
+    const result = await run({
+      RUN_MIGRATIONS_ON_START: "true",
+      PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY: "true"
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
+  it("fails HTTP origins", async () => {
+    const result = await run({ PHI_WEB_ORIGIN: "http://www.cliniccasemanager.app" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_WEB_ORIGIN");
+  });
+
+  it("fails loopback origins", async () => {
+    const result = await run({ PHI_API_ORIGIN: "https://localhost" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_API_ORIGIN");
+  });
+
+  it("fails IPv4-mapped IPv6 loopback origins", async () => {
+    const result = await run({ PHI_API_ORIGIN: "https://[::ffff:127.0.0.1]" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_API_ORIGIN");
+  });
+
+  it("fails CORS/web origin mismatch", async () => {
+    const result = await run({ PHI_CORS_ORIGIN: "https://cliniccasemanager.app" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_CORS_ORIGIN");
+  });
+
+  it("fails Entra callback mismatch", async () => {
+    const result = await run({ PHI_ENTRA_REDIRECT_URI: "https://api.cliniccasemanager.app/auth/callback" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_ENTRA_REDIRECT_URI");
+  });
+
+  it("fails Entra callback paths outside /auth/callback", async () => {
+    const result = await run({ PHI_ENTRA_REDIRECT_URI: "https://www.cliniccasemanager.app/foo/auth/callback" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PHI_ENTRA_REDIRECT_URI");
+  });
+
+  it("fails if API origin cutover to the PHI backend is not confirmed", async () => {
+    const result = await run({
+      PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND: "false",
+      PHI_BACKEND_ORIGIN: "https://clinic-case-manager-sync-backend-prod.onrender.com",
+      PHI_API_ORIGIN: "https://api.cliniccasemanager.app"
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(
+      expect.arrayContaining(["PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND", "PHI_API_ORIGIN"])
+    );
+  });
+
+  it("lets env-file values override ambient env values", async () => {
+    const { loadEnvFile, mergeGateEnv, runPhiProductionGate } = await loadGate();
+    const tempDir = mkdtempSync(join(tmpdir(), "ccm-phi-gate-"));
+    const envPath = join(tempDir, ".env.phi-production.local");
+    try {
+      writeFileSync(envPath, "PHI_DATABASE_NAME=clinic-case-manager-sync-prod-rehearsal-db\n", "utf8");
+
+      const result = runPhiProductionGate(mergeGateEnv(validEnv(), loadEnvFile(envPath)));
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("PHI_DATABASE_NAME");
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not print secret values in reports", async () => {
+    const { formatReport, runPhiProductionGate } = await loadGate();
+    const databaseUrl = ["postgres://user", "super-secret-password", "db.example.invalid/ccm"].join(":").replace(
+      "password:db",
+      "password@db"
+    );
+    const jwtLikeToken = ["eyJaaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"].join(".");
+    const bearerToken = ["Bearer", "secret-token-value-000000000000000"].join(" ");
+
+    const result = runPhiProductionGate(validEnv({
+      PHI_VENDOR_BAA_CONFIRMED: "false",
+      DATABASE_URL: databaseUrl,
+      SMOKE_OIDC_ACCESS_TOKEN: jwtLikeToken,
+      AUTHORIZATION: bearerToken
+    }));
+
+    const report = formatReport(result);
+
+    expect(report).not.toContain("super-secret-password");
+    expect(report).not.toContain(jwtLikeToken);
+    expect(report).not.toContain("secret-token-value-000000000000000");
+    expect(report).toContain("PHI_VENDOR_BAA_CONFIRMED");
+    expect(report).toContain("No secrets were printed.");
+  });
+});

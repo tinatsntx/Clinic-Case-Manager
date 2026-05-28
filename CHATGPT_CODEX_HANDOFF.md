@@ -7,11 +7,11 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Date: 2026-05-28
 - Repository: `tinatsntx/Clinic-Case-Manager`
-- Worktree: `C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop`
+- Worktree: `<local-codex-worktree>\ccm-autonomous-loop`
 - Branch: `codex/autonomous-chatgpt-loop`
 - Base SHA: `276e10acc0f6afb677814841581c568b924305de`
 - Main status at baseline: no open PRs found before this autonomous loop handoff.
-- Original checkout note: `C:\Users\mstin\code\Clinic-Case-Manager` had unrelated local changes before this loop. This worktree was created to avoid touching or reverting them.
+- Original checkout note: `<local-repo-checkout>\Clinic-Case-Manager` had unrelated local changes before this loop. This worktree was created to avoid touching or reverting them.
 
 ## Stack Summary
 
@@ -191,7 +191,7 @@ Please provide the next single highest-value implementation step using this stru
 Current repository summary from Codex:
 
 - Repo: tinatsntx/Clinic-Case-Manager
-- Worktree: C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop
+- Worktree: <local-codex-worktree>\ccm-autonomous-loop
 - Branch: codex/autonomous-chatgpt-loop
 - Base SHA: 276e10acc0f6afb677814841581c568b924305de
 - Original checkout had unrelated dirty changes; Codex is using a separate clean worktree and will not touch them.

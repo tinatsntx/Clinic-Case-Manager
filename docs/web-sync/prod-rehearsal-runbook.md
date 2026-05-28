@@ -88,6 +88,7 @@ Checks completed:
 - Restore verification passed through Render one-off jobs with safe output only. Source verification job `job-d8c5se0g4nts7388k8cg` recorded `total=7`, `active=0`, `soft_deleted=7`, sample `stable_id=1a6c97f8-aef0-48dd-b94a-0d5050a29031`, and `audit=18`. Compare job `job-d8c5va57vvec73dfdla0` confirmed the restored database matched: `total=7`, `active=0`, `soft_deleted=7`, the same sample `stable_id`, and `audit=18`, then printed `RESTORE_DRILL_VERIFY PASS isolated_restore_counts_sample_and_audit_match`.
 - Restore safety cleanup passed: a temporary `RESTORE_DRILL_RENDER_API_KEY` service env var was added only so the one-off compare job could fetch restore connection info inside Render, then deleted and verified absent. `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`, `AUTH_MODE=oidc`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, and backend `/health` returned HTTP `200` afterward. No new backend deploy was triggered by the temporary env work.
 - Post-restore log review passed: 100 recent backend service log entries plus restore source/compare job logs had zero hits for `Bearer`, `Authorization`, access/id/refresh token names, JWT-looking values, database URLs, patient identifier patterns, or raw case payload field names.
+- Custom-domain follow-up from main `31a439abb793c3db0ccd0d3bab732ffad2b485be`: the working browser origin was confirmed from Chrome as `window.location.origin=https://www.cliniccasemanager.app`. The dashboard loaded through Microsoft Entra OIDC as `mstinatx@outlook.com` with role `admin`, backend status online, and `0` open cases. Backend custom-domain health `https://api.cliniccasemanager.app/health` returned HTTP `200` with `ok: true`. Render env confirmed backend `CORS_ORIGIN=https://www.cliniccasemanager.app`, web `VITE_API_BASE_URL=https://api.cliniccasemanager.app`, and web `VITE_OIDC_REDIRECT_URI=https://www.cliniccasemanager.app/auth/callback`. The Entra callback URL used for the working login was `https://www.cliniccasemanager.app/auth/callback`. The deployed web CSP `connect-src` includes `'self'`, `https://api.cliniccasemanager.app`, `https://clinic-case-manager-sync-backend-prod.onrender.com`, and `https://login.microsoftonline.com`; the custom API backend origin in that header is `https://api.cliniccasemanager.app`. Browser CORS preflight from `https://www.cliniccasemanager.app` to `https://api.cliniccasemanager.app/v1/me` returned HTTP `204` with `Access-Control-Allow-Origin=https://www.cliniccasemanager.app` and methods `GET, POST, PUT, DELETE, OPTIONS`. The apex `https://cliniccasemanager.app` serves the web app, but backend CORS is intentionally pinned to the working `www` origin for this rehearsal.
 
 Checks blocked or not run:
 
@@ -108,8 +109,10 @@ Use separate Render resources. Do not reuse the synthetic staging database.
 - Backend: `clinic-case-manager-sync-backend-prod-rehearsal`
 - Web: `clinic-case-manager-web-prod-rehearsal`
 - Database: `clinic-case-manager-sync-prod-rehearsal-db`
-- Backend origin: `https://clinic-case-manager-sync-backend-prod.onrender.com`
-- Web origin: `https://clinic-case-manager-web-prod-rehearsal.onrender.com`
+- Backend custom API origin: `https://api.cliniccasemanager.app`
+- Backend Render service origin: `https://clinic-case-manager-sync-backend-prod.onrender.com`
+- Web custom OIDC/CORS origin: `https://www.cliniccasemanager.app`
+- Web Render service origin: `https://clinic-case-manager-web-prod-rehearsal.onrender.com`
 
 ## Before Provisioning
 
@@ -137,7 +140,7 @@ AUTH_MODE=oidc
 DEV_AUTH_ENABLED=false
 SYNTHETIC_OIDC_IDP_ENABLED=false
 DATABASE_URL=<Render prod-rehearsal DB URL, stored only in Render>
-CORS_ORIGIN=https://clinic-case-manager-web-prod-rehearsal.onrender.com
+CORS_ORIGIN=https://www.cliniccasemanager.app
 OIDC_ISSUER=<chosen IdP issuer HTTPS URL>
 OIDC_AUDIENCE=<chosen API audience>
 OIDC_JWKS_URL=<chosen IdP JWKS HTTPS URL>
@@ -161,10 +164,10 @@ Configure the web service with:
 ```text
 VITE_AUTH_MODE=oidc
 VITE_DEV_AUTH_ENABLED=false
-VITE_API_BASE_URL=https://clinic-case-manager-sync-backend-prod.onrender.com
+VITE_API_BASE_URL=https://api.cliniccasemanager.app
 VITE_OIDC_AUTHORITY=<chosen IdP authority HTTPS URL>
 VITE_OIDC_CLIENT_ID=<chosen SPA client ID>
-VITE_OIDC_REDIRECT_URI=https://clinic-case-manager-web-prod-rehearsal.onrender.com/auth/callback
+VITE_OIDC_REDIRECT_URI=https://www.cliniccasemanager.app/auth/callback
 VITE_OIDC_SCOPE=openid profile email
 VITE_OIDC_AUDIENCE=<only if the provider requires an audience request parameter>
 ```
@@ -178,10 +181,12 @@ Render static headers are literal. Before deploying `deploy/render/web-sync-prod
 The deployed `connect-src` must include only:
 
 - `'self'`
-- `https://clinic-case-manager-sync-backend-prod.onrender.com`
+- `https://api.cliniccasemanager.app`
 - the approved IdP/OIDC authority origin
 
 Do not use wildcard origins, `unsafe-inline`, or `unsafe-eval`.
+
+The current non-PHI custom-domain rehearsal CSP also allows the backend Render service origin `https://clinic-case-manager-sync-backend-prod.onrender.com` as a fallback. If the custom API domain remains the final production path, tighten `connect-src` to remove that fallback before PHI pilot signoff.
 
 ## Provisioning Sequence
 
@@ -213,7 +218,7 @@ DEV_AUTH_ENABLED=false
 SYNTHETIC_OIDC_IDP_ENABLED=false
 SEED_SYNTHETIC_DATA=false
 DATABASE_URL=<Render prod-rehearsal database URL>
-CORS_ORIGIN=https://clinic-case-manager-web-prod-rehearsal.onrender.com
+CORS_ORIGIN=https://www.cliniccasemanager.app
 OIDC_ISSUER=<chosen IdP issuer HTTPS URL>
 OIDC_AUDIENCE=<chosen API audience>
 OIDC_JWKS_URL=<chosen IdP JWKS HTTPS URL>
@@ -221,11 +226,11 @@ OIDC_ROLE_CLAIM=ccm_role
 RUN_MIGRATIONS_ON_START=false
 VITE_AUTH_MODE=oidc
 VITE_DEV_AUTH_ENABLED=false
-VITE_API_BASE_URL=https://clinic-case-manager-sync-backend-prod.onrender.com
+VITE_API_BASE_URL=https://api.cliniccasemanager.app
 VITE_OIDC_AUTHORITY=<chosen IdP authority HTTPS URL>
 VITE_OIDC_CLIENT_ID=<chosen SPA client ID>
-VITE_OIDC_REDIRECT_URI=https://clinic-case-manager-web-prod-rehearsal.onrender.com/auth/callback
-CSP_CONNECT_SRC=https://clinic-case-manager-sync-backend-prod.onrender.com <chosen IdP authority origin>
+VITE_OIDC_REDIRECT_URI=https://www.cliniccasemanager.app/auth/callback
+CSP_CONNECT_SRC=https://api.cliniccasemanager.app <chosen IdP authority origin>
 ```
 
 Run:
@@ -274,8 +279,8 @@ Do not run destructive database drill commands against Render unless the target 
 Run read-only smoke first with an untracked env file:
 
 ```text
-SMOKE_WEB_URL=https://clinic-case-manager-web-prod-rehearsal.onrender.com
-SMOKE_BACKEND_URL=https://clinic-case-manager-sync-backend-prod.onrender.com
+SMOKE_WEB_URL=https://www.cliniccasemanager.app
+SMOKE_BACKEND_URL=https://api.cliniccasemanager.app
 SMOKE_OIDC_ACCESS_TOKEN=<temporary access token from approved IdP>
 SMOKE_EXPECTED_AUTH_MODE=oidc
 SMOKE_EXPECTED_ROLE=viewer

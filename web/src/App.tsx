@@ -9,6 +9,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { CaseListPage } from "./pages/CaseListPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseFormPage } from "./pages/CaseFormPage";
+import { ImportPage } from "./pages/ImportPage";
 import type { AppRoute } from "./routes/routes";
 import type { AuditEvent, AuthenticatedActor, CDLCaseSyncEnvelope, ConflictResponse, HealthResponse, Session, WebAuthMode } from "./types";
 import "./styles/app.css";
@@ -49,7 +50,7 @@ function AppContent({
   devAuthEnabled: boolean;
   oidcHandlers: OidcHandlers;
 }) {
-  const { session, canEdit, login, logout, updateSession } = useAuth();
+  const { session, canEdit, canArchive, login, logout, updateSession } = useAuth();
   const [route, setRoute] = useState<AppRoute>({ name: "dashboard" });
   const [cases, setCases] = useState<CDLCaseSyncEnvelope[]>([]);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -229,6 +230,12 @@ function AppContent({
     ) : (
       <div className="empty-state">Loading case...</div>
     );
+  } else if (route.name === "import") {
+    page = canArchive ? (
+      <ImportPage apiClient={apiClient} onImported={refresh} />
+    ) : (
+      <div className="empty-state">Only admins can import iPhone backups.</div>
+    );
   } else {
     page = selectedCase ? (
       <CaseDetailPage
@@ -243,7 +250,7 @@ function AppContent({
   }
 
   return (
-    <Shell route={route} setRoute={setRoute} onRefresh={refresh} canCreate={canEdit}>
+    <Shell route={route} setRoute={setRoute} onRefresh={refresh} canCreate={canEdit} canImport={canArchive}>
       {error ? <div className="error-banner">{error}</div> : null}
       {page}
     </Shell>

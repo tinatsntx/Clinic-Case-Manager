@@ -125,6 +125,30 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         changedFields: ["status"]
       }
     ]),
+    dryRunIphoneBackup: vi.fn().mockResolvedValue({
+      source: "iphone_backup",
+      schemaVersion: 5,
+      recordsFound: 1,
+      newCases: 1,
+      updates: 0,
+      unchanged: 0,
+      conflicts: 0,
+      skipped: 0,
+      warnings: ["Attachment/photo references were present and were not imported."],
+      committed: false
+    }),
+    commitIphoneBackup: vi.fn().mockResolvedValue({
+      source: "iphone_backup",
+      schemaVersion: 5,
+      recordsFound: 1,
+      newCases: 1,
+      updates: 0,
+      unchanged: 0,
+      conflicts: 0,
+      skipped: 0,
+      warnings: [],
+      committed: true
+    }),
     ...overrides
   };
 }
@@ -389,6 +413,82 @@ describe("Clinic Case Manager web app", () => {
     const detail = await screen.findByText("Audit summary");
     expect(detail).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Archive/i })).toBeInTheDocument();
+  });
+
+  it("shows admin-only iPhone backup import flow with safe summaries", async () => {
+    const api = makeApi();
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={adminSession} />);
+    await screen.findByText("CDL Dashboard");
+
+    await user.click(screen.getByRole("button", { name: /Import Backup/i }));
+    expect(screen.getByText("Import iPhone Backup")).toBeInTheDocument();
+    expect(screen.getByText(/It does not change data on the iPhone/i)).toBeInTheDocument();
+
+    const file = new File(
+      [
+        JSON.stringify({
+          schemaVersion: 5,
+          exportedAt: "2026-05-28T12:00:00Z",
+          cdlCases: [{ patientId: "SYNTHETIC, S9999" }]
+        })
+      ],
+      "metadata.json",
+      { type: "application/json" }
+    );
+    await user.upload(screen.getByLabelText(/iPhone backup metadata/i), file);
+    const previewButton = screen.getByRole("button", { name: /Preview import/i });
+    await waitFor(() => expect(previewButton).toBeEnabled());
+    await user.click(previewButton);
+    expect(await screen.findByText("Dry-run summary")).toBeInTheDocument();
+    expect(screen.getByText("Attachment/photo references were present and were not imported.")).toBeInTheDocument();
+    expect(screen.queryByText("SYNTHETIC, S9999")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Import cases/i }));
+    expect(await screen.findByText("Import result")).toBeInTheDocument();
+    expect(api.dryRunIphoneBackup).toHaveBeenCalledTimes(1);
+    expect(api.commitIphoneBackup).toHaveBeenCalledTimes(1);
+    expect(api.listCases).toHaveBeenCalledTimes(2);
+  });
+
+  it("hides iPhone backup import from non-admin users", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    expect(screen.queryByRole("button", { name: /Import Backup/i })).not.toBeInTheDocument();
+  });
+
+  it("handles bad import files before contacting the backend", async () => {
+    const api = makeApi();
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={adminSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /Import Backup/i }));
+    const file = new File(["not-json"], "metadata.json", { type: "application/json" });
+
+    await user.upload(screen.getByLabelText(/iPhone backup metadata/i), file);
+
+    expect(await screen.findByText("The selected backup file is not valid JSON.")).toBeInTheDocument();
+    expect(api.dryRunIphoneBackup).not.toHaveBeenCalled();
+  });
+
+  it("shows disabled import errors from the backend", async () => {
+    const api = makeApi({
+      dryRunIphoneBackup: vi.fn().mockRejectedValue(new ApiError(404, { error: "not_found" }))
+    });
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={adminSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /Import Backup/i }));
+    const file = new File([JSON.stringify({ schemaVersion: 5, cdlCases: [] })], "metadata.json", {
+      type: "application/json"
+    });
+
+    await user.upload(screen.getByLabelText(/iPhone backup metadata/i), file);
+    const previewButton = screen.getByRole("button", { name: /Preview import/i });
+    await waitFor(() => expect(previewButton).toBeEnabled());
+    await user.click(previewButton);
+
+    expect(await screen.findByText("iPhone backup import is not enabled for this environment or your role.")).toBeInTheDocument();
   });
 
   it("handles backend unavailable state", async () => {

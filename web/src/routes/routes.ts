@@ -3,4 +3,5 @@ export type AppRoute =
   | { name: "cases" }
   | { name: "detail"; id: string }
   | { name: "new" }
-  | { name: "edit"; id: string };
+  | { name: "edit"; id: string }
+  | { name: "import" };

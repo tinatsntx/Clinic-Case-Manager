@@ -30,6 +30,8 @@ export interface AppConfig {
   syntheticOidcIdpEnabled: boolean;
   syntheticOidcClientId: string;
   syntheticOidcRedirectUri?: string;
+  iphoneBackupImportEnabled: boolean;
+  iphoneBackupImportMaxBytes: number;
 }
 
 function boolEnv(value: string | undefined, defaultValue: boolean): boolean {
@@ -105,6 +107,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const syntheticOidcIdpEnabled = boolEnv(env.SYNTHETIC_OIDC_IDP_ENABLED, false);
   const syntheticOidcClientId = (env.SYNTHETIC_OIDC_CLIENT_ID || "clinic-case-manager-synthetic-web").trim();
   const syntheticOidcRedirectUri = env.SYNTHETIC_OIDC_REDIRECT_URI?.trim() || undefined;
+  const iphoneBackupImportEnabled = boolEnv(env.IPHONE_BACKUP_IMPORT_ENABLED, false);
+  const iphoneBackupImportMaxBytes = intEnv(env.IPHONE_BACKUP_IMPORT_MAX_BYTES, 5_242_880);
 
   if (authMode === "oidc") {
     requiredOidcValue("OIDC_ISSUER", oidcIssuer);
@@ -177,7 +181,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     seedSyntheticData: boolEnv(env.SEED_SYNTHETIC_DATA, false),
     syntheticOidcIdpEnabled,
     syntheticOidcClientId,
-    syntheticOidcRedirectUri
+    syntheticOidcRedirectUri,
+    iphoneBackupImportEnabled,
+    iphoneBackupImportMaxBytes
   };
 }
 
@@ -202,6 +208,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     seedSyntheticData: false,
     syntheticOidcIdpEnabled: false,
     syntheticOidcClientId: "clinic-case-manager-synthetic-web",
+    iphoneBackupImportEnabled: false,
+    iphoneBackupImportMaxBytes: 5_242_880,
     ...overrides
   };
 }

@@ -89,7 +89,8 @@ export interface AuditEvent {
     | "update"
     | "soft_delete"
     | "batch_create"
-    | "batch_update";
+    | "batch_update"
+    | "iphone_backup_import";
   recordId: string;
   sourceClient: string;
   timestamp: string;

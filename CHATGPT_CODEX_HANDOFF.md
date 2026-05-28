@@ -8,7 +8,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Date: 2026-05-28
 - Repository: `tinatsntx/Clinic-Case-Manager`
 - Worktree: `<local-codex-worktree>\ccm-autonomous-loop`
-- Branch: `codex/autonomous-chatgpt-loop`
+- Branch: `codex/iphone-backup-import-web-sync`
 - Base SHA: `276e10acc0f6afb677814841581c568b924305de`
 - Main status at baseline: no open PRs found before this autonomous loop handoff.
 - Original checkout note: `<local-repo-checkout>\Clinic-Case-Manager` had unrelated local changes before this loop. This worktree was created to avoid touching or reverting them.
@@ -96,6 +96,23 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Updated PHI pilot, production deployment, readiness audit, and prod-rehearsal docs to require the new gate.
 - Verification passed locally. No commit or PR was created because the standing instruction says not to commit unless explicitly asked.
 
+### Step 3 - iPhone Backup Import For Web Sync
+
+- Inspected the iPhone backup/export code and confirmed the current backup is a `.ccmbackup` package with `metadata.json` plus `images/`; the current metadata schema is version `5`, with legacy JSON support.
+- Added disabled-by-default backend import config for `IPHONE_BACKUP_IMPORT_ENABLED` and `IPHONE_BACKUP_IMPORT_MAX_BYTES`.
+- Added admin-only backend endpoints for dry-run and commit:
+  - `POST /v1/imports/iphone-backup/dry-run`
+  - `POST /v1/imports/iphone-backup/commit`
+- Added import service behavior for CDL case projection only: idempotent inserts, newer-iPhone updates, backend-newer conflicts, metadata-only audit action, no hard delete, no attachment/photo/OCR/raw-note import.
+- Added admin-only web import UI with upload, count-only preview, commit, safe warnings, and no raw case preview.
+- Added docs at `docs/web-sync/iphone-backup-import.md` and linked the import gate from go-live docs.
+- Targeted validation passed:
+  - `cd sync-backend && npm test -- iphoneBackupImport`
+  - `cd sync-backend && npm test -- iphoneBackupImportDocs`
+  - `cd sync-backend && npm run build`
+  - `cd web && npm test -- App`
+  - `cd web && npm run build`
+
 ## Commands And Results
 
 - `git status --short --branch`
@@ -168,6 +185,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - 2026-05-28 update: PR #64 Codex review found a sequencing P2 where the PHI gate appeared before restore/log evidence and owner evidence review. Codex reordered docs so preflight, smoke, restore proof, log review, and owner evidence review happen before the PHI gate, making the gate the final no-secret GO record before PHI entry.
 - 2026-05-28 update: A follow-up PR #64 review noted one remaining circular bullet that listed gate pass as a prerequisite for authorizing the final gate run. Codex removed that prerequisite and clarified that owner evidence review authorizes the gate run, while the gate PASS blocks PHI entry.
 - 2026-05-28 update: Latest PR #64 Codex review on commit `fbac99b6d0563e4763b064cd7bf37075c7cb249b` had one P3 test-hardening suggestion only. Codex updated `phiProductionDeploymentDocs.test.ts` so the ordering check first asserts both runbook anchors are present before comparing their order.
+- 2026-05-28 update: PR #64 merged into `main` at `7a2c3007bf64385ab22e7691de7e2f100ef5dae0`. ChatGPT Pro's next implementation step is `feat: add iPhone backup import for web sync`: inspect the existing iPhone backup/export format, then add a feature-flagged admin-only backend dry-run/commit import path, a safe web admin import UI, synthetic-only tests/fixtures, and docs. Do not enable iPhone sync, do not change SwiftData schema or `ModelContainer`, and do not commit PHI, real patient data, real backups, tokens, screenshots, or raw logs.
 - Stop if a requested next step requires PHI deployment, real PHI entry, iPhone sync enablement, production resource cutover approval, destructive database work, credentials, payment approval, or security-sensitive runtime/auth changes without explicit approval.
 
 ## Manual Handoff Packet If Chrome Coordination Remains Blocked

@@ -59,8 +59,13 @@ describe("iPhone backup import docs", () => {
     expect(smoke).toContain("IPHONE_BACKUP_IMPORT_ENABLED=true");
     expect(smoke).toContain("IPHONE_IMPORT_SESSION_ENABLED=true");
     expect(smoke).toContain("IPHONE_BACKUP_IMPORT_ENABLED=false");
+    expect(smoke).toContain("POST /v1/imports/iphone-backup/sessions");
+    expect(smoke).toContain("session.id");
+    expect(smoke).toContain("local Network response");
     expect(smoke).toContain("Preview Upload");
     expect(smoke).toContain("Commit Upload");
+    expect(smoke).toContain("full import window");
+    expect(smoke).toContain("exact generated one-time upload code value");
     expect(smoke).toContain("Result Template");
     expect(smoke).toContain("No PHI used");
     expect(smoke).toContain("This is not live iPhone sync");

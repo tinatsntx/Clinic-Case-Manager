@@ -76,10 +76,12 @@ Expected: HTTP `200` with `ok: true`.
 2. Sign in with an approved admin-role rehearsal user.
 3. Open `Import Backup`.
 4. Find `iPhone Upload Session`.
-5. Create a new session.
-6. Copy the session ID and one-time upload code locally.
+5. Before clicking `Create session`, open browser DevTools -> Network and keep it recording locally.
+6. Create a new session.
+7. Copy the session ID from the successful `POST /v1/imports/iphone-backup/sessions` response field `id` or `session.id`.
+8. Copy the one-time upload code from the web page panel.
 
-Do not paste the code into ChatGPT, GitHub, docs, screenshots, or logs. The code is shown once and should be treated like a short-lived secret.
+The current web panel shows status, expiry, and the one-time upload code; the session ID is available in the local create-session API response. Treat the response as local-only smoke input. Do not paste the response, session ID, or one-time code into ChatGPT, GitHub, docs, screenshots, or logs. The code is shown once and should be treated like a short-lived secret.
 
 Record only safe values:
 
@@ -87,6 +89,7 @@ Record only safe values:
 Session created at:
 Session TTL minutes:
 Session status before phone preview:
+Session ID source: local Network response, not recorded
 ```
 
 ## Run The iPhone Preview
@@ -171,7 +174,9 @@ OIDC_AUTH_DIAGNOSTICS_ENABLED=false
 
 ## Log Review
 
-Review at least 100 recent backend log entries after the smoke and cleanup.
+Record the import smoke window start and end timestamps before restoring env and redeploying the backend. Review backend logs for the full import window, from enabling the import/session flags through preview, commit, cleanup, and the final disable/redeploy confirmation. Also review at least 100 recent backend log entries after cleanup as a tail check.
+
+While the generated one-time upload code is still visible only in the local browser/device workflow, search the import-window logs for that exact code value and record only pass/fail. Do not copy the code into docs, tickets, ChatGPT, screenshots, or saved log snippets.
 
 Search for:
 
@@ -190,7 +195,7 @@ notes
 rxInstructionsRaw
 chartingNotesRaw
 attachments
-session code
+<exact generated one-time upload code value, local-only>
 ```
 
 Expected:
@@ -290,6 +295,7 @@ Web session:
 - Session created: yes/no
 - Session TTL:
 - Session status before preview:
+- Session ID source: local Network response, not recorded
 
 iPhone preview:
 - Preview passed: yes/no
@@ -320,7 +326,9 @@ Cleanup:
 - Backend health after restore: yes/no
 
 Log review:
+- Import window start/end reviewed: yes/no
 - 100 recent backend entries reviewed: yes/no
+- Exact local upload code value absent from logs: yes/no
 - token/auth/JWT/database URL hits:
 - raw payload/notes/OCR/attachment/patient identifier hits:
 

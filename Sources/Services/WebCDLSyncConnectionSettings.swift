@@ -1,0 +1,213 @@
+import Combine
+import Foundation
+import Security
+
+enum WebCDLSyncConnectionError: Error, Equatable {
+    case invalidBackendURL
+    case missingAccountIdentifier
+    case tokenStorageFailed
+
+    var userMessage: String {
+        switch self {
+        case .invalidBackendURL:
+            return "Use the approved HTTPS web sync API URL."
+        case .missingAccountIdentifier:
+            return "Enter a local account label before saving web sync settings."
+        case .tokenStorageFailed:
+            return "Secure token storage failed. Re-enter the token and try again."
+        }
+    }
+}
+
+protocol WebCDLSyncSecureTokenStoring {
+    func loadToken() throws -> String
+    func saveToken(_ token: String) throws
+    func deleteToken() throws
+}
+
+struct WebCDLSyncKeychainTokenStore: WebCDLSyncSecureTokenStoring {
+    private static let service = "com.tinatsntx.cliniccasemanageragent"
+    private static let account = "web-cdl-sync-bearer-token"
+
+    private static var baseQuery: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+    }
+
+    func loadToken() throws -> String {
+        var query = Self.baseQuery
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        query[kSecReturnData as String] = true
+
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        switch status {
+        case errSecSuccess:
+            guard let data = item as? Data else { return "" }
+            return String(data: data, encoding: .utf8) ?? ""
+        case errSecItemNotFound:
+            return ""
+        default:
+            throw WebCDLSyncConnectionError.tokenStorageFailed
+        }
+    }
+
+    func saveToken(_ token: String) throws {
+        try deleteToken()
+        let normalized = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return }
+
+        var item = Self.baseQuery
+        item[kSecValueData as String] = Data(normalized.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+
+        let status = SecItemAdd(item as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw WebCDLSyncConnectionError.tokenStorageFailed
+        }
+    }
+
+    func deleteToken() throws {
+        let status = SecItemDelete(Self.baseQuery as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw WebCDLSyncConnectionError.tokenStorageFailed
+        }
+    }
+}
+
+final class WebCDLSyncConnectionSettings: ObservableObject {
+    static let shared = WebCDLSyncConnectionSettings()
+
+    static let backendURLDefaultsKey = "WebCDLSyncBackendURL"
+    static let accountIdentifierDefaultsKey = "WebCDLSyncAccountIdentifier"
+    static let pausedDefaultsKey = "WebCDLSyncPaused"
+
+    @Published var backendURL: String
+    @Published var accountIdentifier: String
+    @Published var bearerToken: String
+    @Published var isPaused: Bool
+    @Published private(set) var tokenStorageMessage: String?
+
+    private let defaults: UserDefaults
+    private let tokenStore: WebCDLSyncSecureTokenStoring
+
+    init(
+        defaults: UserDefaults = .standard,
+        tokenStore: WebCDLSyncSecureTokenStoring = WebCDLSyncKeychainTokenStore()
+    ) {
+        self.defaults = defaults
+        self.tokenStore = tokenStore
+        backendURL = defaults.string(forKey: Self.backendURLDefaultsKey) ?? WebCDLSyncClient.defaultBackendURLString
+        accountIdentifier = defaults.string(forKey: Self.accountIdentifierDefaultsKey) ?? ""
+        if defaults.object(forKey: Self.pausedDefaultsKey) == nil {
+            isPaused = true
+        } else {
+            isPaused = defaults.bool(forKey: Self.pausedDefaultsKey)
+        }
+        do {
+            bearerToken = try tokenStore.loadToken()
+            tokenStorageMessage = nil
+        } catch {
+            bearerToken = ""
+            tokenStorageMessage = "Saved web sync token could not be read. Re-enter it before any future sync pilot."
+        }
+    }
+
+    var syncFeatureEnabled: Bool {
+        WebCDLSyncFeature.isEnabled
+    }
+
+    var hasStoredToken: Bool {
+        !bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var statusTitle: String {
+        if !syncFeatureEnabled {
+            return "Disabled in this build"
+        }
+        if isPaused {
+            return "Paused"
+        }
+        return hasStoredToken ? "Ready for manual sync" : "Not connected"
+    }
+
+    var statusDetail: String {
+        if !syncFeatureEnabled {
+            return "The local iPhone sync feature gate is off, so these controls save connection settings but cannot run network sync."
+        }
+        if isPaused {
+            return "Sync is paused on this device."
+        }
+        if !hasStoredToken {
+            return "Add a valid session token before running manual sync."
+        }
+        return "Manual sync can run when the backend pilot gate is also enabled."
+    }
+
+    func saveSettings() throws {
+        let normalizedBackendURL = try normalizedBackendURL(from: backendURL)
+        let normalizedAccount = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedAccount.isEmpty else {
+            throw WebCDLSyncConnectionError.missingAccountIdentifier
+        }
+        let normalizedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        try tokenStore.saveToken(normalizedToken)
+        backendURL = normalizedBackendURL
+        accountIdentifier = normalizedAccount
+        bearerToken = normalizedToken
+        defaults.set(normalizedBackendURL, forKey: Self.backendURLDefaultsKey)
+        defaults.set(normalizedAccount, forKey: Self.accountIdentifierDefaultsKey)
+        defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
+        tokenStorageMessage = nil
+    }
+
+    func pause() {
+        isPaused = true
+        defaults.set(true, forKey: Self.pausedDefaultsKey)
+    }
+
+    func resume() {
+        isPaused = false
+        defaults.set(false, forKey: Self.pausedDefaultsKey)
+    }
+
+    func disconnectAndClearLocalState() throws {
+        try tokenStore.deleteToken()
+        let backendIdentifier = (try? normalizedBackendURL(from: backendURL)) ?? backendURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stateStore = WebCDLSyncStateStore(
+            backendIdentifier: backendIdentifier,
+            accountIdentifier: account
+        )
+        stateStore.clear()
+        bearerToken = ""
+        isPaused = true
+        defaults.set(true, forKey: Self.pausedDefaultsKey)
+        tokenStorageMessage = nil
+    }
+
+    private func normalizedBackendURL(from rawValue: String) throws -> String {
+        let url: URL
+        do {
+            url = try WebCDLSyncClient.validatedBaseURL(rawValue)
+        } catch {
+            throw WebCDLSyncConnectionError.invalidBackendURL
+        }
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw WebCDLSyncConnectionError.invalidBackendURL
+        }
+        if components.path == "/" {
+            components.path = ""
+        }
+        components.query = nil
+        components.fragment = nil
+        guard let normalizedURL = components.url else {
+            throw WebCDLSyncConnectionError.invalidBackendURL
+        }
+        return normalizedURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+}

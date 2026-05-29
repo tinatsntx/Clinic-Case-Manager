@@ -8,6 +8,7 @@ The owner goal is real two-way sync and eventual web/iPhone feature parity. The 
 - One-time upload session: admin creates a short-lived session/code, and the iPhone can upload a metadata-only CDL case export during that approved window.
 - Bidirectional sync API foundation: backend-only `pull` and `push` endpoints for CDL cases, disabled by default through `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`.
 - iPhone sync client shell: disabled-by-default DTOs, API client, local state store, and coordinator that can preview/push CDL case sync payloads in tests, but returns `disabled` before making network calls while `WebCDLSyncFeature.isEnabled=false`. Pulled backend changes are counted as pending apply and are not written into SwiftData yet.
+- iPhone sync connection controls: Settings now includes a Web Sync screen that validates the approved API origin, stores a local session token in Keychain, supports pause/disconnect, and clears local cursor state. The screen is still gated off and cannot run live sync while `WebCDLSyncFeature.isEnabled=false`.
 
 None of these means the iPhone is automatically syncing yet.
 
@@ -25,8 +26,8 @@ The API excludes attachments, images, raw OCR, free-text notes, backup packages,
 
 ## What Still Has To Be Built For Real Two-Way Sync
 
-- Secure token acquisition and Keychain storage.
-- Explicit operator controls for connect, pause, resume, sync now, and disconnect.
+- Real OIDC/native token acquisition instead of manual local token entry for pilot setup.
+- Enabled preview/sync-now actions that call the coordinator only after the iOS and backend gates are explicitly approved.
 - Background and foreground sync policy that preserves local-first clinic use.
 - Retry queue for offline edits.
 - Conflict screen that never silently overwrites local iPhone data.
@@ -42,8 +43,8 @@ The web app should eventually support the same clinic workflows as the iPhone ap
 Build parity incrementally:
 
 1. CDL case two-way sync foundation.
-2. iPhone client connection and manual sync controls.
-3. Conflict and offline safety.
+2. iPhone client connection and disabled manual sync controls.
+3. Enabled manual sync with pulled-change apply, conflict, and offline safety.
 4. CDL workflow parity in the web app.
 5. Additional iPhone workflow parity only after field-level PHI/logging/audit requirements are reviewed.
 

@@ -111,19 +111,37 @@ protocol WebImportSessionHTTPClient {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
-struct URLSessionWebImportSessionHTTPClient: WebImportSessionHTTPClient {
+final class URLSessionWebImportSessionHTTPClient: NSObject, WebImportSessionHTTPClient, URLSessionTaskDelegate {
+    private lazy var session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.waitsForConnectivity = true
+        return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    }()
+
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw WebImportSessionUploadError.invalidResponse
         }
         return (data, httpResponse)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }
 
 struct WebImportSessionUploadService {
     static let backendURLDefaultsKey = "WebImportSessionBackendURL"
     static let defaultBackendURLString = "https://api.cliniccasemanager.app"
+    static let approvedBackendHosts: Set<String> = ["api.cliniccasemanager.app"]
 
     private let httpClient: WebImportSessionHTTPClient
     private let backupExporter: (ModelContext) throws -> URL
@@ -228,6 +246,10 @@ struct WebImportSessionUploadService {
 
     private func validatedBaseURL(_ rawValue: String) throws -> URL {
         guard let url = OutboundURLValidator.validatedURL(from: rawValue, policy: .productionHTTPS) else {
+            throw WebImportSessionUploadError.invalidBackendURL
+        }
+        guard let host = url.host?.lowercased(),
+              Self.approvedBackendHosts.contains(host) else {
             throw WebImportSessionUploadError.invalidBackendURL
         }
         return url

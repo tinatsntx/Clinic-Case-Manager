@@ -23,6 +23,51 @@ final class WebImportSessionUploadServiceTests: XCTestCase {
         }
     }
 
+    func testRejectsUnapprovedBackendHost() throws {
+        let service = WebImportSessionUploadService()
+        let packageURL = try makeMetadataPackage()
+        defer { try? FileManager.default.removeItem(at: packageURL) }
+        let metadataURL = AppBackupService.metadataURL(in: packageURL)
+
+        XCTAssertThrowsError(
+            try service.buildRequest(
+                operation: .dryRun,
+                apiBaseURL: "https://sync.example.com",
+                sessionID: "session-1",
+                uploadCode: "code-1",
+                metadataURL: metadataURL
+            )
+        ) { error in
+            XCTAssertEqual(error as? WebImportSessionUploadError, .invalidBackendURL)
+        }
+    }
+
+    func testURLSessionClientRejectsRedirects() throws {
+        let client = URLSessionWebImportSessionHTTPClient()
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: URL(string: "https://api.cliniccasemanager.app/upload")!)
+        let response = HTTPURLResponse(
+            url: URL(string: "https://api.cliniccasemanager.app/upload")!,
+            statusCode: 307,
+            httpVersion: nil,
+            headerFields: ["Location": "https://api.cliniccasemanager.app/next"]
+        )!
+        let request = URLRequest(url: URL(string: "https://api.cliniccasemanager.app/next")!)
+        let expectation = expectation(description: "redirect completion")
+
+        client.urlSession(
+            session,
+            task: task,
+            willPerformHTTPRedirection: response,
+            newRequest: request
+        ) { redirectedRequest in
+            XCTAssertNil(redirectedRequest)
+            expectation.fulfill()
+        }
+
+        wait(for: [expectation], timeout: 1)
+    }
+
     func testBuildsDryRunRequestWithTrimmedSessionAndCode() throws {
         let service = WebImportSessionUploadService()
         let packageURL = try makeMetadataPackage()

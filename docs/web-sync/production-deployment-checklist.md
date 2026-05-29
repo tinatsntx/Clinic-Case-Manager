@@ -214,7 +214,7 @@ Before running it, enable the import flag only for the approved non-PHI smoke wi
 
 For one-time import session proof, create a session from the admin import page or API and add `IMPORT_SMOKE_SESSION_ID` plus `IMPORT_SMOKE_SESSION_CODE` to the untracked smoke env file. The runner then uploads through `X-Import-Session-Code`; the temporary admin token is used only for verification and cleanup.
 
-For a phone-side import, use the iPhone Settings -> Data backup -> Upload backup to web screen during the approved import window. The operator enters the backend API URL, session ID, and one-time code, previews the upload counts, then commits. The one-time code must not be stored after commit, and the temporary local backup package must be cleaned up after each upload attempt.
+For a phone-side import, use the iPhone Settings -> Data backup -> Upload backup to web screen during the approved import window. The operator enters the approved backend API URL, session ID, and one-time code, previews the upload counts, then commits. The iPhone upload client currently allows only `https://api.cliniccasemanager.app`, blocks redirects, and rejects unapproved HTTP/private/local/reserved backend targets. The one-time code must not be stored after commit, and the temporary local backup package must be cleaned up after each upload attempt.
 
 Keep the import disabled unless the owner has approved a specific local/synthetic test or a specific PHI production import window:
 

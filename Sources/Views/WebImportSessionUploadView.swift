@@ -25,19 +25,52 @@ struct WebImportSessionUploadView: View {
         isPreviewing || isCommitting
     }
 
+    private var backendURLInput: Binding<String> {
+        Binding(
+            get: { backendURL },
+            set: { newValue in
+                backendURL = newValue
+                invalidatePreview()
+            }
+        )
+    }
+
+    private var sessionIDInput: Binding<String> {
+        Binding(
+            get: { sessionID },
+            set: { newValue in
+                sessionID = newValue
+                invalidatePreview()
+            }
+        )
+    }
+
+    private var uploadCodeInput: Binding<String> {
+        Binding(
+            get: { uploadCode },
+            set: { newValue in
+                uploadCode = newValue
+                invalidatePreview()
+            }
+        )
+    }
+
     var body: some View {
         Form {
             Section("Upload backup to web") {
-                TextField("Backend API URL", text: $backendURL)
+                TextField("Backend API URL", text: backendURLInput)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                TextField("Session ID", text: $sessionID)
+                    .disabled(isBusy)
+                TextField("Session ID", text: sessionIDInput)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                SecureField("One-time upload code", text: $uploadCode)
+                    .disabled(isBusy)
+                SecureField("One-time upload code", text: uploadCodeInput)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .disabled(isBusy)
 
                 Text("This does not delete or change your iPhone data. It uploads a fresh backup copy to the web backend. Use only during an approved import window.")
                     .font(.caption2)
@@ -163,6 +196,12 @@ struct WebImportSessionUploadView: View {
         commitSummary = nil
         statusIsError = false
         statusMessage = "Session fields cleared."
+    }
+
+    private func invalidatePreview() {
+        guard !isBusy else { return }
+        previewSummary = nil
+        commitSummary = nil
     }
 
     private func message(for error: Error) -> String {

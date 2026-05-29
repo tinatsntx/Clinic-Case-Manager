@@ -77,9 +77,14 @@ Expected: HTTP `200` with `ok: true`.
 3. Open `Import Backup`.
 4. Find `iPhone Upload Session`.
 5. Create a new session.
-6. Copy the session ID and one-time upload code from the web page panel.
+6. Click `Copy iPhone Setup`.
+7. Keep the copied setup text local to the browser/iPhone workflow. It contains:
+   - Backend API URL
+   - Session ID
+   - One-time upload code
+   - Expiration timestamp
 
-Treat the session ID and one-time code as local-only smoke input. Do not paste them into ChatGPT, GitHub, docs, screenshots, or logs. The code is shown once and should be treated like a short-lived secret. If an older deployed web build does not show `Session ID`, use the local `POST /v1/imports/iphone-backup/sessions` Network response field `id` or `session.id` as a temporary fallback.
+Treat the copied setup text, session ID, and one-time code as local-only smoke input. Do not paste them into ChatGPT, GitHub, docs, screenshots, or logs. The code is shown once and should be treated like a short-lived secret. If clipboard access is blocked, manually copy the backend API URL, session ID, and one-time upload code from the web page panel.
 
 Record only safe values:
 
@@ -87,7 +92,7 @@ Record only safe values:
 Session created at:
 Session TTL minutes:
 Session status before phone preview:
-Session ID source: web panel, not recorded
+Session setup source: Copy iPhone Setup, not recorded
 ```
 
 ## Run The iPhone Preview
@@ -97,11 +102,12 @@ On the iPhone:
 1. Open Clinic Case Manager.
 2. Go to `Settings`.
 3. In `Data backup`, tap `Upload backup to web`.
-4. Enter:
-   - Backend API URL: `https://api.cliniccasemanager.app`
-   - Session ID: the web-created session ID
-   - One-time upload code: the web-created code
-5. Tap `Preview Upload`.
+4. Transfer the copied setup text to the phone using the owner-approved local path.
+5. Tap `Paste Session Details`.
+6. Confirm the Backend API URL, Session ID, and One-time upload code fields are filled.
+7. Tap `Preview Upload`.
+
+If the clipboard is empty or contains unrelated text, the phone shows a friendly error. Copy the setup text again from the web page, or manually enter the approved backend API URL, the web-created session ID, and the web-created one-time upload code.
 
 Expected:
 
@@ -281,7 +287,7 @@ Physical iPhone upload smoke is pending owner/device availability. Codex confirm
 - A session-upload probe returned `404 not_found`, which is expected while `IPHONE_BACKUP_IMPORT_ENABLED=false` and `IPHONE_IMPORT_SESSION_ENABLED=false`.
 - Live web CSP `connect-src` is `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`.
 
-Do not enable the import/session flags until the owner is ready with the physical iPhone and a non-PHI test data set. The next owner action is to start the short smoke window, create a one-time web import session, enter the displayed session ID and one-time code on the iPhone, preview, commit, verify in the web app, then restore the flags to disabled.
+Do not enable the import/session flags until the owner is ready with the physical iPhone and a non-PHI test data set. The next owner action is to start the short smoke window, create a one-time web import session, use `Copy iPhone Setup`, tap `Paste Session Details` on the iPhone upload screen, preview, commit, verify in the web app, then restore the flags to disabled.
 
 ## Result Template
 

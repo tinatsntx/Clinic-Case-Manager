@@ -73,6 +73,59 @@ struct WebImportSessionUploadSummary: Decodable, Equatable {
     }
 }
 
+struct WebImportSessionSetupDetails: Equatable {
+    let backendURL: String
+    let sessionID: String
+    let uploadCode: String
+
+    static func parse(_ rawText: String) -> WebImportSessionSetupDetails? {
+        let lines = rawText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        guard let backendURL = value(
+            in: lines,
+            labels: ["Backend API URL", "Backend URL", "API URL"]
+        ),
+        let sessionID = value(
+            in: lines,
+            labels: ["Session ID", "Import Session ID"]
+        ),
+        let uploadCode = value(
+            in: lines,
+            labels: ["One-time upload code", "One time upload code", "Upload code", "One-time code"]
+        ) else {
+            return nil
+        }
+
+        return WebImportSessionSetupDetails(
+            backendURL: backendURL,
+            sessionID: sessionID,
+            uploadCode: uploadCode
+        )
+    }
+
+    private static func value(in lines: [String], labels: [String]) -> String? {
+        for line in lines {
+            let lowercasedLine = line.lowercased()
+            for label in labels {
+                let lowercasedLabel = label.lowercased()
+                guard lowercasedLine.hasPrefix(lowercasedLabel) else {
+                    continue
+                }
+                let suffix = String(line.dropFirst(label.count))
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " \t:-=\u{2013}\u{2014}"))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !suffix.isEmpty {
+                    return suffix
+                }
+            }
+        }
+        return nil
+    }
+}
+
 enum WebImportSessionUploadOperation: String {
     case dryRun = "dry-run"
     case commit

@@ -1,7 +1,8 @@
-import { AlertTriangle, CheckCircle2, FileJson, RefreshCw, Upload, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, FileJson, RefreshCw, Upload, XCircle } from "lucide-react";
 import { ApiError, type ApiClient } from "../api/client";
 import type { IPhoneBackupImportSummary, IPhoneImportSession } from "../types";
 import { useState } from "react";
+import { webConfig } from "../config";
 
 function importErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -75,6 +76,16 @@ function formatDateTime(value: string): string {
   }).format(new Date(value));
 }
 
+function iPhoneSetupText(session: IPhoneImportSession, uploadCode: string): string {
+  return [
+    "Clinic Case Manager iPhone Upload Session",
+    `Backend API URL: ${webConfig.apiBaseUrl}`,
+    `Session ID: ${session.id}`,
+    `One-time upload code: ${uploadCode}`,
+    `Expires at: ${session.expiresAt}`
+  ].join("\n");
+}
+
 function SummaryBlock({ title, summary }: { title: string; summary: IPhoneBackupImportSummary }) {
   return (
     <section className="content-band import-summary" aria-label={title}>
@@ -138,6 +149,7 @@ export function ImportPage({
   const [uploadCode, setUploadCode] = useState<string | null>(null);
   const [sessionLoading, setSessionLoading] = useState<"create" | "refresh" | "cancel" | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
 
   async function selectFile(file: File | undefined) {
     setError(null);
@@ -237,6 +249,7 @@ export function ImportPage({
     setSessionLoading("create");
     setSessionError(null);
     setUploadCode(null);
+    setCopyStatus("idle");
     try {
       const result = await apiClient.createIphoneImportSession();
       setImportSession(result.session);
@@ -265,6 +278,7 @@ export function ImportPage({
     if (!importSession) return;
     setSessionLoading("cancel");
     setSessionError(null);
+    setCopyStatus("idle");
     try {
       const updated = await apiClient.cancelIphoneImportSession(importSession.id);
       setImportSession(updated);
@@ -273,6 +287,20 @@ export function ImportPage({
       setSessionError(importSessionErrorMessage(err));
     } finally {
       setSessionLoading(null);
+    }
+  }
+
+  async function copyIphoneSetup() {
+    if (!importSession || !uploadCode) return;
+    if (!navigator.clipboard?.writeText) {
+      setCopyStatus("error");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(iPhoneSetupText(importSession, uploadCode));
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("error");
     }
   }
 
@@ -338,7 +366,7 @@ export function ImportPage({
         <div className="section-heading">
           <div>
             <h2>iPhone Upload Session</h2>
-            <span>One-time code for a future iPhone upload flow</span>
+            <span>One-time code for the iPhone upload flow</span>
           </div>
         </div>
         <p className="muted-note">
@@ -346,8 +374,7 @@ export function ImportPage({
           code outside the import window.
         </p>
         <p className="muted-note">
-          iPhone app upload support will use this one-time code in a follow-up step. For now, this session can be tested
-          by the hosted import smoke runner.
+          Copy these details to the iPhone upload screen. The code expires and can be used once.
         </p>
         <div className="form-actions">
           <button className="primary-button" type="button" onClick={() => void createUploadSession()} disabled={sessionLoading !== null}>
@@ -394,6 +421,13 @@ export function ImportPage({
             <span>One-time upload code</span>
             <strong>{uploadCode}</strong>
             <p className="muted-note">This code is shown only after session creation. Refreshing later will not return it.</p>
+            <button className="primary-button setup-copy-button" type="button" onClick={() => void copyIphoneSetup()}>
+              <Copy size={18} /> Copy iPhone Setup
+            </button>
+            {copyStatus === "copied" ? <p className="copy-status success">Copied. Paste these details on the iPhone.</p> : null}
+            {copyStatus === "error" ? (
+              <p className="copy-status error">Clipboard access was blocked. Copy the URL, session ID, and code manually.</p>
+            ) : null}
           </div>
         ) : null}
       </section>

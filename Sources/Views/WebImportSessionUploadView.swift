@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct WebImportSessionUploadView: View {
     @Environment(\.dismiss) private var dismiss
@@ -78,6 +79,11 @@ struct WebImportSessionUploadView: View {
             }
 
             Section("Actions") {
+                Button("Paste Session Details") {
+                    pasteSessionDetails()
+                }
+                .disabled(isBusy)
+
                 Button(isPreviewing ? "Previewing..." : "Preview Upload") {
                     Task { await previewUpload() }
                 }
@@ -196,6 +202,31 @@ struct WebImportSessionUploadView: View {
         commitSummary = nil
         statusIsError = false
         statusMessage = "Session fields cleared."
+    }
+
+    private func pasteSessionDetails() {
+        guard let pastedText = UIPasteboard.general.string,
+              !pastedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            statusIsError = true
+            statusMessage = "The clipboard is empty. Copy iPhone setup details from the web app and try again."
+            AppHaptics.error()
+            return
+        }
+
+        guard let details = WebImportSessionSetupDetails.parse(pastedText) else {
+            statusIsError = true
+            statusMessage = "Could not find a backend URL, session ID, and one-time upload code in the clipboard."
+            AppHaptics.error()
+            return
+        }
+
+        backendURL = details.backendURL
+        sessionID = details.sessionID
+        uploadCode = details.uploadCode
+        invalidatePreview()
+        statusIsError = false
+        statusMessage = "Session details filled. Preview the upload before committing."
+        AppHaptics.success()
     }
 
     private func invalidatePreview() {

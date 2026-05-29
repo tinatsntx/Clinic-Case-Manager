@@ -116,6 +116,70 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
+    func testWebImportMetadataExportsOnlyMinimalCDLCaseFields() throws {
+        let sourceContainer = try makeContainer()
+        let sourceContext = ModelContext(sourceContainer)
+        let patient = Patient(firstName: "Synthetic", lastName: "Tester", last4: "9201")
+        let row = CDLCaseLog(
+            id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
+            date: makeDate(year: 2026, month: 5, day: 28, hour: 9, minute: 0),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Synthetic Provider",
+            patientId: "SYNTHETIC, S9201",
+            caseType: "Crown",
+            priority: "urgent",
+            sentToCdlAt: makeDate(year: 2026, month: 5, day: 28, hour: 10, minute: 0),
+            notes: "excluded note",
+            labName: "CDL",
+            docCaseId: "SYN-9201",
+            product: "Crown",
+            tooth: "8",
+            shade: "A2",
+            requestedReturnDate: makeDate(year: 2026, month: 5, day: 29, hour: 9, minute: 0),
+            rxInstructionsRaw: "excluded rx",
+            chartingNotesRaw: "excluded charting",
+            needsReview: true,
+            attachments: ["excluded-photo.jpg"],
+            handoffBatchCode: "excluded-batch",
+            handoffDeliveredAt: makeDate(year: 2026, month: 5, day: 28, hour: 11, minute: 0),
+            handoffDeliveredTo: "excluded recipient",
+            handoffBoxCount: 1,
+            handoffNote: "excluded handoff",
+            handoffProofAttachments: ["excluded-proof.jpg"],
+            createdAt: makeDate(year: 2026, month: 5, day: 28, hour: 8, minute: 0),
+            updatedAt: makeDate(year: 2026, month: 5, day: 28, hour: 12, minute: 0)
+        )
+        sourceContext.insert(patient)
+        sourceContext.insert(CaseNote(patientID: patient.id, text: "excluded patient note"))
+        sourceContext.insert(row)
+        try sourceContext.save()
+
+        let exportURL = try AppBackupService.exportWebImportMetadata(in: sourceContext)
+        defer { AppBackupService.cleanupPreparedBackup(at: exportURL) }
+
+        let metadataData = try Data(contentsOf: AppBackupService.metadataURL(in: exportURL))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: metadataData) as? [String: Any])
+        let cdlCases = try XCTUnwrap(object["cdlCases"] as? [[String: Any]])
+        let exported = try XCTUnwrap(cdlCases.first)
+
+        XCTAssertEqual(cdlCases.count, 1)
+        XCTAssertNil(object["patients"])
+        XCTAssertNil(object["notes"])
+        XCTAssertNil(object["appointments"])
+        XCTAssertNil(object["labWorkLogs"])
+        XCTAssertNil(object["imageFilenames"])
+        XCTAssertEqual(exported["patientId"] as? String, "SYNTHETIC, S9201")
+        XCTAssertEqual(exported["provider"] as? String, "Synthetic Provider")
+        XCTAssertEqual(exported["docCaseId"] as? String, "SYN-9201")
+        XCTAssertNil(exported["notes"])
+        XCTAssertNil(exported["rxInstructionsRaw"])
+        XCTAssertNil(exported["chartingNotesRaw"])
+        XCTAssertNil(exported["attachments"])
+        XCTAssertNil(exported["handoffNote"])
+        XCTAssertNil(exported["handoffProofAttachments"])
+    }
+
     func testBackupRoundTripsPausedLabTimingFields() throws {
         let sourceContainer = try makeContainer()
         let sourceContext = ModelContext(sourceContainer)

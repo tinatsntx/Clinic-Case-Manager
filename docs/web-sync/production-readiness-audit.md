@@ -134,6 +134,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Conflict responses include full server and attempted records | Authenticated operators need this to resolve stale writes, but it includes patient identifiers. | Confirm conflict payloads are not logged and are acceptable for authorized staff only. |
 | Synthetic OIDC route exists in production code | It is gated by env and marked synthetic, but it should never be enabled in PHI production. | Keep the production preflight in the release gate; it fails if PHI production env enables synthetic OIDC. |
 | iPhone backup import endpoint exists in production code | It is gated by env and admin role or one-time session code, but should not be exposed outside an approved local/synthetic or PHI import window. | Keep `IPHONE_BACKUP_IMPORT_ENABLED=false` and `IPHONE_IMPORT_SESSION_ENABLED=false` by default, require owner import approval, and turn both flags off after use. |
+| Manual iPhone upload screen exists | The phone can send a fresh backup copy to the web backend during an approved one-time session, so operators need a clear import-window process. | Use only Settings -> Data backup -> Upload backup to web during an approved import window. Keep the code one-time and unpersisted, preview counts before commit, and confirm the backend flags are disabled after the window. |
 
 ### P3 Cleanup
 

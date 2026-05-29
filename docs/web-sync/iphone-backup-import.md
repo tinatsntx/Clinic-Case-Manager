@@ -233,6 +233,8 @@ The UI must not display raw patient names, raw notes, OCR text, attachments, pho
 
 Admins also see `iPhone Upload Session` on the import page. They can create a short-lived one-time code, see the code once, refresh session status, cancel an unused session, and review dry-run/commit summaries after a session upload. The iPhone app upload screen is a follow-up; this PR only adds the web/backend bridge and CLI/test upload path.
 
+The iPhone app also includes a manual `Upload Backup to Web` screen under Settings -> Data backup. It creates a fresh temporary metadata-only CDL case export, uploads only that `metadata.json` file through the one-time session dry-run/commit endpoints, shows count-only preview/commit summaries, clears the one-time code after a successful commit, and deletes the temporary export directory after each upload attempt. It does not stage photo attachments, notes, raw OCR/charting text, patients, tasks, appointments, lab logs, doctor contacts, report logs, or operational assets for this web import upload. This is not background sync and does not change local iPhone data. The phone-side upload client accepts only the approved production API host `https://api.cliniccasemanager.app` and rejects HTTP, private/local/reserved hosts, redirects, and unapproved backend hostnames.
+
 ## Approved Import Checklist
 
 Before any real clinic backup import:

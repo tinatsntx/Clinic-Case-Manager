@@ -27,7 +27,8 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
             lastSuccessfulSyncAt: Date(timeIntervalSince1970: 1_780_000_001),
             lastSyncSummary: summary,
             perCaseServerSyncVersion: ["00000000-0000-0000-0000-000000000001": 3],
-            perCaseLastSyncedAt: ["00000000-0000-0000-0000-000000000001": Date(timeIntervalSince1970: 1_780_000_002)]
+            perCaseLastSyncedAt: ["00000000-0000-0000-0000-000000000001": Date(timeIntervalSince1970: 1_780_000_002)],
+            perCaseProjectionFingerprint: ["00000000-0000-0000-0000-000000000001": "synthetic-fingerprint"]
         )
 
         try store.save(state)
@@ -50,11 +51,26 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
             backendIdentifier: "https://api-alt.cliniccasemanager.app",
             accountIdentifier: "admin-role-user"
         )
+        let fourth = WebCDLSyncStateStore.storageKey(
+            backendIdentifier: "https://api.cliniccasemanager.app",
+            accountIdentifier: "auth0|abc"
+        )
+        let fifth = WebCDLSyncStateStore.storageKey(
+            backendIdentifier: "https://api.cliniccasemanager.app",
+            accountIdentifier: "auth0-abc"
+        )
+        let sixth = WebCDLSyncStateStore.storageKey(
+            backendIdentifier: "https://api.cliniccasemanager.app",
+            accountIdentifier: "Admin-Role-User"
+        )
 
         XCTAssertNotEqual(first, second)
         XCTAssertNotEqual(first, third)
+        XCTAssertNotEqual(fourth, fifth)
+        XCTAssertNotEqual(first, sixth)
+        XCTAssertTrue(first.hasPrefix("WebCDLSyncState.v1."))
         XCTAssertFalse(first.contains("https://"))
-        XCTAssertTrue(first.contains("api.cliniccasemanager.app"))
-        XCTAssertTrue(first.contains("admin-role-user"))
+        XCTAssertFalse(first.contains("api.cliniccasemanager.app"))
+        XCTAssertFalse(first.contains("admin-role-user"))
     }
 }

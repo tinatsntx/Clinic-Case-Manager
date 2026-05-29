@@ -115,6 +115,7 @@ final class WebCDLSyncClientTests: XCTestCase {
         let push = try await client.push(WebCDLSyncPushRequest(clientId: "iphone-local-client-id", baseCursor: pull.nextCursor, changes: []))
 
         XCTAssertEqual(pull.cases.count, 1)
+        XCTAssertNil(pull.cases.first?.sync.baseSyncVersion)
         XCTAssertEqual(pull.tombstones.count, 1)
         XCTAssertEqual(pull.nextCursor, "next-cursor")
         XCTAssertEqual(push.accepted.first?.status, "updated")
@@ -161,7 +162,7 @@ final class WebCDLSyncClientTests: XCTestCase {
           "nextCursor": "next-cursor",
           "hasMore": false,
           "cases": [
-            \(caseEnvelopeJSON(stableId: "00000000-0000-0000-0000-000000000001"))
+            \(caseEnvelopeJSON(stableId: "00000000-0000-0000-0000-000000000001", baseSyncVersionJSON: "null"))
           ],
           "tombstones": [
             {
@@ -212,7 +213,11 @@ final class WebCDLSyncClientTests: XCTestCase {
         """
     }
 
-    private static func caseEnvelopeJSON(stableId: String, syncVersion: Int = 1) -> String {
+    private static func caseEnvelopeJSON(
+        stableId: String,
+        syncVersion: Int = 1,
+        baseSyncVersionJSON: String = "0"
+    ) -> String {
         """
         {
           "contractVersion": 1,
@@ -244,7 +249,7 @@ final class WebCDLSyncClientTests: XCTestCase {
             "updatedAt": "2026-05-29T10:00:00.000Z",
             "deletedAt": null,
             "lastSyncedAt": null,
-            "baseSyncVersion": 0,
+            "baseSyncVersion": \(baseSyncVersionJSON),
             "updateSource": "web",
             "sourceDeviceId": null,
             "updatedByUserId": "synthetic-actor",

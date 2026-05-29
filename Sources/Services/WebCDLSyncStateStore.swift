@@ -6,13 +6,15 @@ struct WebCDLSyncState: Codable, Equatable {
     var lastSyncSummary: WebCDLSyncSummary?
     var perCaseServerSyncVersion: [String: Int]
     var perCaseLastSyncedAt: [String: Date]
+    var perCaseProjectionFingerprint: [String: String]
 
     static let empty = WebCDLSyncState(
         lastPullCursor: nil,
         lastSuccessfulSyncAt: nil,
         lastSyncSummary: nil,
         perCaseServerSyncVersion: [:],
-        perCaseLastSyncedAt: [:]
+        perCaseLastSyncedAt: [:],
+        perCaseProjectionFingerprint: [:]
     )
 
     init(
@@ -20,13 +22,15 @@ struct WebCDLSyncState: Codable, Equatable {
         lastSuccessfulSyncAt: Date?,
         lastSyncSummary: WebCDLSyncSummary?,
         perCaseServerSyncVersion: [String: Int],
-        perCaseLastSyncedAt: [String: Date] = [:]
+        perCaseLastSyncedAt: [String: Date] = [:],
+        perCaseProjectionFingerprint: [String: String] = [:]
     ) {
         self.lastPullCursor = lastPullCursor
         self.lastSuccessfulSyncAt = lastSuccessfulSyncAt
         self.lastSyncSummary = lastSyncSummary
         self.perCaseServerSyncVersion = perCaseServerSyncVersion
         self.perCaseLastSyncedAt = perCaseLastSyncedAt
+        self.perCaseProjectionFingerprint = perCaseProjectionFingerprint
     }
 
     enum CodingKeys: String, CodingKey {
@@ -35,6 +39,7 @@ struct WebCDLSyncState: Codable, Equatable {
         case lastSyncSummary
         case perCaseServerSyncVersion
         case perCaseLastSyncedAt
+        case perCaseProjectionFingerprint
     }
 
     init(from decoder: Decoder) throws {
@@ -49,6 +54,10 @@ struct WebCDLSyncState: Codable, Equatable {
         perCaseLastSyncedAt = try container.decodeIfPresent(
             [String: Date].self,
             forKey: .perCaseLastSyncedAt
+        ) ?? [:]
+        perCaseProjectionFingerprint = try container.decodeIfPresent(
+            [String: String].self,
+            forKey: .perCaseProjectionFingerprint
         ) ?? [:]
     }
 }
@@ -95,16 +104,26 @@ final class WebCDLSyncStateStore {
     }
 
     static func storageKey(backendIdentifier: String, accountIdentifier: String) -> String {
-        "WebCDLSyncState.\(keyComponent(backendIdentifier)).\(keyComponent(accountIdentifier))"
+        "WebCDLSyncState.v1.\(hexComponent(backendIdentifier)).\(hexComponent(accountIdentifier))"
     }
 
-    private static func keyComponent(_ value: String) -> String {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let parts = trimmed.unicodeScalars.map { scalar in
-            allowed.contains(scalar) ? String(scalar) : "-"
+    private static func hexComponent(_ value: String) -> String {
+        let bytes = Array(value.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
+        guard !bytes.isEmpty else { return "00" }
+        return bytes.map { byte in
+            String(format: "%02x", byte)
+        }.joined()
+    }
+}
+
+enum WebCDLSyncProjection {
+    static func fingerprint(for record: WebCDLCaseSyncEnvelope.Record) -> String {
+        let data = (try? WebCDLSyncCoding.makeEncoder().encode(record)) ?? Data()
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in data {
+            hash ^= UInt64(byte)
+            hash &*= 0x0000_0100_0000_01b3
         }
-        let component = parts.joined().trimmingCharacters(in: CharacterSet(charactersIn: "-_."))
-        return component.isEmpty ? "unknown" : component
+        return String(format: "%016llx", hash)
     }
 }

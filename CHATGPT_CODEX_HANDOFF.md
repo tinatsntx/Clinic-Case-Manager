@@ -152,6 +152,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Updated web-sync docs to distinguish the disabled iPhone client shell from live sync and to keep web/iPhone parity as a sequenced roadmap.
 - PR #80 review follow-up patched the initial P2 issues: nullable contract fields now encode explicit `null`, stored cursors do not advance while push conflicts remain unapplied, and the coordinator caps a single push request to the backend default batch size of `100`.
 - A later PR #80 review follow-up patched deeper P1 edge cases: state storage is scoped by backend/account, cursor advancement uses the pull-observed cursor instead of the push high-water cursor, and push-window selection skips rows already synced at their current `updatedAt` before applying the batch cap.
+- The latest PR #80 review-hardening pass replaces timestamp-only unchanged detection with sync-projection fingerprints, preserves distinct backend/account identifiers through encoded state keys, accepts nullable backend base sync versions, filters local rows that cannot satisfy the backend contract before push, and advances past accepted own push echoes only after a follow-up pull confirms there are no unrelated backend changes.
 - Local validation passed for web-sync checks:
   - `cd sync-backend && npm ci`
   - `cd sync-backend && npm test`

@@ -80,19 +80,31 @@ struct WebCDLSyncCoordinator {
         ))
         let localChanges = makePushChanges(localCases: localCases, state: state)
         let pendingPulledChanges = pullResponse.cases.count + pullResponse.tombstones.count
+        let localChangeFingerprints = Dictionary(
+            uniqueKeysWithValues: localChanges.compactMap { change -> (String, String)? in
+                guard let record = change.caseRecord?.record else { return nil }
+                return (
+                    change.stableId.uuidString.lowercased(),
+                    WebCDLSyncProjection.fingerprint(for: record)
+                )
+            }
+        )
         let pushResponse = try await client.push(WebCDLSyncPushRequest(
             clientId: clientId,
             baseCursor: pullResponse.nextCursor,
             changes: localChanges
         ))
-        let safeCursor = pendingPulledChanges == 0 && pushResponse.conflicts.isEmpty
-            ? pullResponse.nextCursor
-            : state.lastPullCursor
+        let postPushPullResponse = try await pullAfterAcceptedPushesIfSafe(
+            pullCursor: pullResponse.nextCursor,
+            pushResponse: pushResponse,
+            pendingPulledChanges: pendingPulledChanges
+        )
+        let safeCursor = postPushPullResponse?.nextCursor ?? state.lastPullCursor
         let summary = WebCDLSyncSummary(
             status: .synced,
             pulledCases: pullResponse.cases.count,
             pulledTombstones: pullResponse.tombstones.count,
-            pulledChangesPendingApply: pendingPulledChanges,
+            pulledChangesPendingApply: pendingPulledChanges + (postPushPullResponse?.cases.count ?? 0) + (postPushPullResponse?.tombstones.count ?? 0),
             preparedLocalChanges: localChanges.count,
             accepted: pushResponse.accepted.count,
             conflicts: pushResponse.conflicts.count,
@@ -110,6 +122,9 @@ struct WebCDLSyncCoordinator {
             if let updatedAt = accepted.caseRecord?.sync.updatedAt ?? accepted.tombstone?.updatedAt {
                 state.perCaseLastSyncedAt[stableId] = updatedAt
             }
+            if let fingerprint = localChangeFingerprints[stableId] {
+                state.perCaseProjectionFingerprint[stableId] = fingerprint
+            }
         }
         try stateStore.save(state)
         return summary
@@ -117,9 +132,17 @@ struct WebCDLSyncCoordinator {
 
     func makePushChanges(localCases: [CDLCaseLog], state: WebCDLSyncState) -> [WebCDLSyncPushChange] {
         localCases.compactMap { row in
+            guard isSyncable(row) else { return nil }
             let stableId = row.id.uuidString.lowercased()
-            if let lastSyncedAt = state.perCaseLastSyncedAt[stableId],
-               lastSyncedAt >= row.updatedAt {
+            let caseRecord = WebCDLCaseSyncEnvelope(
+                row: row,
+                sourceDeviceId: sourceDeviceId ?? clientId,
+                syncVersion: state.perCaseServerSyncVersion[stableId] ?? 0,
+                baseSyncVersion: state.perCaseServerSyncVersion[stableId] ?? 0,
+                lastSyncedAt: state.lastSuccessfulSyncAt
+            )
+            let fingerprint = WebCDLSyncProjection.fingerprint(for: caseRecord.record)
+            if state.perCaseProjectionFingerprint[stableId] == fingerprint {
                 return nil
             }
             let baseSyncVersion = state.perCaseServerSyncVersion[stableId] ?? 0
@@ -128,14 +151,54 @@ struct WebCDLSyncCoordinator {
                 baseSyncVersion: baseSyncVersion,
                 clientUpdatedAt: row.updatedAt,
                 operation: .upsert,
-                caseRecord: WebCDLCaseSyncEnvelope(
-                    row: row,
-                    sourceDeviceId: sourceDeviceId ?? clientId,
-                    syncVersion: baseSyncVersion,
-                    baseSyncVersion: baseSyncVersion,
-                    lastSyncedAt: state.lastSuccessfulSyncAt
-                )
+                caseRecord: caseRecord
             )
         }.prefix(maxPushChangesPerRequest).map { $0 }
+    }
+
+    private func pullAfterAcceptedPushesIfSafe(
+        pullCursor: String?,
+        pushResponse: WebCDLSyncPushResponse,
+        pendingPulledChanges: Int
+    ) async throws -> WebCDLSyncPullResponse? {
+        guard pendingPulledChanges == 0,
+              pushResponse.conflicts.isEmpty else {
+            return nil
+        }
+        guard !pushResponse.accepted.isEmpty else {
+            return WebCDLSyncPullResponse(
+                serverTime: pushResponse.serverTime,
+                nextCursor: pullCursor,
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        }
+        let acceptedIds = Set(pushResponse.accepted.map { $0.stableId })
+        let followUp = try await client.pull(WebCDLSyncPullRequest(
+            clientId: clientId,
+            sinceCursor: pullCursor,
+            limit: nil
+        ))
+        let serverCases = followUp.cases.filter { !acceptedIds.contains($0.sync.stableId) }
+        let serverTombstones = followUp.tombstones.filter { !acceptedIds.contains($0.stableId) }
+        guard serverCases.isEmpty, serverTombstones.isEmpty else {
+            return WebCDLSyncPullResponse(
+                serverTime: followUp.serverTime,
+                nextCursor: nil,
+                hasMore: followUp.hasMore,
+                cases: serverCases,
+                tombstones: serverTombstones
+            )
+        }
+        return followUp
+    }
+
+    private func isSyncable(_ row: CDLCaseLog) -> Bool {
+        let patientPattern = #"^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$"#
+        return ["Incoming", "Outgoing"].contains(row.direction)
+            && ["intake", "at-CDL", "completed", "rework"].contains(row.status)
+            && ["routine", "urgent", "rush"].contains(row.priority)
+            && row.patientId.range(of: patientPattern, options: .regularExpression) != nil
     }
 }

@@ -220,7 +220,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         var updatedAt: Date
         var deletedAt: Date?
         var lastSyncedAt: Date?
-        var baseSyncVersion: Int
+        var baseSyncVersion: Int?
         var updateSource: String
         var sourceDeviceId: String?
         var updatedByUserId: String?
@@ -248,7 +248,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             try container.encode(updatedAt, forKey: .updatedAt)
             try encodeNullable(deletedAt, forKey: .deletedAt, into: &container)
             try encodeNullable(lastSyncedAt, forKey: .lastSyncedAt, into: &container)
-            try container.encode(baseSyncVersion, forKey: .baseSyncVersion)
+            try encodeNullable(baseSyncVersion, forKey: .baseSyncVersion, into: &container)
             try container.encode(updateSource, forKey: .updateSource)
             try encodeNullable(sourceDeviceId, forKey: .sourceDeviceId, into: &container)
             try encodeNullable(updatedByUserId, forKey: .updatedByUserId, into: &container)

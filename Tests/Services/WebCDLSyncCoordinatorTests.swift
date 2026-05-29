@@ -1,0 +1,255 @@
+import Foundation
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class WebCDLSyncCoordinatorTests: XCTestCase {
+    func testDisabledCoordinatorReturnsWithoutNetwork() async throws {
+        let client = FakeWebCDLSyncClient()
+        let store = makeStateStore()
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: false,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store
+        )
+
+        let summary = try await coordinator.syncNow(localCases: [makeSyntheticCase()])
+
+        XCTAssertEqual(summary.status, .disabled)
+        XCTAssertEqual(client.pullRequests.count, 0)
+        XCTAssertEqual(client.pushRequests.count, 0)
+        XCTAssertEqual(store.load(), .empty)
+    }
+
+    func testEnabledCoordinatorPullsPushesAndStoresSummary() async throws {
+        let client = FakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makeDate(12),
+            nextCursor: "pull-cursor",
+            hasMore: false,
+            cases: [WebCDLCaseSyncEnvelope(row: makeSyntheticCase(id: 2), sourceDeviceId: "server", syncVersion: 1, baseSyncVersion: 0)],
+            tombstones: [
+                WebCDLSyncTombstone(
+                    stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
+                    syncVersion: 2,
+                    updatedAt: makeDate(13),
+                    deletedAt: makeDate(13)
+                )
+            ]
+        )
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeDate(14),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 4,
+                    caseRecord: nil,
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let store = makeStateStore()
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeDate(15) }
+        )
+
+        let summary = try await coordinator.syncNow(localCases: [makeSyntheticCase(id: 1)])
+
+        XCTAssertEqual(summary.status, .synced)
+        XCTAssertEqual(summary.pulledCases, 1)
+        XCTAssertEqual(summary.pulledTombstones, 1)
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertNil(summary.lastCursor)
+        XCTAssertEqual(client.pullRequests.first?.sinceCursor, nil)
+        XCTAssertEqual(client.pushRequests.first?.baseCursor, "pull-cursor")
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.stableId.uuidString.lowercased(), "00000000-0000-0000-0000-000000000001")
+        XCTAssertNil(store.load().lastPullCursor)
+        XCTAssertEqual(store.load().perCaseServerSyncVersion["00000000-0000-0000-0000-000000000001"], 4)
+    }
+
+    func testSyncAdvancesCursorOnlyWhenNoPulledChangesArePendingApply() async throws {
+        let client = FakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makeDate(12),
+            nextCursor: "pull-cursor",
+            hasMore: false,
+            cases: [],
+            tombstones: []
+        )
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeDate(14),
+            accepted: [],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let store = makeStateStore()
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store
+        )
+
+        let summary = try await coordinator.syncNow(localCases: [])
+
+        XCTAssertEqual(summary.lastCursor, "push-cursor")
+        XCTAssertEqual(store.load().lastPullCursor, "push-cursor")
+    }
+
+    func testPreviewPullsAndPreparesLocalChangesWithoutPush() async throws {
+        let client = FakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makeDate(12),
+            nextCursor: "preview-cursor",
+            hasMore: false,
+            cases: [],
+            tombstones: []
+        )
+        let store = makeStateStore()
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makeDate(16) }
+        )
+
+        let summary = try await coordinator.previewSync(localCases: [makeSyntheticCase()])
+
+        XCTAssertEqual(summary.status, .previewed)
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(client.pullRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.count, 0)
+        XCTAssertNil(summary.lastCursor)
+        XCTAssertNil(store.load().lastPullCursor)
+    }
+
+    func testProjectionUsesStateVersionAndExcludesLocalOnlyFields() throws {
+        let row = makeSyntheticCase(
+            notes: "Synthetic note that must not sync.",
+            rxInstructionsRaw: "Synthetic raw OCR that must not sync.",
+            chartingNotesRaw: "Synthetic charting text that must not sync.",
+            attachments: ["synthetic-photo.jpg"],
+            handoffNote: "Synthetic handoff note that must not sync.",
+            handoffProofAttachments: ["synthetic-proof.jpg"]
+        )
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeDate(9),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [row.id.uuidString.lowercased(): 7]
+        )
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: FakeWebCDLSyncClient()
+        )
+
+        let change = try XCTUnwrap(coordinator.makePushChanges(localCases: [row], state: state).first)
+        let data = try WebCDLSyncCoding.makeEncoder().encode(change)
+        let json = String(data: data, encoding: .utf8) ?? ""
+
+        XCTAssertEqual(change.baseSyncVersion, 7)
+        XCTAssertEqual(change.caseRecord?.sync.sourceDeviceId, "iphone-device-id")
+        XCTAssertFalse(json.contains("attachments"))
+        XCTAssertFalse(json.contains("synthetic-photo.jpg"))
+        XCTAssertFalse(json.contains("notes"))
+        XCTAssertFalse(json.contains("rxInstructionsRaw"))
+        XCTAssertFalse(json.contains("chartingNotesRaw"))
+        XCTAssertFalse(json.contains("handoffNote"))
+        XCTAssertFalse(json.contains("synthetic-proof.jpg"))
+    }
+
+    private func makeStateStore() -> WebCDLSyncStateStore {
+        let suiteName = "WebCDLSyncCoordinatorTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defaults.removePersistentDomain(forName: suiteName)
+        return WebCDLSyncStateStore(defaults: defaults, key: "state")
+    }
+}
+
+private final class FakeWebCDLSyncClient: WebCDLSyncClienting {
+    var pullRequests: [WebCDLSyncPullRequest] = []
+    var pushRequests: [WebCDLSyncPushRequest] = []
+    var pullResponse = WebCDLSyncPullResponse(
+        serverTime: makeDate(1),
+        nextCursor: nil,
+        hasMore: false,
+        cases: [],
+        tombstones: []
+    )
+    var pushResponse = WebCDLSyncPushResponse(
+        serverTime: makeDate(2),
+        accepted: [],
+        conflicts: [],
+        rejected: [],
+        nextCursor: nil
+    )
+
+    func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
+        pullRequests.append(request)
+        return pullResponse
+    }
+
+    func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
+        pushRequests.append(request)
+        return pushResponse
+    }
+}
+
+private func makeSyntheticCase(
+    id: Int = 1,
+    notes: String? = nil,
+    rxInstructionsRaw: String? = nil,
+    chartingNotesRaw: String? = nil,
+    attachments: [String]? = nil,
+    handoffNote: String? = nil,
+    handoffProofAttachments: [String]? = nil
+) -> CDLCaseLog {
+    CDLCaseLog(
+        id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", id))")!,
+        date: makeDate(1),
+        direction: "Outgoing",
+        status: "at-CDL",
+        provider: "Synthetic Provider",
+        patientId: "SYNTHETIC, S0001",
+        caseType: "Crown",
+        priority: "routine",
+        sentToCdlAt: makeDate(2),
+        receivedFromCdlAt: nil,
+        completedAt: nil,
+        notes: notes,
+        labName: nil,
+        docCaseId: "SYN-\(id)",
+        product: "Synthetic Product",
+        tooth: "12",
+        shade: "A1",
+        requestedReturnDate: makeDate(3),
+        rxInstructionsRaw: rxInstructionsRaw,
+        chartingNotesRaw: chartingNotesRaw,
+        attachments: attachments,
+        handoffNote: handoffNote,
+        handoffProofAttachments: handoffProofAttachments,
+        createdAt: makeDate(0),
+        updatedAt: makeDate(4)
+    )
+}
+
+private func makeDate(_ hour: Int) -> Date {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+    return calendar.date(from: DateComponents(year: 2026, month: 5, day: 29, hour: hour)) ?? Date()
+}

@@ -241,14 +241,15 @@ Do not commit backup files, `metadata.json`, screenshots, tokens, raw import pay
 
 ## Bidirectional iPhone Sync API Gate
 
-The backend includes a disabled-by-default CDL case sync API foundation for future iPhone two-way sync. It is not live iPhone sync, and it does not make the iPhone or web app automatically stay up to date until a separate iOS client PR is built and approved.
+The backend includes a disabled-by-default CDL case sync API foundation for future iPhone two-way sync. The iPhone app also has a disabled client shell with DTOs, approved-host API request construction, a local sync state store, and coordinator tests proving that no network client is called while `WebCDLSyncFeature.isEnabled=false`. The shell also refuses to advance the stored pull cursor while pulled backend changes are pending local apply. This is still not live iPhone sync, and it does not make the iPhone or web app automatically stay up to date.
 
-Keep the backend flags disabled in PHI production unless an owner-approved, non-destructive iPhone sync pilot is underway:
+Keep the backend and iPhone gates disabled in PHI production unless an owner-approved, non-destructive iPhone sync pilot is underway:
 
 ```text
 IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false
 IPHONE_BIDIRECTIONAL_SYNC_MAX_BATCH=100
 IPHONE_BIDIRECTIONAL_SYNC_MAX_BYTES=1048576
+WebCDLSyncFeature.isEnabled=false
 IPHONE_SYNC_ENABLED=false
 ```
 
@@ -258,7 +259,7 @@ When enabled in an approved non-PHI test, the sync API exposes:
 - `POST /v1/sync/cdl-cases/push` for operator/admin `upsert` and `archive` changes through existing conflict and soft-delete service paths.
 - Metadata-only audit actions: `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive`.
 
-Before any real iPhone two-way PHI pilot, require a separate iOS PR proving Keychain token storage, no network calls while disabled, manual connect/pause/sync controls, offline retry behavior, conflict UI, backup/restore rollback, and logs/audit review. The web app parity goal remains broader than CDL case sync and should be sequenced through owner-approved workflow PRs.
+Before any real iPhone two-way PHI pilot, require follow-up iOS PRs proving Keychain token storage, manual connect/pause/sync controls, applying pulled changes into SwiftData, offline retry behavior, conflict UI, physical-device no-network-when-disabled proof, backup/restore rollback, and logs/audit review. The web app parity goal remains broader than CDL case sync and should be sequenced through owner-approved workflow PRs.
 
 ## Deployed Smoke Test Runner
 

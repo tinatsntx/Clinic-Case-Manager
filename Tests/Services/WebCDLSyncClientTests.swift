@@ -1,0 +1,281 @@
+import Foundation
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class WebCDLSyncClientTests: XCTestCase {
+    func testRejectsInvalidBackendURLs() throws {
+        XCTAssertThrowsError(try WebCDLSyncClient(
+            baseURLString: "http://api.cliniccasemanager.app",
+            authTokenProvider: { "synthetic-token" }
+        )) { error in
+            XCTAssertEqual(error as? WebCDLSyncError, .invalidBackendURL)
+        }
+
+        XCTAssertThrowsError(try WebCDLSyncClient(
+            baseURLString: "https://sync.example.com",
+            authTokenProvider: { "synthetic-token" }
+        )) { error in
+            XCTAssertEqual(error as? WebCDLSyncError, .invalidBackendURL)
+        }
+    }
+
+    func testAllowsExplicitHTTPSTestHostButStillRejectsLocalTargets() throws {
+        XCTAssertNoThrow(try WebCDLSyncClient(
+            baseURLString: "https://sync.example.com",
+            allowTestHosts: true,
+            authTokenProvider: { "synthetic-token" }
+        ))
+
+        XCTAssertThrowsError(try WebCDLSyncClient(
+            baseURLString: "https://localhost",
+            allowTestHosts: true,
+            authTokenProvider: { "synthetic-token" }
+        )) { error in
+            XCTAssertEqual(error as? WebCDLSyncError, .invalidBackendURL)
+        }
+    }
+
+    func testBuildsPullRequestWithTrimmedBaseURLAndAuthorizationHeader() async throws {
+        let client = try WebCDLSyncClient(
+            baseURLString: "https://api.cliniccasemanager.app/base/",
+            authTokenProvider: { "  synthetic-token  " }
+        )
+
+        let request = try await client.buildPullURLRequest(WebCDLSyncPullRequest(
+            clientId: "iphone-local-client-id",
+            sinceCursor: "opaque-cursor",
+            limit: 50
+        ))
+
+        XCTAssertEqual(request.url?.absoluteString, "https://api.cliniccasemanager.app/base/v1/sync/cdl-cases/pull")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        let body = String(data: try XCTUnwrap(request.httpBody), encoding: .utf8) ?? ""
+        XCTAssertTrue(body.contains("\"clientId\":\"iphone-local-client-id\""))
+        XCTAssertTrue(body.contains("\"sinceCursor\":\"opaque-cursor\""))
+        XCTAssertTrue(body.contains("\"limit\":50"))
+    }
+
+    func testMissingTokenStopsBeforeNetwork() async throws {
+        let httpClient = FakeWebCDLSyncHTTPClient(statusCode: 200, body: Self.pullJSON())
+        let client = try WebCDLSyncClient(
+            httpClient: httpClient,
+            authTokenProvider: { nil }
+        )
+
+        do {
+            _ = try await client.pull(WebCDLSyncPullRequest(clientId: "iphone-local-client-id", sinceCursor: nil, limit: nil))
+            XCTFail("Expected missing token to throw")
+        } catch {
+            XCTAssertEqual(error as? WebCDLSyncError, .missingAuthToken)
+        }
+        XCTAssertTrue(httpClient.requests.isEmpty)
+    }
+
+    func testURLSessionClientRejectsRedirects() throws {
+        let client = URLSessionWebCDLSyncHTTPClient()
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: URL(string: "https://api.cliniccasemanager.app/v1/sync/cdl-cases/pull")!)
+        let response = HTTPURLResponse(
+            url: URL(string: "https://api.cliniccasemanager.app/v1/sync/cdl-cases/pull")!,
+            statusCode: 307,
+            httpVersion: nil,
+            headerFields: ["Location": "https://api.cliniccasemanager.app/next"]
+        )!
+        let request = URLRequest(url: URL(string: "https://api.cliniccasemanager.app/next")!)
+        let expectation = expectation(description: "redirect completion")
+
+        client.urlSession(
+            session,
+            task: task,
+            willPerformHTTPRedirection: response,
+            newRequest: request
+        ) { redirectedRequest in
+            XCTAssertNil(redirectedRequest)
+            expectation.fulfill()
+        }
+
+        wait(for: [expectation], timeout: 1)
+    }
+
+    func testParsesPullAndPushResponses() async throws {
+        let httpClient = FakeWebCDLSyncHTTPClient(
+            responses: [
+                (200, Self.pullJSON()),
+                (200, Self.pushJSON())
+            ]
+        )
+        let client = try WebCDLSyncClient(
+            httpClient: httpClient,
+            authTokenProvider: { "synthetic-token" }
+        )
+
+        let pull = try await client.pull(WebCDLSyncPullRequest(clientId: "iphone-local-client-id", sinceCursor: nil, limit: nil))
+        let push = try await client.push(WebCDLSyncPushRequest(clientId: "iphone-local-client-id", baseCursor: pull.nextCursor, changes: []))
+
+        XCTAssertEqual(pull.cases.count, 1)
+        XCTAssertEqual(pull.tombstones.count, 1)
+        XCTAssertEqual(pull.nextCursor, "next-cursor")
+        XCTAssertEqual(push.accepted.first?.status, "updated")
+        XCTAssertEqual(push.conflicts.first?.reason, "backend_newer")
+        XCTAssertEqual(push.rejected.first?.error, "invalid_change")
+        XCTAssertEqual(httpClient.requests.map { $0.url?.path }, [
+            "/v1/sync/cdl-cases/pull",
+            "/v1/sync/cdl-cases/push"
+        ])
+    }
+
+    func testMapsHTTPStatusCodesToSafeErrors() async throws {
+        let cases: [(Int, WebCDLSyncError)] = [
+            (401, .unauthorized),
+            (403, .insufficientRole),
+            (404, .syncDisabled),
+            (409, .conflict),
+            (413, .payloadTooLarge),
+            (500, .serverUnavailable)
+        ]
+
+        for (statusCode, expectedError) in cases {
+            let client = try WebCDLSyncClient(
+                httpClient: FakeWebCDLSyncHTTPClient(statusCode: statusCode, body: #"{"error":"Bearer eyJpayload SYNTHETIC, S0001"}"#),
+                authTokenProvider: { "secret-token-value" }
+            )
+
+            do {
+                _ = try await client.pull(WebCDLSyncPullRequest(clientId: "iphone-local-client-id", sinceCursor: nil, limit: nil))
+                XCTFail("Expected HTTP \(statusCode) to throw")
+            } catch let error as WebCDLSyncError {
+                XCTAssertEqual(error, expectedError)
+                XCTAssertFalse(error.userMessage.contains("secret-token-value"))
+                XCTAssertFalse(error.userMessage.contains("SYNTHETIC, S0001"))
+                XCTAssertFalse(error.userMessage.contains("eyJ"))
+            }
+        }
+    }
+
+    private static func pullJSON() -> String {
+        """
+        {
+          "serverTime": "2026-05-29T12:00:00.000Z",
+          "nextCursor": "next-cursor",
+          "hasMore": false,
+          "cases": [
+            \(caseEnvelopeJSON(stableId: "00000000-0000-0000-0000-000000000001"))
+          ],
+          "tombstones": [
+            {
+              "stableId": "00000000-0000-0000-0000-000000000002",
+              "syncVersion": 2,
+              "updatedAt": "2026-05-29T11:00:00.000Z",
+              "deletedAt": "2026-05-29T11:00:00.000Z"
+            }
+          ]
+        }
+        """
+    }
+
+    private static func pushJSON() -> String {
+        """
+        {
+          "serverTime": "2026-05-29T12:01:00.000Z",
+          "accepted": [
+            {
+              "stableId": "00000000-0000-0000-0000-000000000001",
+              "operation": "upsert",
+              "status": "updated",
+              "syncVersion": 2,
+              "case": \(caseEnvelopeJSON(stableId: "00000000-0000-0000-0000-000000000001", syncVersion: 2))
+            }
+          ],
+          "conflicts": [
+            {
+              "stableId": "00000000-0000-0000-0000-000000000003",
+              "operation": "upsert",
+              "reason": "backend_newer",
+              "serverSyncVersion": 3,
+              "clientBaseSyncVersion": 2,
+              "conflictingFields": ["status"],
+              "serverRecord": \(caseEnvelopeJSON(stableId: "00000000-0000-0000-0000-000000000003", syncVersion: 3)),
+              "attemptedRecord": \(caseEnvelopeJSON(stableId: "00000000-0000-0000-0000-000000000003", syncVersion: 2))
+            }
+          ],
+          "rejected": [
+            {
+              "stableId": null,
+              "operation": "upsert",
+              "error": "invalid_change"
+            }
+          ],
+          "nextCursor": "push-cursor"
+        }
+        """
+    }
+
+    private static func caseEnvelopeJSON(stableId: String, syncVersion: Int = 1) -> String {
+        """
+        {
+          "contractVersion": 1,
+          "recordType": "cdlCaseLog",
+          "record": {
+            "id": "\(stableId)",
+            "caseDate": "2026-05-29T10:00:00.000Z",
+            "direction": "Outgoing",
+            "status": "at-CDL",
+            "providerName": "Synthetic Provider",
+            "patientIdentifier": "SYNTHETIC, S0001",
+            "caseType": "Crown",
+            "priority": "routine",
+            "labName": "CDL",
+            "doctorCaseId": "SYN-001",
+            "product": "Synthetic Product",
+            "tooth": "12",
+            "shade": "A1",
+            "requestedReturnDate": null,
+            "sentToCdlAt": null,
+            "receivedFromCdlAt": null,
+            "completedAt": null,
+            "needsReview": false
+          },
+          "sync": {
+            "stableId": "\(stableId)",
+            "syncVersion": \(syncVersion),
+            "createdAt": "2026-05-29T10:00:00.000Z",
+            "updatedAt": "2026-05-29T10:00:00.000Z",
+            "deletedAt": null,
+            "lastSyncedAt": null,
+            "baseSyncVersion": 0,
+            "updateSource": "web",
+            "sourceDeviceId": null,
+            "updatedByUserId": "synthetic-actor",
+            "conflict": null
+          }
+        }
+        """
+    }
+}
+
+private final class FakeWebCDLSyncHTTPClient: WebCDLSyncHTTPClient {
+    private(set) var requests: [URLRequest] = []
+    private var responses: [(Int, String)]
+
+    init(statusCode: Int, body: String) {
+        responses = [(statusCode, body)]
+    }
+
+    init(responses: [(Int, String)]) {
+        self.responses = responses
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        requests.append(request)
+        let responsePair = responses.isEmpty ? (500, "{}") : responses.removeFirst()
+        let response = HTTPURLResponse(
+            url: request.url ?? URL(string: "https://api.cliniccasemanager.app")!,
+            statusCode: responsePair.0,
+            httpVersion: nil,
+            headerFields: nil
+        )!
+        return (Data(responsePair.1.utf8), response)
+    }
+}

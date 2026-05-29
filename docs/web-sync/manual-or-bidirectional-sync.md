@@ -7,6 +7,7 @@ The owner goal is real two-way sync and eventual web/iPhone feature parity. The 
 - `.ccmbackup` import: admin-approved, one-time import from an iPhone backup package or `metadata.json` into the web backend.
 - One-time upload session: admin creates a short-lived session/code, and the iPhone can upload a metadata-only CDL case export during that approved window.
 - Bidirectional sync API foundation: backend-only `pull` and `push` endpoints for CDL cases, disabled by default through `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`.
+- iPhone sync client shell: disabled-by-default DTOs, API client, local state store, and coordinator that can preview/push CDL case sync payloads in tests, but returns `disabled` before making network calls while `WebCDLSyncFeature.isEnabled=false`. Pulled backend changes are counted as pending apply and are not written into SwiftData yet.
 
 None of these means the iPhone is automatically syncing yet.
 
@@ -24,14 +25,14 @@ The API excludes attachments, images, raw OCR, free-text notes, backup packages,
 
 ## What Still Has To Be Built For Real Two-Way Sync
 
-- Disabled-by-default iOS sync client.
 - Secure token acquisition and Keychain storage.
 - Explicit operator controls for connect, pause, resume, sync now, and disconnect.
 - Background and foreground sync policy that preserves local-first clinic use.
 - Retry queue for offline edits.
 - Conflict screen that never silently overwrites local iPhone data.
+- Applying pulled backend changes and tombstones into SwiftData through a migration-safe path.
 - Per-record sync status, last synced time, and actionable error states.
-- Proof that no network calls happen when sync is disabled.
+- Physical-device proof that no network calls happen when sync is disabled.
 - PHI production resource gate, backup/restore proof, log review, and owner signoff before any real clinic data sync.
 
 ## Web/iPhone Feature Parity Direction
@@ -52,6 +53,7 @@ Keep these values unless a specific non-PHI sync test window is approved:
 
 ```text
 IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false
+WebCDLSyncFeature.isEnabled=false
 IPHONE_BACKUP_IMPORT_ENABLED=false
 IPHONE_IMPORT_SESSION_ENABLED=false
 IPHONE_SYNC_ENABLED=false

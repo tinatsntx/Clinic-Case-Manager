@@ -127,7 +127,7 @@ Exclude free-text notes, raw OCR fields, and attachment payloads from the first 
 
 ## Bidirectional CDL Case Sync API Foundation
 
-The backend now has a disabled-by-default CDL case sync API foundation for a future iPhone client. This is not live iPhone sync by itself. The iPhone app must still add its own disabled-by-default client, token storage, operator controls, retry logic, conflict UI, and background/foreground policy before any phone can stay automatically up to date with the web backend.
+The backend now has a disabled-by-default CDL case sync API foundation for a future iPhone client. This is not live iPhone sync by itself. The iPhone app also has a disabled client shell, but it still needs token storage, operator controls, retry logic, conflict UI, pulled-change application, and background/foreground policy before any phone can stay automatically up to date with the web backend.
 
 Feature flags:
 
@@ -150,7 +150,23 @@ POST /v1/sync/cdl-cases/push
 
 The sync API intentionally excludes attachments, images, raw OCR, free-text notes, and full backup payloads. Audit events for `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive` store counts, action metadata, record IDs, and changed field names only.
 
-This foundation is safe to deploy disabled in PHI production, but it is not enough to start automated iPhone sync. Before enabling it for a real phone pilot, the team still needs a separate iOS client PR, Keychain token handling, offline retry rules, manual pause/resume controls, conflict UX, no-network-when-disabled proof, backup/restore rehearsal, and owner signoff.
+This foundation is safe to deploy disabled in PHI production, but it is not enough to start automated iPhone sync. Before enabling it for a real phone pilot, the team still needs follow-up iOS PRs for Keychain token handling, offline retry rules, manual pause/resume controls, conflict UX, pulled-change application, physical-device no-network-when-disabled proof, backup/restore rehearsal, and owner signoff.
+
+## Disabled iPhone Sync Client Shell
+
+The iPhone app now has a disabled-by-default client shell for this contract. It is intentionally a foundation, not live sync:
+
+- `WebCDLSyncFeature.isEnabled=false` is the local iOS feature gate.
+- `WebCDLSyncClient` prepares authenticated JSON `POST` requests for `/v1/sync/cdl-cases/pull` and `/v1/sync/cdl-cases/push`.
+- The client only accepts approved HTTPS backend configuration for `https://api.cliniccasemanager.app` outside explicit test injection, trims trailing slashes, rejects redirects, and does not persist or log bearer tokens.
+- `WebCDLSyncStateStore` stores local sync cursor, last successful sync time, summary counts, and per-case backend sync versions. It does not store tokens.
+- `WebCDLSyncCoordinator` returns a disabled summary before constructing network requests when the feature gate is off.
+- The coordinator can prepare outgoing CDL case projections and count pulled cases/tombstones in tests, but pulled server changes are not applied into SwiftData yet.
+- Because pulled changes are not applied yet, the coordinator does not advance the stored pull cursor while `pulledChangesPendingApply` is nonzero. This prevents the phone from skipping unapplied server changes.
+
+Because the current SwiftData model has no sync version column, the shell uses `WebCDLSyncStateStore.perCaseServerSyncVersion[stableId]` as the client-side sidecar for `baseSyncVersion`. First-time pushes use `0`. This avoids a SwiftData schema or `ModelContainer` change until a migration, backup, restore, and rollback plan is approved.
+
+The iOS projection still excludes attachments, images, raw OCR, free-text notes, handoff notes, and unrelated app entities. Adding those fields requires separate PHI/logging/audit review.
 
 ## Soft Delete Strategy
 

@@ -572,7 +572,7 @@ label {
 
 .session-status {
   display: grid;
-  grid-template-columns: repeat(3, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
 }
 
@@ -596,6 +596,13 @@ label {
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size: 1.3rem;
   letter-spacing: 0;
+}
+
+.session-id-value {
+  color: var(--ccm-primary-text);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1100px) {

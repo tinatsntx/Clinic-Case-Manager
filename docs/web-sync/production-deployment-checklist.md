@@ -201,6 +201,8 @@ The one-time iPhone backup import bridge is documented in `docs/web-sync/iphone-
 
 Non-PHI prod-rehearsal evidence from main `8cc58b83699cde7128909dfffa14b577159fb014` proves the hosted backend API path with a synthetic two-record metadata fixture: dry-run, commit, idempotent re-import, metadata-only audit lookup, soft-delete cleanup, active cases returning to `0`, OIDC/import-disabled restoration, temporary token removal, and backend log review all passed. This evidence does not approve real clinic backup import and does not replace a final browser/operator import window in the separate clean PHI production stack.
 
+Non-PHI prod-rehearsal evidence from main `8c376074ffe5c5e3c7d5494ae39674ea5598172b` also proves the one-time upload session path. The hosted runner uploaded a synthetic `.ccmbackup` package through `X-Import-Session-Code`, dry-run and commit each found two new synthetic records, reuse of the same session code was rejected with HTTP `409`, audit metadata covered both records, admin cleanup soft-deleted both records, final active case count returned to `0`, backend/web health stayed green after final restore, and a 100-entry backend log review found no token/auth/JWT/database URL/session-code/patient identifier/raw payload pattern hits. The session code and temporary admin token were local-only and not recorded.
+
 For repeatable hosted import proof, use the synthetic `.ccmbackup` smoke runner with an untracked env file:
 
 ```powershell

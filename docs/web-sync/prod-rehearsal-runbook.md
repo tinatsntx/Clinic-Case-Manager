@@ -351,6 +351,8 @@ npm run smoke:iphone-import -- --env-file ..\.env.iphone-import-smoke.local --fi
 
 The runner uploads the package folder as multipart form data, checks dry-run, commit, reuse rejection or idempotency, audit metadata, admin archive cleanup, and final active case count, and prints no secrets or raw backup payloads. Restore the backend to `AUTH_MODE=oidc`, `IPHONE_BACKUP_IMPORT_ENABLED=false`, `IPHONE_IMPORT_SESSION_ENABLED=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false` immediately after the smoke window.
 
+2026-05-28 hosted session-mode evidence from main `8c376074ffe5c5e3c7d5494ae39674ea5598172b` passed with a local synthetic two-record `.ccmbackup` package and a one-time session code. The smoke used backend deploy `dep-d8ced9e8bjmc73c2pil0` for the temporary non-PHI import window and final restore deploy `dep-d8ceg7m8bjmc73c2rong` to return the backend to OIDC/import-disabled state. Results: health passed, dry-run found two new synthetic records, commit imported two synthetic records, session-code reuse returned HTTP `409`, audit metadata covered both records, admin cleanup soft-deleted both records, final active case count returned to `0`, and a 100-entry backend log review found no token/auth/JWT/database URL/session-code/patient identifier/raw payload pattern hits. Local token/env/fixture files were deleted after the run. This is non-PHI session-upload proof only; keep the import/session flags disabled outside an approved test or import window.
+
 ## Log Review
 
 Review Render backend and web logs after the preflight, migration window, smoke runner, and browser walkthrough.

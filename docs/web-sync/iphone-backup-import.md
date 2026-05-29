@@ -198,6 +198,24 @@ This proves the hosted backend import API path for non-PHI synthetic data only. 
 
 2026-05-28 repeatable runner validation added `npm run smoke:iphone-import` and reran the hosted non-PHI import proof from main `bf92b653b17215e3f918e188aa36dffb97a58da6`. The backend was temporarily switched to token-mode admin import for deploy `dep-d8cdc16gvqtc7383vgo0`, then restored to OIDC/import-disabled state in deploy `dep-d8cdeh68bjmc73c24rr0`. The runner passed against a fresh synthetic two-record `.ccmbackup` fixture: health, dry-run, commit, case-list verification, idempotent re-import, metadata-only audit lookup, admin soft-delete cleanup, and final active case count `0`. The first runner attempt exposed that empty `DELETE` requests must not send `Content-Type: application/json`; the runner now sends JSON content type only when a JSON body is present. Temporary token and fixture files were deleted, `SYNC_API_TOKEN` was removed from Render, and a 100-entry backend log review found zero hits for token/auth header terms, access/id/refresh token names, JWT-looking values, database URLs, synthetic import identifiers, patient identifier field names, or raw case payload field names.
 
+2026-05-28 one-time import session validation reran the hosted non-PHI import proof from main `8c376074ffe5c5e3c7d5494ae39674ea5598172b` after PR #70 added the disabled-by-default session bridge. Backend deploy `dep-d8ce9qurnols739isi70`, web deploy `dep-d8ce9tpnrd2s73djaqug`, migration deploy `dep-d8ceambbc2fs7382to1g`, temporary session-enabled import deploy `dep-d8ced9e8bjmc73c2pil0`, and final restore deploy `dep-d8ceg7m8bjmc73c2rong` completed from that main SHA. The successful smoke used a local synthetic two-record `.ccmbackup` package folder and a one-time upload session code shown once by the admin session API; the raw code, temporary token, env file, and fixture folder stayed local and were deleted after the run.
+
+Session-mode runner results:
+
+- Backend health passed before upload.
+- The upload used `X-Import-Session-Code`; no bearer token was sent to the dry-run or commit upload endpoints.
+- Dry-run returned `recordsFound=2`, `newCases=2`, `updates=0`, and `unchanged=0`.
+- Commit returned `recordsFound=2`, `newCases=2`, `updates=0`, and `unchanged=0`.
+- Case-list verification found the two imported synthetic active records.
+- Reusing the same session upload code was rejected with HTTP `409`.
+- Audit metadata lookup found import audit coverage for both synthetic cases.
+- Admin cleanup soft-deleted both imported cases through the normal archive path, and final active case count returned to `0`.
+- Fixture-authoring lessons from failed preflight attempts: use the iPhone backup field name `date`, keep patient identifiers in the `LAST, I####` format, and avoid reusing archived synthetic identifiers when the proof expects new active cases.
+- After the smoke, Render was restored to `AUTH_MODE=oidc`, `IPHONE_BACKUP_IMPORT_ENABLED=false`, `IPHONE_IMPORT_SESSION_ENABLED=false`, `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`, `RUN_MIGRATIONS_ON_START=false`, `SEED_SYNTHETIC_DATA=false`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, and no `SYNC_API_TOKEN`; backend health and web root returned HTTP `200`.
+- Backend log review scanned 100 recent prod-rehearsal log entries with zero hits for bearer/auth header terms, access/id/refresh token names, JWT-looking values, database URL terms, synthetic smoke identifiers, session code/header terms, patient identifier field names, or raw case payload field names.
+
+This proves the hosted backend one-time import session path for non-PHI synthetic data only. It does not approve real clinic backup import, does not enable live iPhone sync, and does not replace the separate clean PHI production resource gate, owner go/no-go, and owner-approved import window.
+
 Local automated coverage now also proves direct `.ccmbackup` package-folder multipart upload with synthetic files: the backend extracts root `metadata.json`, ignores `images/`, rejects missing/ambiguous metadata and path traversal, preserves idempotency, and keeps legacy JSON metadata import working.
 
 ## Web Flow

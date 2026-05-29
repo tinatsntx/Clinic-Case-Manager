@@ -180,6 +180,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         let backendIdentifier = (try? normalizedBackendURL(from: backendURL)) ?? backendURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         let stateStore = WebCDLSyncStateStore(
+            defaults: defaults,
             backendIdentifier: backendIdentifier,
             accountIdentifier: account
         )

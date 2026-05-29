@@ -60,6 +60,28 @@ enum AppBackupService {
         return packageURL
     }
 
+    static func exportWebImportMetadata(in context: ModelContext) throws -> URL {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let directoryName = "ClinicCaseManager-web-import-\(formatter.string(from: .now))-\(UUID().uuidString)"
+        let packageURL = FileManager.default.temporaryDirectory.appendingPathComponent(directoryName, isDirectory: true)
+
+        cleanupPreparedBackup(at: packageURL)
+        try FileManager.default.createDirectory(at: packageURL, withIntermediateDirectories: true)
+
+        let cdlCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        let payload = WebImportMetadataPayload(
+            schemaVersion: packageSchemaVersion,
+            exportedAt: .now,
+            cdlCases: cdlCases.map(WebImportMetadataPayload.CDLCaseRecord.init)
+        )
+        let data = try encodedPayloadData(for: payload)
+        let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
+        try data.write(to: metadataURL, options: .atomic)
+        return packageURL
+    }
+
     @discardableResult
     static func restoreBackup(from fileURL: URL, in context: ModelContext) throws -> AppBackupSummary {
         let values = try fileURL.resourceValues(forKeys: [.isDirectoryKey])
@@ -113,7 +135,7 @@ enum AppBackupService {
         return candidateURL
     }
 
-    private static func encodedPayloadData(for payload: BackupPayload) throws -> Data {
+    private static func encodedPayloadData<T: Encodable>(for payload: T) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -310,6 +332,58 @@ enum AppBackupService {
             images: restoredImageCount
         )
     }
+}
+
+private struct WebImportMetadataPayload: Codable {
+    struct CDLCaseRecord: Codable {
+        var id: UUID
+        var date: Date
+        var direction: String
+        var status: String
+        var provider: String
+        var patientId: String
+        var caseType: String
+        var priority: String
+        var sentToCdlAt: Date?
+        var receivedFromCdlAt: Date?
+        var completedAt: Date?
+        var labName: String?
+        var docCaseId: String?
+        var product: String?
+        var tooth: String?
+        var shade: String?
+        var requestedReturnDate: Date?
+        var needsReview: Bool
+        var createdAt: Date
+        var updatedAt: Date
+
+        init(_ model: CDLCaseLog) {
+            id = model.id
+            date = model.date
+            direction = model.direction
+            status = model.status
+            provider = model.provider
+            patientId = model.patientId
+            caseType = model.caseType
+            priority = model.priority
+            sentToCdlAt = model.sentToCdlAt
+            receivedFromCdlAt = model.receivedFromCdlAt
+            completedAt = model.completedAt
+            labName = model.labName
+            docCaseId = model.docCaseId
+            product = model.product
+            tooth = model.tooth
+            shade = model.shade
+            requestedReturnDate = model.requestedReturnDate
+            needsReview = model.needsReview
+            createdAt = model.createdAt
+            updatedAt = model.updatedAt
+        }
+    }
+
+    var schemaVersion: Int
+    var exportedAt: Date
+    var cdlCases: [CDLCaseRecord]
 }
 
 private struct BackupPayload: Codable {

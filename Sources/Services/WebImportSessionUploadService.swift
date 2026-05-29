@@ -95,7 +95,7 @@ enum WebImportSessionUploadError: Error, Equatable {
         case .missingUploadCode:
             return "Enter the one-time upload code from the web app."
         case .missingMetadataFile:
-            return "The temporary backup did not include metadata.json."
+            return "The temporary upload export did not include metadata.json."
         case .invalidResponse:
             return "The web backend returned an unexpected response."
         case let .server(statusCode, message):
@@ -149,7 +149,7 @@ struct WebImportSessionUploadService {
 
     init(
         httpClient: WebImportSessionHTTPClient = URLSessionWebImportSessionHTTPClient(),
-        backupExporter: @escaping (ModelContext) throws -> URL = AppBackupService.exportBackup(in:),
+        backupExporter: @escaping (ModelContext) throws -> URL = AppBackupService.exportWebImportMetadata(in:),
         backupCleaner: @escaping (URL) -> Void = AppBackupService.cleanupPreparedBackup(at:)
     ) {
         self.httpClient = httpClient
@@ -157,6 +157,7 @@ struct WebImportSessionUploadService {
         self.backupCleaner = backupCleaner
     }
 
+    @MainActor
     func previewUpload(
         apiBaseURL: String,
         sessionID: String,
@@ -172,6 +173,7 @@ struct WebImportSessionUploadService {
         )
     }
 
+    @MainActor
     func commitUpload(
         apiBaseURL: String,
         sessionID: String,
@@ -210,6 +212,7 @@ struct WebImportSessionUploadService {
         return request
     }
 
+    @MainActor
     private func upload(
         operation: WebImportSessionUploadOperation,
         apiBaseURL: String,

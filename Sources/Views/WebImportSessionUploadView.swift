@@ -72,7 +72,7 @@ struct WebImportSessionUploadView: View {
                     .autocorrectionDisabled()
                     .disabled(isBusy)
 
-                Text("This does not delete or change your iPhone data. It uploads a fresh backup copy to the web backend. Use only during an approved import window.")
+                Text("This does not delete or change your iPhone data. It uploads a metadata-only CDL case export to the web backend. Use only during an approved import window.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

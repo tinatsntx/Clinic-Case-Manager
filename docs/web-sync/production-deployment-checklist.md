@@ -210,10 +210,13 @@ npm run smoke:iphone-import -- --env-file ..\.env.iphone-import-smoke.local --fi
 
 Before running it, enable the import flag only for the approved non-PHI smoke window and use a temporary admin token. After it passes or fails, restore `AUTH_MODE=oidc`, `IPHONE_BACKUP_IMPORT_ENABLED=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`, then redeploy and review logs.
 
+For one-time import session proof, create a session from the admin import page or API and add `IMPORT_SMOKE_SESSION_ID` plus `IMPORT_SMOKE_SESSION_CODE` to the untracked smoke env file. The runner then uploads through `X-Import-Session-Code`; the temporary admin token is used only for verification and cleanup.
+
 Keep the import disabled unless the owner has approved a specific local/synthetic test or a specific PHI production import window:
 
 ```text
 IPHONE_BACKUP_IMPORT_ENABLED=false
+IPHONE_IMPORT_SESSION_ENABLED=false
 ```
 
 For any approved real clinic import, all of these must be true before enabling the flag:
@@ -222,11 +225,13 @@ For any approved real clinic import, all of these must be true before enabling t
 - Owner has signed the PHI go/no-go package and has separately approved the iPhone backup import window.
 - A fresh iPhone `.ccmbackup` exists and is preserved outside git.
 - `REQUEST_BODY_LIMIT_BYTES` is at least as large as `IPHONE_BACKUP_IMPORT_MAX_BYTES`.
+- `IPHONE_IMPORT_SESSION_ENABLED=true` is enabled only if the owner approved one-time code upload for the import window.
 - `IPHONE_SYNC_ENABLED=false`; this import does not enable ongoing sync.
 - The admin dry-run summary is reviewed before commit.
 - Import audit events are checked after commit.
 - Backend and browser logs are reviewed after import.
 - `IPHONE_BACKUP_IMPORT_ENABLED` is turned off again after the approved import window unless the owner explicitly approves keeping it enabled.
+- `IPHONE_IMPORT_SESSION_ENABLED` is turned off again after the approved import window.
 
 Do not commit backup files, `metadata.json`, screenshots, tokens, raw import payloads, OCR text, notes, attachments, or logs.
 

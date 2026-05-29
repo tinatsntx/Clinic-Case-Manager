@@ -151,6 +151,56 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
       warnings: [],
       committed: true
     }),
+    createIphoneImportSession: vi.fn().mockResolvedValue({
+      id: "00000000-0000-0000-0000-00000000abcd",
+      uploadCode: "ABCD-1234",
+      expiresAt: "2026-05-28T23:10:00.000Z",
+      session: {
+        id: "00000000-0000-0000-0000-00000000abcd",
+        status: "pending",
+        expiresAt: "2026-05-28T23:10:00.000Z",
+        usedAt: null,
+        createdAt: "2026-05-28T23:00:00.000Z",
+        updatedAt: "2026-05-28T23:00:00.000Z",
+        dryRunSummary: null,
+        commitSummary: null,
+        sourceType: null
+      }
+    }),
+    getIphoneImportSession: vi.fn().mockResolvedValue({
+      id: "00000000-0000-0000-0000-00000000abcd",
+      status: "dry_run_complete",
+      expiresAt: "2026-05-28T23:10:00.000Z",
+      usedAt: null,
+      createdAt: "2026-05-28T23:00:00.000Z",
+      updatedAt: "2026-05-28T23:01:00.000Z",
+      dryRunSummary: {
+        source: "iphone_backup",
+        sourceType: "ccmbackup_package",
+        schemaVersion: 5,
+        recordsFound: 1,
+        newCases: 1,
+        updates: 0,
+        unchanged: 0,
+        conflicts: 0,
+        skipped: 0,
+        warnings: [],
+        committed: false
+      },
+      commitSummary: null,
+      sourceType: "ccmbackup_package"
+    }),
+    cancelIphoneImportSession: vi.fn().mockResolvedValue({
+      id: "00000000-0000-0000-0000-00000000abcd",
+      status: "cancelled",
+      expiresAt: "2026-05-28T23:10:00.000Z",
+      usedAt: null,
+      createdAt: "2026-05-28T23:00:00.000Z",
+      updatedAt: "2026-05-28T23:02:00.000Z",
+      dryRunSummary: null,
+      commitSummary: null,
+      sourceType: null
+    }),
     ...overrides
   };
 }
@@ -503,6 +553,29 @@ describe("Clinic Case Manager web app", () => {
     const submitted = vi.mocked(api.dryRunIphoneBackup).mock.calls[0][0];
     expect(submitted).toBeInstanceOf(FormData);
     expect(screen.queryByText("SYNTHETIC, S9998")).not.toBeInTheDocument();
+  });
+
+  it("lets admins create, refresh, and cancel a one-time iPhone upload session", async () => {
+    const api = makeApi();
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={adminSession} />);
+    await screen.findByText("CDL Dashboard");
+
+    await user.click(screen.getByRole("button", { name: /Import Backup/i }));
+    expect(screen.getByText("iPhone Upload Session")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Create session/i }));
+
+    expect(await screen.findByText("ABCD-1234")).toBeInTheDocument();
+    expect(screen.getByText(/shown only after session creation/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Refresh status/i }));
+    expect(await screen.findByText("Session dry-run summary")).toBeInTheDocument();
+    expect(screen.queryByText("SYNTHETIC, S9998")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Cancel session/i }));
+    expect(await screen.findByText("cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("ABCD-1234")).not.toBeInTheDocument();
+    expect(api.createIphoneImportSession).toHaveBeenCalledTimes(1);
+    expect(api.getIphoneImportSession).toHaveBeenCalledTimes(1);
+    expect(api.cancelIphoneImportSession).toHaveBeenCalledTimes(1);
   });
 
   it("hides iPhone backup import from non-admin users", async () => {

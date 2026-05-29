@@ -61,10 +61,15 @@ Required backend env when intentionally enabling the import:
 ```text
 IPHONE_BACKUP_IMPORT_ENABLED=true
 IPHONE_BACKUP_IMPORT_MAX_BYTES=5242880
+IPHONE_IMPORT_SESSION_ENABLED=true
+IPHONE_IMPORT_SESSION_TTL_MINUTES=10
+IPHONE_IMPORT_SESSION_CODE_BYTES=16
 REQUEST_BODY_LIMIT_BYTES=5242880
 ```
 
 Keep `REQUEST_BODY_LIMIT_BYTES` at least as large as `IPHONE_BACKUP_IMPORT_MAX_BYTES`, because the web app posts either selected JSON metadata or multipart `.ccmbackup` package contents to the backend. Keep both values as small as practical for the approved import window.
+
+`IPHONE_IMPORT_SESSION_ENABLED` controls the one-time iPhone upload session bridge. Keep it `false` unless an admin is actively creating a short-lived import code for a local/synthetic test or an owner-approved PHI production import window.
 
 Production-like PHI import also requires:
 
@@ -84,11 +89,28 @@ Disable the import flag again after the approved import window unless there is a
 ```text
 POST /v1/imports/iphone-backup/dry-run
 POST /v1/imports/iphone-backup/commit
+POST /v1/imports/iphone-backup/sessions
+GET /v1/imports/iphone-backup/sessions/:id
+POST /v1/imports/iphone-backup/sessions/:id/cancel
+POST /v1/imports/iphone-backup/sessions/:id/dry-run-upload
+POST /v1/imports/iphone-backup/sessions/:id/commit-upload
 ```
 
-Both endpoints require an authenticated `admin` role.
+The direct dry-run and commit endpoints require an authenticated `admin` role. Session create/status/cancel endpoints also require `admin`.
 
-When `IPHONE_BACKUP_IMPORT_ENABLED=false`, the endpoints return `404` so environments that have not approved import do not expose an active import surface.
+The session upload endpoints authenticate with `X-Import-Session-Code`, not a bearer token. The backend stores only a hash of that one-time code. The code expires, can be used once for commit, and is returned only in the create response.
+
+Create response includes the raw code once:
+
+```json
+{
+  "id": "session-uuid",
+  "uploadCode": "ABCD-1234",
+  "expiresAt": "2026-05-28T23:10:00.000Z"
+}
+```
+
+When `IPHONE_BACKUP_IMPORT_ENABLED=false`, the endpoints return `404` so environments that have not approved import do not expose an active import surface. Session endpoints also require `IPHONE_IMPORT_SESSION_ENABLED=true`.
 
 The dry-run response is count-only:
 
@@ -128,6 +150,15 @@ IMPORT_SMOKE_EXPECT_SYNTHETIC_ONLY=true
 IMPORT_SMOKE_EXPECTED_RECORDS=2
 IMPORT_SMOKE_EXPECTED_FINAL_ACTIVE_COUNT=0
 ```
+
+To exercise a one-time upload session, create a session in the admin UI or API, then add:
+
+```text
+IMPORT_SMOKE_SESSION_ID=<session UUID>
+IMPORT_SMOKE_SESSION_CODE=<one-time code shown once>
+```
+
+In session mode, the runner uploads with `X-Import-Session-Code`. `IMPORT_SMOKE_API_TOKEN` is still used only for post-commit case-list verification, audit lookup, and cleanup.
 
 The fixture directory must be a synthetic `.ccmbackup` package folder with root `metadata.json`. The runner uploads the package as multipart form data while preserving package-relative filenames, including ignored files under `images/`.
 
@@ -182,6 +213,8 @@ The page flow is:
 
 The UI must not display raw patient names, raw notes, OCR text, attachments, photos, tokens, or raw JSON payloads.
 
+Admins also see `iPhone Upload Session` on the import page. They can create a short-lived one-time code, see the code once, refresh session status, cancel an unused session, and review dry-run/commit summaries after a session upload. The iPhone app upload screen is a follow-up; this PR only adds the web/backend bridge and CLI/test upload path.
+
 ## Approved Import Checklist
 
 Before any real clinic backup import:
@@ -196,6 +229,7 @@ Before any real clinic backup import:
 - A fresh iPhone `.ccmbackup` exists.
 - The original iPhone backup remains preserved outside git.
 - `IPHONE_BACKUP_IMPORT_ENABLED=true` only for the approved import window.
+- `IPHONE_IMPORT_SESSION_ENABLED=true` only if using a one-time upload code during the approved import window.
 - `IPHONE_SYNC_ENABLED=false`.
 - Dry-run completes and the count-only summary is accepted.
 - Commit completes.
@@ -210,6 +244,7 @@ Local implementation checks:
 ```powershell
 cd sync-backend
 npm test -- iphoneImportSmoke
+npm test -- iphoneImportSession
 npm test -- iphoneBackupImport
 npm test
 npm run build

@@ -13,6 +13,7 @@ import { registerImportRoutes } from "./routes/imports";
 import { registerSyntheticOidcIdpRoutes } from "./routes/syntheticOidcIdp";
 import { CDLCaseService } from "./services/cdlCaseService";
 import { IPhoneBackupImportService } from "./services/iphoneBackupImportService";
+import { IPhoneImportSessionService } from "./services/importSessionService";
 
 export interface BuildAppOptions {
   config: AppConfig;
@@ -24,6 +25,12 @@ export function buildApp({ config, store }: BuildAppOptions) {
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
   const service = new CDLCaseService(caseStore);
   const importService = new IPhoneBackupImportService(caseStore, config.iphoneBackupImportMaxBytes);
+  const importSessionService = new IPhoneImportSessionService(
+    caseStore,
+    importService,
+    config.iphoneImportSessionTtlMinutes,
+    config.iphoneImportSessionCodeBytes
+  );
 
   const app = Fastify({
     logger:
@@ -33,7 +40,9 @@ export function buildApp({ config, store }: BuildAppOptions) {
             level: config.logLevel,
             redact: [
               "req.headers.authorization",
+              "req.headers[\"x-import-session-code\"]",
               "headers.authorization",
+              "headers[\"x-import-session-code\"]",
               "authorization",
               "databaseUrl",
               "DATABASE_URL",
@@ -58,7 +67,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
     origin: config.corsOrigin.split(",").map((origin) => origin.trim()),
     credentials: false,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Accept", "Authorization", "Content-Type", "X-Dev-Role", "X-Dev-User"]
+    allowedHeaders: ["Accept", "Authorization", "Content-Type", "X-Dev-Role", "X-Dev-User", "X-Import-Session-Code"]
   });
   app.register(formBody);
   app.register(multipart, {
@@ -81,7 +90,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
 
   registerSyntheticOidcIdpRoutes(app, config);
   registerCDLCaseRoutes(app, config, service);
-  registerImportRoutes(app, config, importService);
+  registerImportRoutes(app, config, importService, importSessionService);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

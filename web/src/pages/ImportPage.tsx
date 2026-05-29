@@ -1,6 +1,6 @@
-import { AlertTriangle, CheckCircle2, FileJson, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileJson, RefreshCw, Upload, XCircle } from "lucide-react";
 import { ApiError, type ApiClient } from "../api/client";
-import type { IPhoneBackupImportSummary } from "../types";
+import type { IPhoneBackupImportSummary, IPhoneImportSession } from "../types";
 import { useState } from "react";
 
 function importErrorMessage(error: unknown): string {
@@ -56,6 +56,23 @@ function backupFormData(files: File[]): FormData {
 
 function sourceLabel(summary: IPhoneBackupImportSummary): string {
   return summary.sourceType === "ccmbackup_package" ? "Source: iPhone .ccmbackup" : "Source: metadata.json";
+}
+
+function importSessionErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 404 || error.status === 403) {
+      return "iPhone upload sessions are not enabled for this environment or your role.";
+    }
+    return "The backend could not update that iPhone upload session.";
+  }
+  return "Backend unavailable. Try again after the connection is restored.";
+}
+
+function formatDateTime(value: string): string {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(new Date(value));
 }
 
 function SummaryBlock({ title, summary }: { title: string; summary: IPhoneBackupImportSummary }) {
@@ -117,6 +134,10 @@ export function ImportPage({
   const [commitResult, setCommitResult] = useState<IPhoneBackupImportSummary | null>(null);
   const [loading, setLoading] = useState<"dry-run" | "commit" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importSession, setImportSession] = useState<IPhoneImportSession | null>(null);
+  const [uploadCode, setUploadCode] = useState<string | null>(null);
+  const [sessionLoading, setSessionLoading] = useState<"create" | "refresh" | "cancel" | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
 
   async function selectFile(file: File | undefined) {
     setError(null);
@@ -212,6 +233,49 @@ export function ImportPage({
     }
   }
 
+  async function createUploadSession() {
+    setSessionLoading("create");
+    setSessionError(null);
+    setUploadCode(null);
+    try {
+      const result = await apiClient.createIphoneImportSession();
+      setImportSession(result.session);
+      setUploadCode(result.uploadCode);
+    } catch (err) {
+      setSessionError(importSessionErrorMessage(err));
+    } finally {
+      setSessionLoading(null);
+    }
+  }
+
+  async function refreshUploadSession() {
+    if (!importSession) return;
+    setSessionLoading("refresh");
+    setSessionError(null);
+    try {
+      setImportSession(await apiClient.getIphoneImportSession(importSession.id));
+    } catch (err) {
+      setSessionError(importSessionErrorMessage(err));
+    } finally {
+      setSessionLoading(null);
+    }
+  }
+
+  async function cancelUploadSession() {
+    if (!importSession) return;
+    setSessionLoading("cancel");
+    setSessionError(null);
+    try {
+      const updated = await apiClient.cancelIphoneImportSession(importSession.id);
+      setImportSession(updated);
+      setUploadCode(null);
+    } catch (err) {
+      setSessionError(importSessionErrorMessage(err));
+    } finally {
+      setSessionLoading(null);
+    }
+  }
+
   const importableCount = dryRun ? dryRun.newCases + dryRun.updates : 0;
 
   return (
@@ -269,6 +333,69 @@ export function ImportPage({
 
       {dryRun ? <SummaryBlock title="Dry-run summary" summary={dryRun} /> : null}
       {commitResult ? <SummaryBlock title="Import result" summary={commitResult} /> : null}
+
+      <section className="content-band import-panel" aria-label="iPhone upload session">
+        <div className="section-heading">
+          <div>
+            <h2>iPhone Upload Session</h2>
+            <span>One-time code for a future iPhone upload flow</span>
+          </div>
+        </div>
+        <p className="muted-note">
+          Use this code on the iPhone to upload its backup. The code expires and can be used once. Do not share this
+          code outside the import window.
+        </p>
+        <p className="muted-note">
+          iPhone app upload support will use this one-time code in a follow-up step. For now, this session can be tested
+          by the hosted import smoke runner.
+        </p>
+        <div className="form-actions">
+          <button className="primary-button" type="button" onClick={() => void createUploadSession()} disabled={sessionLoading !== null}>
+            <Upload size={18} /> {sessionLoading === "create" ? "Creating..." : "Create session"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void refreshUploadSession()}
+            disabled={!importSession || sessionLoading !== null}
+          >
+            <RefreshCw size={18} /> {sessionLoading === "refresh" ? "Refreshing..." : "Refresh status"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void cancelUploadSession()}
+            disabled={!importSession || sessionLoading !== null || !["pending", "dry_run_complete"].includes(importSession.status)}
+          >
+            <XCircle size={18} /> {sessionLoading === "cancel" ? "Cancelling..." : "Cancel session"}
+          </button>
+        </div>
+        {sessionError ? <div className="error-banner">{sessionError}</div> : null}
+        {importSession ? (
+          <div className="session-status">
+            <div>
+              <span>Status</span>
+              <strong>{importSession.status.replace(/_/g, " ")}</strong>
+            </div>
+            <div>
+              <span>Expires</span>
+              <strong>{formatDateTime(importSession.expiresAt)}</strong>
+            </div>
+            <div>
+              <span>Allowed use</span>
+              <strong>one upload</strong>
+            </div>
+          </div>
+        ) : null}
+        {uploadCode ? (
+          <div className="upload-code-panel">
+            <span>One-time upload code</span>
+            <strong>{uploadCode}</strong>
+            <p className="muted-note">This code is shown only after session creation. Refreshing later will not return it.</p>
+          </div>
+        ) : null}
+      </section>
+
+      {importSession?.dryRunSummary ? <SummaryBlock title="Session dry-run summary" summary={importSession.dryRunSummary} /> : null}
+      {importSession?.commitSummary ? <SummaryBlock title="Session commit summary" summary={importSession.commitSummary} /> : null}
     </div>
   );
 }

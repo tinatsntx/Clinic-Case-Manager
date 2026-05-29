@@ -168,6 +168,9 @@ export function validateImportSmokeEnv(inputEnv = process.env, args = {}) {
   const failures = [];
   const backendUrl = parseUrl("IMPORT_SMOKE_BACKEND_URL", env.IMPORT_SMOKE_BACKEND_URL, failures);
   const apiToken = trim(env.IMPORT_SMOKE_API_TOKEN);
+  const sessionId = trim(env.IMPORT_SMOKE_SESSION_ID);
+  const sessionCode = trim(env.IMPORT_SMOKE_SESSION_CODE);
+  const uploadMode = sessionId && sessionCode ? "session" : "direct";
   const expectSyntheticOnly = boolValue(env.IMPORT_SMOKE_EXPECT_SYNTHETIC_ONLY, false);
   const expectedRecords = Number.parseInt(trim(env.IMPORT_SMOKE_EXPECTED_RECORDS), 10);
   const expectedFinalActiveCount = Number.parseInt(trim(env.IMPORT_SMOKE_EXPECTED_FINAL_ACTIVE_COUNT), 10);
@@ -175,7 +178,24 @@ export function validateImportSmokeEnv(inputEnv = process.env, args = {}) {
   const skipCleanup = Boolean(args.skipCleanup);
   const fixture = fixtureInfo(args.fixtureDir, failures);
 
-  pushIf(failures, !apiToken, "IMPORT_SMOKE_API_TOKEN", "Set IMPORT_SMOKE_API_TOKEN to a temporary smoke token.");
+  pushIf(
+    failures,
+    Boolean(sessionId) !== Boolean(sessionCode),
+    "IMPORT_SMOKE_SESSION_CODE",
+    "Set both IMPORT_SMOKE_SESSION_ID and IMPORT_SMOKE_SESSION_CODE, or neither."
+  );
+  pushIf(
+    failures,
+    uploadMode === "direct" && !apiToken,
+    "IMPORT_SMOKE_API_TOKEN",
+    "Set IMPORT_SMOKE_API_TOKEN to a temporary smoke token for direct import mode."
+  );
+  pushIf(
+    failures,
+    uploadMode === "session" && !apiToken && !dryRunOnly,
+    "IMPORT_SMOKE_API_TOKEN",
+    "Set IMPORT_SMOKE_API_TOKEN for post-commit verification and cleanup in session mode."
+  );
   pushIf(
     failures,
     !expectSyntheticOnly,
@@ -218,6 +238,9 @@ export function validateImportSmokeEnv(inputEnv = process.env, args = {}) {
     env,
     backendUrl,
     authToken: apiToken,
+    sessionId,
+    sessionCode,
+    uploadMode,
     expectSyntheticOnly,
     expectedRecords,
     expectedFinalActiveCount,
@@ -267,10 +290,28 @@ export function redactSensitive(value, secrets = []) {
     .replace(/\bpostgres(?:ql)?:\/\/[^\s'"`]+:[^\s'"`]+@[^\s'"`]+/g, "postgres://REDACTED@REDACTED");
 }
 
-function authHeaders(plan) {
-  return {
-    Authorization: `Bearer ${plan.authToken}`
-  };
+function readHeaders(plan) {
+  return plan.authToken
+    ? {
+        Authorization: `Bearer ${plan.authToken}`
+      }
+    : {};
+}
+
+function uploadHeaders(plan) {
+  if (plan.uploadMode === "session") {
+    return {
+      "X-Import-Session-Code": plan.sessionCode
+    };
+  }
+  return readHeaders(plan);
+}
+
+function importPath(plan, action) {
+  if (plan.uploadMode === "session") {
+    return `/v1/imports/iphone-backup/sessions/${encodeURIComponent(plan.sessionId)}/${action}-upload`;
+  }
+  return `/v1/imports/iphone-backup/${action}`;
 }
 
 function fileMime(filename) {
@@ -299,7 +340,7 @@ async function responseBody(response) {
 
 async function requestJson(fetchImpl, plan, path, options = {}) {
   const headers = {
-    ...authHeaders(plan),
+    ...(options.auth === "upload" ? uploadHeaders(plan) : readHeaders(plan)),
     ...(options.headers || {})
   };
   if (options.body && !(options.body instanceof FormData)) {
@@ -392,9 +433,10 @@ export async function runImportSmokePlan(plan, fetchImpl = globalThis.fetch) {
   });
 
   await runCheck(results, failures, "Import dry-run", async () => {
-    const result = await requestJson(fetchImpl, plan, "/v1/imports/iphone-backup/dry-run", {
+    const result = await requestJson(fetchImpl, plan, importPath(plan, "dry-run"), {
       method: "POST",
-      body: fixtureFormData(plan.fixture)
+      body: fixtureFormData(plan.fixture),
+      auth: "upload"
     });
     requireStatus(result, 200, "Import dry-run");
     assertImportSummary(result.json, plan.expectedRecords, "Import dry-run");
@@ -409,9 +451,10 @@ export async function runImportSmokePlan(plan, fetchImpl = globalThis.fetch) {
 
   if (!plan.dryRunOnly) {
     await runCheck(results, failures, "Import commit", async () => {
-      const result = await requestJson(fetchImpl, plan, "/v1/imports/iphone-backup/commit", {
+      const result = await requestJson(fetchImpl, plan, importPath(plan, "commit"), {
         method: "POST",
-        body: fixtureFormData(plan.fixture)
+        body: fixtureFormData(plan.fixture),
+        auth: "upload"
       });
       requireStatus(result, 200, "Import commit");
       assertImportSummary(result.json, plan.expectedRecords, "Import commit");
@@ -443,10 +486,18 @@ export async function runImportSmokePlan(plan, fetchImpl = globalThis.fetch) {
     });
 
     await runCheck(results, failures, "Idempotency re-import", async () => {
-      const result = await requestJson(fetchImpl, plan, "/v1/imports/iphone-backup/commit", {
+      const result = await requestJson(fetchImpl, plan, importPath(plan, "commit"), {
         method: "POST",
-        body: fixtureFormData(plan.fixture)
+        body: fixtureFormData(plan.fixture),
+        auth: "upload"
       });
+      if (plan.uploadMode === "session") {
+        requireStatus(result, 409, "Idempotency re-import");
+        if (result.error !== "session_not_available") {
+          throw new Error(`Session re-import returned unexpected error=${result.error ?? "unknown"}.`);
+        }
+        return "reuseRejected=409";
+      }
       requireStatus(result, 200, "Idempotency re-import");
       assertImportSummary(result.json, plan.expectedRecords, "Idempotency re-import");
       if (result.json.newCases !== 0 || result.json.updates !== 0) {
@@ -519,6 +570,7 @@ export function formatPlan(plan) {
   lines.push("");
   lines.push(`Backend: ${plan.safe.backendHost}`);
   lines.push(`Fixture: ${plan.safe.fixtureName}`);
+  lines.push(`Upload mode: ${plan.uploadMode === "session" ? "one-time import session" : "direct admin token"}`);
   lines.push(`Records expected: ${Number.isInteger(plan.expectedRecords) ? plan.expectedRecords : "(invalid)"}`);
   lines.push(`Dry-run only: ${plan.dryRunOnly ? "yes" : "no"}`);
   lines.push(`Cleanup: ${plan.skipCleanup ? "skip" : "archive imported synthetic cases"}`);
@@ -574,6 +626,7 @@ function usage() {
     "",
     "Runs a no-secret synthetic iPhone .ccmbackup import smoke against a deployed web sync backend.",
     "Env-file values override same-named ambient environment values.",
+    "Set IMPORT_SMOKE_SESSION_ID and IMPORT_SMOKE_SESSION_CODE to upload through a one-time import session.",
     "Secrets and raw backup payloads are never printed."
   ].join("\n");
 }
@@ -615,6 +668,9 @@ export async function main(argv = process.argv.slice(2), baseEnv = process.env, 
   const env = mergeImportSmokeEnv(baseEnv, fileEnv);
   const plan = buildImportSmokePlan(env, args);
   const secrets = [env.IMPORT_SMOKE_API_TOKEN];
+  if (env.IMPORT_SMOKE_SESSION_CODE) {
+    secrets.push(env.IMPORT_SMOKE_SESSION_CODE);
+  }
   process.stdout.write(redactSensitive(formatPlan(plan), secrets));
 
   if (!plan.ok) {

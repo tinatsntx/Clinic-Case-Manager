@@ -14,9 +14,12 @@ describe("iPhone backup import docs", () => {
     expect(doc).toContain("metadata.json");
     expect(doc).toContain("schema is version `5`");
     expect(doc).toContain("IPHONE_BACKUP_IMPORT_ENABLED=false");
+    expect(doc).toContain("IPHONE_IMPORT_SESSION_ENABLED=true");
+    expect(doc).toContain("X-Import-Session-Code");
     expect(doc).toContain("REQUEST_BODY_LIMIT_BYTES");
     expect(doc).toContain("POST /v1/imports/iphone-backup/dry-run");
     expect(doc).toContain("POST /v1/imports/iphone-backup/commit");
+    expect(doc).toContain("POST /v1/imports/iphone-backup/sessions");
     expect(doc).toContain("admin-only");
     expect(doc).toContain("It is not live iPhone sync");
     expect(doc).toContain("IPHONE_SYNC_ENABLED=false");

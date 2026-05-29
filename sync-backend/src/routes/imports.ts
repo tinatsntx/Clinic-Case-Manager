@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import {
@@ -6,18 +7,27 @@ import {
   IPhoneBackupImportService,
   type IPhoneBackupImportUploadFile
 } from "../services/iphoneBackupImportService";
+import { ImportSessionError, IPhoneImportSessionService } from "../services/importSessionService";
 
 function disabled(reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
 }
 
 function handleImportError(error: unknown, reply: FastifyReply) {
+  if (error instanceof z.ZodError) {
+    return reply.code(400).send({ error: "validation_failed" });
+  }
   if (error instanceof IPhoneBackupImportError) {
     const status = error.code === "file_too_large" ? 413 : 400;
     return reply.code(status).send({ error: error.code });
   }
+  if (error instanceof ImportSessionError) {
+    return reply.code(error.statusCode).send({ error: error.code });
+  }
   throw error;
 }
+
+const idParamsSchema = z.object({ id: z.string().uuid() }).strict();
 
 interface MultipartFilePart {
   type: "file";
@@ -107,7 +117,8 @@ async function uploadedFiles(request: FastifyRequest, maxBytes: number): Promise
 export function registerImportRoutes(
   app: FastifyInstance,
   config: AppConfig,
-  importService: IPhoneBackupImportService
+  importService: IPhoneBackupImportService,
+  importSessionService?: IPhoneImportSessionService
 ): void {
   app.post(
     "/v1/imports/iphone-backup/dry-run",
@@ -142,4 +153,84 @@ export function registerImportRoutes(
       }
     }
   );
+
+  function sessionsDisabled(reply: FastifyReply) {
+    if (!config.iphoneBackupImportEnabled || !config.iphoneImportSessionEnabled || !importSessionService) {
+      return disabled(reply);
+    }
+    return null;
+  }
+
+  app.post(
+    "/v1/imports/iphone-backup/sessions",
+    { preHandler: requireRole(config, "admin") },
+    async (request, reply) => {
+      const disabledResponse = sessionsDisabled(reply);
+      if (disabledResponse) return disabledResponse;
+      try {
+        return reply.code(201).send(await importSessionService!.create(request.actor!));
+      } catch (error) {
+        return handleImportError(error, reply);
+      }
+    }
+  );
+
+  app.get(
+    "/v1/imports/iphone-backup/sessions/:id",
+    { preHandler: requireRole(config, "admin") },
+    async (request, reply) => {
+      const disabledResponse = sessionsDisabled(reply);
+      if (disabledResponse) return disabledResponse;
+      try {
+        const { id } = idParamsSchema.parse(request.params);
+        return reply.send({ session: await importSessionService!.get(id) });
+      } catch (error) {
+        return handleImportError(error, reply);
+      }
+    }
+  );
+
+  app.post(
+    "/v1/imports/iphone-backup/sessions/:id/cancel",
+    { preHandler: requireRole(config, "admin") },
+    async (request, reply) => {
+      const disabledResponse = sessionsDisabled(reply);
+      if (disabledResponse) return disabledResponse;
+      try {
+        const { id } = idParamsSchema.parse(request.params);
+        return reply.send({ session: await importSessionService!.cancel(id, request.actor!) });
+      } catch (error) {
+        return handleImportError(error, reply);
+      }
+    }
+  );
+
+  function uploadCode(request: FastifyRequest): string | undefined {
+    const value = request.headers["x-import-session-code"];
+    return Array.isArray(value) ? value[0] : value;
+  }
+
+  app.post("/v1/imports/iphone-backup/sessions/:id/dry-run-upload", async (request, reply) => {
+    const disabledResponse = sessionsDisabled(reply);
+    if (disabledResponse) return disabledResponse;
+    try {
+      const { id } = idParamsSchema.parse(request.params);
+      const files = await uploadedFiles(request, config.iphoneBackupImportMaxBytes);
+      return reply.send(await importSessionService!.dryRunUpload(id, uploadCode(request), files ?? request.body));
+    } catch (error) {
+      return handleImportError(error, reply);
+    }
+  });
+
+  app.post("/v1/imports/iphone-backup/sessions/:id/commit-upload", async (request, reply) => {
+    const disabledResponse = sessionsDisabled(reply);
+    if (disabledResponse) return disabledResponse;
+    try {
+      const { id } = idParamsSchema.parse(request.params);
+      const files = await uploadedFiles(request, config.iphoneBackupImportMaxBytes);
+      return reply.send(await importSessionService!.commitUpload(id, uploadCode(request), files ?? request.body));
+    } catch (error) {
+      return handleImportError(error, reply);
+    }
+  });
 }

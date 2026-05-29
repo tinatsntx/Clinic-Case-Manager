@@ -191,7 +191,13 @@ struct WebCDLSyncCoordinator {
                 tombstones: serverTombstones
             )
         }
-        return followUp
+        return WebCDLSyncPullResponse(
+            serverTime: followUp.serverTime,
+            nextCursor: followUp.nextCursor,
+            hasMore: followUp.hasMore,
+            cases: [],
+            tombstones: []
+        )
     }
 
     private func isSyncable(_ row: CDLCaseLog) -> Bool {

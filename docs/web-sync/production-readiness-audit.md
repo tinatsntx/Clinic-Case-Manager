@@ -84,7 +84,7 @@ Backend deploy `dep-d8bl63bbc2fs738gb4d0`, cache-cleared web deploy `dep-d8bjvcr
 - The final PHI pilot owner decision package is `docs/web-sync/phi-pilot-go-no-go.md`.
 - The clean PHI production package is `docs/web-sync/phi-production-runbook.md` plus `deploy/render/web-sync-phi-production.yaml`; prod-rehearsal resources remain non-PHI only.
 - A disabled-by-default iPhone backup import bridge exists for admin-only one-time import of `metadata.json` from `.ccmbackup` packages. The runbook is `docs/web-sync/iphone-backup-import.md`, and the owner-run physical iPhone smoke procedure is `docs/web-sync/iphone-device-upload-smoke.md`. Hosted non-PHI backend API smoke passed for dry-run, commit, idempotency, metadata-only audit, cleanup, and log review with a synthetic fixture. The repeatable CLI proof path is `npm run smoke:iphone-import` with an untracked env file and synthetic `.ccmbackup` fixture. Hosted non-PHI one-time upload session smoke from main `8c376074ffe5c5e3c7d5494ae39674ea5598172b` also passed through `X-Import-Session-Code`: dry-run and commit found two new synthetic records, session-code reuse returned HTTP `409`, audit metadata covered both records, admin cleanup soft-deleted both records, final active case count returned to `0`, final Render state returned to OIDC/import-disabled, and backend log review found no token/auth/JWT/database URL/session-code/patient identifier/raw payload pattern hits. Browser file-picker upload proof remains separate. Physical iPhone device upload proof is the next owner-run smoke. The bridge is not live iPhone sync and remains blocked for real clinic data until PHI production gate, owner go/no-go, backup/restore, log review, and import-window approval are complete.
-- A disabled-by-default iPhone bidirectional CDL case sync API foundation exists for future two-way sync. It is gated by `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`, supports pull/push only for CDL case projections and tombstones, uses existing backend role/conflict/soft-delete paths, and records metadata-only `iphone_sync_*` audit actions. It is not an iPhone client, not background sync, and not web/iPhone feature parity by itself.
+- A disabled-by-default iPhone bidirectional CDL case sync foundation exists for future two-way sync. The backend is gated by `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`; the iPhone client shell is gated by `WebCDLSyncFeature.isEnabled=false`. Together they cover CDL case DTOs for `POST /v1/sync/cdl-cases/pull` and `POST /v1/sync/cdl-cases/push`, approved-host request construction, backend/account-scoped local cursor/version/fingerprint sidecar state, disabled no-network coordinator behavior, sync-projection-based unchanged-row skipping, contract-invalid local-row filtering, one-batch push limiting, soft-delete archive emission for previously synced rows missing from an explicit complete local snapshot, cursor safety while pulled changes or conflicts are pending apply, follow-up pull cursor advancement for accepted own echoes, backend server ordering timestamps for accepted iPhone upserts, backend role/conflict/soft-delete paths, and metadata-only `iphone_sync_*` audit actions. It is not background sync and not web/iPhone feature parity by itself.
 - OIDC access tokens are stored in `sessionStorage`; token/dev mode remains separated from OIDC mode.
 - Audit events store actor ID, role, action, record ID, source client, timestamp, and changed field names only.
 - Backend delete route performs a soft delete through `deletedAt`; no CDL case API hard-delete path was found.
@@ -96,7 +96,7 @@ Backend deploy `dep-d8bl63bbc2fs738gb4d0`, cache-cleared web deploy `dep-d8bjvcr
 - The live Render stack uses synthetic staging services and a synthetic OIDC provider path for OIDC smoke testing.
 - Token mode is still available for local development, synthetic staging, and narrow service use. It is not acceptable for routine staff PHI access.
 - The web app currently handles only the backend CDL case projection plus approved import surfaces. It does not yet have all iPhone app workflow functionality.
-- The iPhone app remains local-first and offline-capable. No iPhone bidirectional sync client is enabled or connected, even though the backend foundation now exists behind a disabled flag.
+- The iPhone app remains local-first and offline-capable. No iPhone bidirectional sync client is enabled or connected, even though the disabled client shell and backend foundation now exist behind off-by-default gates.
 - Staging service names and docs clearly identify the stack as synthetic/non-PHI.
 
 ## Required Before PHI Production Pilot
@@ -188,7 +188,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 - Attach the completed non-PHI prod-rehearsal restore evidence to `docs/web-sync/phi-pilot-go-no-go.md`, then require owner signoff and final production environment evidence before clinic data is entered.
 - Use `docs/web-sync/production-oidc-provider-setup.md` to configure the owner-selected IdP, then add any provider-specific runtime mapping tests if the provider cannot emit `ccm_role` directly.
 - If the first PHI pilot needs existing iPhone lab data, follow `docs/web-sync/iphone-backup-import.md` for the disabled-by-default admin import flow. Import only a fresh `.ccmbackup` package folder or its `metadata.json`, never commit backup files, and keep iPhone sync disabled.
-- For true two-way sync, build the separate disabled-by-default iOS sync client against the backend `POST /v1/sync/cdl-cases/pull` and `POST /v1/sync/cdl-cases/push` foundation, then prove no network calls occur while disabled and conflicts never silently overwrite phone data.
+- For true two-way sync, extend the disabled iOS sync client shell with Keychain-backed auth, operator controls, pulled-change application, retry/conflict UX, and physical-device no-network-when-disabled proof before any phone connection is approved.
 
 ## Render And Env Work Needed
 
@@ -243,20 +243,21 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 iPhone sync remains a separate project. Before any iPhone-to-backend connection:
 
 - Keep `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` in production until the iOS sync client is ready for a controlled pilot.
-- Add a disabled-by-default iOS sync client PR that talks to the backend sync API foundation.
+- Keep `WebCDLSyncFeature.isEnabled=false` until the owner approves a controlled non-PHI iPhone sync pilot.
 - Do not change SwiftData schema or `ModelContainer` without migration, backup, restore, and rollback tests.
 - Store tokens in Keychain.
 - Validate endpoints with the hardened outbound URL validator.
-- Prove no network calls occur while sync is disabled.
+- Extend no-network-when-disabled proof from unit tests to physical-device smoke.
 - Add manual test connection and sync-now controls.
+- Add a migration-safe path to apply pulled backend changes and tombstones into local SwiftData.
 - Add conflict handling that never silently overwrites local iPhone data.
 - Preserve offline/local-first clinic operation if backend auth, network, or Render is unavailable.
 - Keep web/iPhone feature parity as a multi-PR roadmap, not a hidden side effect of enabling sync.
 
 ## Suggested Next 5 PRs
 
-1. `feat: add disabled iOS sync client shell`
-   - Add Keychain-backed auth/session state, approved backend URL validation, no-network-when-disabled tests, and manual connect/pause/sync-now controls without changing SwiftData schema.
+1. `feat: add iPhone sync connection controls`
+   - Add Keychain-backed auth/session state, manual connect/pause/sync-now controls, and physical-device no-network-when-disabled proof without changing SwiftData schema.
 
 2. `feat: add iPhone CDL pull and tombstone preview`
    - Pull from `POST /v1/sync/cdl-cases/pull` into a non-destructive preview/sidecar path, show counts and tombstones, and keep local data unchanged until approved.

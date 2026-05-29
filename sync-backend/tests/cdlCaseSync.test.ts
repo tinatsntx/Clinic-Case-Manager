@@ -310,6 +310,26 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     await app.close();
   });
 
+  it("uses server-side ordering timestamps for accepted iPhone upserts", async () => {
+    const store = new MemoryCaseStore();
+    const app = appWithStore(store);
+    const staleOfflineEditTime = "2000-01-01T00:00:00.000Z";
+    const item = envelope(1, { sync: { ...envelope(1).sync, updatedAt: staleOfflineEditTime } });
+
+    const inserted = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(item, 0))
+    });
+    const saved = await store.getCase(uuid(1));
+
+    expect(inserted.statusCode).toBe(200);
+    expect(saved?.sync.updatedAt).not.toBe(staleOfflineEditTime);
+    expect(Date.parse(saved?.sync.updatedAt ?? "")).toBeGreaterThan(Date.parse(staleOfflineEditTime));
+    await app.close();
+  });
+
   it("treats repeated same push as idempotent unchanged", async () => {
     const app = appWithStore();
     const item = envelope(1);

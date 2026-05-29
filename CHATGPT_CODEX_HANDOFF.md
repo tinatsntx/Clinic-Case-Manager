@@ -139,6 +139,37 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
   - changed-file secret/PII scan
   - artifact guard
 
+### Step 5 - Disabled iPhone CDL Sync Client Shell
+
+- ChatGPT Pro directed the next smallest safe iPhone-side two-way sync foundation: add a disabled-by-default client shell for the backend pull/push API, with no background sync, no SwiftData schema change, no `ModelContainer` change, no PHI data, and no production enablement.
+- Added `WebCDLSyncFeature.isEnabled=false` as the local iOS gate.
+- Added iOS sync DTOs for pull, push, accepted changes, conflicts, rejections, tombstones, CDL case envelopes, sync metadata, and count-only summaries.
+- Added `WebCDLSyncClient` for authenticated JSON `POST /v1/sync/cdl-cases/pull` and `POST /v1/sync/cdl-cases/push` requests. It validates the approved HTTPS production API host, supports explicit test-host injection, trims trailing slashes, rejects redirects, maps HTTP status codes to safe user messages, and does not persist or log bearer tokens.
+- Added `WebCDLSyncStateStore` for local cursor, last sync time, last summary, and per-case backend sync-version sidecar state. It stores no tokens.
+- Added `WebCDLSyncCoordinator` with `previewSync` and `syncNow`. When disabled, it returns a disabled summary before calling the network client. When enabled in tests, it pulls/pushes through an injected client and prepares metadata-only CDL case projections.
+- Pulled backend changes are not applied into SwiftData yet. To avoid skipping unapplied server changes, the coordinator does not advance the stored pull cursor while `pulledChangesPendingApply` is nonzero.
+- Added iOS unit tests for URL/host validation, request construction, redirect rejection, missing-token no-network behavior, response parsing, safe HTTP error mapping, state save/load/clear, disabled coordinator no-network behavior, enabled pull/push summary/state behavior, cursor safety, and projection exclusion of attachments, notes, raw OCR, and handoff-only fields.
+- Updated web-sync docs to distinguish the disabled iPhone client shell from live sync and to keep web/iPhone parity as a sequenced roadmap.
+- PR #80 review follow-up patched the initial P2 issues: nullable contract fields now encode explicit `null`, stored cursors do not advance while push conflicts remain unapplied, and the coordinator caps a single push request to the backend default batch size of `100`.
+- A later PR #80 review follow-up patched deeper P1 edge cases: state storage is scoped by backend/account, cursor advancement uses the pull-observed cursor instead of the push high-water cursor, and push-window selection skips rows already synced at their current `updatedAt` before applying the batch cap.
+- The latest PR #80 review-hardening pass replaces timestamp-only unchanged detection with sync-projection fingerprints, preserves distinct backend/account identifiers through encoded state keys, accepts nullable backend base sync versions, filters local rows that cannot satisfy the backend contract before push, and advances past accepted own push echoes only after a follow-up pull confirms there are no unrelated backend changes.
+- A follow-up patch also emits soft-delete archive changes for previously synced rows that are missing from the full local case set, treats same-case follow-up pulls as pending when their sync version is newer than the accepted echo, and sends per-case `lastSyncedAt` values in outgoing envelopes.
+- The final PR #80 review patch gates archive emission on an explicit complete local snapshot and changes the backend sync push path so accepted iPhone upserts use server ordering timestamps for cursor safety while preserving `clientUpdatedAt` for conflict reasoning.
+- Local validation passed for web-sync checks:
+  - `cd sync-backend && npm ci`
+  - `cd sync-backend && npm test`
+  - `cd sync-backend && npm run build`
+  - `cd sync-backend && npm audit --audit-level=high`
+  - `cd web && npm ci`
+  - `cd web && npm test`
+  - `cd web && npm run build`
+  - `cd web && npm audit --audit-level=high`
+  - `docker compose -f docker-compose.web-sync.yml config`
+  - `git diff --check`
+  - changed-file secret/PII scan
+  - artifact guard
+- Local iOS/Xcode validation could not run on this Windows host (`swift`, `xcodebuild`, and `xcodegen` were not available). iOS compile/test validation must come from GitHub Actions on the PR.
+
 ## Commands And Results
 
 - `git status --short --branch`

@@ -1,0 +1,189 @@
+import Foundation
+
+enum WebCDLSyncError: Error, Equatable {
+    case invalidBackendURL
+    case missingAuthToken
+    case unauthorized
+    case insufficientRole
+    case syncDisabled
+    case conflict
+    case payloadTooLarge
+    case serverUnavailable
+    case invalidResponse
+    case networkUnavailable
+
+    var userMessage: String {
+        switch self {
+        case .invalidBackendURL:
+            return "Use the approved HTTPS web sync API URL."
+        case .missingAuthToken:
+            return "Web sync is not connected. Sign-in/session setup is required before syncing."
+        case .unauthorized:
+            return "Web sync sign-in is no longer valid. Sign in again before syncing."
+        case .insufficientRole:
+            return "This account does not have permission to perform that sync action."
+        case .syncDisabled:
+            return "Web sync is disabled on the backend or not available at this endpoint."
+        case .conflict:
+            return "The web backend reported a sync conflict that needs review."
+        case .payloadTooLarge:
+            return "The sync payload is too large for this sync window."
+        case .serverUnavailable:
+            return "The web sync backend is temporarily unavailable."
+        case .invalidResponse:
+            return "The web sync backend returned an unexpected response."
+        case .networkUnavailable:
+            return "Network connection failed. Try again when the web backend is reachable."
+        }
+    }
+}
+
+protocol WebCDLSyncHTTPClient {
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
+}
+
+final class URLSessionWebCDLSyncHTTPClient: NSObject, WebCDLSyncHTTPClient, URLSessionTaskDelegate {
+    private lazy var session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.waitsForConnectivity = true
+        return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    }()
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw WebCDLSyncError.invalidResponse
+        }
+        return (data, httpResponse)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
+struct WebCDLSyncClient {
+    static let defaultBackendURLString = "https://api.cliniccasemanager.app"
+    static let approvedBackendHosts: Set<String> = ["api.cliniccasemanager.app"]
+
+    private let baseURL: URL
+    private let httpClient: WebCDLSyncHTTPClient
+    private let authTokenProvider: () async throws -> String?
+
+    init(
+        baseURLString: String = Self.defaultBackendURLString,
+        allowTestHosts: Bool = false,
+        httpClient: WebCDLSyncHTTPClient = URLSessionWebCDLSyncHTTPClient(),
+        authTokenProvider: @escaping () async throws -> String?
+    ) throws {
+        baseURL = try Self.validatedBaseURL(baseURLString, allowTestHosts: allowTestHosts)
+        self.httpClient = httpClient
+        self.authTokenProvider = authTokenProvider
+    }
+
+    func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
+        let urlRequest = try await buildRequest(path: "/v1/sync/cdl-cases/pull", body: request)
+        let (data, response) = try await data(for: urlRequest)
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncPullResponse.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
+    func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
+        let urlRequest = try await buildRequest(path: "/v1/sync/cdl-cases/push", body: request)
+        let (data, response) = try await data(for: urlRequest)
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncPushResponse.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
+    func buildPullURLRequest(_ request: WebCDLSyncPullRequest) async throws -> URLRequest {
+        try await buildRequest(path: "/v1/sync/cdl-cases/pull", body: request)
+    }
+
+    func buildPushURLRequest(_ request: WebCDLSyncPushRequest) async throws -> URLRequest {
+        try await buildRequest(path: "/v1/sync/cdl-cases/push", body: request)
+    }
+
+    static func validatedBaseURL(_ rawValue: String, allowTestHosts: Bool = false) throws -> URL {
+        guard let url = OutboundURLValidator.validatedURL(from: rawValue, policy: .productionHTTPS),
+              let host = url.host?.lowercased(),
+              allowTestHosts || approvedBackendHosts.contains(host) else {
+            throw WebCDLSyncError.invalidBackendURL
+        }
+        return url
+    }
+
+    private func buildRequest<T: Encodable>(path: String, body: T) async throws -> URLRequest {
+        let rawToken = try await authTokenProvider()
+        let token = rawToken?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let token, !token.isEmpty else {
+            throw WebCDLSyncError.missingAuthToken
+        }
+        var request = URLRequest(url: try endpointURL(path: path))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try WebCDLSyncCoding.makeEncoder().encode(body)
+        return request
+    }
+
+    private func endpointURL(path: String) throws -> URL {
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            throw WebCDLSyncError.invalidBackendURL
+        }
+        let existingPath = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let prefix = existingPath.isEmpty ? "" : "/\(existingPath)"
+        components.path = "\(prefix)\(path)"
+        components.query = nil
+        components.fragment = nil
+        guard let url = components.url else {
+            throw WebCDLSyncError.invalidBackendURL
+        }
+        return url
+    }
+
+    private func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        do {
+            return try await httpClient.data(for: request)
+        } catch let error as WebCDLSyncError {
+            throw error
+        } catch {
+            throw WebCDLSyncError.networkUnavailable
+        }
+    }
+
+    private static func validateSuccess(_ response: HTTPURLResponse) throws {
+        guard !(200..<300).contains(response.statusCode) else { return }
+        switch response.statusCode {
+        case 401:
+            throw WebCDLSyncError.unauthorized
+        case 403:
+            throw WebCDLSyncError.insufficientRole
+        case 404:
+            throw WebCDLSyncError.syncDisabled
+        case 409:
+            throw WebCDLSyncError.conflict
+        case 413:
+            throw WebCDLSyncError.payloadTooLarge
+        case 500...599:
+            throw WebCDLSyncError.serverUnavailable
+        default:
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+}

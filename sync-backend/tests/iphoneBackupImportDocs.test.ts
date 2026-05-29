@@ -46,4 +46,28 @@ describe("iPhone backup import docs", () => {
     expect(goNoGo).toContain("docs/web-sync/iphone-backup-import.md");
     expect(readiness).toContain("docs/web-sync/iphone-backup-import.md");
   });
+
+  it("documents the owner-run physical iPhone upload smoke", () => {
+    const smoke = readDoc("docs/web-sync/iphone-device-upload-smoke.md");
+    const importRunbook = readDoc("docs/web-sync/iphone-backup-import.md");
+    const rehearsal = readDoc("docs/web-sync/prod-rehearsal-runbook.md");
+    const deployment = readDoc("docs/web-sync/production-deployment-checklist.md");
+    const readiness = readDoc("docs/web-sync/production-readiness-audit.md");
+
+    expect(smoke).toContain("https://www.cliniccasemanager.app");
+    expect(smoke).toContain("https://api.cliniccasemanager.app");
+    expect(smoke).toContain("IPHONE_BACKUP_IMPORT_ENABLED=true");
+    expect(smoke).toContain("IPHONE_IMPORT_SESSION_ENABLED=true");
+    expect(smoke).toContain("IPHONE_BACKUP_IMPORT_ENABLED=false");
+    expect(smoke).toContain("Preview Upload");
+    expect(smoke).toContain("Commit Upload");
+    expect(smoke).toContain("Result Template");
+    expect(smoke).toContain("No PHI used");
+    expect(smoke).toContain("This is not live iPhone sync");
+    expect(smoke).toContain("TestFlight/App Store distribution is not configured");
+    expect(importRunbook).toContain("docs/web-sync/iphone-device-upload-smoke.md");
+    expect(rehearsal).toContain("docs/web-sync/iphone-device-upload-smoke.md");
+    expect(deployment).toContain("docs/web-sync/iphone-device-upload-smoke.md");
+    expect(readiness).toContain("docs/web-sync/iphone-device-upload-smoke.md");
+  });
 });

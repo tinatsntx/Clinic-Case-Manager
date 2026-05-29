@@ -235,6 +235,8 @@ Admins also see `iPhone Upload Session` on the import page. They can create a sh
 
 The iPhone app also includes a manual `Upload Backup to Web` screen under Settings -> Data backup. It creates a fresh temporary metadata-only CDL case export, uploads only that `metadata.json` file through the one-time session dry-run/commit endpoints, shows count-only preview/commit summaries, clears the one-time code after a successful commit, and deletes the temporary export directory after each upload attempt. It does not stage photo attachments, notes, raw OCR/charting text, patients, tasks, appointments, lab logs, doctor contacts, report logs, or operational assets for this web import upload. This is not background sync and does not change local iPhone data. The phone-side upload client accepts only the approved production API host `https://api.cliniccasemanager.app` and rejects HTTP, private/local/reserved hosts, redirects, and unapproved backend hostnames.
 
+For the owner-run, non-PHI physical iPhone validation procedure, use `docs/web-sync/iphone-device-upload-smoke.md`.
+
 ## Approved Import Checklist
 
 Before any real clinic backup import:

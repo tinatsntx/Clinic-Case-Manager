@@ -527,6 +527,24 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Web sync") {
+                NavigationLink {
+                    WebCDLSyncSettingsView()
+                } label: {
+                    HStack {
+                        Label("Open web sync controls", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer()
+                        Text(WebCDLSyncFeature.isEnabled ? "Pilot" : "Off")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(WebCDLSyncFeature.isEnabled ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
+                    }
+                }
+
+                Text("Future two-way sync controls live here. Sync remains disabled in this build and no background sync runs.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Data backup") {
                 Button(isCreatingBackup ? "Creating backup..." : "Create backup and choose destination") {
                     Task { await createBackup() }

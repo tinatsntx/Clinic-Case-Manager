@@ -380,6 +380,10 @@ export function ImportPage({
               <strong>{formatDateTime(importSession.expiresAt)}</strong>
             </div>
             <div>
+              <span>Session ID</span>
+              <code className="session-id-value">{importSession.id}</code>
+            </div>
+            <div>
               <span>Allowed use</span>
               <strong>one upload</strong>
             </div>

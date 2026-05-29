@@ -566,6 +566,8 @@ describe("Clinic Case Manager web app", () => {
     await user.click(screen.getByRole("button", { name: /Create session/i }));
 
     expect(await screen.findByText("ABCD-1234")).toBeInTheDocument();
+    expect(screen.getByText("Session ID")).toBeInTheDocument();
+    expect(screen.getByText("00000000-0000-0000-0000-00000000abcd")).toBeInTheDocument();
     expect(screen.getByText(/shown only after session creation/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Refresh status/i }));
     expect(await screen.findByText("Session dry-run summary")).toBeInTheDocument();

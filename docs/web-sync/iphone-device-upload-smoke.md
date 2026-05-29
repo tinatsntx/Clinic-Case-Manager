@@ -76,12 +76,10 @@ Expected: HTTP `200` with `ok: true`.
 2. Sign in with an approved admin-role rehearsal user.
 3. Open `Import Backup`.
 4. Find `iPhone Upload Session`.
-5. Before clicking `Create session`, open browser DevTools -> Network and keep it recording locally.
-6. Create a new session.
-7. Copy the session ID from the successful `POST /v1/imports/iphone-backup/sessions` response field `id` or `session.id`.
-8. Copy the one-time upload code from the web page panel.
+5. Create a new session.
+6. Copy the session ID and one-time upload code from the web page panel.
 
-The current web panel shows status, expiry, and the one-time upload code; the session ID is available in the local create-session API response. Treat the response as local-only smoke input. Do not paste the response, session ID, or one-time code into ChatGPT, GitHub, docs, screenshots, or logs. The code is shown once and should be treated like a short-lived secret.
+Treat the session ID and one-time code as local-only smoke input. Do not paste them into ChatGPT, GitHub, docs, screenshots, or logs. The code is shown once and should be treated like a short-lived secret. If an older deployed web build does not show `Session ID`, use the local `POST /v1/imports/iphone-backup/sessions` Network response field `id` or `session.id` as a temporary fallback.
 
 Record only safe values:
 
@@ -89,7 +87,7 @@ Record only safe values:
 Session created at:
 Session TTL minutes:
 Session status before phone preview:
-Session ID source: local Network response, not recorded
+Session ID source: web panel, not recorded
 ```
 
 ## Run The iPhone Preview
@@ -295,7 +293,7 @@ Web session:
 - Session created: yes/no
 - Session TTL:
 - Session status before preview:
-- Session ID source: local Network response, not recorded
+- Session ID source: web panel, not recorded
 
 iPhone preview:
 - Preview passed: yes/no

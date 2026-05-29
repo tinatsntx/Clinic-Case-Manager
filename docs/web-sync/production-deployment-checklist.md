@@ -241,7 +241,7 @@ Do not commit backup files, `metadata.json`, screenshots, tokens, raw import pay
 
 ## Bidirectional iPhone Sync API Gate
 
-The backend includes a disabled-by-default CDL case sync API foundation for future iPhone two-way sync. The iPhone app also has a disabled client shell with DTOs, approved-host API request construction, a local sync state store, and coordinator tests proving that no network client is called while `WebCDLSyncFeature.isEnabled=false`. The shell limits a single push request to the backend default batch size of `100` and refuses to advance the stored pull cursor while pulled backend changes or push conflicts are pending local apply. This is still not live iPhone sync, and it does not make the iPhone or web app automatically stay up to date.
+The backend includes a disabled-by-default CDL case sync API foundation for future iPhone two-way sync. The iPhone app also has a disabled client shell with DTOs, approved-host API request construction, a backend/account-scoped local sync state store, and coordinator tests proving that no network client is called while `WebCDLSyncFeature.isEnabled=false`. The shell skips unchanged already-synced rows, limits a single push request to the backend default batch size of `100`, and refuses to advance the stored pull cursor while pulled backend changes or push conflicts are pending local apply. This is still not live iPhone sync, and it does not make the iPhone or web app automatically stay up to date.
 
 Keep the backend and iPhone gates disabled in PHI production unless an owner-approved, non-destructive iPhone sync pilot is underway:
 

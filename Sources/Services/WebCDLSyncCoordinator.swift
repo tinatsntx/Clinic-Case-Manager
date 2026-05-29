@@ -21,7 +21,8 @@ struct WebCDLSyncCoordinator {
         clientId: String,
         sourceDeviceId: String? = nil,
         client: WebCDLSyncClienting,
-        stateStore: WebCDLSyncStateStore = WebCDLSyncStateStore(),
+        backendIdentifier: String = WebCDLSyncClient.defaultBackendURLString,
+        stateStore: WebCDLSyncStateStore? = nil,
         now: @escaping () -> Date = Date.init,
         maxPushChangesPerRequest: Int = 100
     ) {
@@ -29,7 +30,10 @@ struct WebCDLSyncCoordinator {
         self.clientId = clientId
         self.sourceDeviceId = sourceDeviceId
         self.client = client
-        self.stateStore = stateStore
+        self.stateStore = stateStore ?? WebCDLSyncStateStore(
+            backendIdentifier: backendIdentifier,
+            accountIdentifier: clientId
+        )
         self.now = now
         self.maxPushChangesPerRequest = max(1, maxPushChangesPerRequest)
     }
@@ -82,7 +86,7 @@ struct WebCDLSyncCoordinator {
             changes: localChanges
         ))
         let safeCursor = pendingPulledChanges == 0 && pushResponse.conflicts.isEmpty
-            ? pushResponse.nextCursor ?? pullResponse.nextCursor
+            ? pullResponse.nextCursor
             : state.lastPullCursor
         let summary = WebCDLSyncSummary(
             status: .synced,
@@ -101,15 +105,23 @@ struct WebCDLSyncCoordinator {
         state.lastSuccessfulSyncAt = summary.completedAt
         state.lastSyncSummary = summary
         for accepted in pushResponse.accepted {
-            state.perCaseServerSyncVersion[accepted.stableId.uuidString.lowercased()] = accepted.syncVersion
+            let stableId = accepted.stableId.uuidString.lowercased()
+            state.perCaseServerSyncVersion[stableId] = accepted.syncVersion
+            if let updatedAt = accepted.caseRecord?.sync.updatedAt ?? accepted.tombstone?.updatedAt {
+                state.perCaseLastSyncedAt[stableId] = updatedAt
+            }
         }
         try stateStore.save(state)
         return summary
     }
 
     func makePushChanges(localCases: [CDLCaseLog], state: WebCDLSyncState) -> [WebCDLSyncPushChange] {
-        localCases.prefix(maxPushChangesPerRequest).map { row in
+        localCases.compactMap { row in
             let stableId = row.id.uuidString.lowercased()
+            if let lastSyncedAt = state.perCaseLastSyncedAt[stableId],
+               lastSyncedAt >= row.updatedAt {
+                return nil
+            }
             let baseSyncVersion = state.perCaseServerSyncVersion[stableId] ?? 0
             return WebCDLSyncPushChange(
                 stableId: row.id,
@@ -124,6 +136,6 @@ struct WebCDLSyncCoordinator {
                     lastSyncedAt: state.lastSuccessfulSyncAt
                 )
             )
-        }
+        }.prefix(maxPushChangesPerRequest).map { $0 }
     }
 }

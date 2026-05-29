@@ -26,7 +26,8 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
             lastPullCursor: "cursor-1",
             lastSuccessfulSyncAt: Date(timeIntervalSince1970: 1_780_000_001),
             lastSyncSummary: summary,
-            perCaseServerSyncVersion: ["00000000-0000-0000-0000-000000000001": 3]
+            perCaseServerSyncVersion: ["00000000-0000-0000-0000-000000000001": 3],
+            perCaseLastSyncedAt: ["00000000-0000-0000-0000-000000000001": Date(timeIntervalSince1970: 1_780_000_002)]
         )
 
         try store.save(state)
@@ -34,5 +35,26 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
         XCTAssertEqual(store.load(), state)
         store.clear()
         XCTAssertEqual(store.load(), .empty)
+    }
+
+    func testStorageKeyIsScopedByBackendAndAccount() {
+        let first = WebCDLSyncStateStore.storageKey(
+            backendIdentifier: "https://api.cliniccasemanager.app",
+            accountIdentifier: "admin-role-user"
+        )
+        let second = WebCDLSyncStateStore.storageKey(
+            backendIdentifier: "https://api.cliniccasemanager.app",
+            accountIdentifier: "viewer-role-user"
+        )
+        let third = WebCDLSyncStateStore.storageKey(
+            backendIdentifier: "https://api-alt.cliniccasemanager.app",
+            accountIdentifier: "admin-role-user"
+        )
+
+        XCTAssertNotEqual(first, second)
+        XCTAssertNotEqual(first, third)
+        XCTAssertFalse(first.contains("https://"))
+        XCTAssertTrue(first.contains("api.cliniccasemanager.app"))
+        XCTAssertTrue(first.contains("admin-role-user"))
     }
 }

@@ -45,7 +45,12 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
                     operation: .upsert,
                     status: "updated",
                     syncVersion: 4,
-                    caseRecord: nil,
+                    caseRecord: WebCDLCaseSyncEnvelope(
+                        row: makeSyntheticCase(id: 1),
+                        sourceDeviceId: "iphone-device-id",
+                        syncVersion: 4,
+                        baseSyncVersion: 3
+                    ),
                     tombstone: nil
                 )
             ],
@@ -76,6 +81,7 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(client.pushRequests.first?.changes.first?.stableId.uuidString.lowercased(), "00000000-0000-0000-0000-000000000001")
         XCTAssertNil(store.load().lastPullCursor)
         XCTAssertEqual(store.load().perCaseServerSyncVersion["00000000-0000-0000-0000-000000000001"], 4)
+        XCTAssertEqual(store.load().perCaseLastSyncedAt["00000000-0000-0000-0000-000000000001"], makeDate(4))
     }
 
     func testSyncAdvancesCursorOnlyWhenNoPulledChangesArePendingApply() async throws {
@@ -104,8 +110,8 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
 
         let summary = try await coordinator.syncNow(localCases: [])
 
-        XCTAssertEqual(summary.lastCursor, "push-cursor")
-        XCTAssertEqual(store.load().lastPullCursor, "push-cursor")
+        XCTAssertEqual(summary.lastCursor, "pull-cursor")
+        XCTAssertEqual(store.load().lastPullCursor, "pull-cursor")
     }
 
     func testSyncDoesNotAdvanceCursorWhenPushConflictsRemain() async throws {
@@ -155,8 +161,24 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertNil(store.load().lastPullCursor)
     }
 
-    func testCoordinatorLimitsSinglePushRequestToConfiguredBatchSize() async throws {
+    func testCoordinatorSkipsAlreadySyncedRowsBeforeApplyingBatchLimit() async throws {
         let client = FakeWebCDLSyncClient()
+        let syncedRow = makeSyntheticCase(id: 1)
+        let changedRow = makeSyntheticCase(id: 2)
+        let queuedRow = makeSyntheticCase(id: 3)
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [
+                syncedRow.id.uuidString.lowercased(): 4,
+                changedRow.id.uuidString.lowercased(): 5
+            ],
+            perCaseLastSyncedAt: [
+                syncedRow.id.uuidString.lowercased(): syncedRow.updatedAt,
+                changedRow.id.uuidString.lowercased(): makeDate(3)
+            ]
+        )
         let coordinator = WebCDLSyncCoordinator(
             isEnabled: true,
             clientId: "iphone-local-client-id",
@@ -165,14 +187,16 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         )
 
         let changes = coordinator.makePushChanges(
-            localCases: [makeSyntheticCase(id: 1), makeSyntheticCase(id: 2), makeSyntheticCase(id: 3)],
-            state: .empty
+            localCases: [syncedRow, changedRow, queuedRow],
+            state: state
         )
 
         XCTAssertEqual(changes.map { $0.stableId.uuidString.lowercased() }, [
-            "00000000-0000-0000-0000-000000000001",
-            "00000000-0000-0000-0000-000000000002"
+            "00000000-0000-0000-0000-000000000002",
+            "00000000-0000-0000-0000-000000000003"
         ])
+        XCTAssertEqual(changes.first?.baseSyncVersion, 5)
+        XCTAssertEqual(changes.last?.baseSyncVersion, 0)
     }
 
     func testPreviewPullsAndPreparesLocalChangesWithoutPush() async throws {

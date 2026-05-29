@@ -262,6 +262,23 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         var serverSyncVersion: Int
         var clientBaseSyncVersion: Int?
         var resolutionRequired: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case code
+            case conflictingFields
+            case serverSyncVersion
+            case clientBaseSyncVersion
+            case resolutionRequired
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(code, forKey: .code)
+            try container.encode(conflictingFields, forKey: .conflictingFields)
+            try container.encode(serverSyncVersion, forKey: .serverSyncVersion)
+            try encodeNullable(clientBaseSyncVersion, forKey: .clientBaseSyncVersion, into: &container)
+            try container.encode(resolutionRequired, forKey: .resolutionRequired)
+        }
     }
 }
 

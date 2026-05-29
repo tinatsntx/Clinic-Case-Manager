@@ -103,6 +103,7 @@ Checks completed:
 - Custom-domain cutover hardening from main `00858cac7bead0eb610eff59631e8af6faec1434`: `https://www.cliniccasemanager.app` is the canonical web origin for OIDC and backend CORS. The prod-rehearsal Render Blueprint now uses `CORS_ORIGIN=https://www.cliniccasemanager.app`, `VITE_API_BASE_URL=https://api.cliniccasemanager.app`, `VITE_OIDC_REDIRECT_URI=https://www.cliniccasemanager.app/auth/callback`, and a web CSP `connect-src` containing only `'self'`, `https://api.cliniccasemanager.app`, and `https://login.microsoftonline.com`. The previous Render backend service-origin fallback is removed from the desired cutover config.
 - Final custom-domain cutover from main `7faec3493dd3cc69e58fa20864dd3bd7982f306c`: PR #61 was merged, `clinic-case-manager-web-prod-rehearsal` was redeployed from the merge commit, and live custom-domain smoke passed. Live CSP `connect-src` is now `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com` and no longer includes the old Render backend service-origin fallback. `https://www.cliniccasemanager.app` loaded, `https://api.cliniccasemanager.app/health` returned `ok: true`, Microsoft Entra login loaded the dashboard with backend-confirmed `admin` role, active cases remained `0`, and browser console review found no CSP or CORS warnings/errors.
 - iPhone backup import follow-up from main `8cc58b83699cde7128909dfffa14b577159fb014`: PR #65 was merged, prod-rehearsal backend deploy `dep-d8cbh6v7f7vs73d2qkpg`, web deploy `dep-d8cbh76l51nc739o2b70`, and migration job `job-d8cbhqek1jcs738ppbv0` completed successfully. Because Chrome file upload automation was blocked by extension file-access restrictions, the hosted import proof used a temporary token-mode admin API smoke with an in-memory synthetic `metadata.json` fixture. Dry-run found two new synthetic cases and committed nothing; commit imported two cases and produced metadata-only import audit events; repeated dry-run/commit reported both cases unchanged with no duplicates; admin cleanup soft-deleted both imported cases through the normal archive path; active cases returned to `0`. The backend was restored to `AUTH_MODE=oidc` with `IPHONE_BACKUP_IMPORT_ENABLED=false`, `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and no `SYNC_API_TOKEN`; restore deploy `dep-d8cbqbkua31s73at1of0` went live and invalid-token `/v1/me` returned HTTP `401`. A 100-line backend log review found no token, auth-header, JWT-looking, database URL, synthetic import identifier, patient identifier field, or raw payload field-name hits.
+- Repeatable iPhone import runner follow-up from main `bf92b653b17215e3f918e188aa36dffb97a58da6`: `npm run smoke:iphone-import` now provides an owner-runnable hosted import proof with an untracked env file and synthetic `.ccmbackup` fixture. The non-PHI prod-rehearsal backend was temporarily switched to token-mode admin import for deploy `dep-d8cdc16gvqtc7383vgo0`. The first cleanup attempt exposed a runner bug where an empty `DELETE` carried `Content-Type: application/json`; the runner now omits JSON content type unless a JSON body exists. After soft-deleting the temporary synthetic imports through the normal API path, a fresh synthetic fixture passed the full runner: health, dry-run, commit, case-list verification, idempotent re-import, metadata-only audit lookup, cleanup archive, and final active case count `0`. Restore deploy `dep-d8cdeh68bjmc73c24rr0` returned the backend to `AUTH_MODE=oidc`, `IPHONE_BACKUP_IMPORT_ENABLED=false`, `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and no `SYNC_API_TOKEN`; backend health stayed green. A 100-entry backend log review found zero hits for token/auth header terms, access/id/refresh token names, JWT-looking values, database URLs, synthetic import identifiers, patient identifier field names, or raw case payload field names. Local token/env/fixture files were deleted.
 
 Checks blocked or not run:
 
@@ -321,6 +322,27 @@ SMOKE_EXPECTED_ROLE=operator
 ```
 
 Use `SMOKE_EXPECTED_ROLE=admin` only when intentionally testing archive/soft-delete cleanup. Remove elevated access immediately after the smoke run.
+
+## iPhone Import Smoke Runner
+
+If the rehearsal needs to prove `.ccmbackup` import without relying on browser file-picker automation, use the dedicated synthetic import smoke runner during an approved non-PHI import window:
+
+```text
+IMPORT_SMOKE_BACKEND_URL=https://api.cliniccasemanager.app
+IMPORT_SMOKE_API_TOKEN=<temporary admin token only>
+IMPORT_SMOKE_EXPECT_SYNTHETIC_ONLY=true
+IMPORT_SMOKE_EXPECTED_RECORDS=2
+IMPORT_SMOKE_EXPECTED_FINAL_ACTIVE_COUNT=0
+```
+
+Run it with a local synthetic package folder:
+
+```powershell
+cd sync-backend
+npm run smoke:iphone-import -- --env-file ..\.env.iphone-import-smoke.local --fixture-dir ..\SyntheticSmoke.ccmbackup
+```
+
+The runner uploads the package folder as multipart form data, checks dry-run, commit, idempotency, audit metadata, admin archive cleanup, and final active case count, and prints no secrets or raw backup payloads. Restore the backend to `AUTH_MODE=oidc`, `IPHONE_BACKUP_IMPORT_ENABLED=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false` immediately after the smoke window.
 
 ## Log Review
 

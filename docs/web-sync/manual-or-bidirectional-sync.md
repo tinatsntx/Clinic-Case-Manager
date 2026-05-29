@@ -1,0 +1,60 @@
+# Manual Import, Upload Session, And Bidirectional Sync
+
+The owner goal is real two-way sync and eventual web/iPhone feature parity. The current implementation is intentionally staged so the clinic does not jump from a safe local-first iPhone app to automatic network sync without rollback, conflict, and audit proof.
+
+## What Exists Now
+
+- `.ccmbackup` import: admin-approved, one-time import from an iPhone backup package or `metadata.json` into the web backend.
+- One-time upload session: admin creates a short-lived session/code, and the iPhone can upload a metadata-only CDL case export during that approved window.
+- Bidirectional sync API foundation: backend-only `pull` and `push` endpoints for CDL cases, disabled by default through `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`.
+
+None of these means the iPhone is automatically syncing yet.
+
+## What The Backend Sync API Provides
+
+When explicitly enabled in a safe test environment, the backend can:
+
+- Let viewer-or-higher clients pull changed CDL case records and tombstones after an opaque cursor through `POST /v1/sync/cdl-cases/pull`.
+- Let operator/admin clients push CDL case `upsert` and `archive` changes through `POST /v1/sync/cdl-cases/push`.
+- Reject stale writes with conflict responses based on `baseSyncVersion`.
+- Keep deletes as archive/soft-delete tombstones only.
+- Record metadata-only audit events for pull, push, conflict, and archive activity.
+
+The API excludes attachments, images, raw OCR, free-text notes, backup packages, and unrelated iPhone app entities.
+
+## What Still Has To Be Built For Real Two-Way Sync
+
+- Disabled-by-default iOS sync client.
+- Secure token acquisition and Keychain storage.
+- Explicit operator controls for connect, pause, resume, sync now, and disconnect.
+- Background and foreground sync policy that preserves local-first clinic use.
+- Retry queue for offline edits.
+- Conflict screen that never silently overwrites local iPhone data.
+- Per-record sync status, last synced time, and actionable error states.
+- Proof that no network calls happen when sync is disabled.
+- PHI production resource gate, backup/restore proof, log review, and owner signoff before any real clinic data sync.
+
+## Web/iPhone Feature Parity Direction
+
+The web app should eventually support the same clinic workflows as the iPhone app. That is larger than syncing CDL cases. It includes import paperwork, receive case sheet, doctor reports, App Lock expectations, backup/restore workflow, operational assets, and any future AI or webhook workflows that the owner approves for web use.
+
+Build parity incrementally:
+
+1. CDL case two-way sync foundation.
+2. iPhone client connection and manual sync controls.
+3. Conflict and offline safety.
+4. CDL workflow parity in the web app.
+5. Additional iPhone workflow parity only after field-level PHI/logging/audit requirements are reviewed.
+
+## Safety Defaults
+
+Keep these values unless a specific non-PHI sync test window is approved:
+
+```text
+IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false
+IPHONE_BACKUP_IMPORT_ENABLED=false
+IPHONE_IMPORT_SESSION_ENABLED=false
+IPHONE_SYNC_ENABLED=false
+```
+
+Do not enter PHI into non-PHI rehearsal or synthetic staging databases, and do not enable iPhone sync against any backend that has not passed the PHI production resource gate.

@@ -2,6 +2,8 @@
 
 This runbook covers the one-time iPhone backup import bridge for the web sync backend. It is not live iPhone sync, does not enable any iPhone network client, and must stay disabled until the target environment is explicitly approved for the data being imported.
 
+For the difference between one-time import/upload sessions and the disabled-by-default bidirectional sync API foundation, see `docs/web-sync/manual-or-bidirectional-sync.md`.
+
 ## Safety Status
 
 - `IPHONE_BACKUP_IMPORT_ENABLED=false` by default.

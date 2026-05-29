@@ -9,7 +9,7 @@ This contract does not require immediate SwiftData schema changes. Contract-only
 - Preserve the iPhone app as local-first and offline-capable.
 - Use stable UUIDs that already exist in SwiftData.
 - Make backend records versioned and auditable before two-way editing.
-- Start with read-only/export-only behavior.
+- Keep bidirectional behavior behind explicit backend and iPhone client gates until the full offline/conflict workflow is proven.
 - Avoid Google Sheets as the authoritative production database for PHI.
 
 ## API Envelope
@@ -125,16 +125,43 @@ For the first Chrome dashboard, prefer a reduced projection:
 
 Exclude free-text notes, raw OCR fields, and attachment payloads from the first read-only dashboard unless the owner explicitly approves the PHI handling, access controls, and audit requirements.
 
+## Bidirectional CDL Case Sync API Foundation
+
+The backend now has a disabled-by-default CDL case sync API foundation for a future iPhone client. This is not live iPhone sync by itself. The iPhone app must still add its own disabled-by-default client, token storage, operator controls, retry logic, conflict UI, and background/foreground policy before any phone can stay automatically up to date with the web backend.
+
+Feature flags:
+
+```text
+IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false
+IPHONE_BIDIRECTIONAL_SYNC_MAX_BATCH=100
+IPHONE_BIDIRECTIONAL_SYNC_MAX_BYTES=1048576
+```
+
+Endpoints:
+
+```text
+POST /v1/sync/cdl-cases/pull
+POST /v1/sync/cdl-cases/push
+```
+
+`pull` is viewer-readable and returns changed active case projections plus tombstones after an opaque cursor. Cursors encode backend ordering state and must not be treated as SQL, timestamps, or user-editable values by clients. Ordering is deterministic by backend change time and `stableId`, and pagination respects the configured maximum batch size.
+
+`push` requires operator or admin role and accepts partial batches of `upsert` and `archive` operations. The backend applies changes through the existing case service and compare-and-swap version checks. Stale writes return conflicts, soft-deleted backend records are not resurrected, archive operations are soft-delete only, and repeated identical pushes are idempotent.
+
+The sync API intentionally excludes attachments, images, raw OCR, free-text notes, and full backup payloads. Audit events for `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive` store counts, action metadata, record IDs, and changed field names only.
+
+This foundation is safe to deploy disabled in PHI production, but it is not enough to start automated iPhone sync. Before enabling it for a real phone pilot, the team still needs a separate iOS client PR, Keychain token handling, offline retry rules, manual pause/resume controls, conflict UX, no-network-when-disabled proof, backup/restore rehearsal, and owner signoff.
+
 ## Soft Delete Strategy
 
 - Do not physically delete records through sync during pilots.
 - Represent deletes as `deletedAt` plus audit metadata.
-- iPhone hard deletes should not be mapped to backend hard deletes until the user-visible restore and conflict story is proven.
+- iPhone hard deletes must not be mapped to backend hard deletes. The backend sync API accepts `archive` as a soft-delete/tombstone operation only.
 - Restore from backup should be represented as `updateSource: "backup-restore"` if it ever participates in sync.
 
 ## Conflict Strategy
 
-Two-way editing requires all of the following before implementation:
+Two-way editing requires all of the following before an iPhone client is enabled:
 
 - Backend rejects stale writes when `baseSyncVersion` does not match the current record version.
 - Conflict payload includes server record, client attempted record, differing fields, timestamps, and sources.
@@ -167,3 +194,4 @@ Suggested conflict payload:
 - How should iPhone device identity be represented without creating a support burden?
 - What is the required manual backup cadence before any sync pilot?
 - What exact rollback process is acceptable during clinic hours?
+- Which iPhone workflows must sync first, and which web features must reach parity with the iPhone app before replacing local-only workflows?

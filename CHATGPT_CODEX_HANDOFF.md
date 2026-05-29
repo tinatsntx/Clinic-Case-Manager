@@ -113,6 +113,32 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
   - `cd web && npm test -- App`
   - `cd web && npm run build`
 
+### Step 4 - Bidirectional CDL Case Sync API Foundation
+
+- Added disabled-by-default backend config for `IPHONE_BIDIRECTIONAL_SYNC_ENABLED`, `IPHONE_BIDIRECTIONAL_SYNC_MAX_BATCH`, and `IPHONE_BIDIRECTIONAL_SYNC_MAX_BYTES`.
+- Added backend-only sync endpoints:
+  - `POST /v1/sync/cdl-cases/pull`
+  - `POST /v1/sync/cdl-cases/push`
+- Pull returns deterministic active case pages and tombstones after opaque cursors.
+- Push supports partial batches for `upsert` and `archive`, reuses existing service compare-and-swap paths, keeps archive as soft delete only, returns conflicts/rejections without failing the whole batch, and treats repeated identical pushes as idempotent.
+- Added metadata-only audit actions for `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive`.
+- Updated docs to distinguish one-time import/upload sessions from real two-way sync, and to record web/iPhone feature parity as the north-star roadmap rather than the current state.
+- No iPhone runtime files, SwiftData schema, `ModelContainer`, web runtime, PHI production, or live iPhone sync enablement were changed.
+- Validation passed locally:
+  - `cd sync-backend && npm ci`
+  - `cd sync-backend && npm test -- cdlCaseSync`
+  - `cd sync-backend && npm test`
+  - `cd sync-backend && npm run build`
+  - `cd sync-backend && npm audit --audit-level=high`
+  - `cd web && npm ci`
+  - `cd web && npm test`
+  - `cd web && npm run build`
+  - `cd web && npm audit --audit-level=high`
+  - `docker compose -f docker-compose.web-sync.yml config`
+  - `git diff --check`
+  - changed-file secret/PII scan
+  - artifact guard
+
 ## Commands And Results
 
 - `git status --short --branch`
@@ -206,6 +232,9 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - 2026-05-28 update: PR #74 (`feat: show iPhone upload session ID`) merged into `main` at `49e0277a186722f4634258714acdf77402ac5ff7`. The prod-rehearsal web service `clinic-case-manager-web-prod-rehearsal` was redeployed as `dep-d8cgqn6k1jcs738tfrm0`, and live checks passed: `https://api.cliniccasemanager.app/health` returned `ok: true`, `https://www.cliniccasemanager.app` returned HTTP 200, live CSP still used `connect-src 'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`, and the live JS bundle contained `Session ID`. A fresh `Build iOS IPA (unsigned)` workflow run `26617231826` passed on SHA `49e0277a186722f4634258714acdf77402ac5ff7`. ChatGPT Pro remained in active `Pro thinking` state, so the next unblocked step is owner/device execution of the non-PHI physical iPhone upload smoke using the now-live session ID panel.
 - 2026-05-29 update: ChatGPT Pro responded after Codex waited and reattached through a controlled Chrome view. Its next step is to run and record the first physical iPhone -> web upload smoke through the one-time import session flow. Current clean autonomous worktree is `main` at `4188f8b6e19d90dc53da2217259d6b29ffcb3754` with no open PRs. Hosted checks passed: `https://api.cliniccasemanager.app/health` returned `ok: true`, `https://www.cliniccasemanager.app` returned HTTP 200, invalid-token `/v1/me` returned generic `401 authentication_required`, and an unauthenticated session-upload probe returned `404 not_found`, consistent with import/session flags being disabled. The next proof requires owner participation on a physical iPhone during a short non-PHI import window; Codex should not enable the import/session flags until the owner is ready to immediately run the device smoke.
 - 2026-05-29 update: After the owner clarified that the phone now shows `Upload backup to web` but asked whether that is true sync, Codex explained that it is a manual one-time import bridge, not live always-up-to-date sync. ChatGPT Pro directed the next owner-independent implementation: `feat: add iPhone import session handoff helper` on branch `codex/iphone-import-session-handoff-helper`. The work adds web `Copy iPhone Setup` text for the approved API URL/session ID/one-time code/expiration, phone-side `Paste Session Details` parsing and field fill, tests, and runbook updates. This still must not enable background iPhone sync; the next product milestone after the handoff helper should explicitly decide and implement a disabled-by-default real sync path if the owner wants live web parity.
+- 2026-05-29 update: The owner clarified the desired milestone is not a manual one-way `Sync Now` bridge, but real two-way iPhone <-> web API sync that keeps the web app up to date. Codex stopped treating the prior manual one-way implementation as the active target and sent a re-scope request to the existing ChatGPT Pro project chat asking for the next smallest safe two-way sync implementation step. No runtime code has been changed on branch `codex/manual-iphone-sync-now` yet.
+- 2026-05-29 update: ChatGPT Pro superseded the manual one-way step and selected the next implementation: `feat: add bidirectional CDL case sync API foundation`. Scope is backend-first only: add disabled-by-default `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`, max batch/bytes config, `POST /v1/sync/cdl-cases/pull`, `POST /v1/sync/cdl-cases/push`, opaque cursors, changed cases plus tombstones, partial batch accepted/conflict/rejected responses, idempotent retry behavior, soft-delete archive support, metadata-only sync audit events, and docs/tests. Do not add iPhone client/UI integration, background sync, SwiftData schema changes, `ModelContainer` changes, PHI production, or long-lived iPhone credentials in this PR. Codex renamed the local branch to `codex/bidirectional-cdl-sync-api-foundation`.
+- 2026-05-29 update: The owner further clarified that the web app should eventually have all the same functionality as the iPhone app. Treat that as the product north star, with the current backend sync foundation as the first safe prerequisite rather than a complete parity implementation.
 - Stop if a requested next step requires PHI deployment, real PHI entry, iPhone sync enablement, production resource cutover approval, destructive database work, credentials, payment approval, or security-sensitive runtime/auth changes without explicit approval.
 
 ## Manual Handoff Packet If Chrome Coordination Remains Blocked

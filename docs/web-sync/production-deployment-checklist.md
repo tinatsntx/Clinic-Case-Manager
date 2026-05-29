@@ -239,6 +239,27 @@ For any approved real clinic import, all of these must be true before enabling t
 
 Do not commit backup files, `metadata.json`, screenshots, tokens, raw import payloads, OCR text, notes, attachments, or logs.
 
+## Bidirectional iPhone Sync API Gate
+
+The backend includes a disabled-by-default CDL case sync API foundation for future iPhone two-way sync. It is not live iPhone sync, and it does not make the iPhone or web app automatically stay up to date until a separate iOS client PR is built and approved.
+
+Keep the backend flags disabled in PHI production unless an owner-approved, non-destructive iPhone sync pilot is underway:
+
+```text
+IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false
+IPHONE_BIDIRECTIONAL_SYNC_MAX_BATCH=100
+IPHONE_BIDIRECTIONAL_SYNC_MAX_BYTES=1048576
+IPHONE_SYNC_ENABLED=false
+```
+
+When enabled in an approved non-PHI test, the sync API exposes:
+
+- `POST /v1/sync/cdl-cases/pull` for viewer-or-higher pull of active cases and tombstones after an opaque cursor.
+- `POST /v1/sync/cdl-cases/push` for operator/admin `upsert` and `archive` changes through existing conflict and soft-delete service paths.
+- Metadata-only audit actions: `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive`.
+
+Before any real iPhone two-way PHI pilot, require a separate iOS PR proving Keychain token storage, no network calls while disabled, manual connect/pause/sync controls, offline retry behavior, conflict UI, backup/restore rollback, and logs/audit review. The web app parity goal remains broader than CDL case sync and should be sequenced through owner-approved workflow PRs.
+
 ## Deployed Smoke Test Runner
 
 After preflight passes and before any PHI pilot, run the deployed smoke runner with an untracked env file. The runner prints only safe hostnames, endpoint names, counts, and PASS/FAIL status. It must not print bearer tokens, OIDC access tokens, raw JWTs, database URLs, patient identifiers, screenshots, or raw case payloads.

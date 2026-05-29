@@ -1,0 +1,214 @@
+import Foundation
+
+struct WebCDLSyncApplyPlan: Equatable {
+    var inserts: [WebCDLSyncPulledCaseChange] = []
+    var updates: [WebCDLSyncPulledCaseChange] = []
+    var archives: [WebCDLSyncPulledTombstoneChange] = []
+    var noops: [WebCDLSyncApplyNoop] = []
+    var conflicts: [WebCDLSyncApplyConflict] = []
+
+    var pendingApplyCount: Int {
+        inserts.count + updates.count + archives.count + conflicts.count
+    }
+
+    var hasConflicts: Bool {
+        !conflicts.isEmpty
+    }
+}
+
+struct WebCDLSyncPulledCaseChange: Equatable {
+    var stableId: UUID
+    var serverSyncVersion: Int
+    var caseRecord: WebCDLCaseSyncEnvelope
+}
+
+struct WebCDLSyncPulledTombstoneChange: Equatable {
+    var stableId: UUID
+    var serverSyncVersion: Int
+    var tombstone: WebCDLSyncTombstone
+}
+
+struct WebCDLSyncApplyConflict: Equatable {
+    var stableId: UUID
+    var operation: WebCDLSyncOperation
+    var reason: String
+    var serverSyncVersion: Int
+    var localBaseSyncVersion: Int?
+}
+
+struct WebCDLSyncApplyNoop: Equatable {
+    var stableId: UUID
+    var operation: WebCDLSyncOperation
+    var reason: String
+    var serverSyncVersion: Int
+}
+
+struct WebCDLSyncApplyPlanner {
+    func plan(
+        pullResponse: WebCDLSyncPullResponse,
+        localCases: [CDLCaseLog],
+        state: WebCDLSyncState
+    ) -> WebCDLSyncApplyPlan {
+        var localByStableId: [String: CDLCaseLog] = [:]
+        for row in localCases {
+            let key = row.id.uuidString.lowercased()
+            if localByStableId[key] == nil {
+                localByStableId[key] = row
+            }
+        }
+        var plan = WebCDLSyncApplyPlan()
+
+        for caseRecord in pullResponse.cases {
+            planCaseChange(caseRecord, localByStableId: localByStableId, state: state, plan: &plan)
+        }
+
+        for tombstone in pullResponse.tombstones {
+            planTombstoneChange(tombstone, localByStableId: localByStableId, state: state, plan: &plan)
+        }
+
+        return plan
+    }
+
+    private func planCaseChange(
+        _ caseRecord: WebCDLCaseSyncEnvelope,
+        localByStableId: [String: CDLCaseLog],
+        state: WebCDLSyncState,
+        plan: inout WebCDLSyncApplyPlan
+    ) {
+        let stableId = caseRecord.sync.stableId
+        let key = stableId.uuidString.lowercased()
+        let serverSyncVersion = caseRecord.sync.syncVersion
+        let localBaseSyncVersion = state.perCaseServerSyncVersion[key]
+
+        if let localBaseSyncVersion, serverSyncVersion <= localBaseSyncVersion {
+            plan.noops.append(WebCDLSyncApplyNoop(
+                stableId: stableId,
+                operation: .upsert,
+                reason: "server_change_already_seen",
+                serverSyncVersion: serverSyncVersion
+            ))
+            return
+        }
+
+        guard let localRow = localByStableId[key] else {
+            if localBaseSyncVersion == nil {
+                plan.inserts.append(WebCDLSyncPulledCaseChange(
+                    stableId: stableId,
+                    serverSyncVersion: serverSyncVersion,
+                    caseRecord: caseRecord
+                ))
+            } else {
+                plan.conflicts.append(WebCDLSyncApplyConflict(
+                    stableId: stableId,
+                    operation: .upsert,
+                    reason: "local_record_missing_after_previous_sync",
+                    serverSyncVersion: serverSyncVersion,
+                    localBaseSyncVersion: localBaseSyncVersion
+                ))
+            }
+            return
+        }
+
+        guard let localBaseSyncVersion else {
+            plan.conflicts.append(WebCDLSyncApplyConflict(
+                stableId: stableId,
+                operation: .upsert,
+                reason: "local_record_not_tracked",
+                serverSyncVersion: serverSyncVersion,
+                localBaseSyncVersion: nil
+            ))
+            return
+        }
+
+        if hasLocalChanges(localRow, key: key, state: state) {
+            plan.conflicts.append(WebCDLSyncApplyConflict(
+                stableId: stableId,
+                operation: .upsert,
+                reason: "local_changes_pending",
+                serverSyncVersion: serverSyncVersion,
+                localBaseSyncVersion: localBaseSyncVersion
+            ))
+            return
+        }
+
+        plan.updates.append(WebCDLSyncPulledCaseChange(
+            stableId: stableId,
+            serverSyncVersion: serverSyncVersion,
+            caseRecord: caseRecord
+        ))
+    }
+
+    private func planTombstoneChange(
+        _ tombstone: WebCDLSyncTombstone,
+        localByStableId: [String: CDLCaseLog],
+        state: WebCDLSyncState,
+        plan: inout WebCDLSyncApplyPlan
+    ) {
+        let stableId = tombstone.stableId
+        let key = stableId.uuidString.lowercased()
+        let serverSyncVersion = tombstone.syncVersion
+        let localBaseSyncVersion = state.perCaseServerSyncVersion[key]
+
+        if let localBaseSyncVersion, serverSyncVersion <= localBaseSyncVersion {
+            plan.noops.append(WebCDLSyncApplyNoop(
+                stableId: stableId,
+                operation: .archive,
+                reason: "server_tombstone_already_seen",
+                serverSyncVersion: serverSyncVersion
+            ))
+            return
+        }
+
+        guard let localRow = localByStableId[key] else {
+            plan.noops.append(WebCDLSyncApplyNoop(
+                stableId: stableId,
+                operation: .archive,
+                reason: "local_record_already_absent",
+                serverSyncVersion: serverSyncVersion
+            ))
+            return
+        }
+
+        guard let localBaseSyncVersion else {
+            plan.conflicts.append(WebCDLSyncApplyConflict(
+                stableId: stableId,
+                operation: .archive,
+                reason: "server_archived_untracked_local_record",
+                serverSyncVersion: serverSyncVersion,
+                localBaseSyncVersion: nil
+            ))
+            return
+        }
+
+        if hasLocalChanges(localRow, key: key, state: state) {
+            plan.conflicts.append(WebCDLSyncApplyConflict(
+                stableId: stableId,
+                operation: .archive,
+                reason: "local_changes_pending",
+                serverSyncVersion: serverSyncVersion,
+                localBaseSyncVersion: localBaseSyncVersion
+            ))
+            return
+        }
+
+        plan.archives.append(WebCDLSyncPulledTombstoneChange(
+            stableId: stableId,
+            serverSyncVersion: serverSyncVersion,
+            tombstone: tombstone
+        ))
+    }
+
+    private func hasLocalChanges(_ row: CDLCaseLog, key: String, state: WebCDLSyncState) -> Bool {
+        guard let previousFingerprint = state.perCaseProjectionFingerprint[key] else {
+            return true
+        }
+        let localRecord = WebCDLCaseSyncEnvelope(
+            row: row,
+            sourceDeviceId: nil,
+            syncVersion: state.perCaseServerSyncVersion[key] ?? 0,
+            baseSyncVersion: state.perCaseServerSyncVersion[key] ?? 0,
+            lastSyncedAt: state.perCaseLastSyncedAt[key] ?? state.lastSuccessfulSyncAt
+        ).record
+        return WebCDLSyncProjection.fingerprint(for: localRecord) != previousFingerprint
+    }
+}

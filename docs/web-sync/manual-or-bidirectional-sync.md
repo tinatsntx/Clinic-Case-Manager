@@ -10,6 +10,7 @@ The owner goal is real two-way sync and eventual web/iPhone feature parity. The 
 - iPhone sync client shell: disabled-by-default DTOs, API client, local state store, and coordinator that can preview/push CDL case sync payloads in tests, but returns `disabled` before making network calls while `WebCDLSyncFeature.isEnabled=false`. Pulled backend changes are counted as pending apply and are not written into SwiftData yet.
 - iPhone sync connection controls: Settings now includes a Web Sync screen that validates the approved API origin, stores a local session token in Keychain, supports pause/disconnect, and clears local cursor state. The screen is still gated off and cannot run live sync while `WebCDLSyncFeature.isEnabled=false`.
 - iPhone pulled-change apply planner: a pure, non-mutating planner classifies pulled web changes as inserts, updates, soft-delete archives, no-ops, or conflicts before any future SwiftData write path is enabled.
+- iPhone pulled-case mapper: a pure mapper can create or update local CDL case objects from planned insert/update records while preserving iPhone-only notes, attachments, raw OCR, labels, and handoff fields. It is not wired to a SwiftData save path yet.
 
 None of these means the iPhone is automatically syncing yet.
 
@@ -32,7 +33,7 @@ The API excludes attachments, images, raw OCR, free-text notes, backup packages,
 - Background and foreground sync policy that preserves local-first clinic use.
 - Retry queue for offline edits.
 - Conflict screen that never silently overwrites local iPhone data.
-- Applying pulled backend changes and tombstones into SwiftData through a migration-safe path; the current planner only classifies what would be applied.
+- Applying pulled backend changes and tombstones into SwiftData through a migration-safe path; the current planner/mapper only classifies and maps what would be applied.
 - Per-record sync status, last synced time, and actionable error states.
 - Physical-device proof that no network calls happen when sync is disabled.
 - PHI production resource gate, backup/restore proof, log review, and owner signoff before any real clinic data sync.

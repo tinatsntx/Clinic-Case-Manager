@@ -174,7 +174,7 @@ OIDC_AUTH_DIAGNOSTICS_ENABLED=false
 
 ## Log Review
 
-Record the import smoke window start and end timestamps before restoring env and redeploying the backend. Review backend logs for the full import window, from enabling the import/session flags through preview, commit, cleanup, and the final disable/redeploy confirmation. Also review at least 100 recent backend log entries after cleanup as a tail check.
+Record the import smoke window start timestamp before enabling the import/session flags. Record the import smoke window end timestamp only after cleanup, restored-env redeploy, backend health confirmation, and invalid or old-code rejection checks are complete. Review backend logs for the full import window, from enabling the import/session flags through preview, commit, cleanup, and the final disable/redeploy confirmation. Also review at least 100 recent backend log entries after cleanup as a tail check.
 
 While the generated one-time upload code is still visible only in the local browser/device workflow, search the import-window logs for that exact code value and record only pass/fail. Do not copy the code into docs, tickets, ChatGPT, screenshots, or saved log snippets.
 

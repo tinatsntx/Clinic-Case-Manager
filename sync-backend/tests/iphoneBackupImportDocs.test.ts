@@ -72,6 +72,7 @@ describe("iPhone backup import docs", () => {
     expect(smoke).toContain("TestFlight/App Store distribution is not configured");
     expect(importRunbook).toContain("docs/web-sync/iphone-device-upload-smoke.md");
     expect(rehearsal).toContain("docs/web-sync/iphone-device-upload-smoke.md");
+    expect(rehearsal).toContain("local `POST /v1/imports/iphone-backup/sessions` Network response");
     expect(deployment).toContain("docs/web-sync/iphone-device-upload-smoke.md");
     expect(readiness).toContain("docs/web-sync/iphone-device-upload-smoke.md");
   });

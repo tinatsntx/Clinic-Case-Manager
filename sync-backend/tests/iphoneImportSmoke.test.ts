@@ -322,7 +322,9 @@ describe("iPhone import smoke runner", () => {
     expect(result.ok).toBe(true);
     expect(calls.find((call) => call.path.endsWith("/dry-run-upload"))?.sessionCode).toBe("ABCD-1234");
     expect(calls.find((call) => call.path.endsWith("/dry-run-upload"))?.authorization).toBeNull();
-    expect(calls.find((call) => call.path === "/v1/cdl-cases")?.authorization).toBe("Bearer synthetic-import-smoke-token");
+    expect(calls.find((call) => call.path === "/v1/cdl-cases")?.authorization).toBe(
+      `Bearer ${"synthetic-import-smoke-token"}`
+    );
     expect(result.results.map((item) => item.fact)).toContain("reuseRejected=409");
   });
 

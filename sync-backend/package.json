@@ -18,7 +18,8 @@
     "preflight:production": "node ../scripts/web-sync-production-preflight.mjs",
     "preflight:phi-production": "node ../scripts/web-sync-phi-production-gate.mjs",
     "drill:db-restore": "node ../scripts/web-sync-db-restore-drill.mjs",
-    "smoke:production": "node ../scripts/web-sync-production-smoke.mjs"
+    "smoke:production": "node ../scripts/web-sync-production-smoke.mjs",
+    "smoke:iphone-import": "node ../scripts/web-sync-iphone-import-smoke.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.1",

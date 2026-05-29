@@ -110,6 +110,31 @@ The dry-run response is count-only:
 
 The commit response uses the same summary shape with `committed=true`.
 
+## Synthetic Import Smoke Runner
+
+The hosted `.ccmbackup` import pipeline can be proven without relying on browser file-picker automation:
+
+```powershell
+cd sync-backend
+npm run smoke:iphone-import -- --env-file ..\.env.iphone-import-smoke.local --fixture-dir ..\SyntheticSmoke.ccmbackup
+```
+
+Use an untracked env file only:
+
+```text
+IMPORT_SMOKE_BACKEND_URL=https://api.cliniccasemanager.app
+IMPORT_SMOKE_API_TOKEN=<temporary admin token only>
+IMPORT_SMOKE_EXPECT_SYNTHETIC_ONLY=true
+IMPORT_SMOKE_EXPECTED_RECORDS=2
+IMPORT_SMOKE_EXPECTED_FINAL_ACTIVE_COUNT=0
+```
+
+The fixture directory must be a synthetic `.ccmbackup` package folder with root `metadata.json`. The runner uploads the package as multipart form data while preserving package-relative filenames, including ignored files under `images/`.
+
+The runner checks backend health, dry-run counts, commit counts, case-list visibility, idempotent re-import, metadata-only audit events, admin archive cleanup, and final active case count. It prints safe hostnames, count-style facts, and PASS/FAIL status only. It must not print the temporary token, authorization header, raw backup JSON, raw case payloads, database URLs, screenshots, or real patient identifiers.
+
+Use `--dry-run-only` to prove parsing/counts without writing records. Use `--skip-cleanup` only when intentionally leaving synthetic cases for a separate manual cleanup step.
+
 ## Import Behavior
 
 - New iPhone cases are inserted into the web backend.
@@ -139,6 +164,8 @@ The hosted smoke used an in-memory synthetic `metadata.json` fixture with two sy
 - Backend log review scanned 100 recent prod-rehearsal log entries with zero hits for bearer/auth header terms, access/id/refresh token names, JWT-looking values, database URLs, synthetic import identifiers, patient identifier field names, or raw case payload field names.
 
 This proves the hosted backend import API path for non-PHI synthetic data only. It does not approve real clinic backup import, does not prove browser file-picker upload in Chrome, does not enable live iPhone sync, and does not replace the separate clean PHI production resource gate and owner-approved import window.
+
+2026-05-28 repeatable runner validation added `npm run smoke:iphone-import` and reran the hosted non-PHI import proof from main `bf92b653b17215e3f918e188aa36dffb97a58da6`. The backend was temporarily switched to token-mode admin import for deploy `dep-d8cdc16gvqtc7383vgo0`, then restored to OIDC/import-disabled state in deploy `dep-d8cdeh68bjmc73c24rr0`. The runner passed against a fresh synthetic two-record `.ccmbackup` fixture: health, dry-run, commit, case-list verification, idempotent re-import, metadata-only audit lookup, admin soft-delete cleanup, and final active case count `0`. The first runner attempt exposed that empty `DELETE` requests must not send `Content-Type: application/json`; the runner now sends JSON content type only when a JSON body is present. Temporary token and fixture files were deleted, `SYNC_API_TOKEN` was removed from Render, and a 100-entry backend log review found zero hits for token/auth header terms, access/id/refresh token names, JWT-looking values, database URLs, synthetic import identifiers, patient identifier field names, or raw case payload field names.
 
 Local automated coverage now also proves direct `.ccmbackup` package-folder multipart upload with synthetic files: the backend extracts root `metadata.json`, ignores `images/`, rejects missing/ambiguous metadata and path traversal, preserves idempotency, and keeps legacy JSON metadata import working.
 
@@ -182,6 +209,7 @@ Local implementation checks:
 
 ```powershell
 cd sync-backend
+npm test -- iphoneImportSmoke
 npm test -- iphoneBackupImport
 npm test
 npm run build

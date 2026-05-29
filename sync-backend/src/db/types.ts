@@ -1,4 +1,41 @@
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
+import type { IPhoneBackupImportSummary } from "../services/iphoneBackupImportService";
+
+export type IPhoneImportSessionStatus =
+  | "pending"
+  | "dry_run_complete"
+  | "committed"
+  | "expired"
+  | "cancelled"
+  | "failed";
+
+export interface IPhoneImportSessionRecord {
+  id: string;
+  codeHash: string;
+  createdByActorId: string;
+  createdByRole: AuditEvent["role"];
+  status: IPhoneImportSessionStatus;
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  dryRunSummary: IPhoneBackupImportSummary | null;
+  commitSummary: IPhoneBackupImportSummary | null;
+  sourceType: IPhoneBackupImportSummary["sourceType"] | null;
+}
+
+export interface ImportSessionUpdate {
+  status?: IPhoneImportSessionStatus;
+  usedAt?: string | null;
+  dryRunSummary?: IPhoneBackupImportSummary | null;
+  commitSummary?: IPhoneBackupImportSummary | null;
+  sourceType?: IPhoneBackupImportSummary["sourceType"] | null;
+  updatedAt?: string;
+}
+
+export interface ImportSessionUpdateOptions {
+  expectedStatuses?: IPhoneImportSessionStatus[];
+}
 
 export interface CaseStore {
   listCases(includeDeleted?: boolean): Promise<CDLCaseSyncEnvelope[]>;
@@ -7,6 +44,13 @@ export interface CaseStore {
   casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string): Promise<AuditEvent[]>;
+  createImportSession(session: IPhoneImportSessionRecord): Promise<IPhoneImportSessionRecord>;
+  getImportSession(id: string): Promise<IPhoneImportSessionRecord | null>;
+  updateImportSession(
+    id: string,
+    update: ImportSessionUpdate,
+    options?: ImportSessionUpdateOptions
+  ): Promise<IPhoneImportSessionRecord | null>;
   close?(): Promise<void>;
 }
 

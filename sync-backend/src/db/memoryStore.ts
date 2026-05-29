@@ -1,5 +1,11 @@
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
-import type { CaseStore, SaveCaseOptions } from "./types";
+import type {
+  CaseStore,
+  ImportSessionUpdate,
+  ImportSessionUpdateOptions,
+  IPhoneImportSessionRecord,
+  SaveCaseOptions
+} from "./types";
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -8,6 +14,7 @@ function clone<T>(value: T): T {
 export class MemoryCaseStore implements CaseStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
+  private readonly importSessions = new Map<string, IPhoneImportSessionRecord>();
 
   constructor(seed: CDLCaseSyncEnvelope[] = []) {
     for (const item of seed) {
@@ -59,5 +66,37 @@ export class MemoryCaseStore implements CaseStore {
       .filter((event) => !recordId || event.recordId === recordId)
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       .map(clone);
+  }
+
+  async createImportSession(session: IPhoneImportSessionRecord): Promise<IPhoneImportSessionRecord> {
+    const copy = clone(session);
+    this.importSessions.set(copy.id, copy);
+    return clone(copy);
+  }
+
+  async getImportSession(id: string): Promise<IPhoneImportSessionRecord | null> {
+    const session = this.importSessions.get(id);
+    return session ? clone(session) : null;
+  }
+
+  async updateImportSession(
+    id: string,
+    update: ImportSessionUpdate,
+    options: ImportSessionUpdateOptions = {}
+  ): Promise<IPhoneImportSessionRecord | null> {
+    const current = this.importSessions.get(id);
+    if (!current) {
+      return null;
+    }
+    if (options.expectedStatuses && !options.expectedStatuses.includes(current.status)) {
+      return null;
+    }
+    const next = clone({
+      ...current,
+      ...update,
+      updatedAt: update.updatedAt ?? new Date().toISOString()
+    });
+    this.importSessions.set(id, next);
+    return clone(next);
   }
 }

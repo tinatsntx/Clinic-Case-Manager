@@ -269,6 +269,65 @@ describe("iPhone import smoke runner", () => {
     expect(calls.find((call) => call.method === "DELETE")?.contentType).toBeNull();
   });
 
+  it("can upload through a one-time import session code", async () => {
+    const { buildImportSmokePlan, runImportSmokePlan } = await loadImportSmoke();
+    const { fixtureDir } = writeFixture();
+    const plan = buildImportSmokePlan(validEnv({
+      IMPORT_SMOKE_SESSION_ID: "00000000-0000-0000-0000-00000000abcd",
+      IMPORT_SMOKE_SESSION_CODE: "ABCD-1234"
+    }), { fixtureDir });
+    const calls: Array<{ path: string; method: string; sessionCode: string | null; authorization: string | null }> = [];
+    let cleanupCalls = 0;
+
+    const fetchImpl = async (url: string | URL, options: RequestInit = {}) => {
+      const parsed = new URL(String(url));
+      const method = options.method || "GET";
+      const headers = new Headers(options.headers);
+      calls.push({
+        path: parsed.pathname,
+        method,
+        sessionCode: headers.get("x-import-session-code"),
+        authorization: headers.get("authorization")
+      });
+
+      if (parsed.pathname === "/health") return jsonResponse({ ok: true });
+      if (parsed.pathname.endsWith("/dry-run-upload")) return jsonResponse(summary());
+      if (parsed.pathname.endsWith("/commit-upload")) {
+        const previousSessionCommit = calls.filter((call) => call.path.endsWith("/commit-upload")).length > 1;
+        return previousSessionCommit
+          ? jsonResponse({ error: "session_not_available" }, 409)
+          : jsonResponse(summary({ committed: true }));
+      }
+      if (parsed.pathname === "/v1/cdl-cases" && method === "GET") {
+        if (cleanupCalls >= 2) return jsonResponse({ data: [] });
+        return jsonResponse({
+          data: [
+            { record: { patientIdentifier: "SYNTHETIC, S9401" }, sync: { stableId: "stable-9401" } },
+            { record: { patientIdentifier: "SYNTHETIC, S9402" }, sync: { stableId: "stable-9402" } }
+          ]
+        });
+      }
+      if (parsed.pathname.startsWith("/v1/audit/cdl-cases/")) {
+        return jsonResponse({ data: [{ action: "iphone_backup_import" }] });
+      }
+      if (parsed.pathname.startsWith("/v1/cdl-cases/") && method === "DELETE") {
+        cleanupCalls += 1;
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse({ error: "not_found" }, 404);
+    };
+
+    const result = await runImportSmokePlan(plan, fetchImpl as typeof fetch);
+
+    expect(result.ok).toBe(true);
+    expect(calls.find((call) => call.path.endsWith("/dry-run-upload"))?.sessionCode).toBe("ABCD-1234");
+    expect(calls.find((call) => call.path.endsWith("/dry-run-upload"))?.authorization).toBeNull();
+    expect(calls.find((call) => call.path === "/v1/cdl-cases")?.authorization).toBe(
+      `Bearer ${"synthetic-import-smoke-token"}`
+    );
+    expect(result.results.map((item) => item.fact)).toContain("reuseRejected=409");
+  });
+
   it("reports unexpected dry-run counts as failures", async () => {
     const { buildImportSmokePlan, runImportSmokePlan } = await loadImportSmoke();
     const { fixtureDir } = writeFixture();

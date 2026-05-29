@@ -74,7 +74,17 @@ export interface AuditEvent {
   id: string;
   actorId: string;
   role: Role;
-  action: "create" | "update" | "soft_delete" | "batch_create" | "batch_update" | "iphone_backup_import";
+  action:
+    | "create"
+    | "update"
+    | "soft_delete"
+    | "batch_create"
+    | "batch_update"
+    | "iphone_backup_import"
+    | "iphone_import_session_created"
+    | "iphone_import_session_dry_run"
+    | "iphone_import_session_committed"
+    | "iphone_import_session_cancelled";
   recordId: string;
   sourceClient: string;
   timestamp: string;
@@ -105,4 +115,25 @@ export interface IPhoneBackupImportSummary {
   skipped: number;
   warnings: string[];
   committed: boolean;
+}
+
+export type IPhoneImportSessionStatus = "pending" | "dry_run_complete" | "committed" | "expired" | "cancelled" | "failed";
+
+export interface IPhoneImportSession {
+  id: string;
+  status: IPhoneImportSessionStatus;
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  dryRunSummary: IPhoneBackupImportSummary | null;
+  commitSummary: IPhoneBackupImportSummary | null;
+  sourceType: IPhoneBackupImportSummary["sourceType"] | null;
+}
+
+export interface CreateIPhoneImportSessionResponse {
+  id: string;
+  session: IPhoneImportSession;
+  uploadCode: string;
+  expiresAt: string;
 }

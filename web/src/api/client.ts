@@ -3,7 +3,9 @@ import type {
   AuthenticatedActor,
   CDLCaseSyncEnvelope,
   HealthResponse,
+  CreateIPhoneImportSessionResponse,
   IPhoneBackupImportSummary,
+  IPhoneImportSession,
   Session,
   WebAuthMode
 } from "../types";
@@ -20,6 +22,9 @@ export interface ApiClient {
   auditForCase(id: string): Promise<AuditEvent[]>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
+  createIphoneImportSession(): Promise<CreateIPhoneImportSessionResponse>;
+  getIphoneImportSession(id: string): Promise<IPhoneImportSession>;
+  cancelIphoneImportSession(id: string): Promise<IPhoneImportSession>;
 }
 
 export class ApiError extends Error {
@@ -118,6 +123,13 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/commit", {
         method: "POST",
         body: isFormData(payload) ? payload : JSON.stringify(payload)
-      })
+      }),
+    createIphoneImportSession: () =>
+      request<CreateIPhoneImportSessionResponse>("/v1/imports/iphone-backup/sessions", { method: "POST" }),
+    getIphoneImportSession: async (id) =>
+      (await request<{ session: IPhoneImportSession }>(`/v1/imports/iphone-backup/sessions/${id}`)).session,
+    cancelIphoneImportSession: async (id) =>
+      (await request<{ session: IPhoneImportSession }>(`/v1/imports/iphone-backup/sessions/${id}/cancel`, { method: "POST" }))
+        .session
   };
 }

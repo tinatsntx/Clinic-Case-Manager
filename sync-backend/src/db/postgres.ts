@@ -1,6 +1,12 @@
 import { Pool } from "pg";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
-import type { CaseStore, SaveCaseOptions } from "./types";
+import type {
+  CaseStore,
+  ImportSessionUpdate,
+  ImportSessionUpdateOptions,
+  IPhoneImportSessionRecord,
+  SaveCaseOptions
+} from "./types";
 
 type CaseRow = Record<string, unknown>;
 type QueryResult = { rows: CaseRow[] };
@@ -68,6 +74,27 @@ function rowToAuditEvent(row: CaseRow): AuditEvent {
     sourceClient: String(row.source_client),
     timestamp: new Date(row.timestamp as string).toISOString(),
     changedFields: (row.changed_fields as string[]) ?? []
+  };
+}
+
+function summaryJson(value: unknown): IPhoneImportSessionRecord["dryRunSummary"] {
+  return value && typeof value === "object" ? (value as IPhoneImportSessionRecord["dryRunSummary"]) : null;
+}
+
+function rowToImportSession(row: CaseRow): IPhoneImportSessionRecord {
+  return {
+    id: String(row.id),
+    codeHash: String(row.code_hash),
+    createdByActorId: String(row.created_by_actor_id),
+    createdByRole: row.created_by_role as IPhoneImportSessionRecord["createdByRole"],
+    status: row.status as IPhoneImportSessionRecord["status"],
+    expiresAt: new Date(row.expires_at as string).toISOString(),
+    usedAt: nullableIso(row.used_at),
+    createdAt: new Date(row.created_at as string).toISOString(),
+    updatedAt: new Date(row.updated_at as string).toISOString(),
+    dryRunSummary: summaryJson(row.dry_run_summary),
+    commitSummary: summaryJson(row.commit_summary),
+    sourceType: (row.source_type as IPhoneImportSessionRecord["sourceType"]) ?? null
   };
 }
 
@@ -254,6 +281,71 @@ export class PostgresCaseStore implements CaseStore {
       [recordId ?? null]
     );
     return result.rows.map(rowToAuditEvent);
+  }
+
+  async createImportSession(session: IPhoneImportSessionRecord): Promise<IPhoneImportSessionRecord> {
+    const result = await this.pool.query(
+      `INSERT INTO iphone_import_sessions (
+        id, code_hash, created_by_actor_id, created_by_role, status, expires_at,
+        used_at, created_at, updated_at, dry_run_summary, commit_summary, source_type
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      RETURNING *`,
+      [
+        session.id,
+        session.codeHash,
+        session.createdByActorId,
+        session.createdByRole,
+        session.status,
+        session.expiresAt,
+        session.usedAt,
+        session.createdAt,
+        session.updatedAt,
+        session.dryRunSummary ? JSON.stringify(session.dryRunSummary) : null,
+        session.commitSummary ? JSON.stringify(session.commitSummary) : null,
+        session.sourceType
+      ]
+    );
+    return rowToImportSession(result.rows[0]);
+  }
+
+  async getImportSession(id: string): Promise<IPhoneImportSessionRecord | null> {
+    const result = await this.pool.query("SELECT * FROM iphone_import_sessions WHERE id = $1", [id]);
+    return result.rows[0] ? rowToImportSession(result.rows[0]) : null;
+  }
+
+  async updateImportSession(
+    id: string,
+    update: ImportSessionUpdate,
+    options: ImportSessionUpdateOptions = {}
+  ): Promise<IPhoneImportSessionRecord | null> {
+    const updatedAt = update.updatedAt ?? new Date().toISOString();
+    const result = await this.pool.query(
+      `UPDATE iphone_import_sessions SET
+        status = COALESCE($2, status),
+        used_at = CASE WHEN $3::boolean THEN $4::timestamptz ELSE used_at END,
+        dry_run_summary = CASE WHEN $5::boolean THEN $6::jsonb ELSE dry_run_summary END,
+        commit_summary = CASE WHEN $7::boolean THEN $8::jsonb ELSE commit_summary END,
+        source_type = CASE WHEN $9::boolean THEN $10::text ELSE source_type END,
+        updated_at = $11
+      WHERE id = $1
+        AND ($12::text[] IS NULL OR status = ANY($12::text[]))
+      RETURNING *`,
+      [
+        id,
+        update.status ?? null,
+        Object.prototype.hasOwnProperty.call(update, "usedAt"),
+        update.usedAt ?? null,
+        Object.prototype.hasOwnProperty.call(update, "dryRunSummary"),
+        update.dryRunSummary ? JSON.stringify(update.dryRunSummary) : null,
+        Object.prototype.hasOwnProperty.call(update, "commitSummary"),
+        update.commitSummary ? JSON.stringify(update.commitSummary) : null,
+        Object.prototype.hasOwnProperty.call(update, "sourceType"),
+        update.sourceType ?? null,
+        updatedAt,
+        options.expectedStatuses ?? null
+      ]
+    );
+    return result.rows[0] ? rowToImportSession(result.rows[0]) : null;
   }
 
   async close(): Promise<void> {

@@ -90,7 +90,11 @@ export interface AuditEvent {
     | "soft_delete"
     | "batch_create"
     | "batch_update"
-    | "iphone_backup_import";
+    | "iphone_backup_import"
+    | "iphone_import_session_created"
+    | "iphone_import_session_dry_run"
+    | "iphone_import_session_committed"
+    | "iphone_import_session_cancelled";
   recordId: string;
   sourceClient: string;
   timestamp: string;

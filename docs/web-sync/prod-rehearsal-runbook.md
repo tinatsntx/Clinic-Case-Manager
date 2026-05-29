@@ -335,6 +335,13 @@ IMPORT_SMOKE_EXPECTED_RECORDS=2
 IMPORT_SMOKE_EXPECTED_FINAL_ACTIVE_COUNT=0
 ```
 
+For one-time import session proof, create the session from the admin import page or API and add:
+
+```text
+IMPORT_SMOKE_SESSION_ID=<session UUID>
+IMPORT_SMOKE_SESSION_CODE=<one-time code shown once>
+```
+
 Run it with a local synthetic package folder:
 
 ```powershell
@@ -342,7 +349,7 @@ cd sync-backend
 npm run smoke:iphone-import -- --env-file ..\.env.iphone-import-smoke.local --fixture-dir ..\SyntheticSmoke.ccmbackup
 ```
 
-The runner uploads the package folder as multipart form data, checks dry-run, commit, idempotency, audit metadata, admin archive cleanup, and final active case count, and prints no secrets or raw backup payloads. Restore the backend to `AUTH_MODE=oidc`, `IPHONE_BACKUP_IMPORT_ENABLED=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false` immediately after the smoke window.
+The runner uploads the package folder as multipart form data, checks dry-run, commit, reuse rejection or idempotency, audit metadata, admin archive cleanup, and final active case count, and prints no secrets or raw backup payloads. Restore the backend to `AUTH_MODE=oidc`, `IPHONE_BACKUP_IMPORT_ENABLED=false`, `IPHONE_IMPORT_SESSION_ENABLED=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false` immediately after the smoke window.
 
 ## Log Review
 

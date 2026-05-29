@@ -138,7 +138,7 @@ struct WebCDLSyncCoordinator {
 
     func makePushChanges(localCases: [CDLCaseLog], state: WebCDLSyncState) -> [WebCDLSyncPushChange] {
         let localStableIds = Set(localCases.map { $0.id.uuidString.lowercased() })
-        let upsertChanges = localCases.compactMap { row in
+        let upsertChanges: [WebCDLSyncPushChange] = localCases.compactMap { (row: CDLCaseLog) -> WebCDLSyncPushChange? in
             guard isSyncable(row) else { return nil }
             let stableId = row.id.uuidString.lowercased()
             let caseRecord = WebCDLCaseSyncEnvelope(

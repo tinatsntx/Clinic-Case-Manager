@@ -5,6 +5,14 @@ enum WebCDLSyncLocalCaseMapperError: Error, Equatable {
 }
 
 enum WebCDLSyncLocalCaseMapper {
+    static func validateStableIds(_ change: WebCDLSyncPulledCaseChange) throws {
+        let syncStableId = change.caseRecord.sync.stableId
+        guard change.stableId == syncStableId,
+              change.caseRecord.record.id == syncStableId else {
+            throw WebCDLSyncLocalCaseMapperError.stableIdMismatch
+        }
+    }
+
     static func makeLocalCase(from change: WebCDLSyncPulledCaseChange) throws -> CDLCaseLog {
         try validateStableIds(change)
         let record = change.caseRecord.record
@@ -81,11 +89,4 @@ enum WebCDLSyncLocalCaseMapper {
         return "\(ymd) | \(record.patientIdentifier) | \(record.providerName) | \(record.caseType)".lowercased()
     }
 
-    private static func validateStableIds(_ change: WebCDLSyncPulledCaseChange) throws {
-        let syncStableId = change.caseRecord.sync.stableId
-        guard change.stableId == syncStableId,
-              change.caseRecord.record.id == syncStableId else {
-            throw WebCDLSyncLocalCaseMapperError.stableIdMismatch
-        }
-    }
 }

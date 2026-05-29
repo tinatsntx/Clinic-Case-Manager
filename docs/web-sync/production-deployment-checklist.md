@@ -259,7 +259,7 @@ When enabled in an approved non-PHI test, the sync API exposes:
 - `POST /v1/sync/cdl-cases/push` for operator/admin `upsert` and `archive` changes through existing conflict and soft-delete service paths.
 - Metadata-only audit actions: `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive`.
 
-Before any real iPhone two-way PHI pilot, require follow-up iOS PRs proving Keychain token storage, manual connect/pause/sync controls, applying pulled changes into SwiftData, offline retry behavior, conflict UI, physical-device no-network-when-disabled proof, backup/restore rollback, and logs/audit review. The web app parity goal remains broader than CDL case sync and should be sequenced through owner-approved workflow PRs.
+Before any real iPhone two-way PHI pilot, require follow-up iOS PRs proving native OIDC token acquisition, enabled preview/sync-now coordinator wiring, applying pulled changes into SwiftData, offline retry behavior, conflict UI, physical-device no-network-when-disabled proof, backup/restore rollback, and logs/audit review. The web app parity goal remains broader than CDL case sync and should be sequenced through owner-approved workflow PRs.
 
 ## Deployed Smoke Test Runner
 

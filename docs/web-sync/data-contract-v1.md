@@ -127,7 +127,7 @@ Exclude free-text notes, raw OCR fields, and attachment payloads from the first 
 
 ## Bidirectional CDL Case Sync API Foundation
 
-The backend now has a disabled-by-default CDL case sync API foundation for a future iPhone client. This is not live iPhone sync by itself. The iPhone app also has a disabled client shell, but it still needs token storage, operator controls, retry logic, conflict UI, pulled-change application, and background/foreground policy before any phone can stay automatically up to date with the web backend.
+The backend now has a disabled-by-default CDL case sync API foundation for a future iPhone client. This is not live iPhone sync by itself. The iPhone app also has a disabled client shell and connection-control screen, but it still needs native OIDC token acquisition, enabled sync action wiring, retry logic, conflict UI, pulled-change application, and background/foreground policy before any phone can stay automatically up to date with the web backend.
 
 Feature flags:
 
@@ -150,7 +150,7 @@ POST /v1/sync/cdl-cases/push
 
 The sync API intentionally excludes attachments, images, raw OCR, free-text notes, and full backup payloads. Audit events for `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive` store counts, action metadata, record IDs, and changed field names only.
 
-This foundation is safe to deploy disabled in PHI production, but it is not enough to start automated iPhone sync. Before enabling it for a real phone pilot, the team still needs follow-up iOS PRs for Keychain token handling, offline retry rules, manual pause/resume controls, conflict UX, pulled-change application, physical-device no-network-when-disabled proof, backup/restore rehearsal, and owner signoff.
+This foundation is safe to deploy disabled in PHI production, but it is not enough to start automated iPhone sync. Before enabling it for a real phone pilot, the team still needs follow-up iOS PRs for native OIDC token acquisition, enabled preview/sync-now coordinator wiring, offline retry rules, conflict UX, pulled-change application, physical-device no-network-when-disabled proof, backup/restore rehearsal, and owner signoff.
 
 ## Disabled iPhone Sync Client Shell
 

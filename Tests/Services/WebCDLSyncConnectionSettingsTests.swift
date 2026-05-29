@@ -102,6 +102,40 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(stateStore.load(), .empty)
     }
 
+    func testDisconnectClearsSavedStateWhenFieldsHaveUnsavedEdits() throws {
+        let defaults = makeDefaults()
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "local-secret-token")
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: tokenStore
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app/"
+        settings.accountIdentifier = "synthetic-admin"
+        settings.bearerToken = "local-secret-token"
+        try settings.saveSettings()
+
+        let savedStateStore = WebCDLSyncStateStore(
+            defaults: defaults,
+            backendIdentifier: "https://api.cliniccasemanager.app",
+            accountIdentifier: "synthetic-admin"
+        )
+        try savedStateStore.save(WebCDLSyncState(
+            lastPullCursor: "saved-cursor",
+            lastSuccessfulSyncAt: Date(timeIntervalSince1970: 2),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: ["00000000-0000-0000-0000-000000000002": 3]
+        ))
+
+        settings.backendURL = "https://api.cliniccasemanager.app/draft"
+        settings.accountIdentifier = "draft-account"
+
+        try settings.disconnectAndClearLocalState()
+
+        XCTAssertEqual(savedStateStore.load(), .empty)
+        XCTAssertEqual(tokenStore.token, "")
+        XCTAssertTrue(settings.isPaused)
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suiteName = "WebCDLSyncConnectionSettingsTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

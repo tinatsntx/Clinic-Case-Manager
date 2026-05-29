@@ -177,18 +177,34 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
 
     func disconnectAndClearLocalState() throws {
         try tokenStore.deleteToken()
-        let backendIdentifier = (try? normalizedBackendURL(from: backendURL)) ?? backendURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stateStore = WebCDLSyncStateStore(
-            defaults: defaults,
-            backendIdentifier: backendIdentifier,
-            accountIdentifier: account
-        )
-        stateStore.clear()
+        for scope in stateScopesForDisconnect() {
+            WebCDLSyncStateStore(
+                defaults: defaults,
+                backendIdentifier: scope.backendIdentifier,
+                accountIdentifier: scope.accountIdentifier
+            ).clear()
+        }
         bearerToken = ""
         isPaused = true
         defaults.set(true, forKey: Self.pausedDefaultsKey)
         tokenStorageMessage = nil
+    }
+
+    private func stateScopesForDisconnect() -> [WebCDLSyncStateScope] {
+        let savedBackend = defaults.string(forKey: Self.backendURLDefaultsKey) ?? WebCDLSyncClient.defaultBackendURLString
+        let savedAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey) ?? accountIdentifier
+        let editedBackend = backendURL
+        let editedAccount = accountIdentifier
+        var scopes: [WebCDLSyncStateScope] = []
+
+        for candidate in [
+            WebCDLSyncStateScope(backendIdentifier: savedBackend, accountIdentifier: savedAccount),
+            WebCDLSyncStateScope(backendIdentifier: editedBackend, accountIdentifier: editedAccount)
+        ] {
+            guard !scopes.contains(candidate) else { continue }
+            scopes.append(candidate)
+        }
+        return scopes
     }
 
     private func normalizedBackendURL(from rawValue: String) throws -> String {
@@ -210,5 +226,29 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             throw WebCDLSyncConnectionError.invalidBackendURL
         }
         return normalizedURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+}
+
+private struct WebCDLSyncStateScope: Equatable {
+    var backendIdentifier: String
+    var accountIdentifier: String
+
+    init(backendIdentifier: String, accountIdentifier: String) {
+        self.backendIdentifier = WebCDLSyncStateScope.normalizedBackendIdentifier(backendIdentifier)
+        self.accountIdentifier = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalizedBackendIdentifier(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = try? WebCDLSyncClient.validatedBaseURL(trimmed),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return trimmed
+        }
+        if components.path == "/" {
+            components.path = ""
+        }
+        components.query = nil
+        components.fragment = nil
+        return components.url?.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? trimmed
     }
 }

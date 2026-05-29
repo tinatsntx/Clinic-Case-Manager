@@ -14,6 +14,19 @@ struct WebCDLSyncSettingsView: View {
         settings.syncFeatureEnabled && !settings.isPaused && settings.hasStoredToken
     }
 
+    private var pauseBinding: Binding<Bool> {
+        Binding(
+            get: { settings.isPaused },
+            set: { newValue in
+                if newValue {
+                    settings.pause()
+                } else {
+                    settings.resume()
+                }
+            }
+        )
+    }
+
     var body: some View {
         Form {
             Section("Web sync status") {
@@ -54,7 +67,7 @@ struct WebCDLSyncSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
 
-                Toggle("Pause sync on this iPhone", isOn: $settings.isPaused)
+                Toggle("Pause sync on this iPhone", isOn: pauseBinding)
 
                 Text("The token is stored in the iOS Keychain. These settings do not start automatic sync while the local feature gate is off.")
                     .font(.caption2)

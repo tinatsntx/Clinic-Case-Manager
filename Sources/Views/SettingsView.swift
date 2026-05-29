@@ -41,6 +41,7 @@ struct SettingsView: View {
     @State private var lastExportedBackupName: String?
     @State private var selectedRestoreURL: URL?
     @State private var showRestoreConfirm: Bool = false
+    @State private var showWebUpload: Bool = false
     @State private var backupMessage: String?
     @State private var backupMessageIsError: Bool = false
     @State private var aiConnectionMessage: String?
@@ -537,6 +538,10 @@ struct SettingsView: View {
                 }
                 .foregroundStyle(ClinicVAColor.statusDueSoon)
 
+                Button("Upload backup to web") {
+                    showWebUpload = true
+                }
+
                 Text("Backup export uses a Files picker so you can save directly to iCloud Drive, SMB servers, or another cloud provider.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -585,6 +590,11 @@ struct SettingsView: View {
                 doctorContactMessageIsError = false
                 doctorContactMessage = "Doctor contact saved."
                 AppHaptics.success()
+            }
+        }
+        .sheet(isPresented: $showWebUpload) {
+            NavigationStack {
+                WebImportSessionUploadView()
             }
         }
         .sheet(item: $activeDocumentSheet) { sheet in

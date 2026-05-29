@@ -233,6 +233,8 @@ The UI must not display raw patient names, raw notes, OCR text, attachments, pho
 
 Admins also see `iPhone Upload Session` on the import page. They can create a short-lived one-time code, see the code once, refresh session status, cancel an unused session, and review dry-run/commit summaries after a session upload. The iPhone app upload screen is a follow-up; this PR only adds the web/backend bridge and CLI/test upload path.
 
+The iPhone app also includes a manual `Upload Backup to Web` screen under Settings -> Data backup. It creates a fresh local `.ccmbackup` package, uploads only the root `metadata.json` file through the one-time session dry-run/commit endpoints, shows count-only preview/commit summaries, clears the one-time code after a successful commit, and deletes the temporary backup package after each upload attempt. This is not background sync and does not change local iPhone data.
+
 ## Approved Import Checklist
 
 Before any real clinic backup import:

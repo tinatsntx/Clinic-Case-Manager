@@ -86,6 +86,10 @@ enum AppBackupService {
         try? FileManager.default.removeItem(at: url)
     }
 
+    static func metadataURL(in packageURL: URL) -> URL {
+        packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
+    }
+
     private static func uniqueBackupDestinationURL(for sourceURL: URL, in directoryURL: URL) -> URL {
         let originalName = sourceURL.lastPathComponent
         let ext = sourceURL.pathExtension

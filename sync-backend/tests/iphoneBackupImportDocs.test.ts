@@ -59,9 +59,9 @@ describe("iPhone backup import docs", () => {
     expect(smoke).toContain("IPHONE_BACKUP_IMPORT_ENABLED=true");
     expect(smoke).toContain("IPHONE_IMPORT_SESSION_ENABLED=true");
     expect(smoke).toContain("IPHONE_BACKUP_IMPORT_ENABLED=false");
-    expect(smoke).toContain("POST /v1/imports/iphone-backup/sessions");
-    expect(smoke).toContain("session.id");
-    expect(smoke).toContain("Session ID source: web panel, not recorded");
+    expect(smoke).toContain("Copy iPhone Setup");
+    expect(smoke).toContain("Paste Session Details");
+    expect(smoke).toContain("Session setup source: Copy iPhone Setup, not recorded");
     expect(smoke).toContain("Preview Upload");
     expect(smoke).toContain("Commit Upload");
     expect(smoke).toContain("full import window");
@@ -72,8 +72,8 @@ describe("iPhone backup import docs", () => {
     expect(smoke).toContain("TestFlight/App Store distribution is not configured");
     expect(importRunbook).toContain("docs/web-sync/iphone-device-upload-smoke.md");
     expect(rehearsal).toContain("docs/web-sync/iphone-device-upload-smoke.md");
-    expect(rehearsal).toContain("session ID and one-time code shown in the web admin session panel");
-    expect(rehearsal).toContain("local `POST /v1/imports/iphone-backup/sessions` Network response");
+    expect(rehearsal).toContain("Copy iPhone Setup");
+    expect(rehearsal).toContain("Paste Session Details");
     expect(deployment).toContain("docs/web-sync/iphone-device-upload-smoke.md");
     expect(readiness).toContain("docs/web-sync/iphone-device-upload-smoke.md");
   });

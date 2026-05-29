@@ -598,6 +598,23 @@ label {
   letter-spacing: 0;
 }
 
+.setup-copy-button {
+  justify-self: start;
+}
+
+.copy-status {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.copy-status.success {
+  color: var(--ccm-status-completed);
+}
+
+.copy-status.error {
+  color: var(--ccm-status-late);
+}
+
 .session-id-value {
   color: var(--ccm-primary-text);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;

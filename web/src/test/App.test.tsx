@@ -558,6 +558,11 @@ describe("Clinic Case Manager web app", () => {
   it("lets admins create, refresh, and cancel a one-time iPhone upload session", async () => {
     const api = makeApi();
     const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText }
+    });
     render(<App apiClient={api} initialSession={adminSession} />);
     await screen.findByText("CDL Dashboard");
 
@@ -569,6 +574,13 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Session ID")).toBeInTheDocument();
     expect(screen.getByText("00000000-0000-0000-0000-00000000abcd")).toBeInTheDocument();
     expect(screen.getByText(/shown only after session creation/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Copy iPhone Setup/i }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Clinic Case Manager iPhone Upload Session"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Backend API URL: http://localhost:8788"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Session ID: 00000000-0000-0000-0000-00000000abcd"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("One-time upload code: ABCD-1234"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Expires at: 2026-05-28T23:10:00.000Z"));
+    expect(await screen.findByText(/Copied\. Paste these details on the iPhone/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Refresh status/i }));
     expect(await screen.findByText("Session dry-run summary")).toBeInTheDocument();
     expect(screen.queryByText("SYNTHETIC, S9998")).not.toBeInTheDocument();
@@ -578,6 +590,24 @@ describe("Clinic Case Manager web app", () => {
     expect(api.createIphoneImportSession).toHaveBeenCalledTimes(1);
     expect(api.getIphoneImportSession).toHaveBeenCalledTimes(1);
     expect(api.cancelIphoneImportSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a safe message when iPhone setup copy is blocked", async () => {
+    const api = makeApi();
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error("blocked")) }
+    });
+    render(<App apiClient={api} initialSession={adminSession} />);
+    await screen.findByText("CDL Dashboard");
+
+    await user.click(screen.getByRole("button", { name: /Import Backup/i }));
+    await user.click(screen.getByRole("button", { name: /Create session/i }));
+    expect(await screen.findByText("ABCD-1234")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Copy iPhone Setup/i }));
+
+    expect(await screen.findByText(/Clipboard access was blocked/i)).toBeInTheDocument();
   });
 
   it("hides iPhone backup import from non-admin users", async () => {

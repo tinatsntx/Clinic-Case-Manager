@@ -68,6 +68,45 @@ final class WebImportSessionUploadServiceTests: XCTestCase {
         wait(for: [expectation], timeout: 1)
     }
 
+    func testParsesCopiedSessionSetupDetails() throws {
+        let setupText = """
+        Clinic Case Manager iPhone Upload Session
+        Backend API URL: https://api.cliniccasemanager.app/
+        Session ID:   00000000-0000-0000-0000-00000000abcd
+        One-time upload code:   ABCD-1234
+        Expires at: 2026-05-29T13:00:00.000Z
+        """
+
+        let details = try XCTUnwrap(WebImportSessionSetupDetails.parse(setupText))
+
+        XCTAssertEqual(details.backendURL, "https://api.cliniccasemanager.app/")
+        XCTAssertEqual(details.sessionID, "00000000-0000-0000-0000-00000000abcd")
+        XCTAssertEqual(details.uploadCode, "ABCD-1234")
+    }
+
+    func testParsesSessionSetupDetailsWithLooseLabels() throws {
+        let setupText = """
+        Backend URL - https://api.cliniccasemanager.app
+        Import Session ID = session-123
+        One time upload code - code-456
+        """
+
+        let details = try XCTUnwrap(WebImportSessionSetupDetails.parse(setupText))
+
+        XCTAssertEqual(details.backendURL, "https://api.cliniccasemanager.app")
+        XCTAssertEqual(details.sessionID, "session-123")
+        XCTAssertEqual(details.uploadCode, "code-456")
+    }
+
+    func testRejectsInvalidSessionSetupDetails() throws {
+        XCTAssertNil(WebImportSessionSetupDetails.parse(""))
+        XCTAssertNil(WebImportSessionSetupDetails.parse("Backend API URL: https://api.cliniccasemanager.app"))
+        XCTAssertNil(WebImportSessionSetupDetails.parse("""
+        Backend API URL: https://api.cliniccasemanager.app
+        Session ID: session-123
+        """))
+    }
+
     func testBuildsDryRunRequestWithTrimmedSessionAndCode() throws {
         let service = WebImportSessionUploadService()
         let packageURL = try makeMetadataPackage()

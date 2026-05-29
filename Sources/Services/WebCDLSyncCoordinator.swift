@@ -68,7 +68,10 @@ struct WebCDLSyncCoordinator {
         return summary
     }
 
-    func syncNow(localCases: [CDLCaseLog]) async throws -> WebCDLSyncSummary {
+    func syncNow(
+        localCases: [CDLCaseLog],
+        localCasesAreCompleteSnapshot: Bool = false
+    ) async throws -> WebCDLSyncSummary {
         guard isEnabled else {
             return .disabled()
         }
@@ -78,7 +81,11 @@ struct WebCDLSyncCoordinator {
             sinceCursor: state.lastPullCursor,
             limit: nil
         ))
-        let localChanges = makePushChanges(localCases: localCases, state: state)
+        let localChanges = makePushChanges(
+            localCases: localCases,
+            state: state,
+            localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
+        )
         let pendingPulledChanges = pullResponse.cases.count + pullResponse.tombstones.count
         let localChangeFingerprints = Dictionary(
             uniqueKeysWithValues: localChanges.compactMap { change -> (String, String)? in
@@ -136,7 +143,11 @@ struct WebCDLSyncCoordinator {
         return summary
     }
 
-    func makePushChanges(localCases: [CDLCaseLog], state: WebCDLSyncState) -> [WebCDLSyncPushChange] {
+    func makePushChanges(
+        localCases: [CDLCaseLog],
+        state: WebCDLSyncState,
+        localCasesAreCompleteSnapshot: Bool = false
+    ) -> [WebCDLSyncPushChange] {
         let localStableIds = Set(localCases.map { $0.id.uuidString.lowercased() })
         let upsertChanges: [WebCDLSyncPushChange] = localCases.compactMap { (row: CDLCaseLog) -> WebCDLSyncPushChange? in
             guard isSyncable(row) else { return nil }
@@ -161,7 +172,7 @@ struct WebCDLSyncCoordinator {
                 caseRecord: caseRecord
             )
         }
-        let archiveChanges = state.perCaseServerSyncVersion.compactMap { stableId, baseSyncVersion -> WebCDLSyncPushChange? in
+        let archiveChanges: [WebCDLSyncPushChange] = localCasesAreCompleteSnapshot ? state.perCaseServerSyncVersion.compactMap { stableId, baseSyncVersion -> WebCDLSyncPushChange? in
             guard !localStableIds.contains(stableId),
                   let uuid = UUID(uuidString: stableId) else {
                 return nil
@@ -173,7 +184,7 @@ struct WebCDLSyncCoordinator {
                 operation: .archive,
                 caseRecord: nil
             )
-        }
+        } : []
         return (upsertChanges + archiveChanges).prefix(maxPushChangesPerRequest).map { $0 }
     }
 

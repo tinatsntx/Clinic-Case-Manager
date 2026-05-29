@@ -382,7 +382,7 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(changes.last?.baseSyncVersion, 0)
     }
 
-    func testCoordinatorEmitsArchivesForMissingPreviouslySyncedRows() async throws {
+    func testCoordinatorRequiresCompleteLocalSnapshotBeforeArchivingMissingRows() async throws {
         let deletedId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
         let state = WebCDLSyncState(
             lastPullCursor: nil,
@@ -397,14 +397,20 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
             client: FakeWebCDLSyncClient()
         )
 
-        let changes = coordinator.makePushChanges(localCases: [], state: state)
+        let incompleteChanges = coordinator.makePushChanges(localCases: [], state: state)
+        let completeSnapshotChanges = coordinator.makePushChanges(
+            localCases: [],
+            state: state,
+            localCasesAreCompleteSnapshot: true
+        )
 
-        XCTAssertEqual(changes.count, 1)
-        XCTAssertEqual(changes.first?.stableId, deletedId)
-        XCTAssertEqual(changes.first?.operation, .archive)
-        XCTAssertEqual(changes.first?.baseSyncVersion, 6)
-        XCTAssertEqual(changes.first?.clientUpdatedAt, makeDate(7))
-        XCTAssertNil(changes.first?.caseRecord)
+        XCTAssertTrue(incompleteChanges.isEmpty)
+        XCTAssertEqual(completeSnapshotChanges.count, 1)
+        XCTAssertEqual(completeSnapshotChanges.first?.stableId, deletedId)
+        XCTAssertEqual(completeSnapshotChanges.first?.operation, .archive)
+        XCTAssertEqual(completeSnapshotChanges.first?.baseSyncVersion, 6)
+        XCTAssertEqual(completeSnapshotChanges.first?.clientUpdatedAt, makeDate(7))
+        XCTAssertNil(completeSnapshotChanges.first?.caseRecord)
     }
 
     func testAcceptedArchiveClearsLocalSidecarState() async throws {
@@ -455,7 +461,10 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
             stateStore: store
         )
 
-        let summary = try await coordinator.syncNow(localCases: [])
+        let summary = try await coordinator.syncNow(
+            localCases: [],
+            localCasesAreCompleteSnapshot: true
+        )
 
         XCTAssertEqual(summary.accepted, 1)
         XCTAssertTrue(store.load().perCaseServerSyncVersion.isEmpty)

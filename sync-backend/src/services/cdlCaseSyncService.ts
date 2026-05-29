@@ -190,7 +190,7 @@ function sameRecord(current: CDLCaseRecord, attempted: CDLCaseRecord): boolean {
 }
 
 function sameAcceptedPayload(current: CDLCaseSyncEnvelope, attempted: CDLCaseSyncEnvelope): boolean {
-  return sameRecord(current.record, attempted.record) && current.sync.updatedAt === attempted.sync.updatedAt;
+  return sameRecord(current.record, attempted.record) && current.sync.baseSyncVersion === attempted.sync.baseSyncVersion;
 }
 
 function auditEvent(actor: Actor, action: AuditEvent["action"], recordId: string, changedFields: string[]): AuditEvent {
@@ -230,14 +230,19 @@ function conflictFor(
   };
 }
 
-function normalizeIncomingEnvelope(change: PushChangeBase, clientId: string, input: CDLCaseSyncEnvelope): CDLCaseSyncEnvelope {
+function normalizeIncomingEnvelope(
+  change: PushChangeBase,
+  clientId: string,
+  input: CDLCaseSyncEnvelope,
+  serverUpdatedAt: string
+): CDLCaseSyncEnvelope {
   return {
     ...input,
     sync: {
       ...input.sync,
       stableId: change.stableId,
       baseSyncVersion: change.baseSyncVersion,
-      updatedAt: new Date(Date.parse(change.clientUpdatedAt)).toISOString(),
+      updatedAt: serverUpdatedAt,
       updateSource: "iphone",
       sourceDeviceId: clientId,
       updatedByUserId: null,
@@ -327,7 +332,7 @@ export class CDLCaseSyncService {
 
       const change = parsed.data;
       if (change.operation === "upsert") {
-        const result = await this.applyUpsert(change, input.clientId, rawChange, actor);
+        const result = await this.applyUpsert(change, input.clientId, rawChange, actor, new Date().toISOString());
         if ("accepted" in result) accepted.push(result.accepted);
         if ("conflict" in result) conflicts.push(result.conflict);
         if ("rejected" in result) rejected.push(result.rejected);
@@ -376,7 +381,8 @@ export class CDLCaseSyncService {
     change: PushChangeBase,
     clientId: string,
     rawChange: unknown,
-    actor: Actor
+    actor: Actor,
+    serverUpdatedAt: string
   ): Promise<
     | { accepted: IPhoneSyncAcceptedChange }
     | { conflict: IPhoneSyncConflict }
@@ -390,7 +396,7 @@ export class CDLCaseSyncService {
     if (parsedEnvelope.data.sync.stableId !== change.stableId || parsedEnvelope.data.record.id !== change.stableId) {
       return { rejected: { stableId: change.stableId, operation: change.operation, error: "stable_id_mismatch" } };
     }
-    const incoming = normalizeIncomingEnvelope(change, clientId, parsedEnvelope.data);
+    const incoming = normalizeIncomingEnvelope(change, clientId, parsedEnvelope.data, serverUpdatedAt);
     const current = await this.store.getCase(change.stableId);
 
     if (!current) {

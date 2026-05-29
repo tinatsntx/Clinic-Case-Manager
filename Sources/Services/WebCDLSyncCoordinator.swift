@@ -48,8 +48,13 @@ struct WebCDLSyncCoordinator {
             sinceCursor: state.lastPullCursor,
             limit: nil
         ))
+        let applyPlan = WebCDLSyncApplyPlanner().plan(
+            pullResponse: pullResponse,
+            localCases: localCases,
+            state: state
+        )
         let localChanges = makePushChanges(localCases: localCases, state: state)
-        let pendingPulledChanges = pullResponse.cases.count + pullResponse.tombstones.count
+        let pendingPulledChanges = applyPlan.pendingApplyCount
         let summary = WebCDLSyncSummary(
             status: .previewed,
             pulledCases: pullResponse.cases.count,
@@ -81,12 +86,17 @@ struct WebCDLSyncCoordinator {
             sinceCursor: state.lastPullCursor,
             limit: nil
         ))
+        let applyPlan = WebCDLSyncApplyPlanner().plan(
+            pullResponse: pullResponse,
+            localCases: localCases,
+            state: state
+        )
         let localChanges = makePushChanges(
             localCases: localCases,
             state: state,
             localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
         )
-        let pendingPulledChanges = pullResponse.cases.count + pullResponse.tombstones.count
+        let pendingPulledChanges = applyPlan.pendingApplyCount
         let localChangeFingerprints = Dictionary(
             uniqueKeysWithValues: localChanges.compactMap { change -> (String, String)? in
                 guard let record = change.caseRecord?.record else { return nil }

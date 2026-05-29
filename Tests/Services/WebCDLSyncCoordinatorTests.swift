@@ -287,6 +287,110 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(store.load().lastPullCursor, "pull-cursor")
     }
 
+    func testSyncAdvancesCursorWhenPulledChangesAreAlreadyAppliedNoops() async throws {
+        let localRow = makeSyntheticCase(id: 1)
+        let client = FakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makeDate(12),
+            nextCursor: "pull-cursor",
+            hasMore: false,
+            cases: [
+                WebCDLCaseSyncEnvelope(
+                    row: localRow,
+                    sourceDeviceId: "web",
+                    syncVersion: 4,
+                    baseSyncVersion: 3
+                )
+            ],
+            tombstones: []
+        )
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeDate(14),
+            accepted: [],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let store = makeStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [localRow.id.uuidString.lowercased(): 4],
+            perCaseLastSyncedAt: [localRow.id.uuidString.lowercased(): localRow.updatedAt],
+            perCaseProjectionFingerprint: [
+                localRow.id.uuidString.lowercased(): WebCDLSyncProjection.fingerprint(
+                    for: WebCDLCaseSyncEnvelope(
+                        row: localRow,
+                        sourceDeviceId: "iphone-local-client-id",
+                        syncVersion: 4,
+                        baseSyncVersion: 4
+                    ).record
+                )
+            ]
+        ))
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store
+        )
+
+        let summary = try await coordinator.syncNow(localCases: [localRow])
+
+        XCTAssertEqual(summary.pulledCases, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.lastCursor, "pull-cursor")
+        XCTAssertEqual(store.load().lastPullCursor, "pull-cursor")
+    }
+
+    func testSyncDoesNotAdvanceCursorForTrackedAbsentTombstonePendingCleanup() async throws {
+        let deletedId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let client = FakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makeDate(12),
+            nextCursor: "pull-cursor",
+            hasMore: false,
+            cases: [],
+            tombstones: [
+                WebCDLSyncTombstone(
+                    stableId: deletedId,
+                    syncVersion: 7,
+                    updatedAt: makeDate(7),
+                    deletedAt: makeDate(7)
+                )
+            ]
+        )
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeDate(14),
+            accepted: [],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let store = makeStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeDate(6),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [deletedId.uuidString.lowercased(): 6],
+            perCaseLastSyncedAt: [deletedId.uuidString.lowercased(): makeDate(6)]
+        ))
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store
+        )
+
+        let summary = try await coordinator.syncNow(localCases: [])
+
+        XCTAssertEqual(summary.pulledTombstones, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertNil(summary.lastCursor)
+        XCTAssertNil(store.load().lastPullCursor)
+    }
+
     func testSyncDoesNotAdvanceCursorWhenPushConflictsRemain() async throws {
         let client = FakeWebCDLSyncClient()
         client.pullResponse = WebCDLSyncPullResponse(

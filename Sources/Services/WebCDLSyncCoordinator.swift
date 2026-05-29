@@ -118,6 +118,12 @@ struct WebCDLSyncCoordinator {
         state.lastSyncSummary = summary
         for accepted in pushResponse.accepted {
             let stableId = accepted.stableId.uuidString.lowercased()
+            if accepted.tombstone != nil, accepted.caseRecord == nil {
+                state.perCaseServerSyncVersion.removeValue(forKey: stableId)
+                state.perCaseLastSyncedAt.removeValue(forKey: stableId)
+                state.perCaseProjectionFingerprint.removeValue(forKey: stableId)
+                continue
+            }
             state.perCaseServerSyncVersion[stableId] = accepted.syncVersion
             if let updatedAt = accepted.caseRecord?.sync.updatedAt ?? accepted.tombstone?.updatedAt {
                 state.perCaseLastSyncedAt[stableId] = updatedAt
@@ -131,7 +137,8 @@ struct WebCDLSyncCoordinator {
     }
 
     func makePushChanges(localCases: [CDLCaseLog], state: WebCDLSyncState) -> [WebCDLSyncPushChange] {
-        localCases.compactMap { row in
+        let localStableIds = Set(localCases.map { $0.id.uuidString.lowercased() })
+        let upsertChanges = localCases.compactMap { row in
             guard isSyncable(row) else { return nil }
             let stableId = row.id.uuidString.lowercased()
             let caseRecord = WebCDLCaseSyncEnvelope(
@@ -139,7 +146,7 @@ struct WebCDLSyncCoordinator {
                 sourceDeviceId: sourceDeviceId ?? clientId,
                 syncVersion: state.perCaseServerSyncVersion[stableId] ?? 0,
                 baseSyncVersion: state.perCaseServerSyncVersion[stableId] ?? 0,
-                lastSyncedAt: state.lastSuccessfulSyncAt
+                lastSyncedAt: state.perCaseLastSyncedAt[stableId] ?? state.lastSuccessfulSyncAt
             )
             let fingerprint = WebCDLSyncProjection.fingerprint(for: caseRecord.record)
             if state.perCaseProjectionFingerprint[stableId] == fingerprint {
@@ -153,7 +160,21 @@ struct WebCDLSyncCoordinator {
                 operation: .upsert,
                 caseRecord: caseRecord
             )
-        }.prefix(maxPushChangesPerRequest).map { $0 }
+        }
+        let archiveChanges = state.perCaseServerSyncVersion.compactMap { stableId, baseSyncVersion -> WebCDLSyncPushChange? in
+            guard !localStableIds.contains(stableId),
+                  let uuid = UUID(uuidString: stableId) else {
+                return nil
+            }
+            return WebCDLSyncPushChange(
+                stableId: uuid,
+                baseSyncVersion: baseSyncVersion,
+                clientUpdatedAt: state.perCaseLastSyncedAt[stableId] ?? state.lastSuccessfulSyncAt ?? Date(timeIntervalSince1970: 0),
+                operation: .archive,
+                caseRecord: nil
+            )
+        }
+        return (upsertChanges + archiveChanges).prefix(maxPushChangesPerRequest).map { $0 }
     }
 
     private func pullAfterAcceptedPushesIfSafe(
@@ -174,14 +195,18 @@ struct WebCDLSyncCoordinator {
                 tombstones: []
             )
         }
-        let acceptedIds = Set(pushResponse.accepted.map { $0.stableId })
+        let acceptedVersions = Dictionary(
+            uniqueKeysWithValues: pushResponse.accepted.map { accepted in
+                (accepted.stableId, accepted.syncVersion)
+            }
+        )
         let followUp = try await client.pull(WebCDLSyncPullRequest(
             clientId: clientId,
             sinceCursor: pullCursor,
             limit: nil
         ))
-        let serverCases = followUp.cases.filter { !acceptedIds.contains($0.sync.stableId) }
-        let serverTombstones = followUp.tombstones.filter { !acceptedIds.contains($0.stableId) }
+        let serverCases = followUp.cases.filter { acceptedVersions[$0.sync.stableId] != $0.sync.syncVersion }
+        let serverTombstones = followUp.tombstones.filter { acceptedVersions[$0.stableId] != $0.syncVersion }
         guard serverCases.isEmpty, serverTombstones.isEmpty else {
             return WebCDLSyncPullResponse(
                 serverTime: followUp.serverTime,

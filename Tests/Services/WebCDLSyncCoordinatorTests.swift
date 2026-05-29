@@ -344,6 +344,53 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(store.load().lastPullCursor, "pull-cursor")
     }
 
+    func testSyncDoesNotAdvanceCursorForTrackedAbsentTombstonePendingCleanup() async throws {
+        let deletedId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let client = FakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makeDate(12),
+            nextCursor: "pull-cursor",
+            hasMore: false,
+            cases: [],
+            tombstones: [
+                WebCDLSyncTombstone(
+                    stableId: deletedId,
+                    syncVersion: 7,
+                    updatedAt: makeDate(7),
+                    deletedAt: makeDate(7)
+                )
+            ]
+        )
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeDate(14),
+            accepted: [],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let store = makeStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeDate(6),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [deletedId.uuidString.lowercased(): 6],
+            perCaseLastSyncedAt: [deletedId.uuidString.lowercased(): makeDate(6)]
+        ))
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store
+        )
+
+        let summary = try await coordinator.syncNow(localCases: [])
+
+        XCTAssertEqual(summary.pulledTombstones, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertNil(summary.lastCursor)
+        XCTAssertNil(store.load().lastPullCursor)
+    }
+
     func testSyncDoesNotAdvanceCursorWhenPushConflictsRemain() async throws {
         let client = FakeWebCDLSyncClient()
         client.pullResponse = WebCDLSyncPullResponse(

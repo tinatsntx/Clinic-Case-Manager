@@ -160,6 +160,14 @@ struct WebCDLSyncApplyPlanner {
         }
 
         guard let localRow = localByStableId[key] else {
+            if localBaseSyncVersion != nil {
+                plan.archives.append(WebCDLSyncPulledTombstoneChange(
+                    stableId: stableId,
+                    serverSyncVersion: serverSyncVersion,
+                    tombstone: tombstone
+                ))
+                return
+            }
             plan.noops.append(WebCDLSyncApplyNoop(
                 stableId: stableId,
                 operation: .archive,

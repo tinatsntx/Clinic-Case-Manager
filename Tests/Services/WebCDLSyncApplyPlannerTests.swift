@@ -216,6 +216,40 @@ final class WebCDLSyncApplyPlannerTests: XCTestCase {
         XCTAssertTrue(plan.conflicts.isEmpty)
     }
 
+    func testPlannerKeepsTrackedAbsentTombstonePendingForSidecarCleanup() {
+        let stableId = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        let tombstone = WebCDLSyncTombstone(
+            stableId: stableId,
+            syncVersion: 5,
+            updatedAt: makeApplyPlannerDate(5),
+            deletedAt: makeApplyPlannerDate(5)
+        )
+        let response = WebCDLSyncPullResponse(
+            serverTime: makeApplyPlannerDate(9),
+            nextCursor: "after-pull",
+            hasMore: false,
+            cases: [],
+            tombstones: [tombstone]
+        )
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeApplyPlannerDate(4),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [stableId.uuidString.lowercased(): 4],
+            perCaseLastSyncedAt: [stableId.uuidString.lowercased(): makeApplyPlannerDate(4)]
+        )
+
+        let plan = WebCDLSyncApplyPlanner().plan(
+            pullResponse: response,
+            localCases: [],
+            state: state
+        )
+
+        XCTAssertEqual(plan.archives.map(\.stableId), [stableId])
+        XCTAssertEqual(plan.pendingApplyCount, 1)
+        XCTAssertTrue(plan.noops.isEmpty)
+    }
+
     private func trackedState(for row: CDLCaseLog, syncVersion: Int) -> WebCDLSyncState {
         let key = row.id.uuidString.lowercased()
         return WebCDLSyncState(

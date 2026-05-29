@@ -270,6 +270,19 @@ Logs show suspicious token or payload markers:
 - Preserve only safe pass/fail notes.
 - Escalate before any PHI use.
 
+## Current Status - 2026-05-29
+
+Physical iPhone upload smoke is pending owner/device availability. Codex confirmed the safe hosted baseline without opening the import window:
+
+- Main SHA: `aa86233aa4f6593d023907a4f3062a78d337762f`.
+- Web origin `https://www.cliniccasemanager.app` returned HTTP `200`.
+- API health `https://api.cliniccasemanager.app/health` returned `ok: true`.
+- Invalid-token `/v1/me` returned generic `401 authentication_required`.
+- A session-upload probe returned `404 not_found`, which is expected while `IPHONE_BACKUP_IMPORT_ENABLED=false` and `IPHONE_IMPORT_SESSION_ENABLED=false`.
+- Live web CSP `connect-src` is `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`.
+
+Do not enable the import/session flags until the owner is ready with the physical iPhone and a non-PHI test data set. The next owner action is to start the short smoke window, create a one-time web import session, enter the displayed session ID and one-time code on the iPhone, preview, commit, verify in the web app, then restore the flags to disabled.
+
 ## Result Template
 
 ```text

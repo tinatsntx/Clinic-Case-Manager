@@ -355,6 +355,8 @@ The runner uploads the package folder as multipart form data, checks dry-run, co
 
 When the iPhone app is available, the manual Settings -> Data backup -> Upload backup to web flow can use the session ID and one-time code shown in the web admin session panel. Treat both as local-only smoke inputs and do not paste them into docs, screenshots, tickets, or ChatGPT. If an older deployed web build does not show `Session ID`, use the local `POST /v1/imports/iphone-backup/sessions` Network response (`id` or `session.id`) as a temporary fallback. The phone creates a temporary metadata-only CDL case export, uploads only `metadata.json`, previews counts first, commits only after the operator accepts the preview, clears the one-time code after commit, and does not enable background sync. Use `docs/web-sync/iphone-device-upload-smoke.md` for the owner-run physical iPhone smoke procedure.
 
+2026-05-29 physical iPhone upload smoke status: pending owner/device availability. Current hosted checks passed from main `aa86233aa4f6593d023907a4f3062a78d337762f`: web root HTTP `200`, API health `ok: true`, invalid-token `/v1/me` returned generic HTTP `401`, and a session-upload probe returned HTTP `404 not_found`, consistent with `IPHONE_BACKUP_IMPORT_ENABLED=false` and `IPHONE_IMPORT_SESSION_ENABLED=false`. Do not open the import/session-enabled Render window until the owner is ready to immediately run the non-PHI physical iPhone preview/commit flow.
+
 ## Log Review
 
 Review Render backend and web logs after the preflight, migration window, smoke runner, and browser walkthrough.

@@ -1,0 +1,345 @@
+import Foundation
+import SwiftData
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+@MainActor
+final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
+    func testDisabledWorkflowReturnsWithoutNetworkOrLocalMutation() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let client = PullApplyFakeWebCDLSyncClient()
+        let store = makePullApplyStateStore()
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: false,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertEqual(summary.status, .disabled)
+        XCTAssertTrue(client.pullRequests.isEmpty)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+        XCTAssertEqual(store.load(), .empty)
+    }
+
+    func testWorkflowAppliesPulledInsertAndAdvancesCursor() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makePullApplyDate(20),
+            nextCursor: "after-pull",
+            hasMore: false,
+            cases: [
+                WebCDLCaseSyncEnvelope(
+                    row: makePullApplyCase(id: 1, status: "intake"),
+                    sourceDeviceId: "web",
+                    syncVersion: 1,
+                    baseSyncVersion: 0
+                )
+            ],
+            tombstones: []
+        )
+        let store = makePullApplyStateStore()
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makePullApplyDate(21) }
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(client.pullRequests.first?.sinceCursor, nil)
+        XCTAssertEqual(summary.status, .synced)
+        XCTAssertEqual(summary.pulledCases, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.lastCursor, "after-pull")
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.patientId, "SYNTHETIC, S0001")
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+        XCTAssertEqual(store.load().lastSyncSummary, summary)
+        XCTAssertEqual(store.load().lastSuccessfulSyncAt, makePullApplyDate(21))
+    }
+
+    func testWorkflowAppliesPulledUpdateAndPreservesLocalOnlyFields() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let existing = makePullApplyCase(id: 1, status: "at-CDL", notes: "Local-only note.")
+        context.insert(existing)
+        try context.save()
+        let store = makePullApplyStateStore()
+        try store.save(trackedPullApplyState(for: existing, syncVersion: 3, cursor: "before-pull"))
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makePullApplyDate(20),
+            nextCursor: "after-pull",
+            hasMore: false,
+            cases: [
+                WebCDLCaseSyncEnvelope(
+                    row: makePullApplyCase(id: 1, status: "completed"),
+                    sourceDeviceId: "web",
+                    syncVersion: 4,
+                    baseSyncVersion: 3
+                )
+            ],
+            tombstones: []
+        )
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makePullApplyDate(21) }
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.status, "completed")
+        XCTAssertEqual(rows.first?.notes, "Local-only note.")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[existing.id.uuidString.lowercased()], 4)
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+    }
+
+    func testWorkflowPreservesStoredCursorWhenBackendOmitsNextCursor() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let store = makePullApplyStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-pull",
+            lastSuccessfulSyncAt: makePullApplyDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:]
+        ))
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makePullApplyDate(20),
+            nextCursor: nil,
+            hasMore: false,
+            cases: [],
+            tombstones: []
+        )
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makePullApplyDate(21) }
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertEqual(client.pullRequests.first?.sinceCursor, "before-pull")
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.lastCursor, "before-pull")
+        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(store.load().lastSyncSummary?.lastCursor, "before-pull")
+    }
+
+    func testWorkflowKeepsCursorWhenTombstoneRequiresFutureCleanup() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let deletedId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let store = makePullApplyStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-pull",
+            lastSuccessfulSyncAt: makePullApplyDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [deletedId.uuidString.lowercased(): 6],
+            perCaseLastSyncedAt: [deletedId.uuidString.lowercased(): makePullApplyDate(6)],
+            perCaseProjectionFingerprint: [deletedId.uuidString.lowercased(): "old-fingerprint"]
+        ))
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makePullApplyDate(20),
+            nextCursor: "after-pull",
+            hasMore: false,
+            cases: [],
+            tombstones: [
+                WebCDLSyncTombstone(
+                    stableId: deletedId,
+                    syncVersion: 7,
+                    updatedAt: makePullApplyDate(7),
+                    deletedAt: makePullApplyDate(7)
+                )
+            ]
+        )
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makePullApplyDate(21) }
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertEqual(summary.pulledTombstones, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(summary.accepted, 0)
+        XCTAssertEqual(summary.lastCursor, "before-pull")
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[deletedId.uuidString.lowercased()], 6)
+    }
+
+    func testWorkflowKeepsCursorWhenLocalEditAppearsBeforeApply() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let existing = makePullApplyCase(id: 1, status: "at-CDL")
+        context.insert(existing)
+        try context.save()
+        let store = makePullApplyStateStore()
+        try store.save(trackedPullApplyState(for: existing, syncVersion: 3, cursor: "before-pull"))
+        existing.status = "rework"
+        try context.save()
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makePullApplyDate(20),
+            nextCursor: "after-pull",
+            hasMore: false,
+            cases: [
+                WebCDLCaseSyncEnvelope(
+                    row: makePullApplyCase(id: 1, status: "completed"),
+                    sourceDeviceId: "web",
+                    syncVersion: 4,
+                    baseSyncVersion: 3
+                )
+            ],
+            tombstones: []
+        )
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makePullApplyDate(21) }
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(summary.accepted, 0)
+        XCTAssertEqual(summary.conflicts, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(rows.first?.status, "rework")
+        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[existing.id.uuidString.lowercased()], 3)
+    }
+}
+
+private final class PullApplyFakeWebCDLSyncClient: WebCDLSyncClienting {
+    var pullRequests: [WebCDLSyncPullRequest] = []
+    var pullResponse = WebCDLSyncPullResponse(
+        serverTime: makePullApplyDate(1),
+        nextCursor: nil,
+        hasMore: false,
+        cases: [],
+        tombstones: []
+    )
+
+    func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
+        pullRequests.append(request)
+        return pullResponse
+    }
+
+    func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
+        XCTFail("Pull-apply workflow must not push local changes.")
+        return WebCDLSyncPushResponse(
+            serverTime: makePullApplyDate(1),
+            accepted: [],
+            conflicts: [],
+            rejected: [],
+            nextCursor: nil
+        )
+    }
+}
+
+private func makePullApplyContainer() throws -> ModelContainer {
+    try ModelContainer(
+        for: Patient.self,
+        CaseRecord.self,
+        TaskItem.self,
+        CaseNote.self,
+        Appointment.self,
+        CDLCaseLog.self,
+        LabWorkLog.self,
+        DoctorContact.self,
+        DoctorDailyReportLog.self,
+        OperationalAsset.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
+}
+
+private func makePullApplyStateStore() -> WebCDLSyncStateStore {
+    let suiteName = "WebCDLSyncPullApplyWorkflowTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+    defaults.removePersistentDomain(forName: suiteName)
+    return WebCDLSyncStateStore(defaults: defaults, key: "state")
+}
+
+private func trackedPullApplyState(
+    for row: CDLCaseLog,
+    syncVersion: Int,
+    cursor: String?
+) -> WebCDLSyncState {
+    let key = row.id.uuidString.lowercased()
+    let envelope = WebCDLCaseSyncEnvelope(
+        row: row,
+        sourceDeviceId: nil,
+        syncVersion: syncVersion,
+        baseSyncVersion: syncVersion
+    )
+    return WebCDLSyncState(
+        lastPullCursor: cursor,
+        lastSuccessfulSyncAt: makePullApplyDate(8),
+        lastSyncSummary: nil,
+        perCaseServerSyncVersion: [key: syncVersion],
+        perCaseLastSyncedAt: [key: row.updatedAt],
+        perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: envelope.record)]
+    )
+}
+
+private func makePullApplyCase(
+    id: Int,
+    status: String = "at-CDL",
+    notes: String? = nil
+) -> CDLCaseLog {
+    CDLCaseLog(
+        id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", id))")!,
+        date: makePullApplyDate(1),
+        direction: "Outgoing",
+        status: status,
+        provider: "Synthetic Provider",
+        patientId: "SYNTHETIC, S\(String(format: "%04d", id))",
+        caseType: "Crown",
+        priority: "routine",
+        sentToCdlAt: makePullApplyDate(2),
+        receivedFromCdlAt: nil,
+        completedAt: status == "completed" ? makePullApplyDate(5) : nil,
+        notes: notes,
+        labName: "CDL",
+        docCaseId: "SYN-\(id)",
+        product: "Crown",
+        tooth: "8",
+        shade: "A2",
+        requestedReturnDate: makePullApplyDate(6),
+        needsReview: false,
+        createdAt: makePullApplyDate(3),
+        updatedAt: makePullApplyDate(4)
+    )
+}
+
+private func makePullApplyDate(_ offset: TimeInterval) -> Date {
+    Date(timeIntervalSince1970: offset)
+}

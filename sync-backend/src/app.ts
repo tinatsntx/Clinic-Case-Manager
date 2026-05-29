@@ -10,8 +10,10 @@ import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore } from "./db/types";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerImportRoutes } from "./routes/imports";
+import { registerSyncRoutes } from "./routes/sync";
 import { registerSyntheticOidcIdpRoutes } from "./routes/syntheticOidcIdp";
 import { CDLCaseService } from "./services/cdlCaseService";
+import { CDLCaseSyncService } from "./services/cdlCaseSyncService";
 import { IPhoneBackupImportService } from "./services/iphoneBackupImportService";
 import { IPhoneImportSessionService } from "./services/importSessionService";
 
@@ -24,6 +26,11 @@ export function buildApp({ config, store }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
   const service = new CDLCaseService(caseStore);
+  const syncService = new CDLCaseSyncService(
+    caseStore,
+    config.iphoneBidirectionalSyncMaxBatch,
+    config.iphoneBidirectionalSyncMaxBytes
+  );
   const importService = new IPhoneBackupImportService(caseStore, config.iphoneBackupImportMaxBytes);
   const importSessionService = new IPhoneImportSessionService(
     caseStore,
@@ -90,6 +97,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
 
   registerSyntheticOidcIdpRoutes(app, config);
   registerCDLCaseRoutes(app, config, service);
+  registerSyncRoutes(app, config, syncService);
   registerImportRoutes(app, config, importService, importSessionService);
 
   app.setErrorHandler((error, request, reply) => {

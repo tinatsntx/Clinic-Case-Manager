@@ -35,6 +35,9 @@ export interface AppConfig {
   iphoneImportSessionEnabled: boolean;
   iphoneImportSessionTtlMinutes: number;
   iphoneImportSessionCodeBytes: number;
+  iphoneBidirectionalSyncEnabled: boolean;
+  iphoneBidirectionalSyncMaxBatch: number;
+  iphoneBidirectionalSyncMaxBytes: number;
 }
 
 function boolEnv(value: string | undefined, defaultValue: boolean): boolean {
@@ -115,6 +118,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const iphoneImportSessionEnabled = boolEnv(env.IPHONE_IMPORT_SESSION_ENABLED, false);
   const iphoneImportSessionTtlMinutes = intEnv(env.IPHONE_IMPORT_SESSION_TTL_MINUTES, 10);
   const iphoneImportSessionCodeBytes = intEnv(env.IPHONE_IMPORT_SESSION_CODE_BYTES, 16);
+  const iphoneBidirectionalSyncEnabled = boolEnv(env.IPHONE_BIDIRECTIONAL_SYNC_ENABLED, false);
+  const iphoneBidirectionalSyncMaxBatch = intEnv(env.IPHONE_BIDIRECTIONAL_SYNC_MAX_BATCH, 100);
+  const iphoneBidirectionalSyncMaxBytes = intEnv(env.IPHONE_BIDIRECTIONAL_SYNC_MAX_BYTES, 1_048_576);
 
   if (authMode === "oidc") {
     requiredOidcValue("OIDC_ISSUER", oidcIssuer);
@@ -192,7 +198,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     iphoneBackupImportMaxBytes,
     iphoneImportSessionEnabled,
     iphoneImportSessionTtlMinutes,
-    iphoneImportSessionCodeBytes
+    iphoneImportSessionCodeBytes,
+    iphoneBidirectionalSyncEnabled,
+    iphoneBidirectionalSyncMaxBatch,
+    iphoneBidirectionalSyncMaxBytes
   };
 }
 
@@ -222,6 +231,9 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     iphoneImportSessionEnabled: false,
     iphoneImportSessionTtlMinutes: 10,
     iphoneImportSessionCodeBytes: 16,
+    iphoneBidirectionalSyncEnabled: false,
+    iphoneBidirectionalSyncMaxBatch: 100,
+    iphoneBidirectionalSyncMaxBytes: 1_048_576,
     ...overrides
   };
 }

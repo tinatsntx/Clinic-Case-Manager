@@ -1,0 +1,492 @@
+import { Buffer } from "node:buffer";
+import { describe, expect, it } from "vitest";
+import { buildApp } from "../src/app";
+import { testConfig } from "../src/config";
+import { MemoryCaseStore } from "../src/db/memoryStore";
+import type { CDLCaseSyncEnvelope } from "../src/types";
+
+const viewerHeaders = {
+  "x-dev-user": "synthetic-viewer",
+  "x-dev-role": "viewer"
+};
+
+const operatorHeaders = {
+  "x-dev-user": "synthetic-operator",
+  "x-dev-role": "operator"
+};
+
+const adminHeaders = {
+  "x-dev-user": "synthetic-admin",
+  "x-dev-role": "admin"
+};
+
+function appWithStore(store = new MemoryCaseStore(), overrides = {}) {
+  return buildApp({
+    config: testConfig({
+      iphoneBidirectionalSyncEnabled: true,
+      ...overrides
+    }),
+    store
+  });
+}
+
+function uuid(number: number): string {
+  return `00000000-0000-0000-0000-${number.toString().padStart(12, "0")}`;
+}
+
+function iso(minutes: number): string {
+  return new Date(Date.UTC(2026, 4, 29, 12, minutes, 0)).toISOString();
+}
+
+function envelope(number: number, overrides: Partial<CDLCaseSyncEnvelope> = {}): CDLCaseSyncEnvelope {
+  const id = uuid(number);
+  const syncOverrides = overrides.sync ?? {};
+  const recordOverrides = overrides.record ?? {};
+  return {
+    contractVersion: 1,
+    recordType: "cdlCaseLog",
+    record: {
+      id,
+      caseDate: iso(0),
+      direction: "Outgoing",
+      status: "at-CDL",
+      providerName: "Synthetic Provider",
+      patientIdentifier: `SYNTHETIC, S${number.toString().padStart(4, "0")}`,
+      caseType: "Crown",
+      priority: "routine",
+      labName: "CDL",
+      doctorCaseId: `SYN-SYNC-${number}`,
+      product: "Synthetic Product",
+      tooth: "12",
+      shade: "A1",
+      requestedReturnDate: iso(30),
+      sentToCdlAt: iso(10),
+      receivedFromCdlAt: null,
+      completedAt: null,
+      needsReview: false,
+      ...recordOverrides
+    },
+    sync: {
+      stableId: id,
+      syncVersion: 1,
+      createdAt: iso(1),
+      updatedAt: iso(number),
+      deletedAt: null,
+      lastSyncedAt: null,
+      baseSyncVersion: 0,
+      updateSource: "iphone",
+      sourceDeviceId: "iphone-test-device",
+      updatedByUserId: null,
+      conflict: null,
+      ...syncOverrides
+    }
+  };
+}
+
+function pushBody(change: Record<string, unknown>) {
+  return {
+    clientId: "iphone-test-device",
+    changes: [change]
+  };
+}
+
+function upsertChange(item: CDLCaseSyncEnvelope, baseSyncVersion = item.sync.baseSyncVersion ?? 0) {
+  return {
+    stableId: item.sync.stableId,
+    baseSyncVersion,
+    clientUpdatedAt: item.sync.updatedAt,
+    operation: "upsert",
+    case: item
+  };
+}
+
+function archiveChange(item: CDLCaseSyncEnvelope, baseSyncVersion = item.sync.syncVersion) {
+  return {
+    stableId: item.sync.stableId,
+    baseSyncVersion,
+    clientUpdatedAt: iso(55),
+    operation: "archive"
+  };
+}
+
+function cursorFor(stableId: string, changedAt = iso(1)): string {
+  return Buffer.from(JSON.stringify({ v: 1, changedAt, stableId }), "utf8").toString("base64url");
+}
+
+describe("bidirectional iPhone CDL case sync API foundation", () => {
+  it("keeps pull and push disabled by default", async () => {
+    const app = buildApp({ config: testConfig(), store: new MemoryCaseStore() });
+
+    const unauthenticatedPull = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      payload: { clientId: "iphone-test-device" }
+    });
+    const pull = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device" }
+    });
+    const push = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: { clientId: "iphone-test-device", changes: [] }
+    });
+
+    expect(unauthenticatedPull.statusCode).toBe(404);
+    expect(pull.statusCode).toBe(404);
+    expect(push.statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("requires auth, allows viewer pull, and rejects viewer push", async () => {
+    const authApp = buildApp({
+      config: testConfig({
+        devAuthEnabled: false,
+        authMode: "token",
+        syncApiToken: "synthetic-token-for-sync-auth-test",
+        iphoneBidirectionalSyncEnabled: true
+      }),
+      store: new MemoryCaseStore()
+    });
+    const unauthenticated = await authApp.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      payload: { clientId: "iphone-test-device" }
+    });
+    expect(unauthenticated.statusCode).toBe(401);
+    await authApp.close();
+
+    const app = appWithStore();
+
+    const viewerPull = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device" }
+    });
+    const viewerPush = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device", changes: [] }
+    });
+
+    expect(viewerPull.statusCode).toBe(200);
+    expect(viewerPull.json()).toMatchObject({ cases: [], tombstones: [], hasMore: false });
+    expect(viewerPush.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("accepts an empty operator push batch as a no-op", async () => {
+    const app = appWithStore();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: { clientId: "iphone-test-device", changes: [] }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      accepted: [],
+      conflicts: [],
+      rejected: []
+    });
+    await app.close();
+  });
+
+  it("validates cursor, limit, payload size, and batch size safely", async () => {
+    const app = appWithStore(new MemoryCaseStore([envelope(1)]), {
+      iphoneBidirectionalSyncMaxBatch: 1,
+      iphoneBidirectionalSyncMaxBytes: 220
+    });
+
+    const malformedCursor = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device", sinceCursor: "not-a-cursor" }
+    });
+    const unknownCursor = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device", sinceCursor: cursorFor(uuid(99)) }
+    });
+    const limitTooLarge = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device", limit: 2 }
+    });
+    const batchTooLarge = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: { clientId: "iphone-test-device", changes: [{}, {}] }
+    });
+    const payloadTooLarge = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device", filler: "x".repeat(500) }
+    });
+
+    expect(malformedCursor.statusCode).toBe(400);
+    expect(malformedCursor.json()).toEqual({ error: "invalid_cursor" });
+    expect(unknownCursor.statusCode).toBe(400);
+    expect(unknownCursor.json()).toEqual({ error: "unknown_cursor" });
+    expect(limitTooLarge.statusCode).toBe(400);
+    expect(limitTooLarge.json()).toEqual({ error: "limit_too_large" });
+    expect(batchTooLarge.statusCode).toBe(400);
+    expect(batchTooLarge.json()).toEqual({ error: "batch_too_large" });
+    expect(payloadTooLarge.statusCode).toBe(413);
+    expect(payloadTooLarge.json()).toEqual({ error: "payload_too_large" });
+    await app.close();
+  });
+
+  it("pulls changed cases with deterministic pagination and opaque cursors", async () => {
+    const first = envelope(1, { sync: { ...envelope(1).sync, updatedAt: iso(5) } });
+    const second = envelope(2, { sync: { ...envelope(2).sync, updatedAt: iso(5) } });
+    const third = envelope(3, { sync: { ...envelope(3).sync, updatedAt: iso(6) } });
+    const app = appWithStore(new MemoryCaseStore([third, second, first]), { iphoneBidirectionalSyncMaxBatch: 2 });
+
+    const pageOne = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device", limit: 2 }
+    });
+    const bodyOne = pageOne.json();
+    const pageTwo = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device", sinceCursor: bodyOne.nextCursor, limit: 2 }
+    });
+
+    expect(pageOne.statusCode).toBe(200);
+    expect(bodyOne.cases.map((item: CDLCaseSyncEnvelope) => item.sync.stableId)).toEqual([uuid(1), uuid(2)]);
+    expect(bodyOne.hasMore).toBe(true);
+    expect(bodyOne.nextCursor).toEqual(expect.any(String));
+    expect(bodyOne.nextCursor).not.toContain(uuid(2));
+    expect(pageTwo.statusCode).toBe(200);
+    expect(pageTwo.json().cases.map((item: CDLCaseSyncEnvelope) => item.sync.stableId)).toEqual([uuid(3)]);
+    expect(pageTwo.json().hasMore).toBe(false);
+    await app.close();
+  });
+
+  it("pushes new and current upserts for operator and admin roles", async () => {
+    const store = new MemoryCaseStore();
+    const app = appWithStore(store);
+    const first = envelope(1);
+
+    const inserted = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(first, 0))
+    });
+    const updatedEnvelope = envelope(1, {
+      record: { ...first.record, status: "completed" },
+      sync: { ...first.sync, syncVersion: 1, baseSyncVersion: 1, updatedAt: iso(20) }
+    });
+    const updated = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: adminHeaders,
+      payload: pushBody(upsertChange(updatedEnvelope, 1))
+    });
+
+    expect(inserted.statusCode).toBe(200);
+    expect(inserted.json().accepted[0]).toMatchObject({ stableId: uuid(1), operation: "upsert", status: "inserted", syncVersion: 1 });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().accepted[0]).toMatchObject({ stableId: uuid(1), operation: "upsert", status: "updated", syncVersion: 2 });
+    expect((await store.getCase(uuid(1)))?.record.status).toBe("completed");
+    await app.close();
+  });
+
+  it("treats repeated same push as idempotent unchanged", async () => {
+    const app = appWithStore();
+    const item = envelope(1);
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(item, 0))
+    });
+    const retry = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(item, 0))
+    });
+
+    expect(first.json().accepted[0].status).toBe("inserted");
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json().accepted[0]).toMatchObject({ stableId: uuid(1), operation: "upsert", status: "unchanged", syncVersion: 1 });
+    expect(retry.json().conflicts).toHaveLength(0);
+    await app.close();
+  });
+
+  it("reports stale, backend-newer, and soft-deleted upsert conflicts", async () => {
+    const current = envelope(1, { sync: { ...envelope(1).sync, syncVersion: 3, baseSyncVersion: 2, updatedAt: iso(30) } });
+    const deleted = envelope(2, { sync: { ...envelope(2).sync, syncVersion: 2, baseSyncVersion: 1, updatedAt: iso(20), deletedAt: iso(20) } });
+    const app = appWithStore(new MemoryCaseStore([current, deleted]));
+    const stale = envelope(1, {
+      record: { ...current.record, status: "completed" },
+      sync: { ...current.sync, baseSyncVersion: 1, updatedAt: iso(10) }
+    });
+    const sameTimeMismatch = envelope(1, {
+      record: { ...current.record, status: "rework" },
+      sync: { ...current.sync, baseSyncVersion: 2, updatedAt: iso(31) }
+    });
+
+    const staleResponse = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(stale, 1))
+    });
+    const mismatchResponse = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(sameTimeMismatch, 2))
+    });
+    const deletedResponse = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(envelope(2, { sync: { ...deleted.sync, deletedAt: null, baseSyncVersion: 2, updatedAt: iso(25) } }), 2))
+    });
+
+    expect(staleResponse.json().conflicts[0]).toMatchObject({ stableId: uuid(1), reason: "backend_newer", serverSyncVersion: 3 });
+    expect(mismatchResponse.json().conflicts[0]).toMatchObject({ stableId: uuid(1), reason: "sync_version_mismatch", serverSyncVersion: 3 });
+    expect(deletedResponse.json().conflicts[0]).toMatchObject({ stableId: uuid(2), reason: "backend_deleted" });
+    await app.close();
+  });
+
+  it("archives current cases, rejects stale archives, and pulls tombstones", async () => {
+    const current = envelope(1, { sync: { ...envelope(1).sync, syncVersion: 1, baseSyncVersion: 0, updatedAt: iso(10) } });
+    const other = envelope(2, { sync: { ...envelope(2).sync, syncVersion: 3, baseSyncVersion: 2, updatedAt: iso(30) } });
+    const app = appWithStore(new MemoryCaseStore([current, other]));
+
+    const archived = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(archiveChange(current, 1))
+    });
+    const staleArchive = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(archiveChange(other, 1))
+    });
+    const pull = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device" }
+    });
+
+    expect(archived.json().accepted[0]).toMatchObject({ stableId: uuid(1), operation: "archive", status: "archived" });
+    expect(archived.json().accepted[0].tombstone.deletedAt).toEqual(expect.any(String));
+    expect(staleArchive.json().conflicts[0]).toMatchObject({ stableId: uuid(2), operation: "archive" });
+    expect(pull.json().tombstones.map((item: { stableId: string }) => item.stableId)).toContain(uuid(1));
+    await app.close();
+  });
+
+  it("returns partial batch accepted, conflict, and rejected arrays", async () => {
+    const current = envelope(2, { sync: { ...envelope(2).sync, syncVersion: 4, baseSyncVersion: 3, updatedAt: iso(40) } });
+    const app = appWithStore(new MemoryCaseStore([current]));
+    const valid = envelope(1);
+    const stale = envelope(2, { record: { ...current.record, status: "completed" }, sync: { ...current.sync, baseSyncVersion: 1, updatedAt: iso(20) } });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: {
+        clientId: "iphone-test-device",
+        changes: [
+          upsertChange(valid, 0),
+          upsertChange(stale, 1),
+          { stableId: "not-a-uuid", operation: "upsert", clientUpdatedAt: iso(1) }
+        ]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().accepted).toHaveLength(1);
+    expect(response.json().conflicts).toHaveLength(1);
+    expect(response.json().rejected).toEqual([{ stableId: null, operation: "upsert", error: "invalid_change" }]);
+    await app.close();
+  });
+
+  it("rejects missing case/base fields without failing the whole push", async () => {
+    const app = appWithStore();
+    const missingCase = {
+      stableId: uuid(1),
+      baseSyncVersion: 0,
+      clientUpdatedAt: iso(1),
+      operation: "upsert"
+    };
+    const missingBase = {
+      stableId: uuid(2),
+      clientUpdatedAt: iso(2),
+      operation: "archive"
+    };
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: { clientId: "iphone-test-device", changes: [missingCase, missingBase] }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().accepted).toHaveLength(0);
+    expect(response.json().rejected).toEqual([
+      { stableId: uuid(1), operation: "upsert", error: "invalid_case" },
+      { stableId: uuid(2), operation: "archive", error: "invalid_change" }
+    ]);
+    await app.close();
+  });
+
+  it("pull after push returns accepted changes and sync audit is metadata only", async () => {
+    const store = new MemoryCaseStore();
+    const app = appWithStore(store);
+    const item = envelope(1);
+
+    const pushed = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(item, 0))
+    });
+    const pulled = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device" }
+    });
+    const audit = await store.listAuditEvents();
+    const syncAudit = audit.filter((event) => event.action.startsWith("iphone_sync_"));
+    const auditText = JSON.stringify(syncAudit);
+
+    expect(pushed.json().accepted[0].stableId).toBe(uuid(1));
+    expect(pulled.json().cases.map((caseRecord: CDLCaseSyncEnvelope) => caseRecord.sync.stableId)).toContain(uuid(1));
+    expect(syncAudit.map((event) => event.action)).toEqual(expect.arrayContaining(["iphone_sync_push", "iphone_sync_pull"]));
+    expect(auditText).not.toContain("SYNTHETIC, S0001");
+    expect(auditText).not.toContain("Synthetic Provider");
+    expect(auditText).not.toContain("caseType");
+    await app.close();
+  });
+});

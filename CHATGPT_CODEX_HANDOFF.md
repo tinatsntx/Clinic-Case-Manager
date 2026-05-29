@@ -150,6 +150,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Pulled backend changes are not applied into SwiftData yet. To avoid skipping unapplied server changes, the coordinator does not advance the stored pull cursor while `pulledChangesPendingApply` is nonzero.
 - Added iOS unit tests for URL/host validation, request construction, redirect rejection, missing-token no-network behavior, response parsing, safe HTTP error mapping, state save/load/clear, disabled coordinator no-network behavior, enabled pull/push summary/state behavior, cursor safety, and projection exclusion of attachments, notes, raw OCR, and handoff-only fields.
 - Updated web-sync docs to distinguish the disabled iPhone client shell from live sync and to keep web/iPhone parity as a sequenced roadmap.
+- PR #80 review follow-up patched three P2 issues before merge: nullable contract fields now encode explicit `null`, stored cursors do not advance while push conflicts remain unapplied, and the coordinator caps a single push request to the backend default batch size of `100`.
 - Local validation passed for web-sync checks:
   - `cd sync-backend && npm ci`
   - `cd sync-backend && npm test`

@@ -160,9 +160,9 @@ The iPhone app now has a disabled-by-default client shell for this contract. It 
 - `WebCDLSyncClient` prepares authenticated JSON `POST` requests for `/v1/sync/cdl-cases/pull` and `/v1/sync/cdl-cases/push`.
 - The client only accepts approved HTTPS backend configuration for `https://api.cliniccasemanager.app` outside explicit test injection, trims trailing slashes, rejects redirects, and does not persist or log bearer tokens.
 - `WebCDLSyncStateStore` stores local sync cursor, last successful sync time, summary counts, and per-case backend sync versions. It does not store tokens.
-- `WebCDLSyncCoordinator` returns a disabled summary before constructing network requests when the feature gate is off.
+- `WebCDLSyncCoordinator` returns a disabled summary before constructing network requests when the feature gate is off and limits a single push request to the backend default batch size of `100`.
 - The coordinator can prepare outgoing CDL case projections and count pulled cases/tombstones in tests, but pulled server changes are not applied into SwiftData yet.
-- Because pulled changes are not applied yet, the coordinator does not advance the stored pull cursor while `pulledChangesPendingApply` is nonzero. This prevents the phone from skipping unapplied server changes.
+- Because pulled changes and conflict records are not applied yet, the coordinator does not advance the stored pull cursor while `pulledChangesPendingApply` is nonzero or push conflicts remain. This prevents the phone from skipping unapplied server changes.
 
 Because the current SwiftData model has no sync version column, the shell uses `WebCDLSyncStateStore.perCaseServerSyncVersion[stableId]` as the client-side sidecar for `baseSyncVersion`. First-time pushes use `0`. This avoids a SwiftData schema or `ModelContainer` change until a migration, backup, restore, and rollback plan is approved.
 

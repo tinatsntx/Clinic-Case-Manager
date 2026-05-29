@@ -14,6 +14,7 @@ struct WebCDLSyncCoordinator {
     private let client: WebCDLSyncClienting
     private let stateStore: WebCDLSyncStateStore
     private let now: () -> Date
+    private let maxPushChangesPerRequest: Int
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -21,7 +22,8 @@ struct WebCDLSyncCoordinator {
         sourceDeviceId: String? = nil,
         client: WebCDLSyncClienting,
         stateStore: WebCDLSyncStateStore = WebCDLSyncStateStore(),
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        maxPushChangesPerRequest: Int = 100
     ) {
         self.isEnabled = isEnabled
         self.clientId = clientId
@@ -29,6 +31,7 @@ struct WebCDLSyncCoordinator {
         self.client = client
         self.stateStore = stateStore
         self.now = now
+        self.maxPushChangesPerRequest = max(1, maxPushChangesPerRequest)
     }
 
     func previewSync(localCases: [CDLCaseLog]) async throws -> WebCDLSyncSummary {
@@ -78,7 +81,7 @@ struct WebCDLSyncCoordinator {
             baseCursor: pullResponse.nextCursor,
             changes: localChanges
         ))
-        let safeCursor = pendingPulledChanges == 0
+        let safeCursor = pendingPulledChanges == 0 && pushResponse.conflicts.isEmpty
             ? pushResponse.nextCursor ?? pullResponse.nextCursor
             : state.lastPullCursor
         let summary = WebCDLSyncSummary(
@@ -105,7 +108,7 @@ struct WebCDLSyncCoordinator {
     }
 
     func makePushChanges(localCases: [CDLCaseLog], state: WebCDLSyncState) -> [WebCDLSyncPushChange] {
-        localCases.map { row in
+        localCases.prefix(maxPushChangesPerRequest).map { row in
             let stableId = row.id.uuidString.lowercased()
             let baseSyncVersion = state.perCaseServerSyncVersion[stableId] ?? 0
             return WebCDLSyncPushChange(

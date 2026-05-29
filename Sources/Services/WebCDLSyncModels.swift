@@ -168,6 +168,49 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             completedAt = row.completedAt
             needsReview = row.needsReview
         }
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case caseDate
+            case direction
+            case status
+            case providerName
+            case patientIdentifier
+            case caseType
+            case priority
+            case labName
+            case doctorCaseId
+            case product
+            case tooth
+            case shade
+            case requestedReturnDate
+            case sentToCdlAt
+            case receivedFromCdlAt
+            case completedAt
+            case needsReview
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(caseDate, forKey: .caseDate)
+            try container.encode(direction, forKey: .direction)
+            try container.encode(status, forKey: .status)
+            try container.encode(providerName, forKey: .providerName)
+            try container.encode(patientIdentifier, forKey: .patientIdentifier)
+            try container.encode(caseType, forKey: .caseType)
+            try container.encode(priority, forKey: .priority)
+            try container.encode(labName, forKey: .labName)
+            try encodeNullable(doctorCaseId, forKey: .doctorCaseId, into: &container)
+            try encodeNullable(product, forKey: .product, into: &container)
+            try encodeNullable(tooth, forKey: .tooth, into: &container)
+            try encodeNullable(shade, forKey: .shade, into: &container)
+            try encodeNullable(requestedReturnDate, forKey: .requestedReturnDate, into: &container)
+            try encodeNullable(sentToCdlAt, forKey: .sentToCdlAt, into: &container)
+            try encodeNullable(receivedFromCdlAt, forKey: .receivedFromCdlAt, into: &container)
+            try encodeNullable(completedAt, forKey: .completedAt, into: &container)
+            try container.encode(needsReview, forKey: .needsReview)
+        }
     }
 
     struct SyncMetadata: Codable, Equatable {
@@ -182,6 +225,35 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         var sourceDeviceId: String?
         var updatedByUserId: String?
         var conflict: ConflictMetadata?
+
+        enum CodingKeys: String, CodingKey {
+            case stableId
+            case syncVersion
+            case createdAt
+            case updatedAt
+            case deletedAt
+            case lastSyncedAt
+            case baseSyncVersion
+            case updateSource
+            case sourceDeviceId
+            case updatedByUserId
+            case conflict
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(stableId, forKey: .stableId)
+            try container.encode(syncVersion, forKey: .syncVersion)
+            try container.encode(createdAt, forKey: .createdAt)
+            try container.encode(updatedAt, forKey: .updatedAt)
+            try encodeNullable(deletedAt, forKey: .deletedAt, into: &container)
+            try encodeNullable(lastSyncedAt, forKey: .lastSyncedAt, into: &container)
+            try container.encode(baseSyncVersion, forKey: .baseSyncVersion)
+            try container.encode(updateSource, forKey: .updateSource)
+            try encodeNullable(sourceDeviceId, forKey: .sourceDeviceId, into: &container)
+            try encodeNullable(updatedByUserId, forKey: .updatedByUserId, into: &container)
+            try encodeNullable(conflict, forKey: .conflict, into: &container)
+        }
     }
 
     struct ConflictMetadata: Codable, Equatable {
@@ -190,6 +262,18 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         var serverSyncVersion: Int
         var clientBaseSyncVersion: Int?
         var resolutionRequired: Bool
+    }
+}
+
+private func encodeNullable<Value: Encodable, Key: CodingKey>(
+    _ value: Value?,
+    forKey key: Key,
+    into container: inout KeyedEncodingContainer<Key>
+) throws {
+    if let value {
+        try container.encode(value, forKey: key)
+    } else {
+        try container.encodeNil(forKey: key)
     }
 }
 

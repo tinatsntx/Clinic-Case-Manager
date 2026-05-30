@@ -1,0 +1,173 @@
+import Foundation
+import SwiftData
+
+enum WebCDLSyncManualActionError: Error, Equatable {
+    case disabled
+    case paused
+    case missingAccountIdentifier
+    case missingAuthToken
+
+    var userMessage: String {
+        switch self {
+        case .disabled:
+            return "Manual web sync is disabled in this build."
+        case .paused:
+            return "Manual web sync is paused on this iPhone."
+        case .missingAccountIdentifier:
+            return "Enter a local account label before running manual web sync."
+        case .missingAuthToken:
+            return "Enter and save a session token before running manual web sync."
+        }
+    }
+}
+
+protocol WebCDLSyncManualClientMaking {
+    func makeClient(
+        baseURLString: String,
+        authTokenProvider: @escaping () async throws -> String?
+    ) throws -> WebCDLSyncClienting
+}
+
+struct WebCDLSyncManualClientFactory: WebCDLSyncManualClientMaking {
+    func makeClient(
+        baseURLString: String,
+        authTokenProvider: @escaping () async throws -> String?
+    ) throws -> WebCDLSyncClienting {
+        try WebCDLSyncClient(
+            baseURLString: baseURLString,
+            authTokenProvider: authTokenProvider
+        )
+    }
+}
+
+struct WebCDLSyncDeviceIdentifierStore {
+    static let defaultsKey = "WebCDLSyncDeviceIdentifier"
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func loadOrCreate() -> String {
+        if let existing = defaults.string(forKey: Self.defaultsKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !existing.isEmpty {
+            return existing
+        }
+        let identifier = "iphone-\(UUID().uuidString.lowercased())"
+        defaults.set(identifier, forKey: Self.defaultsKey)
+        return identifier
+    }
+}
+
+@MainActor
+struct WebCDLSyncManualActionRunner {
+    private let isEnabled: Bool
+    private let backendURLString: String
+    private let accountIdentifier: String
+    private let bearerToken: String
+    private let isPaused: Bool
+    private let sourceDeviceId: String
+    private let clientFactory: WebCDLSyncManualClientMaking
+    private let stateStoreFactory: (String, String) -> WebCDLSyncStateStore
+    private let now: () -> Date
+
+    init(
+        isEnabled: Bool = WebCDLSyncFeature.isEnabled,
+        backendURLString: String,
+        accountIdentifier: String,
+        bearerToken: String,
+        isPaused: Bool,
+        sourceDeviceId: String = WebCDLSyncDeviceIdentifierStore().loadOrCreate(),
+        clientFactory: WebCDLSyncManualClientMaking = WebCDLSyncManualClientFactory(),
+        stateStoreFactory: @escaping (String, String) -> WebCDLSyncStateStore = { backendIdentifier, accountIdentifier in
+            WebCDLSyncStateStore(
+                backendIdentifier: backendIdentifier,
+                accountIdentifier: accountIdentifier
+            )
+        },
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.isEnabled = isEnabled
+        self.backendURLString = backendURLString
+        self.accountIdentifier = accountIdentifier
+        self.bearerToken = bearerToken
+        self.isPaused = isPaused
+        self.sourceDeviceId = sourceDeviceId
+        self.clientFactory = clientFactory
+        self.stateStoreFactory = stateStoreFactory
+        self.now = now
+    }
+
+    func preview(in context: ModelContext) async throws -> WebCDLSyncSummary {
+        let config = try validatedConfig()
+        let localCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        let client = try makeClient(token: config.token)
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: config.accountIdentifier,
+            sourceDeviceId: sourceDeviceId,
+            client: client,
+            backendIdentifier: config.backendURLString,
+            stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
+            now: now
+        )
+        return try await coordinator.previewSync(
+            localCases: localCases,
+            localCasesAreCompleteSnapshot: true
+        )
+    }
+
+    func syncNow(in context: ModelContext) async throws -> WebCDLSyncSummary {
+        let config = try validatedConfig()
+        let client = try makeClient(token: config.token)
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: config.accountIdentifier,
+            sourceDeviceId: sourceDeviceId,
+            client: client,
+            stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
+            now: now
+        )
+        return try await workflow.sync(
+            in: context,
+            localCasesAreCompleteSnapshot: true
+        )
+    }
+
+    private func makeClient(token: String) throws -> WebCDLSyncClienting {
+        try clientFactory.makeClient(baseURLString: backendURLString) {
+            token
+        }
+    }
+
+    private func validatedConfig() throws -> ValidatedConfig {
+        guard isEnabled else {
+            throw WebCDLSyncManualActionError.disabled
+        }
+        guard !isPaused else {
+            throw WebCDLSyncManualActionError.paused
+        }
+        let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !account.isEmpty else {
+            throw WebCDLSyncManualActionError.missingAccountIdentifier
+        }
+        let token = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else {
+            throw WebCDLSyncManualActionError.missingAuthToken
+        }
+        _ = try WebCDLSyncClient.validatedBaseURL(backendURLString)
+        return ValidatedConfig(
+            backendURLString: backendURLString,
+            accountIdentifier: account,
+            token: token
+        )
+    }
+}
+
+private struct ValidatedConfig {
+    var backendURLString: String
+    var accountIdentifier: String
+    var token: String
+}

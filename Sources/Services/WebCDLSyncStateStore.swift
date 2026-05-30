@@ -174,6 +174,29 @@ enum WebCDLSyncLocalOnlyProjection {
             handoffNote = row.handoffNote
             handoffProofAttachments = row.handoffProofAttachments
         }
+
+        var hasValues: Bool {
+            hasText(notes) ||
+                hasText(label) ||
+                digitalCase != nil ||
+                hasText(deliveryMode) ||
+                shipDate != nil ||
+                estimatedArrivalAtCdl != nil ||
+                nextWalkoverDate != nil ||
+                hasText(rxInstructionsRaw) ||
+                hasText(chartingNotesRaw) ||
+                !(attachments ?? []).isEmpty ||
+                hasText(handoffBatchCode) ||
+                handoffDeliveredAt != nil ||
+                hasText(handoffDeliveredTo) ||
+                handoffBoxCount != nil ||
+                hasText(handoffNote) ||
+                !(handoffProofAttachments ?? []).isEmpty
+        }
+
+        private func hasText(_ value: String?) -> Bool {
+            !(value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 
     static func fingerprint(for row: CDLCaseLog) -> String {
@@ -184,5 +207,9 @@ enum WebCDLSyncLocalOnlyProjection {
             hash &*= 0x0000_0100_0000_01b3
         }
         return String(format: "%016llx", hash)
+    }
+
+    static func hasValues(for row: CDLCaseLog) -> Bool {
+        Record(row: row).hasValues
     }
 }

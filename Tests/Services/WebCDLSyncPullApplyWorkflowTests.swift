@@ -68,6 +68,41 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertEqual(store.load().lastSuccessfulSyncAt, makePullApplyDate(21))
     }
 
+    func testWorkflowReportsPendingWhenMorePullPagesRemain() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makePullApplyDate(20),
+            nextCursor: "after-first-page",
+            hasMore: true,
+            cases: [
+                WebCDLCaseSyncEnvelope(
+                    row: makePullApplyCase(id: 1, status: "intake"),
+                    sourceDeviceId: "web",
+                    syncVersion: 1,
+                    baseSyncVersion: 0
+                )
+            ],
+            tombstones: []
+        )
+        let store = makePullApplyStateStore()
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makePullApplyDate(21) }
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(summary.lastCursor, "after-first-page")
+        XCTAssertEqual(store.load().lastPullCursor, "after-first-page")
+    }
+
     func testWorkflowAppliesPulledUpdateAndPreservesLocalOnlyFields() async throws {
         let container = try makePullApplyContainer()
         let context = ModelContext(container)

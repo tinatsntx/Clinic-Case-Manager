@@ -54,7 +54,7 @@ struct WebCDLSyncCoordinator {
             state: state
         )
         let localChanges = makePushChanges(localCases: localCases, state: state)
-        let pendingPulledChanges = applyPlan.pendingApplyCount
+        let pendingPulledChanges = applyPlan.pendingApplyCount + (pullResponse.hasMore ? 1 : 0)
         let summary = WebCDLSyncSummary(
             status: .previewed,
             pulledCases: pullResponse.cases.count,
@@ -96,7 +96,24 @@ struct WebCDLSyncCoordinator {
             state: state,
             localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
         )
-        let pendingPulledChanges = applyPlan.pendingApplyCount
+        let pendingPulledChanges = applyPlan.pendingApplyCount + (pullResponse.hasMore ? 1 : 0)
+        if pendingPulledChanges > 0 {
+            let summary = WebCDLSyncSummary(
+                status: .synced,
+                pulledCases: pullResponse.cases.count,
+                pulledTombstones: pullResponse.tombstones.count,
+                pulledChangesPendingApply: pendingPulledChanges,
+                preparedLocalChanges: localChanges.count,
+                accepted: 0,
+                conflicts: applyPlan.conflicts.count,
+                rejected: 0,
+                lastCursor: state.lastPullCursor,
+                completedAt: now()
+            )
+            state.lastSyncSummary = summary
+            try stateStore.save(state)
+            return summary
+        }
         let localChangeFingerprints = Dictionary(
             uniqueKeysWithValues: localChanges.compactMap { change -> (String, String)? in
                 guard let record = change.caseRecord?.record else { return nil }
@@ -116,12 +133,24 @@ struct WebCDLSyncCoordinator {
             pushResponse: pushResponse,
             pendingPulledChanges: pendingPulledChanges
         )
-        let safeCursor = postPushPullResponse?.nextCursor ?? state.lastPullCursor
+        let postPushPendingChanges: Int
+        let safeCursor: String?
+        if let postPushPullResponse {
+            postPushPendingChanges = postPushPullResponse.cases.count +
+                postPushPullResponse.tombstones.count +
+                (postPushPullResponse.hasMore ? 1 : 0)
+            safeCursor = postPushPendingChanges == 0
+                ? (postPushPullResponse.nextCursor ?? pullResponse.nextCursor ?? state.lastPullCursor)
+                : state.lastPullCursor
+        } else {
+            postPushPendingChanges = 0
+            safeCursor = state.lastPullCursor
+        }
         let summary = WebCDLSyncSummary(
             status: .synced,
             pulledCases: pullResponse.cases.count,
             pulledTombstones: pullResponse.tombstones.count,
-            pulledChangesPendingApply: pendingPulledChanges + (postPushPullResponse?.cases.count ?? 0) + (postPushPullResponse?.tombstones.count ?? 0),
+            pulledChangesPendingApply: pendingPulledChanges + postPushPendingChanges,
             preparedLocalChanges: localChanges.count,
             accepted: pushResponse.accepted.count,
             conflicts: pushResponse.conflicts.count,
@@ -239,7 +268,7 @@ struct WebCDLSyncCoordinator {
         }
         return WebCDLSyncPullResponse(
             serverTime: followUp.serverTime,
-            nextCursor: followUp.nextCursor,
+            nextCursor: followUp.nextCursor ?? pullCursor,
             hasMore: followUp.hasMore,
             cases: [],
             tombstones: []

@@ -78,26 +78,37 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertTrue(client.pushRequests.first?.changes.isEmpty ?? false)
         XCTAssertEqual(summary.pulledCases, 1)
         XCTAssertEqual(summary.preparedLocalChanges, 0)
-        XCTAssertEqual(summary.accepted, 0)
+        XCTAssertEqual(summary.accepted, 1)
         XCTAssertEqual(summary.lastCursor, "after-empty-check")
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows.first?.patientId, "SYNTHETIC, S0001")
         XCTAssertEqual(store.load().lastPullCursor, "after-empty-check")
     }
 
-    func testWorkflowSkipsPushWhenPulledTombstoneIsPending() async throws {
+    func testWorkflowSkipsPushWhenPulledTombstoneConflictsWithLocalEdit() async throws {
         let container = try makeTwoWayContainer()
         let context = ModelContext(container)
-        let deletedId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let local = makeTwoWayCase(id: 9, status: "at-CDL")
+        context.insert(local)
+        try context.save()
+        let localKey = local.id.uuidString.lowercased()
+        let localEnvelope = WebCDLCaseSyncEnvelope(
+            row: local,
+            sourceDeviceId: nil,
+            syncVersion: 6,
+            baseSyncVersion: 6
+        )
         let store = makeTwoWayStateStore()
         try store.save(WebCDLSyncState(
             lastPullCursor: "before-pull",
             lastSuccessfulSyncAt: makeTwoWayDate(8),
             lastSyncSummary: nil,
-            perCaseServerSyncVersion: [deletedId.uuidString.lowercased(): 6],
-            perCaseLastSyncedAt: [deletedId.uuidString.lowercased(): makeTwoWayDate(6)],
-            perCaseProjectionFingerprint: [deletedId.uuidString.lowercased(): "old-fingerprint"]
+            perCaseServerSyncVersion: [localKey: 6],
+            perCaseLastSyncedAt: [localKey: makeTwoWayDate(6)],
+            perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: localEnvelope.record)]
         ))
+        local.status = "rework"
+        try context.save()
         let client = TwoWayFakeWebCDLSyncClient()
         client.pullResponses = [
             WebCDLSyncPullResponse(
@@ -107,7 +118,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
                 cases: [],
                 tombstones: [
                     WebCDLSyncTombstone(
-                        stableId: deletedId,
+                        stableId: local.id,
                         syncVersion: 7,
                         updatedAt: makeTwoWayDate(7),
                         deletedAt: makeTwoWayDate(7)
@@ -131,6 +142,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(summary.pulledChangesPendingApply, 1)
         XCTAssertEqual(summary.lastCursor, "before-pull")
         XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [local.id])
     }
 
     func testWorkflowSkipsPushWhenPrePushPullFindsPendingServerChange() async throws {

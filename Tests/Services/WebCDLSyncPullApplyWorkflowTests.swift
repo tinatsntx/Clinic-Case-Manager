@@ -181,7 +181,7 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertEqual(store.load().lastSyncSummary?.lastCursor, "before-pull")
     }
 
-    func testWorkflowKeepsCursorWhenTombstoneRequiresFutureCleanup() async throws {
+    func testWorkflowAppliesTrackedMissingTombstoneAndAdvancesCursor() async throws {
         let container = try makePullApplyContainer()
         let context = ModelContext(container)
         let deletedId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
@@ -220,12 +220,13 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         let summary = try await workflow.applyPulledChanges(in: context)
 
         XCTAssertEqual(summary.pulledTombstones, 1)
-        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
-        XCTAssertEqual(summary.accepted, 0)
-        XCTAssertEqual(summary.lastCursor, "before-pull")
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.lastCursor, "after-pull")
         XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
-        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
-        XCTAssertEqual(store.load().perCaseServerSyncVersion[deletedId.uuidString.lowercased()], 6)
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[deletedId.uuidString.lowercased()], 7)
+        XCTAssertNil(store.load().perCaseProjectionFingerprint[deletedId.uuidString.lowercased()])
     }
 
     func testWorkflowKeepsCursorWhenLocalEditAppearsBeforeApply() async throws {

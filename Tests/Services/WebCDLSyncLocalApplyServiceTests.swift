@@ -37,6 +37,7 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>()).sorted { $0.id.uuidString < $1.id.uuidString }
         XCTAssertEqual(result.inserted, 1)
         XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(result.archived, 0)
         XCTAssertEqual(result.skippedExistingInserts, 0)
         XCTAssertEqual(result.skippedMissingUpdates, 0)
         XCTAssertEqual(result.skippedLocallyChangedUpdates, 0)
@@ -57,7 +58,7 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         )
     }
 
-    func testApplyLeavesCursorAndTombstoneSidecarPendingWhenArchiveIsSkipped() throws {
+    func testApplyAcceptsTrackedMissingTombstoneAndAdvancesCursor() throws {
         let container = try makeApplyServiceContainer()
         let context = ModelContext(container)
         let insert = makeApplyServicePulledCaseChange(id: 1, status: "intake", syncVersion: 2)
@@ -103,19 +104,20 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
 
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
         XCTAssertEqual(result.inserted, 1)
+        XCTAssertEqual(result.archived, 1)
         XCTAssertEqual(result.skippedExistingInserts, 0)
         XCTAssertEqual(result.skippedMissingUpdates, 0)
         XCTAssertEqual(result.skippedLocallyChangedUpdates, 0)
-        XCTAssertEqual(result.skippedArchives, 1)
-        XCTAssertFalse(result.cursorAdvanced)
+        XCTAssertEqual(result.skippedArchives, 0)
+        XCTAssertTrue(result.cursorAdvanced)
         XCTAssertEqual(rows.count, 1)
-        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
-        XCTAssertEqual(store.load().perCaseServerSyncVersion[archiveId.uuidString.lowercased()], 6)
-        XCTAssertEqual(store.load().perCaseProjectionFingerprint[archiveId.uuidString.lowercased()], "old-fingerprint")
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[archiveId.uuidString.lowercased()], 7)
+        XCTAssertNil(store.load().perCaseProjectionFingerprint[archiveId.uuidString.lowercased()])
         XCTAssertEqual(store.load().perCaseServerSyncVersion[insert.stableId.uuidString.lowercased()], 2)
     }
 
-    func testApplyDoesNotDeleteLocalRowsForTombstoneOnlyPlan() throws {
+    func testApplyDeletesTrackedUnchangedLocalRowForTombstoneOnlyPlan() throws {
         let container = try makeApplyServiceContainer()
         let context = ModelContext(container)
         let local = makeApplyServiceCase(id: 9)
@@ -155,11 +157,62 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
         XCTAssertEqual(result.inserted, 0)
         XCTAssertEqual(result.updated, 0)
+        XCTAssertEqual(result.archived, 1)
         XCTAssertEqual(result.skippedExistingInserts, 0)
         XCTAssertEqual(result.skippedMissingUpdates, 0)
         XCTAssertEqual(result.skippedLocallyChangedUpdates, 0)
+        XCTAssertEqual(result.skippedArchives, 0)
+        XCTAssertTrue(rows.isEmpty)
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()], 7)
+        XCTAssertNil(store.load().perCaseProjectionFingerprint[local.id.uuidString.lowercased()])
+    }
+
+    func testApplySkipsArchiveWhenLocalRowChangedBeforeApply() throws {
+        let container = try makeApplyServiceContainer()
+        let context = ModelContext(container)
+        let local = makeApplyServiceCase(id: 9)
+        context.insert(local)
+        try context.save()
+        let store = makeApplyServiceStateStore()
+        try store.save(trackedState(for: local, syncVersion: 6, cursor: "before-pull"))
+        local.status = "rework"
+        try context.save()
+        let tombstone = WebCDLSyncPulledTombstoneChange(
+            stableId: local.id,
+            serverSyncVersion: 7,
+            tombstone: WebCDLSyncTombstone(
+                stableId: local.id,
+                syncVersion: 7,
+                updatedAt: makeApplyServiceDate(7),
+                deletedAt: makeApplyServiceDate(7)
+            )
+        )
+        let pullResponse = makeApplyServicePullResponse(
+            tombstones: [tombstone.tombstone],
+            nextCursor: "after-pull"
+        )
+        let plan = WebCDLSyncApplyPlan(
+            inserts: [],
+            updates: [],
+            archives: [tombstone],
+            noops: [],
+            conflicts: []
+        )
+
+        let result = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(result.archived, 0)
         XCTAssertEqual(result.skippedArchives, 1)
         XCTAssertEqual(rows.map(\.id), [local.id])
+        XCTAssertEqual(rows.first?.status, "rework")
+        XCTAssertFalse(result.cursorAdvanced)
         XCTAssertEqual(store.load().lastPullCursor, "before-pull")
         XCTAssertEqual(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
     }

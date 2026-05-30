@@ -77,9 +77,9 @@ struct WebCDLSyncTwoWayWorkflow {
             pulledTombstones: pullSummary.pulledTombstones + pushSummary.pulledTombstones,
             pulledChangesPendingApply: pushSummary.pulledChangesPendingApply,
             preparedLocalChanges: pushSummary.preparedLocalChanges,
-            accepted: pushSummary.accepted,
-            conflicts: pushSummary.conflicts,
-            rejected: pushSummary.rejected,
+            accepted: pullSummary.accepted + pushSummary.accepted,
+            conflicts: pullSummary.conflicts + pushSummary.conflicts,
+            rejected: pullSummary.rejected + pushSummary.rejected,
             lastCursor: pushSummary.lastCursor,
             completedAt: pushSummary.completedAt
         )

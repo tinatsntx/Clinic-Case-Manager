@@ -78,6 +78,7 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseServerSyncVersion["00000000-0000-0000-0000-000000000001"], 4)
         XCTAssertEqual(store.load().perCaseLastSyncedAt["00000000-0000-0000-0000-000000000001"], makeDate(4))
         XCTAssertNotNil(store.load().perCaseProjectionFingerprint["00000000-0000-0000-0000-000000000001"])
+        XCTAssertNotNil(store.load().perCaseLocalOnlyFingerprint["00000000-0000-0000-0000-000000000001"])
     }
 
     func testSyncAdvancesCursorPastAcceptedOwnPushEchoes() async throws {
@@ -655,7 +656,8 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
             lastSyncSummary: nil,
             perCaseServerSyncVersion: [deletedId.uuidString.lowercased(): 6],
             perCaseLastSyncedAt: [deletedId.uuidString.lowercased(): makeDate(7)],
-            perCaseProjectionFingerprint: [deletedId.uuidString.lowercased(): "old-fingerprint"]
+            perCaseProjectionFingerprint: [deletedId.uuidString.lowercased(): "old-fingerprint"],
+            perCaseLocalOnlyFingerprint: [deletedId.uuidString.lowercased(): "old-local-only-fingerprint"]
         )
         try store.save(state)
         let coordinator = WebCDLSyncCoordinator(
@@ -674,6 +676,7 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertTrue(store.load().perCaseServerSyncVersion.isEmpty)
         XCTAssertTrue(store.load().perCaseLastSyncedAt.isEmpty)
         XCTAssertTrue(store.load().perCaseProjectionFingerprint.isEmpty)
+        XCTAssertTrue(store.load().perCaseLocalOnlyFingerprint.isEmpty)
     }
 
     func testCoordinatorSkipsRowsThatCannotSatisfyBackendContract() async throws {

@@ -5,6 +5,7 @@ import SwiftData
 struct WebCDLSyncLocalApplyResult: Equatable {
     var inserted: Int
     var updated: Int
+    var archived: Int
     var skippedExistingInserts: Int
     var skippedMissingUpdates: Int
     var skippedLocallyChangedUpdates: Int
@@ -30,12 +31,15 @@ enum WebCDLSyncLocalApplyService {
         var localByStableId = try fetchLocalCasesByStableId(context: context)
         var inserted = 0
         var updated = 0
+        var archived = 0
         var skippedExistingInserts = 0
         var skippedMissingUpdates = 0
         var skippedLocallyChangedUpdates = 0
+        var skippedArchives = 0
         var nextState = stateStore.load()
         var rowsToInsert: [CDLCaseLog] = []
         var updatesToApply: [PendingUpdate] = []
+        var rowsToDelete: [CDLCaseLog] = []
 
         for change in plan.inserts {
             let key = key(for: change.stableId)
@@ -47,7 +51,7 @@ enum WebCDLSyncLocalApplyService {
             rowsToInsert.append(row)
             localByStableId[key] = row
             inserted += 1
-            updateSidecar(for: change, state: &nextState)
+            updateSidecar(for: change, localRow: row, state: &nextState)
         }
 
         for change in plan.updates {
@@ -65,15 +69,31 @@ enum WebCDLSyncLocalApplyService {
                 throw WebCDLSyncLocalCaseMapperError.stableIdMismatch
             }
             updatesToApply.append(PendingUpdate(change: change, row: existing))
-            updateSidecar(for: change, state: &nextState)
+            updateSidecar(for: change, localRow: existing, state: &nextState)
             updated += 1
         }
 
-        let cursorCanAdvance = plan.archives.isEmpty &&
-            plan.conflicts.isEmpty &&
+        for change in plan.archives {
+            let key = key(for: change.stableId)
+            if let existing = localByStableId[key] {
+                guard !hasLocalChanges(existing, key: key, state: nextState),
+                      !hasUnsyncedLocalOnlyChanges(existing, key: key, state: &nextState),
+                      !WebCDLSyncLocalOnlyProjection.hasValues(for: existing) else {
+                    skippedArchives += 1
+                    continue
+                }
+                rowsToDelete.append(existing)
+                localByStableId.removeValue(forKey: key)
+            }
+            updateTombstoneSidecar(for: change, state: &nextState)
+            archived += 1
+        }
+
+        let cursorCanAdvance = plan.conflicts.isEmpty &&
             skippedExistingInserts == 0 &&
             skippedMissingUpdates == 0 &&
-            skippedLocallyChangedUpdates == 0
+            skippedLocallyChangedUpdates == 0 &&
+            skippedArchives == 0
         if cursorCanAdvance {
             nextState.lastPullCursor = pullResponse.nextCursor
             nextState.lastSuccessfulSyncAt = pullResponse.serverTime
@@ -87,6 +107,9 @@ enum WebCDLSyncLocalApplyService {
             for update in updatesToApply {
                 try WebCDLSyncLocalCaseMapper.apply(update.change, to: update.row)
             }
+            for row in rowsToDelete {
+                context.delete(row)
+            }
             try context.save()
             try stateStore.save(nextState)
         } catch {
@@ -97,10 +120,11 @@ enum WebCDLSyncLocalApplyService {
         return WebCDLSyncLocalApplyResult(
             inserted: inserted,
             updated: updated,
+            archived: archived,
             skippedExistingInserts: skippedExistingInserts,
             skippedMissingUpdates: skippedMissingUpdates,
             skippedLocallyChangedUpdates: skippedLocallyChangedUpdates,
-            skippedArchives: plan.archives.count,
+            skippedArchives: skippedArchives,
             conflicts: plan.conflicts.count,
             noops: plan.noops.count,
             cursorAdvanced: cursorCanAdvance
@@ -118,6 +142,7 @@ enum WebCDLSyncLocalApplyService {
 
     private static func updateSidecar(
         for change: WebCDLSyncPulledCaseChange,
+        localRow: CDLCaseLog,
         state: inout WebCDLSyncState
     ) {
         let stableId = key(for: change.stableId)
@@ -126,6 +151,20 @@ enum WebCDLSyncLocalApplyService {
         state.perCaseProjectionFingerprint[stableId] = WebCDLSyncProjection.fingerprint(
             for: change.caseRecord.record
         )
+        state.perCaseLocalOnlyFingerprint[stableId] = WebCDLSyncLocalOnlyProjection.fingerprint(
+            for: localRow
+        )
+    }
+
+    private static func updateTombstoneSidecar(
+        for change: WebCDLSyncPulledTombstoneChange,
+        state: inout WebCDLSyncState
+    ) {
+        let stableId = key(for: change.stableId)
+        state.perCaseServerSyncVersion.removeValue(forKey: stableId)
+        state.perCaseLastSyncedAt.removeValue(forKey: stableId)
+        state.perCaseProjectionFingerprint.removeValue(forKey: stableId)
+        state.perCaseLocalOnlyFingerprint.removeValue(forKey: stableId)
     }
 
     private static func hasLocalChanges(
@@ -144,6 +183,19 @@ enum WebCDLSyncLocalApplyService {
             lastSyncedAt: state.perCaseLastSyncedAt[key] ?? state.lastSuccessfulSyncAt
         ).record
         return WebCDLSyncProjection.fingerprint(for: localRecord) != previousFingerprint
+    }
+
+    private static func hasUnsyncedLocalOnlyChanges(
+        _ row: CDLCaseLog,
+        key: String,
+        state: inout WebCDLSyncState
+    ) -> Bool {
+        let currentFingerprint = WebCDLSyncLocalOnlyProjection.fingerprint(for: row)
+        guard let previousFingerprint = state.perCaseLocalOnlyFingerprint[key] else {
+            state.perCaseLocalOnlyFingerprint[key] = currentFingerprint
+            return WebCDLSyncLocalOnlyProjection.hasValues(for: row)
+        }
+        return currentFingerprint != previousFingerprint
     }
 
     private static func key(for stableId: UUID) -> String {

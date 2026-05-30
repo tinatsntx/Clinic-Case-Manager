@@ -37,6 +37,7 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>()).sorted { $0.id.uuidString < $1.id.uuidString }
         XCTAssertEqual(result.inserted, 1)
         XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(result.archived, 0)
         XCTAssertEqual(result.skippedExistingInserts, 0)
         XCTAssertEqual(result.skippedMissingUpdates, 0)
         XCTAssertEqual(result.skippedLocallyChangedUpdates, 0)
@@ -55,9 +56,11 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
             store.load().perCaseProjectionFingerprint[update.stableId.uuidString.lowercased()],
             WebCDLSyncProjection.fingerprint(for: update.caseRecord.record)
         )
+        XCTAssertNotNil(store.load().perCaseLocalOnlyFingerprint[insert.stableId.uuidString.lowercased()])
+        XCTAssertNotNil(store.load().perCaseLocalOnlyFingerprint[update.stableId.uuidString.lowercased()])
     }
 
-    func testApplyLeavesCursorAndTombstoneSidecarPendingWhenArchiveIsSkipped() throws {
+    func testApplyAcceptsTrackedMissingTombstoneAndAdvancesCursor() throws {
         let container = try makeApplyServiceContainer()
         let context = ModelContext(container)
         let insert = makeApplyServicePulledCaseChange(id: 1, status: "intake", syncVersion: 2)
@@ -103,22 +106,25 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
 
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
         XCTAssertEqual(result.inserted, 1)
+        XCTAssertEqual(result.archived, 1)
         XCTAssertEqual(result.skippedExistingInserts, 0)
         XCTAssertEqual(result.skippedMissingUpdates, 0)
         XCTAssertEqual(result.skippedLocallyChangedUpdates, 0)
-        XCTAssertEqual(result.skippedArchives, 1)
-        XCTAssertFalse(result.cursorAdvanced)
+        XCTAssertEqual(result.skippedArchives, 0)
+        XCTAssertTrue(result.cursorAdvanced)
         XCTAssertEqual(rows.count, 1)
-        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
-        XCTAssertEqual(store.load().perCaseServerSyncVersion[archiveId.uuidString.lowercased()], 6)
-        XCTAssertEqual(store.load().perCaseProjectionFingerprint[archiveId.uuidString.lowercased()], "old-fingerprint")
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+        XCTAssertNil(store.load().perCaseServerSyncVersion[archiveId.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLastSyncedAt[archiveId.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseProjectionFingerprint[archiveId.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLocalOnlyFingerprint[archiveId.uuidString.lowercased()])
         XCTAssertEqual(store.load().perCaseServerSyncVersion[insert.stableId.uuidString.lowercased()], 2)
     }
 
-    func testApplyDoesNotDeleteLocalRowsForTombstoneOnlyPlan() throws {
+    func testApplyDeletesTrackedUnchangedLocalRowForTombstoneOnlyPlan() throws {
         let container = try makeApplyServiceContainer()
         let context = ModelContext(container)
-        let local = makeApplyServiceCase(id: 9)
+        let local = makeApplyServiceCase(id: 9, includeLocalOnlyFields: false)
         context.insert(local)
         try context.save()
         let store = makeApplyServiceStateStore()
@@ -155,13 +161,224 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
         XCTAssertEqual(result.inserted, 0)
         XCTAssertEqual(result.updated, 0)
+        XCTAssertEqual(result.archived, 1)
         XCTAssertEqual(result.skippedExistingInserts, 0)
         XCTAssertEqual(result.skippedMissingUpdates, 0)
         XCTAssertEqual(result.skippedLocallyChangedUpdates, 0)
+        XCTAssertEqual(result.skippedArchives, 0)
+        XCTAssertTrue(rows.isEmpty)
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+        XCTAssertNil(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLastSyncedAt[local.id.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseProjectionFingerprint[local.id.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLocalOnlyFingerprint[local.id.uuidString.lowercased()])
+    }
+
+    func testApplySkipsArchiveWhenLocalOnlyFieldsExistBeforeApply() throws {
+        let container = try makeApplyServiceContainer()
+        let context = ModelContext(container)
+        let local = makeApplyServiceCase(id: 9, notes: "Synced local-only note.")
+        context.insert(local)
+        try context.save()
+        let store = makeApplyServiceStateStore()
+        try store.save(trackedState(for: local, syncVersion: 6, cursor: "before-pull"))
+        let tombstone = WebCDLSyncPulledTombstoneChange(
+            stableId: local.id,
+            serverSyncVersion: 7,
+            tombstone: WebCDLSyncTombstone(
+                stableId: local.id,
+                syncVersion: 7,
+                updatedAt: makeApplyServiceDate(7),
+                deletedAt: makeApplyServiceDate(7)
+            )
+        )
+        let pullResponse = makeApplyServicePullResponse(
+            tombstones: [tombstone.tombstone],
+            nextCursor: "after-pull"
+        )
+        let plan = WebCDLSyncApplyPlan(
+            inserts: [],
+            updates: [],
+            archives: [tombstone],
+            noops: [],
+            conflicts: []
+        )
+
+        let result = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(result.archived, 0)
         XCTAssertEqual(result.skippedArchives, 1)
         XCTAssertEqual(rows.map(\.id), [local.id])
+        XCTAssertEqual(rows.first?.notes, "Synced local-only note.")
+        XCTAssertFalse(result.cursorAdvanced)
         XCTAssertEqual(store.load().lastPullCursor, "before-pull")
         XCTAssertEqual(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
+    }
+
+    func testApplySkipsArchiveWhenLocalRowChangedBeforeApply() throws {
+        let container = try makeApplyServiceContainer()
+        let context = ModelContext(container)
+        let local = makeApplyServiceCase(id: 9)
+        context.insert(local)
+        try context.save()
+        let store = makeApplyServiceStateStore()
+        try store.save(trackedState(for: local, syncVersion: 6, cursor: "before-pull"))
+        local.status = "rework"
+        try context.save()
+        let tombstone = WebCDLSyncPulledTombstoneChange(
+            stableId: local.id,
+            serverSyncVersion: 7,
+            tombstone: WebCDLSyncTombstone(
+                stableId: local.id,
+                syncVersion: 7,
+                updatedAt: makeApplyServiceDate(7),
+                deletedAt: makeApplyServiceDate(7)
+            )
+        )
+        let pullResponse = makeApplyServicePullResponse(
+            tombstones: [tombstone.tombstone],
+            nextCursor: "after-pull"
+        )
+        let plan = WebCDLSyncApplyPlan(
+            inserts: [],
+            updates: [],
+            archives: [tombstone],
+            noops: [],
+            conflicts: []
+        )
+
+        let result = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(result.archived, 0)
+        XCTAssertEqual(result.skippedArchives, 1)
+        XCTAssertEqual(rows.map(\.id), [local.id])
+        XCTAssertEqual(rows.first?.status, "rework")
+        XCTAssertFalse(result.cursorAdvanced)
+        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
+    }
+
+    func testApplySkipsArchiveWhenLocalOnlyFieldsChangedBeforeApply() throws {
+        let container = try makeApplyServiceContainer()
+        let context = ModelContext(container)
+        let local = makeApplyServiceCase(id: 9, notes: "Synced note.")
+        context.insert(local)
+        try context.save()
+        let store = makeApplyServiceStateStore()
+        try store.save(trackedState(for: local, syncVersion: 6, cursor: "before-pull"))
+        local.notes = "Unsynced iPhone-only note."
+        local.attachments = (local.attachments ?? []) + ["new-local-photo.jpg"]
+        local.updatedAt = makeApplyServiceDate(10)
+        try context.save()
+        let tombstone = WebCDLSyncPulledTombstoneChange(
+            stableId: local.id,
+            serverSyncVersion: 7,
+            tombstone: WebCDLSyncTombstone(
+                stableId: local.id,
+                syncVersion: 7,
+                updatedAt: makeApplyServiceDate(7),
+                deletedAt: makeApplyServiceDate(7)
+            )
+        )
+        let pullResponse = makeApplyServicePullResponse(
+            tombstones: [tombstone.tombstone],
+            nextCursor: "after-pull"
+        )
+        let plan = WebCDLSyncApplyPlan(
+            inserts: [],
+            updates: [],
+            archives: [tombstone],
+            noops: [],
+            conflicts: []
+        )
+
+        let result = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(result.archived, 0)
+        XCTAssertEqual(result.skippedArchives, 1)
+        XCTAssertEqual(rows.map(\.id), [local.id])
+        XCTAssertEqual(rows.first?.notes, "Unsynced iPhone-only note.")
+        XCTAssertEqual(rows.first?.attachments ?? [], ["local-photo.jpg", "new-local-photo.jpg"])
+        XCTAssertFalse(result.cursorAdvanced)
+        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
+    }
+
+    func testApplyBackfillsLegacyEmptyLocalOnlyFingerprintAndArchives() throws {
+        let container = try makeApplyServiceContainer()
+        let context = ModelContext(container)
+        let local = makeApplyServiceCase(id: 8, includeLocalOnlyFields: false)
+        context.insert(local)
+        try context.save()
+        let key = local.id.uuidString.lowercased()
+        let legacyEnvelope = WebCDLCaseSyncEnvelope(
+            row: local,
+            sourceDeviceId: nil,
+            syncVersion: 6,
+            baseSyncVersion: 6
+        )
+        let store = makeApplyServiceStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-pull",
+            lastSuccessfulSyncAt: makeApplyServiceDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 6],
+            perCaseLastSyncedAt: [key: local.updatedAt],
+            perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: legacyEnvelope.record)]
+        ))
+        let tombstone = WebCDLSyncPulledTombstoneChange(
+            stableId: local.id,
+            serverSyncVersion: 7,
+            tombstone: WebCDLSyncTombstone(
+                stableId: local.id,
+                syncVersion: 7,
+                updatedAt: makeApplyServiceDate(7),
+                deletedAt: makeApplyServiceDate(7)
+            )
+        )
+        let pullResponse = makeApplyServicePullResponse(
+            tombstones: [tombstone.tombstone],
+            nextCursor: "after-pull"
+        )
+        let plan = WebCDLSyncApplyPlan(
+            inserts: [],
+            updates: [],
+            archives: [tombstone],
+            noops: [],
+            conflicts: []
+        )
+
+        let result = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        XCTAssertEqual(result.archived, 1)
+        XCTAssertEqual(result.skippedArchives, 0)
+        XCTAssertTrue(result.cursorAdvanced)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+        XCTAssertNil(store.load().perCaseLocalOnlyFingerprint[key])
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
     }
 
     func testApplyLeavesCursorUnadvancedWhenConflictsRemain() throws {
@@ -407,6 +624,53 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseServerSyncVersion[update.stableId.uuidString.lowercased()], 3)
     }
 
+    func testApplyPreservesLocalOnlyFieldsWhenApplyingServerUpdate() throws {
+        let container = try makeApplyServiceContainer()
+        let context = ModelContext(container)
+        let original = makeApplyServiceCase(id: 5, status: "at-CDL", notes: "Synced note.")
+        context.insert(original)
+        try context.save()
+        let store = makeApplyServiceStateStore()
+        try store.save(trackedState(for: original, syncVersion: 3, cursor: "before-pull"))
+        original.notes = "Unsynced iPhone-only note."
+        original.attachments = (original.attachments ?? []) + ["new-local-photo.jpg"]
+        original.updatedAt = makeApplyServiceDate(10)
+        try context.save()
+        let update = makeApplyServicePulledCaseChange(id: 5, status: "completed", syncVersion: 4)
+        let pullResponse = makeApplyServicePullResponse(
+            cases: [update.caseRecord],
+            nextCursor: "after-pull"
+        )
+        let plan = WebCDLSyncApplyPlan(
+            inserts: [],
+            updates: [update],
+            archives: [],
+            noops: [],
+            conflicts: []
+        )
+
+        let result = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(result.skippedLocallyChangedUpdates, 0)
+        XCTAssertTrue(result.cursorAdvanced)
+        XCTAssertEqual(rows.first?.status, "completed")
+        XCTAssertEqual(rows.first?.notes, "Unsynced iPhone-only note.")
+        XCTAssertEqual(rows.first?.attachments ?? [], ["local-photo.jpg", "new-local-photo.jpg"])
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[update.stableId.uuidString.lowercased()], 4)
+        XCTAssertEqual(
+            store.load().perCaseLocalOnlyFingerprint[update.stableId.uuidString.lowercased()],
+            WebCDLSyncLocalOnlyProjection.fingerprint(for: original)
+        )
+    }
+
     private func trackedState(
         for row: CDLCaseLog,
         syncVersion: Int,
@@ -425,7 +689,8 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
             lastSyncSummary: nil,
             perCaseServerSyncVersion: [key: syncVersion],
             perCaseLastSyncedAt: [key: row.updatedAt],
-            perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: envelope.record)]
+            perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: envelope.record)],
+            perCaseLocalOnlyFingerprint: [key: WebCDLSyncLocalOnlyProjection.fingerprint(for: row)]
         )
     }
 }
@@ -490,7 +755,8 @@ private func makeApplyServicePulledCaseChange(
 private func makeApplyServiceCase(
     id: Int,
     status: String = "at-CDL",
-    notes: String? = nil
+    notes: String? = nil,
+    includeLocalOnlyFields: Bool = true
 ) -> CDLCaseLog {
     CDLCaseLog(
         id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", id))")!,
@@ -505,9 +771,9 @@ private func makeApplyServiceCase(
         receivedFromCdlAt: nil,
         completedAt: status == "completed" ? makeApplyServiceDate(5) : nil,
         notes: notes,
-        label: "Local Label",
-        digitalCase: true,
-        deliveryMode: "pickup",
+        label: includeLocalOnlyFields ? "Local Label" : nil,
+        digitalCase: includeLocalOnlyFields ? true : nil,
+        deliveryMode: includeLocalOnlyFields ? "pickup" : nil,
         labName: "CDL",
         docCaseId: "SYN-\(id)",
         product: "Crown",
@@ -515,7 +781,7 @@ private func makeApplyServiceCase(
         shade: "A2",
         requestedReturnDate: makeApplyServiceDate(6),
         needsReview: false,
-        attachments: ["local-photo.jpg"],
+        attachments: includeLocalOnlyFields ? ["local-photo.jpg"] : nil,
         createdAt: makeApplyServiceDate(3),
         updatedAt: makeApplyServiceDate(4)
     )

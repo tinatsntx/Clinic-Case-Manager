@@ -58,7 +58,8 @@ struct WebCDLSyncPullApplyWorkflow {
             applyPlan.conflicts.count +
             applyResult.skippedExistingInserts +
             applyResult.skippedMissingUpdates +
-            applyResult.skippedLocallyChangedUpdates
+            applyResult.skippedLocallyChangedUpdates +
+            (pullResponse.hasMore ? 1 : 0)
         let completedAt = now()
         let summary = WebCDLSyncSummary(
             status: .synced,

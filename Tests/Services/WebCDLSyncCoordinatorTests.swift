@@ -28,15 +28,8 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
                 serverTime: makeDate(12),
                 nextCursor: "pull-cursor",
                 hasMore: false,
-                cases: [WebCDLCaseSyncEnvelope(row: makeSyntheticCase(id: 2), sourceDeviceId: "server", syncVersion: 1, baseSyncVersion: 0)],
-                tombstones: [
-                    WebCDLSyncTombstone(
-                        stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
-                        syncVersion: 2,
-                        updatedAt: makeDate(13),
-                        deletedAt: makeDate(13)
-                    )
-                ]
+                cases: [],
+                tombstones: []
             )
         ]
         client.pushResponse = WebCDLSyncPushResponse(
@@ -73,15 +66,15 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         let summary = try await coordinator.syncNow(localCases: [makeSyntheticCase(id: 1)])
 
         XCTAssertEqual(summary.status, .synced)
-        XCTAssertEqual(summary.pulledCases, 1)
-        XCTAssertEqual(summary.pulledTombstones, 1)
+        XCTAssertEqual(summary.pulledCases, 0)
+        XCTAssertEqual(summary.pulledTombstones, 0)
         XCTAssertEqual(summary.preparedLocalChanges, 1)
         XCTAssertEqual(summary.accepted, 1)
-        XCTAssertNil(summary.lastCursor)
+        XCTAssertEqual(summary.lastCursor, "pull-cursor")
         XCTAssertEqual(client.pullRequests.first?.sinceCursor, nil)
         XCTAssertEqual(client.pushRequests.first?.baseCursor, "pull-cursor")
         XCTAssertEqual(client.pushRequests.first?.changes.first?.stableId.uuidString.lowercased(), "00000000-0000-0000-0000-000000000001")
-        XCTAssertNil(store.load().lastPullCursor)
+        XCTAssertEqual(store.load().lastPullCursor, "pull-cursor")
         XCTAssertEqual(store.load().perCaseServerSyncVersion["00000000-0000-0000-0000-000000000001"], 4)
         XCTAssertEqual(store.load().perCaseLastSyncedAt["00000000-0000-0000-0000-000000000001"], makeDate(4))
         XCTAssertNotNil(store.load().perCaseProjectionFingerprint["00000000-0000-0000-0000-000000000001"])
@@ -142,6 +135,112 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(summary.lastCursor, "after-own-push")
         XCTAssertEqual(summary.pulledChangesPendingApply, 0)
         XCTAssertEqual(store.load().lastPullCursor, "after-own-push")
+    }
+
+    func testSyncDoesNotPushWhenInitialPullHasMorePages() async throws {
+        let localRow = makeSyntheticCase(id: 1)
+        let client = FakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makeDate(12),
+            nextCursor: "after-first-page",
+            hasMore: true,
+            cases: [],
+            tombstones: []
+        )
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeDate(14),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: localRow.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 4,
+                    caseRecord: WebCDLCaseSyncEnvelope(
+                        row: localRow,
+                        sourceDeviceId: "iphone-device-id",
+                        syncVersion: 4,
+                        baseSyncVersion: 3
+                    ),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let store = makeStateStore()
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store
+        )
+
+        let summary = try await coordinator.syncNow(localCases: [localRow])
+
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil])
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertNil(summary.lastCursor)
+        XCTAssertNil(store.load().lastPullCursor)
+    }
+
+    func testSyncKeepsCursorWhenFollowUpPullHasMorePages() async throws {
+        let pushedRow = makeSyntheticCase(id: 1)
+        let client = FakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeDate(12),
+                nextCursor: "pull-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeDate(13),
+                nextCursor: "after-own-push-first-page",
+                hasMore: true,
+                cases: [WebCDLCaseSyncEnvelope(row: pushedRow, sourceDeviceId: "iphone-device-id", syncVersion: 4, baseSyncVersion: 3)],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeDate(14),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: pushedRow.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 4,
+                    caseRecord: WebCDLCaseSyncEnvelope(
+                        row: pushedRow,
+                        sourceDeviceId: "iphone-device-id",
+                        syncVersion: 4,
+                        baseSyncVersion: 3
+                    ),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let store = makeStateStore()
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store
+        )
+
+        let summary = try await coordinator.syncNow(localCases: [pushedRow])
+
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil, "pull-cursor"])
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertNil(summary.lastCursor)
+        XCTAssertNil(store.load().lastPullCursor)
     }
 
     func testSyncKeepsCursorWhenFollowUpPullFindsServerChanges() async throws {
@@ -387,6 +486,7 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(summary.pulledTombstones, 1)
         XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertTrue(client.pushRequests.isEmpty)
         XCTAssertNil(summary.lastCursor)
         XCTAssertNil(store.load().lastPullCursor)
     }

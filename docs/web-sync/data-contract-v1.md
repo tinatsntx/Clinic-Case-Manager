@@ -137,6 +137,8 @@ IPHONE_BIDIRECTIONAL_SYNC_MAX_BATCH=100
 IPHONE_BIDIRECTIONAL_SYNC_MAX_BYTES=1048576
 ```
 
+The iPhone client gate is also off by default: `WebCDLSyncFeature.isEnabled` compiles to `true` only for an explicit owner-approved pilot build that defines the Swift active compilation condition `WEB_CDL_SYNC_PILOT`.
+
 Endpoints:
 
 ```text
@@ -156,7 +158,7 @@ This foundation is safe to deploy disabled in PHI production, but it is not enou
 
 The iPhone app now has a disabled-by-default client shell for this contract. It is intentionally a foundation, not live sync:
 
-- `WebCDLSyncFeature.isEnabled=false` is the local iOS feature gate.
+- `WebCDLSyncFeature.isEnabled=false` is the local iOS feature gate unless the build explicitly defines `WEB_CDL_SYNC_PILOT`.
 - `WebCDLSyncClient` prepares authenticated JSON `POST` requests for `/v1/sync/cdl-cases/pull` and `/v1/sync/cdl-cases/push`.
 - The client only accepts approved HTTPS backend configuration for `https://api.cliniccasemanager.app` outside explicit test injection, trims trailing slashes, rejects redirects, and does not persist or log bearer tokens.
 - `WebCDLSyncStateStore` stores local sync cursor, last successful sync time, summary counts, per-case backend sync versions, per-case last-synced timestamps, and per-case projection fingerprints under a backend/account-scoped key. The key preserves distinct backend/account identifiers without normalizing account IDs together. It does not store tokens.

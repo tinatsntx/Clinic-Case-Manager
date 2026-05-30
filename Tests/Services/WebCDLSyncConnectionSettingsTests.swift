@@ -2,6 +2,12 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class WebCDLSyncConnectionSettingsTests: XCTestCase {
+    #if !WEB_CDL_SYNC_PILOT
+    func testFeatureGateDefaultsOffWithoutPilotCompilerFlag() {
+        XCTAssertFalse(WebCDLSyncFeature.isEnabled)
+    }
+    #endif
+
     func testDefaultsToPausedDisabledConnectionShell() throws {
         let defaults = makeDefaults()
         let settings = WebCDLSyncConnectionSettings(
@@ -11,8 +17,13 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
 
         XCTAssertEqual(settings.backendURL, WebCDLSyncClient.defaultBackendURLString)
         XCTAssertTrue(settings.isPaused)
+        #if WEB_CDL_SYNC_PILOT
+        XCTAssertTrue(settings.syncFeatureEnabled)
+        XCTAssertEqual(settings.statusTitle, "Paused")
+        #else
         XCTAssertFalse(settings.syncFeatureEnabled)
         XCTAssertEqual(settings.statusTitle, "Disabled in this build")
+        #endif
         XCTAssertFalse(settings.hasStoredToken)
     }
 

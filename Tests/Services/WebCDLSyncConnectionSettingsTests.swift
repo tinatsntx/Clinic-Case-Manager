@@ -17,8 +17,13 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
 
         XCTAssertEqual(settings.backendURL, WebCDLSyncClient.defaultBackendURLString)
         XCTAssertTrue(settings.isPaused)
+        #if WEB_CDL_SYNC_PILOT
+        XCTAssertTrue(settings.syncFeatureEnabled)
+        XCTAssertEqual(settings.statusTitle, "Paused")
+        #else
         XCTAssertFalse(settings.syncFeatureEnabled)
         XCTAssertEqual(settings.statusTitle, "Disabled in this build")
+        #endif
         XCTAssertFalse(settings.hasStoredToken)
     }
 

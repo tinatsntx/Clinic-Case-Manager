@@ -514,6 +514,51 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseServerSyncVersion[update.stableId.uuidString.lowercased()], 3)
     }
 
+    func testApplySkipsUpdateWhenLocalOnlyFieldsChangedBeforeApply() throws {
+        let container = try makeApplyServiceContainer()
+        let context = ModelContext(container)
+        let original = makeApplyServiceCase(id: 5, status: "at-CDL", notes: "Synced note.")
+        context.insert(original)
+        try context.save()
+        let store = makeApplyServiceStateStore()
+        try store.save(trackedState(for: original, syncVersion: 3, cursor: "before-pull"))
+        original.notes = "Unsynced iPhone-only note."
+        original.attachments = (original.attachments ?? []) + ["new-local-photo.jpg"]
+        original.updatedAt = makeApplyServiceDate(10)
+        try context.save()
+        let update = makeApplyServicePulledCaseChange(id: 5, status: "completed", syncVersion: 4)
+        let pullResponse = makeApplyServicePullResponse(
+            cases: [update.caseRecord],
+            nextCursor: "after-pull"
+        )
+        let plan = WebCDLSyncApplyPlan(
+            inserts: [],
+            updates: [update],
+            archives: [],
+            noops: [],
+            conflicts: []
+        )
+
+        let result = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(result.updated, 0)
+        XCTAssertEqual(result.skippedLocallyChangedUpdates, 1)
+        XCTAssertFalse(result.cursorAdvanced)
+        XCTAssertEqual(rows.first?.status, "at-CDL")
+        XCTAssertEqual(rows.first?.notes, "Unsynced iPhone-only note.")
+        XCTAssertEqual(rows.first?.attachments ?? [], ["local-photo.jpg", "new-local-photo.jpg"])
+        XCTAssertEqual(rows.first?.updatedAt, makeApplyServiceDate(10))
+        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[update.stableId.uuidString.lowercased()], 3)
+        XCTAssertEqual(store.load().perCaseLastSyncedAt[update.stableId.uuidString.lowercased()], makeApplyServiceDate(4))
+    }
+
     private func trackedState(
         for row: CDLCaseLog,
         syncVersion: Int,

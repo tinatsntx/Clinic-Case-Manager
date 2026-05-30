@@ -2,9 +2,11 @@ import SwiftUI
 
 struct WebCDLSyncSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
     @StateObject private var settings: WebCDLSyncConnectionSettings
     @State private var statusMessage: String?
     @State private var statusIsError = false
+    @State private var isRunningManualSync = false
 
     init(settings: WebCDLSyncConnectionSettings = .shared) {
         _settings = StateObject(wrappedValue: settings)
@@ -78,25 +80,27 @@ struct WebCDLSyncSettingsView: View {
                 Button("Save Connection Settings") {
                     saveSettings()
                 }
+                .disabled(isRunningManualSync)
 
                 Button(settings.isPaused ? "Resume Manual Sync" : "Pause Manual Sync") {
                     togglePause()
                 }
-                .disabled(!settings.syncFeatureEnabled)
+                .disabled(!settings.syncFeatureEnabled || isRunningManualSync)
 
-                Button("Preview Sync") {
-                    showDisabledSyncMessage()
+                Button(isRunningManualSync ? "Running..." : "Preview Sync") {
+                    runManualAction(previewOnly: true)
                 }
-                .disabled(!canRunManualSync)
+                .disabled(!canRunManualSync || isRunningManualSync)
 
-                Button("Sync Now") {
-                    showDisabledSyncMessage()
+                Button(isRunningManualSync ? "Running..." : "Sync Now") {
+                    runManualAction(previewOnly: false)
                 }
-                .disabled(!canRunManualSync)
+                .disabled(!canRunManualSync || isRunningManualSync)
 
                 Button("Disconnect and Clear Local Sync State", role: .destructive) {
                     disconnect()
                 }
+                .disabled(isRunningManualSync)
             }
 
             if let statusMessage {
@@ -108,7 +112,7 @@ struct WebCDLSyncSettingsView: View {
             }
 
             Section("Safety") {
-                Text("This is not live iPhone sync yet. It does not apply web changes into SwiftData, does not run in the background, and does not keep the web app automatically up to date.")
+                Text("This is not live background iPhone sync yet. Manual preview/sync can run only when the local feature gate is enabled for an owner-approved pilot.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 
@@ -166,10 +170,55 @@ struct WebCDLSyncSettingsView: View {
         AppHaptics.selection()
     }
 
-    private func showDisabledSyncMessage() {
-        statusIsError = true
-        statusMessage = "Manual sync is not enabled in this build."
-        AppHaptics.error()
+    private func runManualAction(previewOnly: Bool) {
+        guard !isRunningManualSync else { return }
+        do {
+            try settings.saveSettings()
+        } catch let error as WebCDLSyncConnectionError {
+            statusIsError = true
+            statusMessage = error.userMessage
+            AppHaptics.error()
+            return
+        } catch {
+            statusIsError = true
+            statusMessage = "Could not save web sync settings: \(error.localizedDescription)"
+            AppHaptics.error()
+            return
+        }
+
+        isRunningManualSync = true
+        statusIsError = false
+        statusMessage = previewOnly ? "Preview sync is running..." : "Manual sync is running..."
+        Task { @MainActor in
+            do {
+                let runner = WebCDLSyncManualActionRunner(
+                    isEnabled: settings.syncFeatureEnabled,
+                    backendURLString: settings.backendURL,
+                    accountIdentifier: settings.accountIdentifier,
+                    bearerToken: settings.bearerToken,
+                    isPaused: settings.isPaused
+                )
+                let summary = try await (previewOnly
+                    ? runner.preview(in: modelContext)
+                    : runner.syncNow(in: modelContext))
+                statusIsError = false
+                statusMessage = manualSummaryMessage(summary, previewOnly: previewOnly)
+                AppHaptics.success()
+            } catch let error as WebCDLSyncManualActionError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch let error as WebCDLSyncError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch {
+                statusIsError = true
+                statusMessage = "Manual web sync failed: \(error.localizedDescription)"
+                AppHaptics.error()
+            }
+            isRunningManualSync = false
+        }
     }
 
     private func disconnect() {
@@ -183,6 +232,11 @@ struct WebCDLSyncSettingsView: View {
             statusMessage = "Could not disconnect web sync: \(error.localizedDescription)"
             AppHaptics.error()
         }
+    }
+
+    private func manualSummaryMessage(_ summary: WebCDLSyncSummary, previewOnly: Bool) -> String {
+        let action = previewOnly ? "Preview complete" : "Sync complete"
+        return "\(action): pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), pending \(summary.pulledChangesPendingApply), prepared \(summary.preparedLocalChanges), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
     }
 }
 

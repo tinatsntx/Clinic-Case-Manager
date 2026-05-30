@@ -1,0 +1,393 @@
+import Foundation
+import SwiftData
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+@MainActor
+final class WebCDLSyncManualActionRunnerTests: XCTestCase {
+    func testPreviewRefusesDisabledGateBeforeNetwork() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let runner = makeManualRunner(isEnabled: false, clientFactory: factory)
+
+        do {
+            _ = try await runner.preview(in: context)
+            XCTFail("Expected disabled manual sync to throw.")
+        } catch let error as WebCDLSyncManualActionError {
+            XCTAssertEqual(error, .disabled)
+        }
+        XCTAssertEqual(factory.makeClientCallCount, 0)
+    }
+
+    func testPreviewPullsAndStoresCountOnlySummaryWhenGateEnabled() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        context.insert(makeManualRunnerCase(id: 1))
+        try context.save()
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "preview-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        let factory = ManualRunnerFakeClientFactory(client: client)
+        let store = makeManualRunnerStateStore()
+        let runner = makeManualRunner(clientFactory: factory, stateStore: store)
+
+        let summary = try await runner.preview(in: context)
+
+        XCTAssertEqual(summary.status, .previewed)
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(summary.pulledCases, 0)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil])
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(store.load().lastSyncSummary, summary)
+    }
+
+    func testPreviewTreatsLocalRowsAsCompleteSnapshotForArchives() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let archiveId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "preview-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        let store = makeManualRunnerStateStore()
+        try store.save(manualRunnerTrackedArchiveState(stableId: archiveId))
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store
+        )
+
+        let summary = try await runner.preview(in: context)
+
+        XCTAssertEqual(summary.status, .previewed)
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(store.load().lastSyncSummary, summary)
+    }
+
+    func testSyncNowRunsPullApplyThenPushWithStoredConnection() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let localRow = makeManualRunnerCase(id: 1)
+        context.insert(localRow)
+        try context.save()
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "pull-apply-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(21),
+                nextCursor: "coordinator-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(22),
+                nextCursor: "after-own-echo",
+                hasMore: false,
+                cases: [
+                    WebCDLCaseSyncEnvelope(
+                        row: localRow,
+                        sourceDeviceId: "iphone-device-under-test",
+                        syncVersion: 4,
+                        baseSyncVersion: 3
+                    )
+                ],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeManualRunnerDate(23),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: localRow.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 4,
+                    caseRecord: WebCDLCaseSyncEnvelope(
+                        row: localRow,
+                        sourceDeviceId: "iphone-device-under-test",
+                        syncVersion: 4,
+                        baseSyncVersion: 3
+                    ),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let store = makeManualRunnerStateStore()
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store
+        )
+
+        let summary = try await runner.syncNow(in: context)
+
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil, "pull-apply-cursor", "coordinator-cursor"])
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.stableId, localRow.id)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.sync.sourceDeviceId, "iphone-device-under-test")
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.conflicts, 0)
+        XCTAssertEqual(summary.lastCursor, "after-own-echo")
+        XCTAssertEqual(store.load().lastPullCursor, "after-own-echo")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[localRow.id.uuidString.lowercased()], 4)
+    }
+
+    func testSyncNowTreatsLocalRowsAsCompleteSnapshotForArchives() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let archiveId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "pull-apply-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(21),
+                nextCursor: "coordinator-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(22),
+                nextCursor: "after-archive-echo",
+                hasMore: false,
+                cases: [],
+                tombstones: [
+                    WebCDLSyncTombstone(
+                        stableId: archiveId,
+                        syncVersion: 7,
+                        updatedAt: makeManualRunnerDate(23),
+                        deletedAt: makeManualRunnerDate(23)
+                    )
+                ]
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeManualRunnerDate(23),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: archiveId,
+                    operation: .archive,
+                    status: "archived",
+                    syncVersion: 7,
+                    caseRecord: nil,
+                    tombstone: WebCDLSyncTombstone(
+                        stableId: archiveId,
+                        syncVersion: 7,
+                        updatedAt: makeManualRunnerDate(23),
+                        deletedAt: makeManualRunnerDate(23)
+                    )
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let store = makeManualRunnerStateStore()
+        try store.save(manualRunnerTrackedArchiveState(stableId: archiveId))
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store
+        )
+
+        let summary = try await runner.syncNow(in: context)
+
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.operation, .archive)
+        XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord)
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.lastCursor, "after-archive-echo")
+        XCTAssertNil(store.load().perCaseServerSyncVersion[archiveId.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseProjectionFingerprint[archiveId.uuidString.lowercased()])
+    }
+
+    func testSyncNowRefusesPausedOrMissingToken() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let paused = makeManualRunner(isPaused: true, clientFactory: factory)
+        let missingToken = makeManualRunner(token: " ", clientFactory: factory)
+
+        do {
+            _ = try await paused.syncNow(in: context)
+            XCTFail("Expected paused manual sync to throw.")
+        } catch let error as WebCDLSyncManualActionError {
+            XCTAssertEqual(error, .paused)
+        }
+
+        do {
+            _ = try await missingToken.syncNow(in: context)
+            XCTFail("Expected missing-token manual sync to throw.")
+        } catch let error as WebCDLSyncManualActionError {
+            XCTAssertEqual(error, .missingAuthToken)
+        }
+
+        XCTAssertEqual(factory.makeClientCallCount, 0)
+    }
+
+    private func makeManualRunner(
+        isEnabled: Bool = true,
+        token: String = "synthetic-local-token",
+        isPaused: Bool = false,
+        clientFactory: ManualRunnerFakeClientFactory,
+        stateStore: WebCDLSyncStateStore = makeManualRunnerStateStore()
+    ) -> WebCDLSyncManualActionRunner {
+        WebCDLSyncManualActionRunner(
+            isEnabled: isEnabled,
+            backendURLString: WebCDLSyncClient.defaultBackendURLString,
+            accountIdentifier: "synthetic-account",
+            bearerToken: token,
+            isPaused: isPaused,
+            sourceDeviceId: "iphone-device-under-test",
+            clientFactory: clientFactory,
+            stateStoreFactory: { _, _ in stateStore },
+            now: { makeManualRunnerDate(30) }
+        )
+    }
+}
+
+private final class ManualRunnerFakeClientFactory: WebCDLSyncManualClientMaking {
+    let client: ManualRunnerFakeWebCDLSyncClient
+    private(set) var makeClientCallCount = 0
+
+    init(client: ManualRunnerFakeWebCDLSyncClient) {
+        self.client = client
+    }
+
+    func makeClient(
+        baseURLString: String,
+        authTokenProvider: @escaping () async throws -> String?
+    ) throws -> WebCDLSyncClienting {
+        makeClientCallCount += 1
+        _ = try WebCDLSyncClient.validatedBaseURL(baseURLString)
+        client.authTokenProvider = authTokenProvider
+        return client
+    }
+}
+
+private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting {
+    var authTokenProvider: (() async throws -> String?)?
+    var pullRequests: [WebCDLSyncPullRequest] = []
+    var pushRequests: [WebCDLSyncPushRequest] = []
+    var pullResponses: [WebCDLSyncPullResponse] = []
+    var pushResponse = WebCDLSyncPushResponse(
+        serverTime: makeManualRunnerDate(2),
+        accepted: [],
+        conflicts: [],
+        rejected: [],
+        nextCursor: nil
+    )
+
+    func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
+        _ = try await authTokenProvider?()
+        pullRequests.append(request)
+        if !pullResponses.isEmpty {
+            return pullResponses.removeFirst()
+        }
+        return WebCDLSyncPullResponse(
+            serverTime: makeManualRunnerDate(1),
+            nextCursor: request.sinceCursor,
+            hasMore: false,
+            cases: [],
+            tombstones: []
+        )
+    }
+
+    func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
+        _ = try await authTokenProvider?()
+        pushRequests.append(request)
+        return pushResponse
+    }
+}
+
+private func makeManualRunnerContainer() throws -> ModelContainer {
+    try ModelContainer(
+        for: Patient.self,
+        CaseRecord.self,
+        TaskItem.self,
+        CaseNote.self,
+        Appointment.self,
+        CDLCaseLog.self,
+        LabWorkLog.self,
+        DoctorContact.self,
+        DoctorDailyReportLog.self,
+        OperationalAsset.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
+}
+
+private func makeManualRunnerStateStore() -> WebCDLSyncStateStore {
+    let suiteName = "WebCDLSyncManualActionRunnerTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+    defaults.removePersistentDomain(forName: suiteName)
+    return WebCDLSyncStateStore(defaults: defaults, key: "state")
+}
+
+private func manualRunnerTrackedArchiveState(stableId: UUID) -> WebCDLSyncState {
+    let key = stableId.uuidString.lowercased()
+    return WebCDLSyncState(
+        lastPullCursor: nil,
+        lastSuccessfulSyncAt: makeManualRunnerDate(10),
+        lastSyncSummary: nil,
+        perCaseServerSyncVersion: [key: 6],
+        perCaseLastSyncedAt: [key: makeManualRunnerDate(10)],
+        perCaseProjectionFingerprint: [key: "previous-fingerprint"]
+    )
+}
+
+private func makeManualRunnerCase(id: Int) -> CDLCaseLog {
+    CDLCaseLog(
+        id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", id))")!,
+        date: makeManualRunnerDate(1),
+        direction: "Outgoing",
+        status: "at-CDL",
+        provider: "Synthetic Provider",
+        patientId: "SYNTHETIC, S\(String(format: "%04d", id))",
+        caseType: "Crown",
+        priority: "routine",
+        sentToCdlAt: makeManualRunnerDate(2),
+        labName: "CDL",
+        docCaseId: "SYN-\(id)",
+        product: "Crown",
+        tooth: "8",
+        shade: "A2",
+        requestedReturnDate: makeManualRunnerDate(6),
+        needsReview: false,
+        createdAt: makeManualRunnerDate(3),
+        updatedAt: makeManualRunnerDate(4)
+    )
+}
+
+private func makeManualRunnerDate(_ offset: TimeInterval) -> Date {
+    Date(timeIntervalSince1970: offset)
+}

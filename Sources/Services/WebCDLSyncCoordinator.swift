@@ -38,7 +38,10 @@ struct WebCDLSyncCoordinator {
         self.maxPushChangesPerRequest = max(1, maxPushChangesPerRequest)
     }
 
-    func previewSync(localCases: [CDLCaseLog]) async throws -> WebCDLSyncSummary {
+    func previewSync(
+        localCases: [CDLCaseLog],
+        localCasesAreCompleteSnapshot: Bool = false
+    ) async throws -> WebCDLSyncSummary {
         guard isEnabled else {
             return .disabled()
         }
@@ -53,7 +56,11 @@ struct WebCDLSyncCoordinator {
             localCases: localCases,
             state: state
         )
-        let localChanges = makePushChanges(localCases: localCases, state: state)
+        let localChanges = makePushChanges(
+            localCases: localCases,
+            state: state,
+            localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
+        )
         let pendingPulledChanges = applyPlan.pendingApplyCount + (pullResponse.hasMore ? 1 : 0)
         let summary = WebCDLSyncSummary(
             status: .previewed,

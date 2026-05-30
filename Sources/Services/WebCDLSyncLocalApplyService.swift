@@ -76,7 +76,8 @@ enum WebCDLSyncLocalApplyService {
         for change in plan.archives {
             let key = key(for: change.stableId)
             if let existing = localByStableId[key] {
-                guard !hasLocalChanges(existing, key: key, state: nextState) else {
+                guard !hasLocalChanges(existing, key: key, state: nextState),
+                      !hasUnsyncedLocalOnlyChanges(existing, key: key, state: nextState) else {
                     skippedArchives += 1
                     continue
                 }
@@ -176,6 +177,17 @@ enum WebCDLSyncLocalApplyService {
             lastSyncedAt: state.perCaseLastSyncedAt[key] ?? state.lastSuccessfulSyncAt
         ).record
         return WebCDLSyncProjection.fingerprint(for: localRecord) != previousFingerprint
+    }
+
+    private static func hasUnsyncedLocalOnlyChanges(
+        _ row: CDLCaseLog,
+        key: String,
+        state: WebCDLSyncState
+    ) -> Bool {
+        guard let lastSyncedAt = state.perCaseLastSyncedAt[key] else {
+            return true
+        }
+        return row.updatedAt > lastSyncedAt
     }
 
     private static func key(for stableId: UUID) -> String {

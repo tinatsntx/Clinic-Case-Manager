@@ -219,6 +219,58 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
     }
 
+    func testApplySkipsArchiveWhenLocalOnlyFieldsChangedBeforeApply() throws {
+        let container = try makeApplyServiceContainer()
+        let context = ModelContext(container)
+        let local = makeApplyServiceCase(id: 9, notes: "Synced note.")
+        context.insert(local)
+        try context.save()
+        let store = makeApplyServiceStateStore()
+        try store.save(trackedState(for: local, syncVersion: 6, cursor: "before-pull"))
+        local.notes = "Unsynced iPhone-only note."
+        local.attachments = (local.attachments ?? []) + ["new-local-photo.jpg"]
+        local.updatedAt = makeApplyServiceDate(10)
+        try context.save()
+        let tombstone = WebCDLSyncPulledTombstoneChange(
+            stableId: local.id,
+            serverSyncVersion: 7,
+            tombstone: WebCDLSyncTombstone(
+                stableId: local.id,
+                syncVersion: 7,
+                updatedAt: makeApplyServiceDate(7),
+                deletedAt: makeApplyServiceDate(7)
+            )
+        )
+        let pullResponse = makeApplyServicePullResponse(
+            tombstones: [tombstone.tombstone],
+            nextCursor: "after-pull"
+        )
+        let plan = WebCDLSyncApplyPlan(
+            inserts: [],
+            updates: [],
+            archives: [tombstone],
+            noops: [],
+            conflicts: []
+        )
+
+        let result = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(result.archived, 0)
+        XCTAssertEqual(result.skippedArchives, 1)
+        XCTAssertEqual(rows.map(\.id), [local.id])
+        XCTAssertEqual(rows.first?.notes, "Unsynced iPhone-only note.")
+        XCTAssertEqual(rows.first?.attachments ?? [], ["local-photo.jpg", "new-local-photo.jpg"])
+        XCTAssertFalse(result.cursorAdvanced)
+        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
+    }
+
     func testApplyLeavesCursorUnadvancedWhenConflictsRemain() throws {
         let container = try makeApplyServiceContainer()
         let context = ModelContext(container)

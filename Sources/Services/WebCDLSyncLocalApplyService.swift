@@ -155,8 +155,8 @@ enum WebCDLSyncLocalApplyService {
         state: inout WebCDLSyncState
     ) {
         let stableId = key(for: change.stableId)
-        state.perCaseServerSyncVersion[stableId] = change.serverSyncVersion
-        state.perCaseLastSyncedAt[stableId] = change.tombstone.updatedAt
+        state.perCaseServerSyncVersion.removeValue(forKey: stableId)
+        state.perCaseLastSyncedAt.removeValue(forKey: stableId)
         state.perCaseProjectionFingerprint.removeValue(forKey: stableId)
     }
 

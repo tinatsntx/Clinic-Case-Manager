@@ -225,7 +225,8 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertEqual(summary.lastCursor, "after-pull")
         XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
         XCTAssertEqual(store.load().lastPullCursor, "after-pull")
-        XCTAssertEqual(store.load().perCaseServerSyncVersion[deletedId.uuidString.lowercased()], 7)
+        XCTAssertNil(store.load().perCaseServerSyncVersion[deletedId.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLastSyncedAt[deletedId.uuidString.lowercased()])
         XCTAssertNil(store.load().perCaseProjectionFingerprint[deletedId.uuidString.lowercased()])
     }
 

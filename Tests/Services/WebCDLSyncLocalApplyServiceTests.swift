@@ -112,7 +112,8 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         XCTAssertTrue(result.cursorAdvanced)
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(store.load().lastPullCursor, "after-pull")
-        XCTAssertEqual(store.load().perCaseServerSyncVersion[archiveId.uuidString.lowercased()], 7)
+        XCTAssertNil(store.load().perCaseServerSyncVersion[archiveId.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLastSyncedAt[archiveId.uuidString.lowercased()])
         XCTAssertNil(store.load().perCaseProjectionFingerprint[archiveId.uuidString.lowercased()])
         XCTAssertEqual(store.load().perCaseServerSyncVersion[insert.stableId.uuidString.lowercased()], 2)
     }
@@ -164,7 +165,8 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         XCTAssertEqual(result.skippedArchives, 0)
         XCTAssertTrue(rows.isEmpty)
         XCTAssertEqual(store.load().lastPullCursor, "after-pull")
-        XCTAssertEqual(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()], 7)
+        XCTAssertNil(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLastSyncedAt[local.id.uuidString.lowercased()])
         XCTAssertNil(store.load().perCaseProjectionFingerprint[local.id.uuidString.lowercased()])
     }
 

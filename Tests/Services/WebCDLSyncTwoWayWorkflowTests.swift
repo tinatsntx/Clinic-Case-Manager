@@ -85,6 +85,82 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(store.load().lastPullCursor, "after-empty-check")
     }
 
+    func testWorkflowAppliesServerArchiveBeforePushCycleAndDoesNotEchoItBack() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let local = makeTwoWayCase(id: 9, status: "at-CDL")
+        context.insert(local)
+        try context.save()
+        let localKey = local.id.uuidString.lowercased()
+        let localEnvelope = WebCDLCaseSyncEnvelope(
+            row: local,
+            sourceDeviceId: nil,
+            syncVersion: 6,
+            baseSyncVersion: 6
+        )
+        let store = makeTwoWayStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-pull",
+            lastSuccessfulSyncAt: makeTwoWayDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [localKey: 6],
+            perCaseLastSyncedAt: [localKey: makeTwoWayDate(6)],
+            perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: localEnvelope.record)]
+        ))
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(20),
+                nextCursor: "after-server-archive",
+                hasMore: false,
+                cases: [],
+                tombstones: [
+                    WebCDLSyncTombstone(
+                        stableId: local.id,
+                        syncVersion: 7,
+                        updatedAt: makeTwoWayDate(7),
+                        deletedAt: makeTwoWayDate(7)
+                    )
+                ]
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(21),
+                nextCursor: "after-empty-check",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeTwoWayDate(22),
+            accepted: [],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makeTwoWayDate(23) }
+        )
+
+        let summary = try await workflow.sync(in: context, localCasesAreCompleteSnapshot: true)
+
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["before-pull", "after-server-archive"])
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertTrue(client.pushRequests.first?.changes.isEmpty ?? false)
+        XCTAssertEqual(summary.pulledTombstones, 1)
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.preparedLocalChanges, 0)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.lastCursor, "after-empty-check")
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+        XCTAssertNil(store.load().perCaseServerSyncVersion[localKey])
+        XCTAssertNil(store.load().perCaseProjectionFingerprint[localKey])
+    }
+
     func testWorkflowSkipsPushWhenPulledTombstoneConflictsWithLocalEdit() async throws {
         let container = try makeTwoWayContainer()
         let context = ModelContext(container)

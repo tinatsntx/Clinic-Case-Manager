@@ -56,6 +56,8 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
             store.load().perCaseProjectionFingerprint[update.stableId.uuidString.lowercased()],
             WebCDLSyncProjection.fingerprint(for: update.caseRecord.record)
         )
+        XCTAssertNotNil(store.load().perCaseLocalOnlyFingerprint[insert.stableId.uuidString.lowercased()])
+        XCTAssertNotNil(store.load().perCaseLocalOnlyFingerprint[update.stableId.uuidString.lowercased()])
     }
 
     func testApplyAcceptsTrackedMissingTombstoneAndAdvancesCursor() throws {
@@ -115,6 +117,7 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         XCTAssertNil(store.load().perCaseServerSyncVersion[archiveId.uuidString.lowercased()])
         XCTAssertNil(store.load().perCaseLastSyncedAt[archiveId.uuidString.lowercased()])
         XCTAssertNil(store.load().perCaseProjectionFingerprint[archiveId.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLocalOnlyFingerprint[archiveId.uuidString.lowercased()])
         XCTAssertEqual(store.load().perCaseServerSyncVersion[insert.stableId.uuidString.lowercased()], 2)
     }
 
@@ -168,6 +171,7 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         XCTAssertNil(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()])
         XCTAssertNil(store.load().perCaseLastSyncedAt[local.id.uuidString.lowercased()])
         XCTAssertNil(store.load().perCaseProjectionFingerprint[local.id.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLocalOnlyFingerprint[local.id.uuidString.lowercased()])
     }
 
     func testApplySkipsArchiveWhenLocalRowChangedBeforeApply() throws {
@@ -577,7 +581,8 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
             lastSyncSummary: nil,
             perCaseServerSyncVersion: [key: syncVersion],
             perCaseLastSyncedAt: [key: row.updatedAt],
-            perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: envelope.record)]
+            perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: envelope.record)],
+            perCaseLocalOnlyFingerprint: [key: WebCDLSyncLocalOnlyProjection.fingerprint(for: row)]
         )
     }
 }

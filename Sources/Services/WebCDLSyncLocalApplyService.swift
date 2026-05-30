@@ -51,7 +51,7 @@ enum WebCDLSyncLocalApplyService {
             rowsToInsert.append(row)
             localByStableId[key] = row
             inserted += 1
-            updateSidecar(for: change, state: &nextState)
+            updateSidecar(for: change, localRow: row, state: &nextState)
         }
 
         for change in plan.updates {
@@ -70,7 +70,7 @@ enum WebCDLSyncLocalApplyService {
                 throw WebCDLSyncLocalCaseMapperError.stableIdMismatch
             }
             updatesToApply.append(PendingUpdate(change: change, row: existing))
-            updateSidecar(for: change, state: &nextState)
+            updateSidecar(for: change, localRow: existing, state: &nextState)
             updated += 1
         }
 
@@ -142,6 +142,7 @@ enum WebCDLSyncLocalApplyService {
 
     private static func updateSidecar(
         for change: WebCDLSyncPulledCaseChange,
+        localRow: CDLCaseLog,
         state: inout WebCDLSyncState
     ) {
         let stableId = key(for: change.stableId)
@@ -149,6 +150,9 @@ enum WebCDLSyncLocalApplyService {
         state.perCaseLastSyncedAt[stableId] = change.caseRecord.sync.updatedAt
         state.perCaseProjectionFingerprint[stableId] = WebCDLSyncProjection.fingerprint(
             for: change.caseRecord.record
+        )
+        state.perCaseLocalOnlyFingerprint[stableId] = WebCDLSyncLocalOnlyProjection.fingerprint(
+            for: localRow
         )
     }
 
@@ -160,6 +164,7 @@ enum WebCDLSyncLocalApplyService {
         state.perCaseServerSyncVersion.removeValue(forKey: stableId)
         state.perCaseLastSyncedAt.removeValue(forKey: stableId)
         state.perCaseProjectionFingerprint.removeValue(forKey: stableId)
+        state.perCaseLocalOnlyFingerprint.removeValue(forKey: stableId)
     }
 
     private static func hasLocalChanges(
@@ -185,10 +190,10 @@ enum WebCDLSyncLocalApplyService {
         key: String,
         state: WebCDLSyncState
     ) -> Bool {
-        guard let lastSyncedAt = state.perCaseLastSyncedAt[key] else {
+        guard let previousFingerprint = state.perCaseLocalOnlyFingerprint[key] else {
             return true
         }
-        return row.updatedAt > lastSyncedAt
+        return WebCDLSyncLocalOnlyProjection.fingerprint(for: row) != previousFingerprint
     }
 
     private static func key(for stableId: UUID) -> String {

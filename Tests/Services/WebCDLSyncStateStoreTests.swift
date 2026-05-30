@@ -28,7 +28,8 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
             lastSyncSummary: summary,
             perCaseServerSyncVersion: ["00000000-0000-0000-0000-000000000001": 3],
             perCaseLastSyncedAt: ["00000000-0000-0000-0000-000000000001": Date(timeIntervalSince1970: 1_780_000_002)],
-            perCaseProjectionFingerprint: ["00000000-0000-0000-0000-000000000001": "synthetic-fingerprint"]
+            perCaseProjectionFingerprint: ["00000000-0000-0000-0000-000000000001": "synthetic-fingerprint"],
+            perCaseLocalOnlyFingerprint: ["00000000-0000-0000-0000-000000000001": "local-only-fingerprint"]
         )
 
         try store.save(state)

@@ -130,6 +130,20 @@ struct WebCDLSyncCoordinator {
                 )
             }
         )
+        var localCasesByStableId: [String: CDLCaseLog] = [:]
+        for row in localCases {
+            localCasesByStableId[row.id.uuidString.lowercased()] = row
+        }
+        let localOnlyFingerprints = Dictionary(
+            uniqueKeysWithValues: localChanges.compactMap { change -> (String, String)? in
+                let stableId = change.stableId.uuidString.lowercased()
+                guard let row = localCasesByStableId[stableId] else { return nil }
+                return (
+                    stableId,
+                    WebCDLSyncLocalOnlyProjection.fingerprint(for: row)
+                )
+            }
+        )
         let pushResponse = try await client.push(WebCDLSyncPushRequest(
             clientId: clientId,
             baseCursor: pullResponse.nextCursor,
@@ -175,6 +189,7 @@ struct WebCDLSyncCoordinator {
                 state.perCaseServerSyncVersion.removeValue(forKey: stableId)
                 state.perCaseLastSyncedAt.removeValue(forKey: stableId)
                 state.perCaseProjectionFingerprint.removeValue(forKey: stableId)
+                state.perCaseLocalOnlyFingerprint.removeValue(forKey: stableId)
                 continue
             }
             state.perCaseServerSyncVersion[stableId] = accepted.syncVersion
@@ -183,6 +198,9 @@ struct WebCDLSyncCoordinator {
             }
             if let fingerprint = localChangeFingerprints[stableId] {
                 state.perCaseProjectionFingerprint[stableId] = fingerprint
+            }
+            if let fingerprint = localOnlyFingerprints[stableId] {
+                state.perCaseLocalOnlyFingerprint[stableId] = fingerprint
             }
         }
         try stateStore.save(state)

@@ -228,6 +228,7 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertNil(store.load().perCaseServerSyncVersion[deletedId.uuidString.lowercased()])
         XCTAssertNil(store.load().perCaseLastSyncedAt[deletedId.uuidString.lowercased()])
         XCTAssertNil(store.load().perCaseProjectionFingerprint[deletedId.uuidString.lowercased()])
+        XCTAssertNil(store.load().perCaseLocalOnlyFingerprint[deletedId.uuidString.lowercased()])
     }
 
     func testWorkflowKeepsCursorWhenLocalEditAppearsBeforeApply() async throws {
@@ -343,7 +344,8 @@ private func trackedPullApplyState(
         lastSyncSummary: nil,
         perCaseServerSyncVersion: [key: syncVersion],
         perCaseLastSyncedAt: [key: row.updatedAt],
-        perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: envelope.record)]
+        perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: envelope.record)],
+        perCaseLocalOnlyFingerprint: [key: WebCDLSyncLocalOnlyProjection.fingerprint(for: row)]
     )
 }
 

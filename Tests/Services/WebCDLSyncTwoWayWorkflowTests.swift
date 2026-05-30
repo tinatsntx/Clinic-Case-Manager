@@ -105,7 +105,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             lastSyncSummary: nil,
             perCaseServerSyncVersion: [localKey: 6],
             perCaseLastSyncedAt: [localKey: makeTwoWayDate(6)],
-            perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: localEnvelope.record)]
+            perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: localEnvelope.record)],
+            perCaseLocalOnlyFingerprint: [localKey: WebCDLSyncLocalOnlyProjection.fingerprint(for: local)]
         ))
         let client = TwoWayFakeWebCDLSyncClient()
         client.pullResponses = [
@@ -159,6 +160,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
         XCTAssertNil(store.load().perCaseServerSyncVersion[localKey])
         XCTAssertNil(store.load().perCaseProjectionFingerprint[localKey])
+        XCTAssertNil(store.load().perCaseLocalOnlyFingerprint[localKey])
     }
 
     func testWorkflowSkipsPushWhenPulledTombstoneConflictsWithLocalEdit() async throws {
@@ -181,7 +183,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             lastSyncSummary: nil,
             perCaseServerSyncVersion: [localKey: 6],
             perCaseLastSyncedAt: [localKey: makeTwoWayDate(6)],
-            perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: localEnvelope.record)]
+            perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: localEnvelope.record)],
+            perCaseLocalOnlyFingerprint: [localKey: WebCDLSyncLocalOnlyProjection.fingerprint(for: local)]
         ))
         local.status = "rework"
         try context.save()

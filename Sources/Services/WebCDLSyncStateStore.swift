@@ -7,6 +7,7 @@ struct WebCDLSyncState: Codable, Equatable {
     var perCaseServerSyncVersion: [String: Int]
     var perCaseLastSyncedAt: [String: Date]
     var perCaseProjectionFingerprint: [String: String]
+    var perCaseLocalOnlyFingerprint: [String: String]
 
     static let empty = WebCDLSyncState(
         lastPullCursor: nil,
@@ -14,7 +15,8 @@ struct WebCDLSyncState: Codable, Equatable {
         lastSyncSummary: nil,
         perCaseServerSyncVersion: [:],
         perCaseLastSyncedAt: [:],
-        perCaseProjectionFingerprint: [:]
+        perCaseProjectionFingerprint: [:],
+        perCaseLocalOnlyFingerprint: [:]
     )
 
     init(
@@ -23,7 +25,8 @@ struct WebCDLSyncState: Codable, Equatable {
         lastSyncSummary: WebCDLSyncSummary?,
         perCaseServerSyncVersion: [String: Int],
         perCaseLastSyncedAt: [String: Date] = [:],
-        perCaseProjectionFingerprint: [String: String] = [:]
+        perCaseProjectionFingerprint: [String: String] = [:],
+        perCaseLocalOnlyFingerprint: [String: String] = [:]
     ) {
         self.lastPullCursor = lastPullCursor
         self.lastSuccessfulSyncAt = lastSuccessfulSyncAt
@@ -31,6 +34,7 @@ struct WebCDLSyncState: Codable, Equatable {
         self.perCaseServerSyncVersion = perCaseServerSyncVersion
         self.perCaseLastSyncedAt = perCaseLastSyncedAt
         self.perCaseProjectionFingerprint = perCaseProjectionFingerprint
+        self.perCaseLocalOnlyFingerprint = perCaseLocalOnlyFingerprint
     }
 
     enum CodingKeys: String, CodingKey {
@@ -40,6 +44,7 @@ struct WebCDLSyncState: Codable, Equatable {
         case perCaseServerSyncVersion
         case perCaseLastSyncedAt
         case perCaseProjectionFingerprint
+        case perCaseLocalOnlyFingerprint
     }
 
     init(from decoder: Decoder) throws {
@@ -58,6 +63,10 @@ struct WebCDLSyncState: Codable, Equatable {
         perCaseProjectionFingerprint = try container.decodeIfPresent(
             [String: String].self,
             forKey: .perCaseProjectionFingerprint
+        ) ?? [:]
+        perCaseLocalOnlyFingerprint = try container.decodeIfPresent(
+            [String: String].self,
+            forKey: .perCaseLocalOnlyFingerprint
         ) ?? [:]
     }
 }
@@ -119,6 +128,56 @@ final class WebCDLSyncStateStore {
 enum WebCDLSyncProjection {
     static func fingerprint(for record: WebCDLCaseSyncEnvelope.Record) -> String {
         let data = (try? WebCDLSyncCoding.makeEncoder().encode(record)) ?? Data()
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in data {
+            hash ^= UInt64(byte)
+            hash &*= 0x0000_0100_0000_01b3
+        }
+        return String(format: "%016llx", hash)
+    }
+}
+
+enum WebCDLSyncLocalOnlyProjection {
+    private struct Record: Codable {
+        var notes: String?
+        var label: String?
+        var digitalCase: Bool?
+        var deliveryMode: String?
+        var shipDate: Date?
+        var estimatedArrivalAtCdl: Date?
+        var nextWalkoverDate: Date?
+        var rxInstructionsRaw: String?
+        var chartingNotesRaw: String?
+        var attachments: [String]?
+        var handoffBatchCode: String?
+        var handoffDeliveredAt: Date?
+        var handoffDeliveredTo: String?
+        var handoffBoxCount: Int?
+        var handoffNote: String?
+        var handoffProofAttachments: [String]?
+
+        init(row: CDLCaseLog) {
+            notes = row.notes
+            label = row.label
+            digitalCase = row.digitalCase
+            deliveryMode = row.deliveryMode
+            shipDate = row.shipDate
+            estimatedArrivalAtCdl = row.estimatedArrivalAtCdl
+            nextWalkoverDate = row.nextWalkoverDate
+            rxInstructionsRaw = row.rxInstructionsRaw
+            chartingNotesRaw = row.chartingNotesRaw
+            attachments = row.attachments
+            handoffBatchCode = row.handoffBatchCode
+            handoffDeliveredAt = row.handoffDeliveredAt
+            handoffDeliveredTo = row.handoffDeliveredTo
+            handoffBoxCount = row.handoffBoxCount
+            handoffNote = row.handoffNote
+            handoffProofAttachments = row.handoffProofAttachments
+        }
+    }
+
+    static func fingerprint(for row: CDLCaseLog) -> String {
+        let data = (try? WebCDLSyncCoding.makeEncoder().encode(Record(row: row))) ?? Data()
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         for byte in data {
             hash ^= UInt64(byte)

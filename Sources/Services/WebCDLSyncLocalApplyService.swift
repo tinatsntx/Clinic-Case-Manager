@@ -61,7 +61,7 @@ enum WebCDLSyncLocalApplyService {
                 continue
             }
             guard !hasLocalChanges(existing, key: key, state: nextState),
-                  !hasUnsyncedLocalOnlyChanges(existing, key: key, state: nextState) else {
+                  !hasUnsyncedLocalOnlyChanges(existing, key: key, state: &nextState) else {
                 skippedLocallyChangedUpdates += 1
                 continue
             }
@@ -78,7 +78,7 @@ enum WebCDLSyncLocalApplyService {
             let key = key(for: change.stableId)
             if let existing = localByStableId[key] {
                 guard !hasLocalChanges(existing, key: key, state: nextState),
-                      !hasUnsyncedLocalOnlyChanges(existing, key: key, state: nextState) else {
+                      !hasUnsyncedLocalOnlyChanges(existing, key: key, state: &nextState) else {
                     skippedArchives += 1
                     continue
                 }
@@ -188,12 +188,14 @@ enum WebCDLSyncLocalApplyService {
     private static func hasUnsyncedLocalOnlyChanges(
         _ row: CDLCaseLog,
         key: String,
-        state: WebCDLSyncState
+        state: inout WebCDLSyncState
     ) -> Bool {
+        let currentFingerprint = WebCDLSyncLocalOnlyProjection.fingerprint(for: row)
         guard let previousFingerprint = state.perCaseLocalOnlyFingerprint[key] else {
+            state.perCaseLocalOnlyFingerprint[key] = currentFingerprint
             return true
         }
-        return WebCDLSyncLocalOnlyProjection.fingerprint(for: row) != previousFingerprint
+        return currentFingerprint != previousFingerprint
     }
 
     private static func key(for stableId: UUID) -> String {

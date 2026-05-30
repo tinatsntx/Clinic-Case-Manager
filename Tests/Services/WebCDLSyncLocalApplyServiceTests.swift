@@ -275,6 +275,79 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
     }
 
+    func testApplyBackfillsLegacyLocalOnlyFingerprintBeforeArchive() throws {
+        let container = try makeApplyServiceContainer()
+        let context = ModelContext(container)
+        let local = makeApplyServiceCase(id: 8, notes: "Legacy synced note.")
+        context.insert(local)
+        try context.save()
+        let key = local.id.uuidString.lowercased()
+        let legacyEnvelope = WebCDLCaseSyncEnvelope(
+            row: local,
+            sourceDeviceId: nil,
+            syncVersion: 6,
+            baseSyncVersion: 6
+        )
+        let store = makeApplyServiceStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-pull",
+            lastSuccessfulSyncAt: makeApplyServiceDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 6],
+            perCaseLastSyncedAt: [key: local.updatedAt],
+            perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: legacyEnvelope.record)]
+        ))
+        let tombstone = WebCDLSyncPulledTombstoneChange(
+            stableId: local.id,
+            serverSyncVersion: 7,
+            tombstone: WebCDLSyncTombstone(
+                stableId: local.id,
+                syncVersion: 7,
+                updatedAt: makeApplyServiceDate(7),
+                deletedAt: makeApplyServiceDate(7)
+            )
+        )
+        let pullResponse = makeApplyServicePullResponse(
+            tombstones: [tombstone.tombstone],
+            nextCursor: "after-pull"
+        )
+        let plan = WebCDLSyncApplyPlan(
+            inserts: [],
+            updates: [],
+            archives: [tombstone],
+            noops: [],
+            conflicts: []
+        )
+
+        let firstResult = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        XCTAssertEqual(firstResult.archived, 0)
+        XCTAssertEqual(firstResult.skippedArchives, 1)
+        XCTAssertFalse(firstResult.cursorAdvanced)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [local.id])
+        XCTAssertNotNil(store.load().perCaseLocalOnlyFingerprint[key])
+        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+
+        let secondResult = try WebCDLSyncLocalApplyService.apply(
+            plan: plan,
+            pullResponse: pullResponse,
+            context: context,
+            stateStore: store
+        )
+
+        XCTAssertEqual(secondResult.archived, 1)
+        XCTAssertEqual(secondResult.skippedArchives, 0)
+        XCTAssertTrue(secondResult.cursorAdvanced)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+        XCTAssertNil(store.load().perCaseLocalOnlyFingerprint[key])
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+    }
+
     func testApplyLeavesCursorUnadvancedWhenConflictsRemain() throws {
         let container = try makeApplyServiceContainer()
         let context = ModelContext(container)

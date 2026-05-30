@@ -1,7 +1,11 @@
 import Foundation
 
 enum WebCDLSyncFeature {
+    #if WEB_CDL_SYNC_PILOT
+    static let isEnabled = true
+    #else
     static let isEnabled = false
+    #endif
 }
 
 enum WebCDLSyncOperation: String, Codable, Equatable {

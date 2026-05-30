@@ -624,7 +624,7 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseServerSyncVersion[update.stableId.uuidString.lowercased()], 3)
     }
 
-    func testApplySkipsUpdateWhenLocalOnlyFieldsChangedBeforeApply() throws {
+    func testApplyPreservesLocalOnlyFieldsWhenApplyingServerUpdate() throws {
         let container = try makeApplyServiceContainer()
         let context = ModelContext(container)
         let original = makeApplyServiceCase(id: 5, status: "at-CDL", notes: "Synced note.")
@@ -657,16 +657,18 @@ final class WebCDLSyncLocalApplyServiceTests: XCTestCase {
         )
 
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
-        XCTAssertEqual(result.updated, 0)
-        XCTAssertEqual(result.skippedLocallyChangedUpdates, 1)
-        XCTAssertFalse(result.cursorAdvanced)
-        XCTAssertEqual(rows.first?.status, "at-CDL")
+        XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(result.skippedLocallyChangedUpdates, 0)
+        XCTAssertTrue(result.cursorAdvanced)
+        XCTAssertEqual(rows.first?.status, "completed")
         XCTAssertEqual(rows.first?.notes, "Unsynced iPhone-only note.")
         XCTAssertEqual(rows.first?.attachments ?? [], ["local-photo.jpg", "new-local-photo.jpg"])
-        XCTAssertEqual(rows.first?.updatedAt, makeApplyServiceDate(10))
-        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
-        XCTAssertEqual(store.load().perCaseServerSyncVersion[update.stableId.uuidString.lowercased()], 3)
-        XCTAssertEqual(store.load().perCaseLastSyncedAt[update.stableId.uuidString.lowercased()], makeApplyServiceDate(4))
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[update.stableId.uuidString.lowercased()], 4)
+        XCTAssertEqual(
+            store.load().perCaseLocalOnlyFingerprint[update.stableId.uuidString.lowercased()],
+            WebCDLSyncLocalOnlyProjection.fingerprint(for: original)
+        )
     }
 
     private func trackedState(

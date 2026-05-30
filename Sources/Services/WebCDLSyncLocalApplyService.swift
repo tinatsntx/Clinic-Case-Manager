@@ -60,8 +60,7 @@ enum WebCDLSyncLocalApplyService {
                 skippedMissingUpdates += 1
                 continue
             }
-            guard !hasLocalChanges(existing, key: key, state: nextState),
-                  !hasUnsyncedLocalOnlyChanges(existing, key: key, state: &nextState) else {
+            guard !hasLocalChanges(existing, key: key, state: nextState) else {
                 skippedLocallyChangedUpdates += 1
                 continue
             }

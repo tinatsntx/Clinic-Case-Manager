@@ -20,6 +20,14 @@
   <string>$(CURRENT_PROJECT_VERSION)</string>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
+  <key>BGTaskSchedulerPermittedIdentifiers</key>
+  <array>
+    <string>com.tinatsntx.cliniccasemanageragent.web-cdl-sync-refresh</string>
+  </array>
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>fetch</string>
+  </array>
 
   <key>UILaunchScreen</key>
   <dict/>

@@ -540,7 +540,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("Future two-way sync controls live here. Sync remains disabled in this build and no background sync runs.")
+                Text("Future two-way sync controls live here. Normal builds keep sync disabled; owner-approved pilot builds can run manual, foreground, and best-effort background refresh.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

@@ -240,18 +240,18 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
     private static func safeDetail(for skipReason: SkipReason) -> String {
         switch skipReason {
         case .featureDisabled:
-            return "Foreground sync is disabled in this build."
+            return "Automatic web sync is disabled in this build."
         case .paused:
-            return "Foreground sync is paused on this iPhone."
+            return "Automatic web sync is paused on this iPhone."
         case .missingAccountIdentifier:
-            return "Foreground sync needs a saved local account label."
+            return "Automatic web sync needs a saved local account label."
         case .missingAuthToken:
-            return "Foreground sync needs a saved session token."
+            return "Automatic web sync needs a saved session token."
         case .pendingReviewItems(let count):
             let noun = count == 1 ? "item" : "items"
-            return "\(count) pending review \(noun) must be reviewed before foreground sync can continue."
+            return "\(count) pending review \(noun) must be reviewed before automatic web sync can continue."
         case .backoffActive:
-            return "Foreground sync is waiting for the retry interval."
+            return "Automatic web sync is waiting for the retry interval."
         case .syncAlreadyRunning:
             return "Another web sync is already running."
         }
@@ -263,7 +263,7 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
 
     private static func safeTriggerReason(_ reason: String) -> String {
         switch reason {
-        case "app_launch", "app_unlock", "scene_active", "test":
+        case "app_launch", "app_unlock", "background_refresh", "scene_active", "test":
             return reason
         default:
             return "custom"
@@ -290,13 +290,13 @@ struct WebCDLSyncForegroundAutoRunStatus: Equatable {
     var title: String {
         switch outcome {
         case .none:
-            return "No foreground sync check yet"
+            return "No automatic sync check yet"
         case .skipped:
-            return "Last foreground check skipped"
+            return "Last automatic sync check skipped"
         case .synced:
-            return "Last foreground sync completed"
+            return "Last automatic sync completed"
         case .failed:
-            return "Last foreground sync failed"
+            return "Last automatic sync failed"
         }
     }
 

@@ -1,15 +1,22 @@
 import SwiftUI
 import SwiftData
 import LocalAuthentication
+import BackgroundTasks
 
 @main
 struct ClinicCaseManagerAgentApp: App {
     private let bootstrap = AppContainerBootstrap.make()
+    private let backgroundRefreshScheduler = WebCDLSyncBackgroundRefreshScheduler.shared
 
     var body: some Scene {
         WindowGroup {
             RootView(launchWarning: bootstrap.warning)
                 .modelContainer(bootstrap.container)
+        }
+        .backgroundTask(.appRefresh(WebCDLSyncBackgroundRefreshScheduler.taskIdentifier)) {
+            if bootstrap.warning == nil {
+                await backgroundRefreshScheduler.runRefresh(container: bootstrap.container)
+            }
         }
     }
 }

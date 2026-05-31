@@ -132,7 +132,7 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
 
-            Section("Foreground sync") {
+            Section("Sync activity") {
                 Text(foregroundAutoRunStatus.title)
                     .font(.headline)
 
@@ -154,7 +154,7 @@ struct WebCDLSyncSettingsView: View {
             }
 
             Section("Safety") {
-                Text("This is not live background iPhone sync yet. Manual and foreground sync can run only when the local feature gate is enabled for an owner-approved pilot.")
+                Text("Normal builds do not run iPhone sync. Manual, foreground, and best-effort background refresh can run only when the local feature gate is enabled for an owner-approved pilot.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 

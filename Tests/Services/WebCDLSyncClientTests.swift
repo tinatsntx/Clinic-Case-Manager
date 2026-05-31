@@ -57,6 +57,21 @@ final class WebCDLSyncClientTests: XCTestCase {
         XCTAssertTrue(body.contains("\"limit\":50"))
     }
 
+    func testBuildsMeRequestWithAuthorizationHeader() async throws {
+        let client = try WebCDLSyncClient(
+            baseURLString: "https://api.cliniccasemanager.app/base/",
+            authTokenProvider: { "  entra-access-token  " }
+        )
+
+        let request = try await client.buildMeURLRequest()
+
+        XCTAssertEqual(request.url?.absoluteString, "https://api.cliniccasemanager.app/base/v1/me")
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer entra-access-token")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
+        XCTAssertNil(request.httpBody)
+    }
+
     func testMissingTokenStopsBeforeNetwork() async throws {
         let httpClient = FakeWebCDLSyncHTTPClient(statusCode: 200, body: Self.pullJSON())
         let client = try WebCDLSyncClient(
@@ -97,6 +112,22 @@ final class WebCDLSyncClientTests: XCTestCase {
         }
 
         wait(for: [expectation], timeout: 1)
+    }
+
+    func testParsesBackendVerifiedIdentity() async throws {
+        let httpClient = FakeWebCDLSyncHTTPClient(statusCode: 200, body: Self.meJSON())
+        let client = try WebCDLSyncClient(
+            httpClient: httpClient,
+            authTokenProvider: { "entra-access-token" }
+        )
+
+        let actor = try await client.me()
+
+        XCTAssertEqual(actor.id, "entra-subject")
+        XCTAssertEqual(actor.role, "admin")
+        XCTAssertEqual(actor.email, "admin@example.invalid")
+        XCTAssertEqual(actor.authMode, "oidc")
+        XCTAssertEqual(httpClient.requests.map { $0.url?.path }, ["/v1/me"])
     }
 
     func testParsesPullAndPushResponses() async throws {
@@ -153,6 +184,17 @@ final class WebCDLSyncClientTests: XCTestCase {
                 XCTAssertFalse(error.userMessage.contains("eyJ"))
             }
         }
+    }
+
+    private static func meJSON() -> String {
+        """
+        {
+          "id": "entra-subject",
+          "role": "admin",
+          "email": "admin@example.invalid",
+          "authMode": "oidc"
+        }
+        """
     }
 
     private static func pullJSON() -> String {

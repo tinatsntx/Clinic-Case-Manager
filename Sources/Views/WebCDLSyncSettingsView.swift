@@ -78,7 +78,7 @@ struct WebCDLSyncSettingsView: View {
 
                 Toggle("Pause sync on this iPhone", isOn: pauseBinding)
 
-                Text("Microsoft Entra access and refresh tokens are stored in the iOS Keychain. The manual token field remains an advanced pilot fallback. These settings do not start automatic sync while the local feature gate is off.")
+                Text("Microsoft Entra access and refresh tokens are stored in the iOS Keychain. The local account label is filled from the backend-verified OIDC actor after sign-in. The manual token field remains an advanced pilot fallback.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -327,7 +327,7 @@ struct WebCDLSyncSettingsView: View {
     private func startOIDCSignIn() {
         guard !isStartingOIDCSignIn else { return }
         do {
-            try settings.saveSettings()
+            try settings.prepareOIDCSignIn()
         } catch let error as WebCDLSyncConnectionError {
             statusIsError = true
             statusMessage = error.userMessage
@@ -375,11 +375,20 @@ struct WebCDLSyncSettingsView: View {
         Task { @MainActor in
             do {
                 _ = try await settings.completeOIDCDeviceCodeSignIn(challenge: deviceCodeChallenge)
+                let actor = try await settings.verifyOIDCSessionWithBackend()
                 self.deviceCodeChallenge = nil
                 statusIsError = false
-                statusMessage = "Microsoft Entra sign-in saved. Resume sync when you are ready to run the pilot."
+                statusMessage = "Microsoft Entra sign-in verified by the backend as \(actor.role). Resume sync when you are ready to run the pilot."
                 refreshStoredPendingItems()
                 AppHaptics.success()
+            } catch let error as WebCDLSyncConnectionError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch let error as WebCDLSyncError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
             } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
                 statusIsError = true
                 statusMessage = error.userMessage

@@ -6,6 +6,7 @@ enum WebCDLSyncConnectionError: Error, Equatable {
     case invalidBackendURL
     case missingAccountIdentifier
     case tokenStorageFailed
+    case backendIdentityVerificationFailed
 
     var userMessage: String {
         switch self {
@@ -15,6 +16,8 @@ enum WebCDLSyncConnectionError: Error, Equatable {
             return "Enter a local account label before saving web sync settings."
         case .tokenStorageFailed:
             return "Secure token storage failed. Re-enter the token and try again."
+        case .backendIdentityVerificationFailed:
+            return "The backend did not verify this as a Microsoft Entra OIDC sync session. Sign in again before syncing."
         }
     }
 }
@@ -95,6 +98,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     private let tokenStore: WebCDLSyncSecureTokenStoring
     private let oidcSessionStore: WebCDLSyncOIDCSessionStoring
     private let oidcAuthenticator: WebCDLSyncOIDCAuthenticating
+    private let syncHTTPClient: WebCDLSyncHTTPClient
     private let now: () -> Date
     private let syncFeatureEnabledOverride: Bool?
 
@@ -103,6 +107,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         tokenStore: WebCDLSyncSecureTokenStoring = WebCDLSyncKeychainTokenStore(),
         oidcSessionStore: WebCDLSyncOIDCSessionStoring = WebCDLSyncOIDCKeychainSessionStore(),
         oidcAuthenticator: WebCDLSyncOIDCAuthenticating = WebCDLSyncOIDCDeviceCodeAuthenticator(),
+        syncHTTPClient: WebCDLSyncHTTPClient = URLSessionWebCDLSyncHTTPClient(),
         now: @escaping () -> Date = Date.init,
         syncFeatureEnabled: Bool? = nil
     ) {
@@ -110,6 +115,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         self.tokenStore = tokenStore
         self.oidcSessionStore = oidcSessionStore
         self.oidcAuthenticator = oidcAuthenticator
+        self.syncHTTPClient = syncHTTPClient
         self.now = now
         self.syncFeatureEnabledOverride = syncFeatureEnabled
         backendURL = defaults.string(forKey: Self.backendURLDefaultsKey) ?? WebCDLSyncClient.defaultBackendURLString
@@ -207,6 +213,14 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         tokenStorageMessage = nil
     }
 
+    func prepareOIDCSignIn() throws {
+        let normalizedBackendURL = try normalizedBackendURL(from: backendURL)
+        backendURL = normalizedBackendURL
+        defaults.set(normalizedBackendURL, forKey: Self.backendURLDefaultsKey)
+        defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
+        tokenStorageMessage = nil
+    }
+
     func requestOIDCDeviceCode() async throws -> WebCDLSyncOIDCDeviceCodeChallenge {
         guard syncFeatureEnabled else {
             throw WebCDLSyncOIDCDeviceCodeAuthError.invalidProviderConfiguration
@@ -223,6 +237,28 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         let session = try await oidcAuthenticator.pollForToken(challenge: challenge)
         try saveOIDCSession(session)
         return session
+    }
+
+    @discardableResult
+    func verifyOIDCSessionWithBackend() async throws -> WebCDLSyncAuthenticatedActor {
+        guard syncFeatureEnabled else {
+            throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
+        }
+        let client = try WebCDLSyncClient(
+            baseURLString: backendURL,
+            httpClient: syncHTTPClient,
+            authTokenProvider: {
+                try await self.validAccessTokenForSync()
+            }
+        )
+        let actor = try await client.me()
+        guard actor.authMode == "oidc",
+              !actor.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
+        }
+        accountIdentifier = actor.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        try saveSettings()
+        return actor
     }
 
     func validAccessTokenForSync() async throws -> String? {

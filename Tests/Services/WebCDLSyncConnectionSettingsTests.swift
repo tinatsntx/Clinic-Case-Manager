@@ -119,6 +119,89 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertTrue(settings.hasRefreshableOIDCSession)
     }
 
+    func testPrepareOIDCSignInSavesBackendWithoutAccountLabel() throws {
+        let defaults = makeDefaults()
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncFeatureEnabled: true
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app/"
+        settings.accountIdentifier = ""
+
+        try settings.prepareOIDCSignIn()
+
+        XCTAssertEqual(settings.backendURL, "https://api.cliniccasemanager.app")
+        XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey), "https://api.cliniccasemanager.app")
+    }
+
+    func testVerifyOIDCSessionWithBackendStoresBackendVerifiedActorScope() async throws {
+        let defaults = makeDefaults()
+        let tokenStore = MemoryWebCDLSyncTokenStore()
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
+            accessToken: "entra-access-token",
+            refreshToken: "entra-refresh-token",
+            expiresAt: Date(timeIntervalSince1970: 10_000),
+            tokenType: "Bearer",
+            scope: "ClinicCaseManager.Access"
+        ))
+        let httpClient = MemoryWebCDLSyncHTTPClient(statusCode: 200, body: """
+        {
+          "id": "entra-subject",
+          "role": "admin",
+          "email": "admin@example.invalid",
+          "authMode": "oidc"
+        }
+        """)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore,
+            syncHTTPClient: httpClient,
+            now: { Date(timeIntervalSince1970: 1_000) },
+            syncFeatureEnabled: true
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app/"
+
+        let actor = try await settings.verifyOIDCSessionWithBackend()
+
+        XCTAssertEqual(actor.id, "entra-subject")
+        XCTAssertEqual(actor.role, "admin")
+        XCTAssertEqual(actor.authMode, "oidc")
+        XCTAssertEqual(settings.accountIdentifier, "entra-subject")
+        XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey), "entra-subject")
+        XCTAssertEqual(tokenStore.token, "entra-access-token")
+        XCTAssertEqual(httpClient.requests.map { $0.url?.path }, ["/v1/me"])
+        XCTAssertEqual(httpClient.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer entra-access-token")
+    }
+
+    func testVerifyOIDCSessionRejectsNonOIDCBackendIdentity() async throws {
+        let httpClient = MemoryWebCDLSyncHTTPClient(statusCode: 200, body: """
+        {
+          "id": "token-actor",
+          "role": "admin",
+          "authMode": "token"
+        }
+        """)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "fallback-token"),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncHTTPClient: httpClient,
+            syncFeatureEnabled: true
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app"
+
+        do {
+            _ = try await settings.verifyOIDCSessionWithBackend()
+            XCTFail("Expected non-OIDC backend identity to be rejected")
+        } catch {
+            XCTAssertEqual(error as? WebCDLSyncConnectionError, .backendIdentityVerificationFailed)
+        }
+        XCTAssertEqual(settings.accountIdentifier, "")
+    }
+
     func testValidAccessTokenRefreshesExpiredOIDCSession() async throws {
         let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "expired-access-token")
         let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
@@ -281,6 +364,27 @@ private final class MemoryWebCDLSyncOIDCSessionStore: WebCDLSyncOIDCSessionStori
 
     func deleteSession() throws {
         session = nil
+    }
+}
+
+private final class MemoryWebCDLSyncHTTPClient: WebCDLSyncHTTPClient {
+    private(set) var requests: [URLRequest] = []
+    private var responses: [(Int, String)]
+
+    init(statusCode: Int, body: String) {
+        responses = [(statusCode, body)]
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        requests.append(request)
+        let responsePair = responses.isEmpty ? (500, "{}") : responses.removeFirst()
+        let response = HTTPURLResponse(
+            url: request.url ?? URL(string: "https://api.cliniccasemanager.app")!,
+            statusCode: responsePair.0,
+            httpVersion: nil,
+            headerFields: nil
+        )!
+        return (Data(responsePair.1.utf8), response)
     }
 }
 

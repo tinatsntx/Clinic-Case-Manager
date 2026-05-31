@@ -2,6 +2,12 @@ name: Build iOS IPA (unsigned)
 
 on:
   workflow_dispatch:
+    inputs:
+      pilot_sync:
+        description: "Build with owner-approved WEB_CDL_SYNC_PILOT sync gate enabled"
+        required: false
+        default: false
+        type: boolean
   push:
     branches: [main]
     paths:
@@ -12,6 +18,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  PILOT_SYNC: ${{ github.event_name == 'workflow_dispatch' && inputs.pilot_sync == true && 'true' || 'false' }}
 
 jobs:
   build:
@@ -128,6 +137,12 @@ jobs:
           echo "Xcode version:"
           xcodebuild -version
           echo "Build number for this IPA: ${BUILD_NUMBER}"
+          echo "Pilot sync build: ${PILOT_SYNC}"
+
+          EXTRA_SWIFT_FLAGS=()
+          if [[ "${PILOT_SYNC}" == "true" ]]; then
+            EXTRA_SWIFT_FLAGS=(OTHER_SWIFT_FLAGS="-D WEB_CDL_SYNC_PILOT")
+          fi
 
           rm -rf build
           mkdir -p build
@@ -213,6 +228,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
+            "${EXTRA_SWIFT_FLAGS[@]}" \
             archive 2>&1 | tee build/xcodebuild_archive.log
           XCBUILD_EXIT=${PIPESTATUS[0]}
           set -e
@@ -289,6 +305,7 @@ jobs:
 
           {
             echo "IPA diagnostics for build/unsigned.ipa"
+            echo "Pilot sync build: ${PILOT_SYNC}"
             echo "$loud_note"
             echo
 
@@ -487,7 +504,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: unsigned-ipa
+          name: ${{ env.PILOT_SYNC == 'true' && 'unsigned-ipa-pilot-sync' || 'unsigned-ipa' }}
           path: build/unsigned.ipa
           if-no-files-found: error
 

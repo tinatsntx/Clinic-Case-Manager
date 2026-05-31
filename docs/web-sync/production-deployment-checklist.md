@@ -255,6 +255,8 @@ IPHONE_SYNC_ENABLED=false
 
 For pilot builds with `WEB_CDL_SYNC_PILOT`, confirm the foreground auto-runner and best-effort background refresh remain paused until the owner intentionally saves a token/account and resumes sync. They must skip instead of making network calls when stored pending review items exist, and Settings must show only payload-free foreground/background status details.
 
+Use the `Build iOS IPA (unsigned)` workflow's manual `pilot_sync=true` input only for owner-approved non-PHI or approved PHI pilot testing. Push-triggered builds must leave the sync gate off. The pilot artifact name is `unsigned-ipa-pilot-sync`; the normal artifact remains `unsigned-ipa`.
+
 When enabled in an approved non-PHI test, the sync API exposes:
 
 - `POST /v1/sync/cdl-cases/pull` for viewer-or-higher pull of active cases and tombstones after an opaque cursor.

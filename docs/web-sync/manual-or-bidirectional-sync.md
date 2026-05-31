@@ -67,4 +67,6 @@ The foreground auto-runner is subject to the same local gate. It does not make p
 
 The Settings screen shows the last foreground or background-refresh check outcome so pilot operators can tell whether sync recently ran, skipped, or failed. That status is deliberately payload-free and is safe for local troubleshooting: it keeps dates, retry count, safe skip/failure text, trigger class, and count-style sync summaries only.
 
+To create an owner-approved device test build, run the `Build iOS IPA (unsigned)` workflow manually with `pilot_sync=true`. Push-triggered builds keep the normal gate off. The pilot artifact is named `unsigned-ipa-pilot-sync` and compiles with `WEB_CDL_SYNC_PILOT`, while the standard artifact remains `unsigned-ipa`.
+
 Do not enter PHI into non-PHI rehearsal or synthetic staging databases, and do not enable iPhone sync against any backend that has not passed the PHI production resource gate.

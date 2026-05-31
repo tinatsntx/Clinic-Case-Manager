@@ -80,6 +80,7 @@ struct WebCDLSyncTwoWayWorkflow {
             accepted: pullSummary.accepted + pushSummary.accepted,
             conflicts: pullSummary.conflicts + pushSummary.conflicts,
             rejected: pullSummary.rejected + pushSummary.rejected,
+            pendingSummary: pullSummary.pendingSummary.adding(pushSummary.pendingSummary),
             lastCursor: pushSummary.lastCursor,
             completedAt: pushSummary.completedAt
         )

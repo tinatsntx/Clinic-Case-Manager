@@ -274,6 +274,49 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertEqual(store.load().lastPullCursor, "before-pull")
         XCTAssertEqual(store.load().perCaseServerSyncVersion[existing.id.uuidString.lowercased()], 3)
     }
+
+    func testWorkflowReportsPendingArchiveReasonWhenLocalOnlyDataBlocksTombstone() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let existing = makePullApplyCase(id: 9, status: "at-CDL", notes: "iPhone-only note")
+        context.insert(existing)
+        try context.save()
+        let store = makePullApplyStateStore()
+        try store.save(trackedPullApplyState(for: existing, syncVersion: 6, cursor: "before-pull"))
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makePullApplyDate(20),
+            nextCursor: "after-pull",
+            hasMore: false,
+            cases: [],
+            tombstones: [
+                WebCDLSyncTombstone(
+                    stableId: existing.id,
+                    syncVersion: 7,
+                    updatedAt: makePullApplyDate(7),
+                    deletedAt: makePullApplyDate(7)
+                )
+            ]
+        )
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makePullApplyDate(21) }
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertEqual(summary.pulledTombstones, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(summary.pendingSummary.skippedArchives, 1)
+        XCTAssertEqual(summary.pendingSummary.issueCount, 1)
+        XCTAssertEqual(summary.rejected, 1)
+        XCTAssertEqual(summary.lastCursor, "before-pull")
+        XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [existing.id])
+    }
 }
 
 private final class PullApplyFakeWebCDLSyncClient: WebCDLSyncClienting {

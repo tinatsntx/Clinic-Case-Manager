@@ -298,6 +298,101 @@ private func encodeNullable<Value: Encodable, Key: CodingKey>(
     }
 }
 
+struct WebCDLSyncPendingSummary: Codable, Equatable {
+    var pulledChangesNeedingApply: Int
+    var conflictingPulledChanges: Int
+    var skippedExistingInserts: Int
+    var skippedMissingUpdates: Int
+    var skippedLocallyChangedUpdates: Int
+    var skippedArchives: Int
+    var additionalPullPages: Int
+    var postPushServerChanges: Int
+    var pushConflicts: Int
+    var pushRejected: Int
+
+    static let empty = WebCDLSyncPendingSummary(
+        pulledChangesNeedingApply: 0,
+        conflictingPulledChanges: 0,
+        skippedExistingInserts: 0,
+        skippedMissingUpdates: 0,
+        skippedLocallyChangedUpdates: 0,
+        skippedArchives: 0,
+        additionalPullPages: 0,
+        postPushServerChanges: 0,
+        pushConflicts: 0,
+        pushRejected: 0
+    )
+
+    var issueCount: Int {
+        pulledChangesNeedingApply +
+            conflictingPulledChanges +
+            skippedExistingInserts +
+            skippedMissingUpdates +
+            skippedLocallyChangedUpdates +
+            skippedArchives +
+            additionalPullPages +
+            postPushServerChanges +
+            pushConflicts +
+            pushRejected
+    }
+
+    var hasIssues: Bool {
+        issueCount > 0
+    }
+
+    static func fromApplyPlan(
+        _ plan: WebCDLSyncApplyPlan,
+        hasMore: Bool
+    ) -> WebCDLSyncPendingSummary {
+        WebCDLSyncPendingSummary(
+            pulledChangesNeedingApply: plan.inserts.count + plan.updates.count + plan.archives.count,
+            conflictingPulledChanges: plan.conflicts.count,
+            skippedExistingInserts: 0,
+            skippedMissingUpdates: 0,
+            skippedLocallyChangedUpdates: 0,
+            skippedArchives: 0,
+            additionalPullPages: hasMore ? 1 : 0,
+            postPushServerChanges: 0,
+            pushConflicts: 0,
+            pushRejected: 0
+        )
+    }
+
+    @MainActor
+    static func fromApplyResult(
+        _ result: WebCDLSyncLocalApplyResult,
+        additionalPullPages: Int
+    ) -> WebCDLSyncPendingSummary {
+        WebCDLSyncPendingSummary(
+            pulledChangesNeedingApply: 0,
+            conflictingPulledChanges: result.conflicts,
+            skippedExistingInserts: result.skippedExistingInserts,
+            skippedMissingUpdates: result.skippedMissingUpdates,
+            skippedLocallyChangedUpdates: result.skippedLocallyChangedUpdates,
+            skippedArchives: result.skippedArchives,
+            additionalPullPages: additionalPullPages,
+            postPushServerChanges: 0,
+            pushConflicts: 0,
+            pushRejected: 0
+        )
+    }
+
+    func adding(_ other: WebCDLSyncPendingSummary) -> WebCDLSyncPendingSummary {
+        WebCDLSyncPendingSummary(
+            pulledChangesNeedingApply: pulledChangesNeedingApply + other.pulledChangesNeedingApply,
+            conflictingPulledChanges: conflictingPulledChanges + other.conflictingPulledChanges,
+            skippedExistingInserts: skippedExistingInserts + other.skippedExistingInserts,
+            skippedMissingUpdates: skippedMissingUpdates + other.skippedMissingUpdates,
+            skippedLocallyChangedUpdates: skippedLocallyChangedUpdates + other.skippedLocallyChangedUpdates,
+            skippedArchives: skippedArchives + other.skippedArchives,
+            additionalPullPages: additionalPullPages + other.additionalPullPages,
+            postPushServerChanges: postPushServerChanges + other.postPushServerChanges,
+            pushConflicts: pushConflicts + other.pushConflicts,
+            pushRejected: pushRejected + other.pushRejected
+        )
+    }
+}
+
 struct WebCDLSyncSummary: Codable, Equatable {
     enum Status: String, Codable {
         case disabled
@@ -313,8 +408,35 @@ struct WebCDLSyncSummary: Codable, Equatable {
     var accepted: Int
     var conflicts: Int
     var rejected: Int
+    var pendingSummary: WebCDLSyncPendingSummary
     var lastCursor: String?
     var completedAt: Date?
+
+    init(
+        status: Status,
+        pulledCases: Int,
+        pulledTombstones: Int,
+        pulledChangesPendingApply: Int,
+        preparedLocalChanges: Int,
+        accepted: Int,
+        conflicts: Int,
+        rejected: Int,
+        pendingSummary: WebCDLSyncPendingSummary = .empty,
+        lastCursor: String?,
+        completedAt: Date?
+    ) {
+        self.status = status
+        self.pulledCases = pulledCases
+        self.pulledTombstones = pulledTombstones
+        self.pulledChangesPendingApply = pulledChangesPendingApply
+        self.preparedLocalChanges = preparedLocalChanges
+        self.accepted = accepted
+        self.conflicts = conflicts
+        self.rejected = rejected
+        self.pendingSummary = pendingSummary
+        self.lastCursor = lastCursor
+        self.completedAt = completedAt
+    }
 
     static func disabled() -> WebCDLSyncSummary {
         WebCDLSyncSummary(
@@ -326,9 +448,42 @@ struct WebCDLSyncSummary: Codable, Equatable {
             accepted: 0,
             conflicts: 0,
             rejected: 0,
+            pendingSummary: .empty,
             lastCursor: nil,
             completedAt: nil
         )
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case pulledCases
+        case pulledTombstones
+        case pulledChangesPendingApply
+        case preparedLocalChanges
+        case accepted
+        case conflicts
+        case rejected
+        case pendingSummary
+        case lastCursor
+        case completedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        status = try container.decode(Status.self, forKey: .status)
+        pulledCases = try container.decode(Int.self, forKey: .pulledCases)
+        pulledTombstones = try container.decode(Int.self, forKey: .pulledTombstones)
+        pulledChangesPendingApply = try container.decode(Int.self, forKey: .pulledChangesPendingApply)
+        preparedLocalChanges = try container.decode(Int.self, forKey: .preparedLocalChanges)
+        accepted = try container.decode(Int.self, forKey: .accepted)
+        conflicts = try container.decode(Int.self, forKey: .conflicts)
+        rejected = try container.decode(Int.self, forKey: .rejected)
+        pendingSummary = try container.decodeIfPresent(
+            WebCDLSyncPendingSummary.self,
+            forKey: .pendingSummary
+        ) ?? .empty
+        lastCursor = try container.decodeIfPresent(String.self, forKey: .lastCursor)
+        completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
     }
 }
 

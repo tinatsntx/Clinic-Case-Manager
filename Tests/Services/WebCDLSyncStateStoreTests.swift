@@ -74,4 +74,26 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
         XCTAssertFalse(first.contains("api.cliniccasemanager.app"))
         XCTAssertFalse(first.contains("admin-role-user"))
     }
+
+    func testSummaryDecodesLegacyStateWithoutPendingSummary() throws {
+        let data = Data("""
+        {
+          "status": "synced",
+          "pulledCases": 1,
+          "pulledTombstones": 1,
+          "pulledChangesPendingApply": 2,
+          "preparedLocalChanges": 3,
+          "accepted": 4,
+          "conflicts": 5,
+          "rejected": 6,
+          "lastCursor": "cursor-1",
+          "completedAt": null
+        }
+        """.utf8)
+
+        let summary = try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncSummary.self, from: data)
+
+        XCTAssertEqual(summary.pulledChangesPendingApply, 2)
+        XCTAssertEqual(summary.pendingSummary, .empty)
+    }
 }

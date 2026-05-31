@@ -54,12 +54,11 @@ struct WebCDLSyncPullApplyWorkflow {
             context: context,
             stateStore: stateStore
         )
-        let pendingApplyCount = applyPlan.conflicts.count +
-            applyResult.skippedExistingInserts +
-            applyResult.skippedMissingUpdates +
-            applyResult.skippedLocallyChangedUpdates +
-            applyResult.skippedArchives +
-            (pullResponse.hasMore ? 1 : 0)
+        let pendingSummary = WebCDLSyncPendingSummary.fromApplyResult(
+            applyResult,
+            additionalPullPages: pullResponse.hasMore ? 1 : 0
+        )
+        let pendingApplyCount = pendingSummary.issueCount
         let completedAt = now()
         let summary = WebCDLSyncSummary(
             status: .synced,
@@ -70,6 +69,7 @@ struct WebCDLSyncPullApplyWorkflow {
             accepted: applyResult.inserted + applyResult.updated + applyResult.archived,
             conflicts: applyPlan.conflicts.count + applyResult.skippedLocallyChangedUpdates,
             rejected: applyResult.skippedExistingInserts + applyResult.skippedMissingUpdates + applyResult.skippedArchives,
+            pendingSummary: pendingSummary,
             lastCursor: applyResult.cursorAdvanced ? effectivePullResponse.nextCursor : state.lastPullCursor,
             completedAt: completedAt
         )

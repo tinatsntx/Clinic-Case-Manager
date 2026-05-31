@@ -236,7 +236,87 @@ struct WebCDLSyncSettingsView: View {
 
     private func manualSummaryMessage(_ summary: WebCDLSyncSummary, previewOnly: Bool) -> String {
         let action = previewOnly ? "Preview complete" : "Sync complete"
-        return "\(action): pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), pending \(summary.pulledChangesPendingApply), prepared \(summary.preparedLocalChanges), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
+        var message = "\(action): pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), pending \(summary.pulledChangesPendingApply), prepared \(summary.preparedLocalChanges), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
+        let pendingLines = manualPendingReasonMessages(summary.pendingSummary)
+        if !pendingLines.isEmpty {
+            message += "\nNeeds review: " + pendingLines.joined(separator: " ")
+        }
+        return message
+    }
+
+    private func manualPendingReasonMessages(_ pending: WebCDLSyncPendingSummary) -> [String] {
+        var messages: [String] = []
+        appendPendingMessage(
+            &messages,
+            count: pending.pulledChangesNeedingApply,
+            singular: "server change is waiting to apply",
+            plural: "server changes are waiting to apply"
+        )
+        appendPendingMessage(
+            &messages,
+            count: pending.conflictingPulledChanges,
+            singular: "server change conflicts with local state",
+            plural: "server changes conflict with local state"
+        )
+        appendPendingMessage(
+            &messages,
+            count: pending.skippedExistingInserts,
+            singular: "server insert matched an existing local case",
+            plural: "server inserts matched existing local cases"
+        )
+        appendPendingMessage(
+            &messages,
+            count: pending.skippedMissingUpdates,
+            singular: "server update could not find its local case",
+            plural: "server updates could not find their local cases"
+        )
+        appendPendingMessage(
+            &messages,
+            count: pending.skippedLocallyChangedUpdates,
+            singular: "server update is waiting because this iPhone has local edits",
+            plural: "server updates are waiting because this iPhone has local edits"
+        )
+        appendPendingMessage(
+            &messages,
+            count: pending.skippedArchives,
+            singular: "server archive is waiting because this iPhone has local-only data or edits",
+            plural: "server archives are waiting because this iPhone has local-only data or edits"
+        )
+        appendPendingMessage(
+            &messages,
+            count: pending.additionalPullPages,
+            singular: "another pull page remains",
+            plural: "more pull pages remain"
+        )
+        appendPendingMessage(
+            &messages,
+            count: pending.postPushServerChanges,
+            singular: "server change appeared after push",
+            plural: "server changes appeared after push"
+        )
+        appendPendingMessage(
+            &messages,
+            count: pending.pushConflicts,
+            singular: "pushed change conflicted on the server",
+            plural: "pushed changes conflicted on the server"
+        )
+        appendPendingMessage(
+            &messages,
+            count: pending.pushRejected,
+            singular: "pushed change was rejected by the server",
+            plural: "pushed changes were rejected by the server"
+        )
+        return messages
+    }
+
+    private func appendPendingMessage(
+        _ messages: inout [String],
+        count: Int,
+        singular: String,
+        plural: String
+    ) {
+        guard count > 0 else { return }
+        messages.append("\(count) \(count == 1 ? singular : plural).")
     }
 }
 

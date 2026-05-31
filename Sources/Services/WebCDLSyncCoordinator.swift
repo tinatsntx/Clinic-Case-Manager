@@ -61,7 +61,11 @@ struct WebCDLSyncCoordinator {
             state: state,
             localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
         )
-        let pendingPulledChanges = applyPlan.pendingApplyCount + (pullResponse.hasMore ? 1 : 0)
+        let pendingSummary = WebCDLSyncPendingSummary.fromApplyPlan(
+            applyPlan,
+            hasMore: pullResponse.hasMore
+        )
+        let pendingPulledChanges = pendingSummary.issueCount
         let summary = WebCDLSyncSummary(
             status: .previewed,
             pulledCases: pullResponse.cases.count,
@@ -71,6 +75,7 @@ struct WebCDLSyncCoordinator {
             accepted: 0,
             conflicts: 0,
             rejected: 0,
+            pendingSummary: pendingSummary,
             lastCursor: state.lastPullCursor,
             completedAt: now()
         )
@@ -103,7 +108,11 @@ struct WebCDLSyncCoordinator {
             state: state,
             localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
         )
-        let pendingPulledChanges = applyPlan.pendingApplyCount + (pullResponse.hasMore ? 1 : 0)
+        let pendingSummary = WebCDLSyncPendingSummary.fromApplyPlan(
+            applyPlan,
+            hasMore: pullResponse.hasMore
+        )
+        let pendingPulledChanges = pendingSummary.issueCount
         if pendingPulledChanges > 0 {
             let summary = WebCDLSyncSummary(
                 status: .synced,
@@ -114,6 +123,7 @@ struct WebCDLSyncCoordinator {
                 accepted: 0,
                 conflicts: applyPlan.conflicts.count,
                 rejected: 0,
+                pendingSummary: pendingSummary,
                 lastCursor: state.lastPullCursor,
                 completedAt: now()
             )
@@ -167,6 +177,18 @@ struct WebCDLSyncCoordinator {
             postPushPendingChanges = 0
             safeCursor = state.lastPullCursor
         }
+        let pushPendingSummary = WebCDLSyncPendingSummary(
+            pulledChangesNeedingApply: 0,
+            conflictingPulledChanges: 0,
+            skippedExistingInserts: 0,
+            skippedMissingUpdates: 0,
+            skippedLocallyChangedUpdates: 0,
+            skippedArchives: 0,
+            additionalPullPages: 0,
+            postPushServerChanges: postPushPendingChanges,
+            pushConflicts: pushResponse.conflicts.count,
+            pushRejected: pushResponse.rejected.count
+        )
         let summary = WebCDLSyncSummary(
             status: .synced,
             pulledCases: pullResponse.cases.count,
@@ -176,6 +198,7 @@ struct WebCDLSyncCoordinator {
             accepted: pushResponse.accepted.count,
             conflicts: pushResponse.conflicts.count,
             rejected: pushResponse.rejected.count,
+            pendingSummary: pushPendingSummary,
             lastCursor: safeCursor,
             completedAt: now()
         )

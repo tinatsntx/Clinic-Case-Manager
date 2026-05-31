@@ -222,6 +222,15 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(summary.pendingSummary.conflictingPulledChanges, 1)
         XCTAssertEqual(summary.lastCursor, "before-pull")
         XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(store.load().pendingItems, [
+            WebCDLSyncPendingItem(
+                stableId: local.id,
+                operation: .archive,
+                reason: "local_changes_pending",
+                serverSyncVersion: 7,
+                localBaseSyncVersion: 6
+            )
+        ])
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [local.id])
     }
 

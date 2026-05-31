@@ -315,6 +315,15 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertEqual(summary.rejected, 1)
         XCTAssertEqual(summary.lastCursor, "before-pull")
         XCTAssertEqual(store.load().lastPullCursor, "before-pull")
+        XCTAssertEqual(store.load().pendingItems, [
+            WebCDLSyncPendingItem(
+                stableId: existing.id,
+                operation: .archive,
+                reason: "server_archive_waiting_for_local_review",
+                serverSyncVersion: 7,
+                localBaseSyncVersion: nil
+            )
+        ])
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [existing.id])
     }
 }

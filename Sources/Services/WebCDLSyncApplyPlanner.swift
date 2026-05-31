@@ -11,6 +11,13 @@ struct WebCDLSyncApplyPlan: Equatable {
         inserts.count + updates.count + archives.count + conflicts.count
     }
 
+    var pendingItems: [WebCDLSyncPendingItem] {
+        inserts.map { WebCDLSyncPendingItem.pulledCase($0, reason: "server_insert_waiting_to_apply") } +
+            updates.map { WebCDLSyncPendingItem.pulledCase($0, reason: "server_update_waiting_to_apply") } +
+            archives.map { WebCDLSyncPendingItem.pulledTombstone($0, reason: "server_archive_waiting_to_apply") } +
+            conflicts.map(WebCDLSyncPendingItem.applyConflict)
+    }
+
     var hasConflicts: Bool {
         !conflicts.isEmpty
     }

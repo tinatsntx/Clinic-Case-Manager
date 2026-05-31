@@ -99,6 +99,80 @@ struct WebCDLSyncTombstone: Codable, Equatable {
     var deletedAt: Date
 }
 
+struct WebCDLSyncPendingItem: Codable, Equatable {
+    var stableId: UUID?
+    var operation: WebCDLSyncOperation?
+    var reason: String
+    var serverSyncVersion: Int?
+    var localBaseSyncVersion: Int?
+
+    static func pulledCase(
+        _ change: WebCDLSyncPulledCaseChange,
+        reason: String
+    ) -> WebCDLSyncPendingItem {
+        WebCDLSyncPendingItem(
+            stableId: change.stableId,
+            operation: .upsert,
+            reason: reason,
+            serverSyncVersion: change.serverSyncVersion,
+            localBaseSyncVersion: nil
+        )
+    }
+
+    static func pulledTombstone(
+        _ change: WebCDLSyncPulledTombstoneChange,
+        reason: String
+    ) -> WebCDLSyncPendingItem {
+        WebCDLSyncPendingItem(
+            stableId: change.stableId,
+            operation: .archive,
+            reason: reason,
+            serverSyncVersion: change.serverSyncVersion,
+            localBaseSyncVersion: nil
+        )
+    }
+
+    static func applyConflict(_ conflict: WebCDLSyncApplyConflict) -> WebCDLSyncPendingItem {
+        WebCDLSyncPendingItem(
+            stableId: conflict.stableId,
+            operation: conflict.operation,
+            reason: conflict.reason,
+            serverSyncVersion: conflict.serverSyncVersion,
+            localBaseSyncVersion: conflict.localBaseSyncVersion
+        )
+    }
+
+    static func pushConflict(_ conflict: WebCDLSyncConflict) -> WebCDLSyncPendingItem {
+        WebCDLSyncPendingItem(
+            stableId: conflict.stableId,
+            operation: conflict.operation,
+            reason: conflict.reason,
+            serverSyncVersion: conflict.serverSyncVersion,
+            localBaseSyncVersion: conflict.clientBaseSyncVersion
+        )
+    }
+
+    static func rejectedPush(_ rejected: WebCDLSyncRejectedChange) -> WebCDLSyncPendingItem {
+        WebCDLSyncPendingItem(
+            stableId: rejected.stableId,
+            operation: rejected.operation.flatMap(WebCDLSyncOperation.init(rawValue:)),
+            reason: rejected.error,
+            serverSyncVersion: nil,
+            localBaseSyncVersion: nil
+        )
+    }
+
+    static func additionalPullPage() -> WebCDLSyncPendingItem {
+        WebCDLSyncPendingItem(
+            stableId: nil,
+            operation: nil,
+            reason: "additional_pull_page_pending",
+            serverSyncVersion: nil,
+            localBaseSyncVersion: nil
+        )
+    }
+}
+
 struct WebCDLCaseSyncEnvelope: Codable, Equatable {
     static let currentContractVersion = 1
 

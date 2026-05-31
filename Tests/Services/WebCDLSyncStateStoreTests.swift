@@ -29,7 +29,16 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
             perCaseServerSyncVersion: ["00000000-0000-0000-0000-000000000001": 3],
             perCaseLastSyncedAt: ["00000000-0000-0000-0000-000000000001": Date(timeIntervalSince1970: 1_780_000_002)],
             perCaseProjectionFingerprint: ["00000000-0000-0000-0000-000000000001": "synthetic-fingerprint"],
-            perCaseLocalOnlyFingerprint: ["00000000-0000-0000-0000-000000000001": "local-only-fingerprint"]
+            perCaseLocalOnlyFingerprint: ["00000000-0000-0000-0000-000000000001": "local-only-fingerprint"],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000001"),
+                    operation: .archive,
+                    reason: "server_archive_waiting_for_local_review",
+                    serverSyncVersion: 4,
+                    localBaseSyncVersion: 3
+                )
+            ]
         )
 
         try store.save(state)
@@ -95,5 +104,24 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
 
         XCTAssertEqual(summary.pulledChangesPendingApply, 2)
         XCTAssertEqual(summary.pendingSummary, .empty)
+    }
+
+    func testStateDecodesLegacyStateWithoutPendingItems() throws {
+        let data = Data("""
+        {
+          "lastPullCursor": "cursor-1",
+          "lastSuccessfulSyncAt": null,
+          "lastSyncSummary": null,
+          "perCaseServerSyncVersion": {},
+          "perCaseLastSyncedAt": {},
+          "perCaseProjectionFingerprint": {},
+          "perCaseLocalOnlyFingerprint": {}
+        }
+        """.utf8)
+
+        let state = try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncState.self, from: data)
+
+        XCTAssertEqual(state.lastPullCursor, "cursor-1")
+        XCTAssertTrue(state.pendingItems.isEmpty)
     }
 }

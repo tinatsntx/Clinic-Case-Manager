@@ -286,11 +286,12 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(store.load().lastPullCursor, "after-clean-pull")
     }
 
-    func testWorkflowSkipsPushWhenMorePullPagesRemain() async throws {
+    func testWorkflowDrainsMorePullPagesBeforePush() async throws {
         let container = try makeTwoWayContainer()
         let context = ModelContext(container)
         let localRow = makeTwoWayCase(id: 1, status: "at-CDL")
         let serverRow = makeTwoWayCase(id: 2, status: "intake")
+        let secondServerRow = makeTwoWayCase(id: 3, status: "received")
         context.insert(localRow)
         try context.save()
         let client = TwoWayFakeWebCDLSyncClient()
@@ -308,6 +309,27 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
                     )
                 ],
                 tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(21),
+                nextCursor: "after-second-page",
+                hasMore: false,
+                cases: [
+                    WebCDLCaseSyncEnvelope(
+                        row: secondServerRow,
+                        sourceDeviceId: "web",
+                        syncVersion: 3,
+                        baseSyncVersion: 2
+                    )
+                ],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(22),
+                nextCursor: "after-clean-push-check",
+                hasMore: false,
+                cases: [],
+                tombstones: []
             )
         ]
         let store = makeTwoWayStateStore()
@@ -322,12 +344,15 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
 
         let summary = try await workflow.sync(in: context)
 
-        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil])
-        XCTAssertTrue(client.pushRequests.isEmpty)
-        XCTAssertEqual(summary.pulledCases, 1)
-        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
-        XCTAssertEqual(summary.lastCursor, "after-first-page")
-        XCTAssertEqual(store.load().lastPullCursor, "after-first-page")
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil, "after-first-page", "after-second-page"])
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.map(\.stableId), [localRow.id])
+        XCTAssertEqual(summary.pulledCases, 2)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.lastCursor, "after-clean-push-check")
+        XCTAssertEqual(rows.map(\.patientId).sorted(), ["SYNTHETIC, S0001", "SYNTHETIC, S0002", "SYNTHETIC, S0003"])
+        XCTAssertEqual(store.load().lastPullCursor, "after-clean-push-check")
     }
 
     func testWorkflowPushesLocalChangesAfterCleanPullAndAdvancesPastOwnEcho() async throws {

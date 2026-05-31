@@ -8,6 +8,7 @@ struct WebCDLSyncPullApplyWorkflow {
     private let client: WebCDLSyncClienting
     private let stateStore: WebCDLSyncStateStore
     private let now: () -> Date
+    private let maxPullPagesPerRun: Int
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -15,7 +16,8 @@ struct WebCDLSyncPullApplyWorkflow {
         client: WebCDLSyncClienting,
         backendIdentifier: String = WebCDLSyncClient.defaultBackendURLString,
         stateStore: WebCDLSyncStateStore? = nil,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        maxPullPagesPerRun: Int = 10
     ) {
         self.isEnabled = isEnabled
         self.clientId = clientId
@@ -25,6 +27,7 @@ struct WebCDLSyncPullApplyWorkflow {
             accountIdentifier: clientId
         )
         self.now = now
+        self.maxPullPagesPerRun = max(1, maxPullPagesPerRun)
     }
 
     func applyPulledChanges(in context: ModelContext) async throws -> WebCDLSyncSummary {
@@ -32,52 +35,95 @@ struct WebCDLSyncPullApplyWorkflow {
             return .disabled()
         }
 
-        let state = stateStore.load()
-        let pullResponse = try await client.pull(WebCDLSyncPullRequest(
-            clientId: clientId,
-            sinceCursor: state.lastPullCursor,
-            limit: nil
-        ))
-        let localCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
-        let applyPlan = WebCDLSyncApplyPlanner().plan(
-            pullResponse: pullResponse,
-            localCases: localCases,
-            state: state
-        )
-        var effectivePullResponse = pullResponse
-        if effectivePullResponse.nextCursor == nil {
-            effectivePullResponse.nextCursor = state.lastPullCursor
+        var pagesPulled = 0
+        var pulledCases = 0
+        var pulledTombstones = 0
+        var accepted = 0
+        var conflicts = 0
+        var rejected = 0
+        var pendingSummary = WebCDLSyncPendingSummary.empty
+        var pendingItems: [WebCDLSyncPendingItem] = []
+        var advancedAtLeastOnePage = false
+
+        while true {
+            pagesPulled += 1
+            let state = stateStore.load()
+            let pullResponse = try await client.pull(WebCDLSyncPullRequest(
+                clientId: clientId,
+                sinceCursor: state.lastPullCursor,
+                limit: nil
+            ))
+            pulledCases += pullResponse.cases.count
+            pulledTombstones += pullResponse.tombstones.count
+
+            let localCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+            let applyPlan = WebCDLSyncApplyPlanner().plan(
+                pullResponse: pullResponse,
+                localCases: localCases,
+                state: state
+            )
+            var effectivePullResponse = pullResponse
+            if effectivePullResponse.nextCursor == nil {
+                effectivePullResponse.nextCursor = state.lastPullCursor
+            }
+            let applyResult = try WebCDLSyncLocalApplyService.apply(
+                plan: applyPlan,
+                pullResponse: effectivePullResponse,
+                context: context,
+                stateStore: stateStore
+            )
+
+            accepted += applyResult.inserted + applyResult.updated + applyResult.archived
+            conflicts += applyPlan.conflicts.count + applyResult.skippedLocallyChangedUpdates
+            rejected += applyResult.skippedExistingInserts + applyResult.skippedMissingUpdates + applyResult.skippedArchives
+            advancedAtLeastOnePage = advancedAtLeastOnePage || applyResult.cursorAdvanced
+
+            let pagePendingSummary = WebCDLSyncPendingSummary.fromApplyResult(
+                applyResult,
+                additionalPullPages: 0
+            )
+            let hasContinuationCursor = pullResponse.nextCursor != nil &&
+                pullResponse.nextCursor != state.lastPullCursor
+            let reachedPageLimit = pullResponse.hasMore && pagesPulled >= maxPullPagesPerRun
+            let cannotContinuePaging = pullResponse.hasMore && !hasContinuationCursor
+            let hasPagePendingWork = pagePendingSummary.hasIssues
+            if hasPagePendingWork || reachedPageLimit || cannotContinuePaging {
+                pendingSummary = pendingSummary.adding(WebCDLSyncPendingSummary.fromApplyResult(
+                    applyResult,
+                    additionalPullPages: pullResponse.hasMore ? 1 : 0
+                ))
+                pendingItems = applyResult.pendingItems + (pullResponse.hasMore ? [.additionalPullPage()] : [])
+                break
+            }
+            pendingSummary = pendingSummary.adding(pagePendingSummary)
+            pendingItems = applyResult.pendingItems
+
+            guard pullResponse.hasMore else {
+                break
+            }
         }
-        let applyResult = try WebCDLSyncLocalApplyService.apply(
-            plan: applyPlan,
-            pullResponse: effectivePullResponse,
-            context: context,
-            stateStore: stateStore
-        )
-        let pendingSummary = WebCDLSyncPendingSummary.fromApplyResult(
-            applyResult,
-            additionalPullPages: pullResponse.hasMore ? 1 : 0
-        )
+
         let pendingApplyCount = pendingSummary.issueCount
         let completedAt = now()
+        let finalState = stateStore.load()
         let summary = WebCDLSyncSummary(
             status: .synced,
-            pulledCases: pullResponse.cases.count,
-            pulledTombstones: pullResponse.tombstones.count,
+            pulledCases: pulledCases,
+            pulledTombstones: pulledTombstones,
             pulledChangesPendingApply: pendingApplyCount,
             preparedLocalChanges: 0,
-            accepted: applyResult.inserted + applyResult.updated + applyResult.archived,
-            conflicts: applyPlan.conflicts.count + applyResult.skippedLocallyChangedUpdates,
-            rejected: applyResult.skippedExistingInserts + applyResult.skippedMissingUpdates + applyResult.skippedArchives,
+            accepted: accepted,
+            conflicts: conflicts,
+            rejected: rejected,
             pendingSummary: pendingSummary,
-            lastCursor: applyResult.cursorAdvanced ? effectivePullResponse.nextCursor : state.lastPullCursor,
+            lastCursor: finalState.lastPullCursor,
             completedAt: completedAt
         )
 
-        var nextState = stateStore.load()
+        var nextState = finalState
         nextState.lastSyncSummary = summary
-        nextState.pendingItems = applyResult.pendingItems + (pullResponse.hasMore ? [.additionalPullPage()] : [])
-        if applyResult.cursorAdvanced {
+        nextState.pendingItems = pendingItems
+        if advancedAtLeastOnePage {
             nextState.lastSuccessfulSyncAt = completedAt
         }
         try stateStore.save(nextState)

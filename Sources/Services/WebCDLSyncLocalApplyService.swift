@@ -13,6 +13,7 @@ struct WebCDLSyncLocalApplyResult: Equatable {
     var conflicts: Int
     var noops: Int
     var cursorAdvanced: Bool
+    var pendingItems: [WebCDLSyncPendingItem]
 }
 
 @MainActor
@@ -40,11 +41,16 @@ enum WebCDLSyncLocalApplyService {
         var rowsToInsert: [CDLCaseLog] = []
         var updatesToApply: [PendingUpdate] = []
         var rowsToDelete: [CDLCaseLog] = []
+        var pendingItems = plan.conflicts.map(WebCDLSyncPendingItem.applyConflict)
 
         for change in plan.inserts {
             let key = key(for: change.stableId)
             guard localByStableId[key] == nil else {
                 skippedExistingInserts += 1
+                pendingItems.append(WebCDLSyncPendingItem.pulledCase(
+                    change,
+                    reason: "local_record_already_exists_before_apply"
+                ))
                 continue
             }
             let row = try WebCDLSyncLocalCaseMapper.makeLocalCase(from: change)
@@ -58,10 +64,18 @@ enum WebCDLSyncLocalApplyService {
             let key = key(for: change.stableId)
             guard let existing = localByStableId[key] else {
                 skippedMissingUpdates += 1
+                pendingItems.append(WebCDLSyncPendingItem.pulledCase(
+                    change,
+                    reason: "local_record_missing_before_apply"
+                ))
                 continue
             }
             guard !hasLocalChanges(existing, key: key, state: nextState) else {
                 skippedLocallyChangedUpdates += 1
+                pendingItems.append(WebCDLSyncPendingItem.pulledCase(
+                    change,
+                    reason: "local_changes_pending_before_apply"
+                ))
                 continue
             }
             try WebCDLSyncLocalCaseMapper.validateStableIds(change)
@@ -80,6 +94,10 @@ enum WebCDLSyncLocalApplyService {
                       !hasUnsyncedLocalOnlyChanges(existing, key: key, state: &nextState),
                       !WebCDLSyncLocalOnlyProjection.hasValues(for: existing) else {
                     skippedArchives += 1
+                    pendingItems.append(WebCDLSyncPendingItem.pulledTombstone(
+                        change,
+                        reason: "server_archive_waiting_for_local_review"
+                    ))
                     continue
                 }
                 rowsToDelete.append(existing)
@@ -127,7 +145,8 @@ enum WebCDLSyncLocalApplyService {
             skippedArchives: skippedArchives,
             conflicts: plan.conflicts.count,
             noops: plan.noops.count,
-            cursorAdvanced: cursorCanAdvance
+            cursorAdvanced: cursorCanAdvance,
+            pendingItems: pendingItems
         )
     }
 

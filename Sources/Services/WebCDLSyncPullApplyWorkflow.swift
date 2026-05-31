@@ -76,6 +76,7 @@ struct WebCDLSyncPullApplyWorkflow {
 
         var nextState = stateStore.load()
         nextState.lastSyncSummary = summary
+        nextState.pendingItems = applyResult.pendingItems + (pullResponse.hasMore ? [.additionalPullPage()] : [])
         if applyResult.cursorAdvanced {
             nextState.lastSuccessfulSyncAt = completedAt
         }

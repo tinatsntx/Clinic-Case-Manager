@@ -8,6 +8,7 @@ struct WebCDLSyncState: Codable, Equatable {
     var perCaseLastSyncedAt: [String: Date]
     var perCaseProjectionFingerprint: [String: String]
     var perCaseLocalOnlyFingerprint: [String: String]
+    var pendingItems: [WebCDLSyncPendingItem]
 
     static let empty = WebCDLSyncState(
         lastPullCursor: nil,
@@ -16,7 +17,8 @@ struct WebCDLSyncState: Codable, Equatable {
         perCaseServerSyncVersion: [:],
         perCaseLastSyncedAt: [:],
         perCaseProjectionFingerprint: [:],
-        perCaseLocalOnlyFingerprint: [:]
+        perCaseLocalOnlyFingerprint: [:],
+        pendingItems: []
     )
 
     init(
@@ -26,7 +28,8 @@ struct WebCDLSyncState: Codable, Equatable {
         perCaseServerSyncVersion: [String: Int],
         perCaseLastSyncedAt: [String: Date] = [:],
         perCaseProjectionFingerprint: [String: String] = [:],
-        perCaseLocalOnlyFingerprint: [String: String] = [:]
+        perCaseLocalOnlyFingerprint: [String: String] = [:],
+        pendingItems: [WebCDLSyncPendingItem] = []
     ) {
         self.lastPullCursor = lastPullCursor
         self.lastSuccessfulSyncAt = lastSuccessfulSyncAt
@@ -35,6 +38,7 @@ struct WebCDLSyncState: Codable, Equatable {
         self.perCaseLastSyncedAt = perCaseLastSyncedAt
         self.perCaseProjectionFingerprint = perCaseProjectionFingerprint
         self.perCaseLocalOnlyFingerprint = perCaseLocalOnlyFingerprint
+        self.pendingItems = pendingItems
     }
 
     enum CodingKeys: String, CodingKey {
@@ -45,6 +49,7 @@ struct WebCDLSyncState: Codable, Equatable {
         case perCaseLastSyncedAt
         case perCaseProjectionFingerprint
         case perCaseLocalOnlyFingerprint
+        case pendingItems
     }
 
     init(from decoder: Decoder) throws {
@@ -68,6 +73,10 @@ struct WebCDLSyncState: Codable, Equatable {
             [String: String].self,
             forKey: .perCaseLocalOnlyFingerprint
         ) ?? [:]
+        pendingItems = try container.decodeIfPresent(
+            [WebCDLSyncPendingItem].self,
+            forKey: .pendingItems
+        ) ?? []
     }
 }
 

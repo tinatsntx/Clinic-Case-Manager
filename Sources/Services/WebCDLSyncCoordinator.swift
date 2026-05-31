@@ -65,6 +65,7 @@ struct WebCDLSyncCoordinator {
             applyPlan,
             hasMore: pullResponse.hasMore
         )
+        let pendingItems = applyPlan.pendingItems + (pullResponse.hasMore ? [.additionalPullPage()] : [])
         let pendingPulledChanges = pendingSummary.issueCount
         let summary = WebCDLSyncSummary(
             status: .previewed,
@@ -81,6 +82,7 @@ struct WebCDLSyncCoordinator {
         )
         var nextState = state
         nextState.lastSyncSummary = summary
+        nextState.pendingItems = pendingItems
         try stateStore.save(nextState)
         return summary
     }
@@ -112,6 +114,7 @@ struct WebCDLSyncCoordinator {
             applyPlan,
             hasMore: pullResponse.hasMore
         )
+        let pendingItems = applyPlan.pendingItems + (pullResponse.hasMore ? [.additionalPullPage()] : [])
         let pendingPulledChanges = pendingSummary.issueCount
         if pendingPulledChanges > 0 {
             let summary = WebCDLSyncSummary(
@@ -128,6 +131,7 @@ struct WebCDLSyncCoordinator {
                 completedAt: now()
             )
             state.lastSyncSummary = summary
+            state.pendingItems = pendingItems
             try stateStore.save(state)
             return summary
         }
@@ -189,6 +193,9 @@ struct WebCDLSyncCoordinator {
             pushConflicts: pushResponse.conflicts.count,
             pushRejected: pushResponse.rejected.count
         )
+        let pushPendingItems = pushResponse.conflicts.map(WebCDLSyncPendingItem.pushConflict) +
+            pushResponse.rejected.map(WebCDLSyncPendingItem.rejectedPush) +
+            postPushPendingItems(from: postPushPullResponse)
         let summary = WebCDLSyncSummary(
             status: .synced,
             pulledCases: pullResponse.cases.count,
@@ -206,6 +213,7 @@ struct WebCDLSyncCoordinator {
         state.lastPullCursor = summary.lastCursor
         state.lastSuccessfulSyncAt = summary.completedAt
         state.lastSyncSummary = summary
+        state.pendingItems = pushPendingItems
         for accepted in pushResponse.accepted {
             let stableId = accepted.stableId.uuidString.lowercased()
             if accepted.tombstone != nil, accepted.caseRecord == nil {
@@ -228,6 +236,30 @@ struct WebCDLSyncCoordinator {
         }
         try stateStore.save(state)
         return summary
+    }
+
+    private func postPushPendingItems(from response: WebCDLSyncPullResponse?) -> [WebCDLSyncPendingItem] {
+        guard let response else { return [] }
+        let caseItems = response.cases.map { caseRecord in
+            WebCDLSyncPendingItem(
+                stableId: caseRecord.sync.stableId,
+                operation: .upsert,
+                reason: "server_change_after_push",
+                serverSyncVersion: caseRecord.sync.syncVersion,
+                localBaseSyncVersion: nil
+            )
+        }
+        let tombstoneItems = response.tombstones.map { tombstone in
+            WebCDLSyncPendingItem(
+                stableId: tombstone.stableId,
+                operation: .archive,
+                reason: "server_archive_after_push",
+                serverSyncVersion: tombstone.syncVersion,
+                localBaseSyncVersion: nil
+            )
+        }
+        let pageItems: [WebCDLSyncPendingItem] = response.hasMore ? [.additionalPullPage()] : []
+        return caseItems + tombstoneItems + pageItems
     }
 
     func makePushChanges(

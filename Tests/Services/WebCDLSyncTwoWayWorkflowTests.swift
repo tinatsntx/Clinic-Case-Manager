@@ -219,6 +219,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertTrue(client.pushRequests.isEmpty)
         XCTAssertEqual(summary.pulledTombstones, 1)
         XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(summary.pendingSummary.skippedArchives, 1)
         XCTAssertEqual(summary.lastCursor, "before-pull")
         XCTAssertEqual(store.load().lastPullCursor, "before-pull")
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [local.id])

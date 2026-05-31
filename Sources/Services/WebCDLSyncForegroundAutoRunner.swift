@@ -37,6 +37,10 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
     static let lastAttemptDefaultsKey = "WebCDLSyncForegroundAutoRunnerLastAttemptAt"
     static let lastSuccessDefaultsKey = "WebCDLSyncForegroundAutoRunnerLastSuccessAt"
     static let failureCountDefaultsKey = "WebCDLSyncForegroundAutoRunnerFailureCount"
+    static let lastEvaluationDefaultsKey = "WebCDLSyncForegroundAutoRunnerLastEvaluationAt"
+    static let lastOutcomeDefaultsKey = "WebCDLSyncForegroundAutoRunnerLastOutcome"
+    static let lastDetailDefaultsKey = "WebCDLSyncForegroundAutoRunnerLastDetail"
+    static let lastTriggerDefaultsKey = "WebCDLSyncForegroundAutoRunnerLastTrigger"
 
     private let isEnabled: Bool
     private let configuration: Configuration
@@ -77,27 +81,28 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         settings: WebCDLSyncConnectionSettings = .shared,
         reason: String
     ) async -> Result {
+        let currentDate = now()
+
         guard isEnabled else {
-            return .skipped(.featureDisabled)
+            return skip(.featureDisabled, at: currentDate, trigger: reason)
         }
         guard !settings.isPaused else {
-            return .skipped(.paused)
+            return skip(.paused, at: currentDate, trigger: reason)
         }
         guard !settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return .skipped(.missingAccountIdentifier)
+            return skip(.missingAccountIdentifier, at: currentDate, trigger: reason)
         }
         guard settings.hasStoredToken else {
-            return .skipped(.missingAuthToken)
+            return skip(.missingAuthToken, at: currentDate, trigger: reason)
         }
 
         let pendingItems = pendingItemsProvider(settings)
         guard pendingItems.isEmpty else {
-            return .skipped(.pendingReviewItems(pendingItems.count))
+            return skip(.pendingReviewItems(pendingItems.count), at: currentDate, trigger: reason)
         }
 
-        let currentDate = now()
         guard isDue(at: currentDate) else {
-            return .skipped(.backoffActive)
+            return skip(.backoffActive, at: currentDate, trigger: reason)
         }
 
         do {
@@ -108,14 +113,60 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             let successDate = now()
             defaults.set(successDate, forKey: Self.lastSuccessDefaultsKey)
             defaults.set(0, forKey: Self.failureCountDefaultsKey)
+            recordStatus(
+                outcome: .synced,
+                detail: Self.safeDetail(for: summary),
+                at: successDate,
+                reason: reason
+            )
             return .synced(summary)
         } catch WebCDLSyncRunGateError.syncAlreadyRunning {
-            return .skipped(.syncAlreadyRunning)
+            return skip(.syncAlreadyRunning, at: now(), trigger: reason)
         } catch {
             let nextFailureCount = defaults.integer(forKey: Self.failureCountDefaultsKey) + 1
             defaults.set(nextFailureCount, forKey: Self.failureCountDefaultsKey)
-            return .failed(Self.safeMessage(for: error))
+            let message = Self.safeMessage(for: error)
+            recordStatus(outcome: .failed, detail: message, at: now(), reason: reason)
+            return .failed(message)
         }
+    }
+
+    static func statusSnapshot(defaults: UserDefaults = .standard) -> WebCDLSyncForegroundAutoRunStatus {
+        WebCDLSyncForegroundAutoRunStatus(
+            evaluatedAt: defaults.object(forKey: lastEvaluationDefaultsKey) as? Date,
+            attemptedAt: defaults.object(forKey: lastAttemptDefaultsKey) as? Date,
+            succeededAt: defaults.object(forKey: lastSuccessDefaultsKey) as? Date,
+            outcome: WebCDLSyncForegroundAutoRunStatus.Outcome(
+                rawValue: defaults.string(forKey: lastOutcomeDefaultsKey) ?? ""
+            ) ?? .none,
+            detail: defaults.string(forKey: lastDetailDefaultsKey),
+            trigger: defaults.string(forKey: lastTriggerDefaultsKey),
+            failureCount: defaults.integer(forKey: failureCountDefaultsKey)
+        )
+    }
+
+    static func clearStatus(defaults: UserDefaults = .standard) {
+        for key in [
+            lastAttemptDefaultsKey,
+            lastSuccessDefaultsKey,
+            failureCountDefaultsKey,
+            lastEvaluationDefaultsKey,
+            lastOutcomeDefaultsKey,
+            lastDetailDefaultsKey,
+            lastTriggerDefaultsKey
+        ] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    private func skip(_ reason: SkipReason, at date: Date, trigger triggerReason: String) -> Result {
+        recordStatus(
+            outcome: .skipped,
+            detail: Self.safeDetail(for: reason),
+            at: date,
+            reason: triggerReason
+        )
+        return .skipped(reason)
     }
 
     private func isDue(at date: Date) -> Bool {
@@ -134,6 +185,18 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         let exponent = min(max(failureCount - 1, 0), 8)
         let interval = configuration.initialFailureBackoff * pow(2, Double(exponent))
         return min(interval, configuration.maximumFailureBackoff)
+    }
+
+    private func recordStatus(
+        outcome: WebCDLSyncForegroundAutoRunStatus.Outcome,
+        detail: String,
+        at date: Date,
+        reason: String
+    ) {
+        defaults.set(date, forKey: Self.lastEvaluationDefaultsKey)
+        defaults.set(outcome.rawValue, forKey: Self.lastOutcomeDefaultsKey)
+        defaults.set(detail, forKey: Self.lastDetailDefaultsKey)
+        defaults.set(Self.safeTriggerReason(reason), forKey: Self.lastTriggerDefaultsKey)
     }
 
     @MainActor
@@ -172,5 +235,72 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             return error.userMessage
         }
         return "Foreground web sync failed. Try again later or run Sync Now from Settings."
+    }
+
+    private static func safeDetail(for skipReason: SkipReason) -> String {
+        switch skipReason {
+        case .featureDisabled:
+            return "Foreground sync is disabled in this build."
+        case .paused:
+            return "Foreground sync is paused on this iPhone."
+        case .missingAccountIdentifier:
+            return "Foreground sync needs a saved local account label."
+        case .missingAuthToken:
+            return "Foreground sync needs a saved session token."
+        case .pendingReviewItems(let count):
+            let noun = count == 1 ? "item" : "items"
+            return "\(count) pending review \(noun) must be reviewed before foreground sync can continue."
+        case .backoffActive:
+            return "Foreground sync is waiting for the retry interval."
+        case .syncAlreadyRunning:
+            return "Another web sync is already running."
+        }
+    }
+
+    private static func safeDetail(for summary: WebCDLSyncSummary) -> String {
+        "Synced: pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), pending \(summary.pulledChangesPendingApply), prepared \(summary.preparedLocalChanges), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
+    }
+
+    private static func safeTriggerReason(_ reason: String) -> String {
+        switch reason {
+        case "app_launch", "app_unlock", "scene_active", "test":
+            return reason
+        default:
+            return "custom"
+        }
+    }
+}
+
+struct WebCDLSyncForegroundAutoRunStatus: Equatable {
+    enum Outcome: String {
+        case none
+        case skipped
+        case synced
+        case failed
+    }
+
+    var evaluatedAt: Date?
+    var attemptedAt: Date?
+    var succeededAt: Date?
+    var outcome: Outcome
+    var detail: String?
+    var trigger: String?
+    var failureCount: Int
+
+    var title: String {
+        switch outcome {
+        case .none:
+            return "No foreground sync check yet"
+        case .skipped:
+            return "Last foreground check skipped"
+        case .synced:
+            return "Last foreground sync completed"
+        case .failed:
+            return "Last foreground sync failed"
+        }
+    }
+
+    var isEmpty: Bool {
+        evaluatedAt == nil && attemptedAt == nil && succeededAt == nil && outcome == .none
     }
 }

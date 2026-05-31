@@ -8,6 +8,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var statusIsError = false
     @State private var isRunningManualSync = false
     @State private var storedPendingItems: [WebCDLSyncPendingItem] = []
+    @State private var foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
     private let syncRunGate = WebCDLSyncRunGate.shared
 
     init(settings: WebCDLSyncConnectionSettings = .shared) {
@@ -131,6 +132,27 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
 
+            Section("Foreground sync") {
+                Text(foregroundAutoRunStatus.title)
+                    .font(.headline)
+
+                if let detail = foregroundAutoRunStatus.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(foregroundStatusTint)
+                }
+
+                ForEach(foregroundStatusMetadata(), id: \.self) { message in
+                    Text(message)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Safety") {
                 Text("This is not live background iPhone sync yet. Manual and foreground sync can run only when the local feature gate is enabled for an owner-approved pilot.")
                     .font(.caption2)
@@ -145,6 +167,7 @@ struct WebCDLSyncSettingsView: View {
         .navigationTitle("Web Sync")
         .onAppear {
             refreshStoredPendingItems()
+            refreshForegroundAutoRunStatus()
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -231,6 +254,7 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = false
                 statusMessage = manualSummaryMessage(summary, previewOnly: previewOnly)
                 refreshStoredPendingItems()
+                refreshForegroundAutoRunStatus()
                 AppHaptics.success()
             } catch let error as WebCDLSyncRunGateError {
                 statusIsError = true
@@ -362,6 +386,47 @@ struct WebCDLSyncSettingsView: View {
             backendIdentifier: settings.backendURL,
             accountIdentifier: account
         ).load().pendingItems
+    }
+
+    private var foregroundStatusTint: Color {
+        switch foregroundAutoRunStatus.outcome {
+        case .none:
+            return .secondary
+        case .skipped:
+            return ClinicVAColor.statusDueSoon
+        case .synced:
+            return ClinicVAColor.statusCompleted
+        case .failed:
+            return ClinicVAColor.statusLate
+        }
+    }
+
+    private func refreshForegroundAutoRunStatus() {
+        foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
+    }
+
+    private func foregroundStatusMetadata() -> [String] {
+        var messages: [String] = []
+        if let evaluatedAt = foregroundAutoRunStatus.evaluatedAt {
+            messages.append("Last checked: \(formattedForegroundDate(evaluatedAt)).")
+        }
+        if let attemptedAt = foregroundAutoRunStatus.attemptedAt {
+            messages.append("Last network attempt: \(formattedForegroundDate(attemptedAt)).")
+        }
+        if let succeededAt = foregroundAutoRunStatus.succeededAt {
+            messages.append("Last success: \(formattedForegroundDate(succeededAt)).")
+        }
+        if let trigger = foregroundAutoRunStatus.trigger, !trigger.isEmpty {
+            messages.append("Last trigger: \(trigger.replacingOccurrences(of: "_", with: " ")).")
+        }
+        if foregroundAutoRunStatus.failureCount > 0 {
+            messages.append("Retry count: \(foregroundAutoRunStatus.failureCount).")
+        }
+        return messages
+    }
+
+    private func formattedForegroundDate(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
     }
 
     private func storedPendingReviewMessages() -> [String] {

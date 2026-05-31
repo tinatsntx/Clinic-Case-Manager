@@ -131,7 +131,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         if isPaused {
             return "Paused"
         }
-        return hasStoredToken ? "Ready for manual sync" : "Not connected"
+        return hasStoredToken ? "Ready for web sync" : "Not connected"
     }
 
     var statusDetail: String {
@@ -142,7 +142,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             return "Sync is paused on this device."
         }
         if !hasStoredToken {
-            return "Add a valid session token before running manual sync."
+            return "Add a valid session token before running manual or foreground sync."
         }
         return "Manual and foreground sync can run when the backend pilot gate is also enabled."
     }
@@ -187,6 +187,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         bearerToken = ""
         isPaused = true
         defaults.set(true, forKey: Self.pausedDefaultsKey)
+        WebCDLSyncForegroundAutoRunner.clearStatus(defaults: defaults)
         tokenStorageMessage = nil
     }
 

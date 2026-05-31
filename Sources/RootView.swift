@@ -129,6 +129,8 @@ struct RootView: View {
             if newValue == .active {
                 refreshAutomaticBenchPause()
                 runForegroundWebSyncIfNeeded(reason: "scene_active")
+            } else if newValue == .background, launchWarning == nil {
+                WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
             }
         }
         .onChange(of: selectedTab) { _, _ in

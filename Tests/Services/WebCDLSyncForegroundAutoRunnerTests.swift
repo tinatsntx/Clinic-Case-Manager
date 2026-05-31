@@ -33,7 +33,7 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
                 attemptedAt: nil,
                 succeededAt: nil,
                 outcome: .skipped,
-                detail: "Foreground sync is disabled in this build.",
+                detail: "Automatic web sync is disabled in this build.",
                 trigger: "test",
                 failureCount: 0
             )
@@ -277,6 +277,29 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
         let snapshot = WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults)
         XCTAssertEqual(snapshot.trigger, "custom")
         XCTAssertFalse(snapshot.detail?.contains("eyJ") ?? true)
+    }
+
+    func testRunnerAllowsBackgroundRefreshStatusTrigger() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        let defaults = makeAutoRunnerDefaults()
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: false,
+            defaults: defaults,
+            runGate: WebCDLSyncRunGate()
+        )
+
+        _ = await runner.runIfDue(
+            in: context,
+            settings: settings,
+            reason: "background_refresh"
+        )
+
+        XCTAssertEqual(
+            WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).trigger,
+            "background_refresh"
+        )
     }
 }
 

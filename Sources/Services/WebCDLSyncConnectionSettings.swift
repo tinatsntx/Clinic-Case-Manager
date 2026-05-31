@@ -142,9 +142,9 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             return "Sync is paused on this device."
         }
         if !hasStoredToken {
-            return "Add a valid session token before running manual or foreground sync."
+            return "Add a valid session token before running manual or automatic sync."
         }
-        return "Manual and foreground sync can run when the backend pilot gate is also enabled."
+        return "Manual and automatic sync can run when the backend pilot gate is also enabled."
     }
 
     func saveSettings() throws {

@@ -7,6 +7,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var statusMessage: String?
     @State private var statusIsError = false
     @State private var isRunningManualSync = false
+    @State private var storedPendingItems: [WebCDLSyncPendingItem] = []
 
     init(settings: WebCDLSyncConnectionSettings = .shared) {
         _settings = StateObject(wrappedValue: settings)
@@ -111,6 +112,24 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
 
+            if !storedPendingItems.isEmpty {
+                Section("Pending review") {
+                    Text("\(storedPendingItems.count) sync item\(storedPendingItems.count == 1 ? "" : "s") need\(storedPendingItems.count == 1 ? "s" : "") review before the cursor can safely advance.")
+                        .font(.caption)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+
+                    ForEach(storedPendingReviewMessages(), id: \.self) { message in
+                        Text(message)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text("This summary stores stable IDs, reason codes, and version numbers only. It does not store patient identifiers, notes, OCR, attachments, or case payload values.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Safety") {
                 Text("This is not live background iPhone sync yet. Manual preview/sync can run only when the local feature gate is enabled for an owner-approved pilot.")
                     .font(.caption2)
@@ -123,6 +142,9 @@ struct WebCDLSyncSettingsView: View {
         }
         .clinicScreenSurface()
         .navigationTitle("Web Sync")
+        .onAppear {
+            refreshStoredPendingItems()
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Done") {
@@ -146,6 +168,7 @@ struct WebCDLSyncSettingsView: View {
             statusMessage = settings.syncFeatureEnabled
                 ? "Web sync connection settings saved."
                 : "Connection settings saved. Sync remains disabled in this build."
+            refreshStoredPendingItems()
             AppHaptics.success()
         } catch let error as WebCDLSyncConnectionError {
             statusIsError = true
@@ -167,6 +190,7 @@ struct WebCDLSyncSettingsView: View {
             statusMessage = "Manual sync paused for this iPhone."
         }
         statusIsError = false
+        refreshStoredPendingItems()
         AppHaptics.selection()
     }
 
@@ -203,6 +227,7 @@ struct WebCDLSyncSettingsView: View {
                     : runner.syncNow(in: modelContext))
                 statusIsError = false
                 statusMessage = manualSummaryMessage(summary, previewOnly: previewOnly)
+                refreshStoredPendingItems()
                 AppHaptics.success()
             } catch let error as WebCDLSyncManualActionError {
                 statusIsError = true
@@ -226,6 +251,7 @@ struct WebCDLSyncSettingsView: View {
             try settings.disconnectAndClearLocalState()
             statusIsError = false
             statusMessage = "Disconnected. Local sync token and cursor state were cleared."
+            refreshStoredPendingItems()
             AppHaptics.success()
         } catch {
             statusIsError = true
@@ -317,6 +343,56 @@ struct WebCDLSyncSettingsView: View {
     ) {
         guard count > 0 else { return }
         messages.append("\(count) \(count == 1 ? singular : plural).")
+    }
+
+    private func refreshStoredPendingItems() {
+        let account = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !account.isEmpty else {
+            storedPendingItems = []
+            return
+        }
+        storedPendingItems = WebCDLSyncStateStore(
+            backendIdentifier: settings.backendURL,
+            accountIdentifier: account
+        ).load().pendingItems
+    }
+
+    private func storedPendingReviewMessages() -> [String] {
+        let grouped = Dictionary(grouping: storedPendingItems, by: { friendlyPendingReason($0.reason) })
+        return grouped
+            .map { reason, items in
+                "\(items.count) \(items.count == 1 ? "item" : "items"): \(reason)."
+            }
+            .sorted()
+    }
+
+    private func friendlyPendingReason(_ reason: String) -> String {
+        switch reason {
+        case "additional_pull_page_pending":
+            return "more server pull pages remain"
+        case "local_changes_pending", "local_changes_pending_before_apply":
+            return "local iPhone edits need review"
+        case "local_record_already_exists_before_apply":
+            return "a server insert matched an existing local case"
+        case "local_record_missing_before_apply", "local_record_missing_after_previous_sync":
+            return "a server update could not find its local case"
+        case "server_archive_after_push":
+            return "a server archive appeared after pushing local changes"
+        case "server_archive_waiting_for_local_review":
+            return "a server archive is waiting because this iPhone has local-only data or edits"
+        case "server_archive_waiting_to_apply":
+            return "a server archive is waiting to apply"
+        case "server_archived_untracked_local_record":
+            return "a server archive found an untracked local record"
+        case "server_change_after_push":
+            return "a server change appeared after pushing local changes"
+        case "server_insert_waiting_to_apply":
+            return "a server insert is waiting to apply"
+        case "server_update_waiting_to_apply":
+            return "a server update is waiting to apply"
+        default:
+            return reason.replacingOccurrences(of: "_", with: " ")
+        }
     }
 }
 

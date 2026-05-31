@@ -219,6 +219,9 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             backendURLString: settings.backendURL,
             accountIdentifier: settings.accountIdentifier,
             bearerToken: settings.bearerToken,
+            authTokenProvider: {
+                try await settings.validAccessTokenForSync()
+            },
             isPaused: settings.isPaused
         )
         return try await runner.syncNow(in: context)

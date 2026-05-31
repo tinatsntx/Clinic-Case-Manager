@@ -139,11 +139,6 @@ jobs:
           echo "Build number for this IPA: ${BUILD_NUMBER}"
           echo "Pilot sync build: ${PILOT_SYNC}"
 
-          EXTRA_SWIFT_FLAGS=()
-          if [[ "${PILOT_SYNC}" == "true" ]]; then
-            EXTRA_SWIFT_FLAGS=(OTHER_SWIFT_FLAGS="-D WEB_CDL_SYNC_PILOT")
-          fi
-
           rm -rf build
           mkdir -p build
 
@@ -213,23 +208,27 @@ jobs:
 
           echo "Using scheme: $SCHEME"
 
+          XCODEBUILD_ARGS=(
+            "${BUILD_TARGET[@]}"
+            -scheme "$SCHEME"
+            -configuration Release
+            -sdk iphoneos
+            -destination 'generic/platform=iOS'
+            -derivedDataPath build/DerivedData
+            -archivePath build/unsigned.xcarchive
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}"
+            CODE_SIGN_IDENTITY=""
+            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGNING_ALLOWED=NO
+            DEVELOPMENT_TEAM=""
+            PROVISIONING_PROFILE_SPECIFIER=""
+          )
+          if [[ "${PILOT_SYNC}" == "true" ]]; then
+            XCODEBUILD_ARGS+=(OTHER_SWIFT_FLAGS="-D WEB_CDL_SYNC_PILOT")
+          fi
+
           set +e
-          xcodebuild \
-            "${BUILD_TARGET[@]}" \
-            -scheme "$SCHEME" \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData \
-            -archivePath build/unsigned.xcarchive \
-            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            DEVELOPMENT_TEAM="" \
-            PROVISIONING_PROFILE_SPECIFIER="" \
-            "${EXTRA_SWIFT_FLAGS[@]}" \
-            archive 2>&1 | tee build/xcodebuild_archive.log
+          xcodebuild "${XCODEBUILD_ARGS[@]}" archive 2>&1 | tee build/xcodebuild_archive.log
           XCBUILD_EXIT=${PIPESTATUS[0]}
           set -e
           if [[ "$XCBUILD_EXIT" -ne 0 ]]; then

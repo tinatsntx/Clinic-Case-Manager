@@ -42,6 +42,13 @@ protocol WebCDLSyncHTTPClient {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
+struct WebCDLSyncAuthenticatedActor: Decodable, Equatable {
+    var id: String
+    var role: String
+    var email: String?
+    var authMode: String
+}
+
 final class URLSessionWebCDLSyncHTTPClient: NSObject, WebCDLSyncHTTPClient, URLSessionTaskDelegate {
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -110,12 +117,27 @@ struct WebCDLSyncClient {
         }
     }
 
+    func me() async throws -> WebCDLSyncAuthenticatedActor {
+        let urlRequest = try await buildAuthorizedRequest(path: "/v1/me", method: "GET")
+        let (data, response) = try await data(for: urlRequest)
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncAuthenticatedActor.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
     func buildPullURLRequest(_ request: WebCDLSyncPullRequest) async throws -> URLRequest {
         try await buildRequest(path: "/v1/sync/cdl-cases/pull", body: request)
     }
 
     func buildPushURLRequest(_ request: WebCDLSyncPushRequest) async throws -> URLRequest {
         try await buildRequest(path: "/v1/sync/cdl-cases/push", body: request)
+    }
+
+    func buildMeURLRequest() async throws -> URLRequest {
+        try await buildAuthorizedRequest(path: "/v1/me", method: "GET")
     }
 
     static func validatedBaseURL(_ rawValue: String, allowTestHosts: Bool = false) throws -> URL {
@@ -128,17 +150,22 @@ struct WebCDLSyncClient {
     }
 
     private func buildRequest<T: Encodable>(path: String, body: T) async throws -> URLRequest {
+        var request = try await buildAuthorizedRequest(path: path, method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try WebCDLSyncCoding.makeEncoder().encode(body)
+        return request
+    }
+
+    private func buildAuthorizedRequest(path: String, method: String) async throws -> URLRequest {
         let rawToken = try await authTokenProvider()
         let token = rawToken?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let token, !token.isEmpty else {
             throw WebCDLSyncError.missingAuthToken
         }
         var request = URLRequest(url: try endpointURL(path: path))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try WebCDLSyncCoding.makeEncoder().encode(body)
         return request
     }
 

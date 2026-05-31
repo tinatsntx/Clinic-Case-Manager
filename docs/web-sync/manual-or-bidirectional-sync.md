@@ -8,7 +8,7 @@ The owner goal is real two-way sync and eventual web/iPhone feature parity. The 
 - One-time upload session: admin creates a short-lived session/code, and the iPhone can upload a metadata-only CDL case export during that approved window.
 - Bidirectional sync API foundation: backend-only `pull` and `push` endpoints for CDL cases, disabled by default through `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`.
 - iPhone sync client shell: disabled-by-default DTOs, API client, local state store, and coordinator that can preview/push CDL case sync payloads in tests, but returns `disabled` before making network calls while `WebCDLSyncFeature.isEnabled=false`. Pull/apply and two-way workflows exist for future pilot builds, but they are not background sync.
-- iPhone sync connection controls: Settings now includes a Web Sync screen that validates the approved API origin, stores a local session token in Keychain, supports pause/disconnect, clears local cursor state, can show count-only pending reason messages after manual preview/sync in an owner-approved pilot build, and reloads stored pending review categories on open. The sidecar stores payload-free pending items with stable UUID, operation, reason, and version numbers only, so a later conflict/review screen can locate local rows without storing patient identifiers or payload values in the sync summary. The screen is still gated off and cannot run live sync while `WebCDLSyncFeature.isEnabled=false`.
+- iPhone sync connection controls: Settings now includes a Web Sync screen that validates the approved API origin, stores a local session token in Keychain, supports pause/disconnect, clears local cursor state, can show count-only pending reason messages after manual preview/sync in an owner-approved pilot build, and reloads stored pending review categories on open. A foreground auto-runner is also present for pilot builds so the same two-way workflow can run when the app launches or returns to the foreground, but it uses only the last saved Keychain/UserDefaults connection and skips when the normal build gate is off, the phone is paused, the saved account/token is missing, pending review items exist, or the retry/backoff window has not elapsed. The sidecar stores payload-free pending items with stable UUID, operation, reason, and version numbers only, so a later conflict/review screen can locate local rows without storing patient identifiers or payload values in the sync summary. The screen is still gated off and cannot run live sync while `WebCDLSyncFeature.isEnabled=false`.
 - iPhone pulled-change apply planner: a pure, non-mutating planner classifies pulled web changes as inserts, updates, soft-delete archives, no-ops, or conflicts before any SwiftData write path runs.
 - iPhone pulled-case mapper and local apply service: pulled inserts/updates can be mapped and applied to SwiftData while preserving iPhone-only notes, attachments, raw OCR, labels, and handoff fields. Server archives apply only when the local row is safe to remove; rows with iPhone-only payload values stay pending for future conflict/cleanup UX.
 
@@ -30,7 +30,7 @@ The API excludes attachments, images, raw OCR, free-text notes, backup packages,
 
 - Real OIDC/native token acquisition instead of manual local token entry for pilot setup.
 - Enabled preview/sync-now actions that call the coordinator only after the iOS and backend gates are explicitly approved.
-- Background and foreground sync policy that preserves local-first clinic use.
+- Background sync policy that preserves local-first clinic use while the app is suspended.
 - Retry queue for offline edits.
 - Conflict screen that never silently overwrites local iPhone data.
 - Conflict and cleanup UX for pulled backend changes or tombstones that stay pending because the iPhone has local edits or iPhone-only data.
@@ -61,5 +61,7 @@ IPHONE_BACKUP_IMPORT_ENABLED=false
 IPHONE_IMPORT_SESSION_ENABLED=false
 IPHONE_SYNC_ENABLED=false
 ```
+
+The foreground auto-runner is subject to the same local gate. It does not make production builds automatically sync, and it does not run while unresolved pending review items exist.
 
 Do not enter PHI into non-PHI rehearsal or synthetic staging databases, and do not enable iPhone sync against any backend that has not passed the PHI production resource gate.

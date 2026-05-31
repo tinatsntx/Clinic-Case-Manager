@@ -8,6 +8,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var statusIsError = false
     @State private var isRunningManualSync = false
     @State private var storedPendingItems: [WebCDLSyncPendingItem] = []
+    private let syncRunGate = WebCDLSyncRunGate.shared
 
     init(settings: WebCDLSyncConnectionSettings = .shared) {
         _settings = StateObject(wrappedValue: settings)
@@ -131,7 +132,7 @@ struct WebCDLSyncSettingsView: View {
             }
 
             Section("Safety") {
-                Text("This is not live background iPhone sync yet. Manual preview/sync can run only when the local feature gate is enabled for an owner-approved pilot.")
+                Text("This is not live background iPhone sync yet. Manual and foreground sync can run only when the local feature gate is enabled for an owner-approved pilot.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 
@@ -222,13 +223,19 @@ struct WebCDLSyncSettingsView: View {
                     bearerToken: settings.bearerToken,
                     isPaused: settings.isPaused
                 )
-                let summary = try await (previewOnly
-                    ? runner.preview(in: modelContext)
-                    : runner.syncNow(in: modelContext))
+                let summary = try await syncRunGate.run {
+                    try await (previewOnly
+                        ? runner.preview(in: modelContext)
+                        : runner.syncNow(in: modelContext))
+                }
                 statusIsError = false
                 statusMessage = manualSummaryMessage(summary, previewOnly: previewOnly)
                 refreshStoredPendingItems()
                 AppHaptics.success()
+            } catch let error as WebCDLSyncRunGateError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
             } catch let error as WebCDLSyncManualActionError {
                 statusIsError = true
                 statusMessage = error.userMessage

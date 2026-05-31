@@ -1,0 +1,302 @@
+import Foundation
+import SwiftData
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+@MainActor
+final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
+    func testDisabledRunnerSkipsWithoutCallingSync() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: false,
+            runGate: WebCDLSyncRunGate(),
+            syncAction: { _, _ in
+                syncCallCount += 1
+                return makeAutoRunnerSummary()
+            }
+        )
+
+        let result = await runner.runIfDue(in: context, settings: settings, reason: "test")
+
+        XCTAssertEqual(result, .skipped(.featureDisabled))
+        XCTAssertEqual(syncCallCount, 0)
+    }
+
+    func testConfiguredRunnerRunsWhenDue() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        let defaults = makeAutoRunnerDefaults()
+        let summary = makeAutoRunnerSummary(accepted: 2)
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true,
+            defaults: defaults,
+            now: { makeAutoRunnerDate(100) },
+            runGate: WebCDLSyncRunGate(),
+            syncAction: { _, _ in
+                syncCallCount += 1
+                return summary
+            }
+        )
+
+        let result = await runner.runIfDue(in: context, settings: settings, reason: "test")
+
+        XCTAssertEqual(result, .synced(summary))
+        XCTAssertEqual(syncCallCount, 1)
+        XCTAssertEqual(defaults.integer(forKey: WebCDLSyncForegroundAutoRunner.failureCountDefaultsKey), 0)
+        XCTAssertEqual(
+            defaults.object(forKey: WebCDLSyncForegroundAutoRunner.lastSuccessDefaultsKey) as? Date,
+            makeAutoRunnerDate(100)
+        )
+    }
+
+    func testRunnerSkipsUnsafeConnectionStatesBeforeSync() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true,
+            runGate: WebCDLSyncRunGate(),
+            syncAction: { _, _ in
+                syncCallCount += 1
+                return makeAutoRunnerSummary()
+            }
+        )
+
+        let paused = await runner.runIfDue(
+            in: context,
+            settings: makeAutoRunnerSettings(paused: true),
+            reason: "test"
+        )
+        let missingAccount = await runner.runIfDue(
+            in: context,
+            settings: makeAutoRunnerSettings(account: " "),
+            reason: "test"
+        )
+        let missingToken = await runner.runIfDue(
+            in: context,
+            settings: makeAutoRunnerSettings(token: " "),
+            reason: "test"
+        )
+
+        XCTAssertEqual(paused, .skipped(.paused))
+        XCTAssertEqual(missingAccount, .skipped(.missingAccountIdentifier))
+        XCTAssertEqual(missingToken, .skipped(.missingAuthToken))
+        XCTAssertEqual(syncCallCount, 0)
+    }
+
+    func testRunnerSkipsWhenPendingReviewItemsExist() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true,
+            runGate: WebCDLSyncRunGate(),
+            pendingItemsProvider: { _ in [
+                WebCDLSyncPendingItem(
+                    stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    operation: .upsert,
+                    reason: "server_update_waiting_to_apply",
+                    serverSyncVersion: 4,
+                    localBaseSyncVersion: 3
+                )
+            ] },
+            syncAction: { _, _ in
+                syncCallCount += 1
+                return makeAutoRunnerSummary()
+            }
+        )
+
+        let result = await runner.runIfDue(in: context, settings: settings, reason: "test")
+
+        XCTAssertEqual(result, .skipped(.pendingReviewItems(1)))
+        XCTAssertEqual(syncCallCount, 0)
+    }
+
+    func testFailureBackoffPreventsImmediateRetry() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        let defaults = makeAutoRunnerDefaults()
+        var currentDate = makeAutoRunnerDate(100)
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true,
+            configuration: WebCDLSyncForegroundAutoRunner.Configuration(
+                minimumSuccessInterval: 300,
+                initialFailureBackoff: 60,
+                maximumFailureBackoff: 600
+            ),
+            defaults: defaults,
+            now: { currentDate },
+            runGate: WebCDLSyncRunGate(),
+            syncAction: { _, _ in
+                syncCallCount += 1
+                throw WebCDLSyncError.serverUnavailable
+            }
+        )
+
+        let first = await runner.runIfDue(in: context, settings: settings, reason: "test")
+        currentDate = makeAutoRunnerDate(120)
+        let second = await runner.runIfDue(in: context, settings: settings, reason: "test")
+        currentDate = makeAutoRunnerDate(161)
+        let third = await runner.runIfDue(in: context, settings: settings, reason: "test")
+
+        XCTAssertEqual(first, .failed(WebCDLSyncError.serverUnavailable.userMessage))
+        XCTAssertEqual(second, .skipped(.backoffActive))
+        XCTAssertEqual(third, .failed(WebCDLSyncError.serverUnavailable.userMessage))
+        XCTAssertEqual(syncCallCount, 2)
+        XCTAssertEqual(defaults.integer(forKey: WebCDLSyncForegroundAutoRunner.failureCountDefaultsKey), 2)
+    }
+
+    func testRecentSuccessPreventsOverFrequentForegroundRuns() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        let defaults = makeAutoRunnerDefaults()
+        defaults.set(makeAutoRunnerDate(100), forKey: WebCDLSyncForegroundAutoRunner.lastSuccessDefaultsKey)
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true,
+            configuration: WebCDLSyncForegroundAutoRunner.Configuration(
+                minimumSuccessInterval: 300,
+                initialFailureBackoff: 60,
+                maximumFailureBackoff: 600
+            ),
+            defaults: defaults,
+            now: { makeAutoRunnerDate(200) },
+            runGate: WebCDLSyncRunGate(),
+            syncAction: { _, _ in
+                syncCallCount += 1
+                return makeAutoRunnerSummary()
+            }
+        )
+
+        let result = await runner.runIfDue(in: context, settings: settings, reason: "test")
+
+        XCTAssertEqual(result, .skipped(.backoffActive))
+        XCTAssertEqual(syncCallCount, 0)
+    }
+
+    func testSharedRunGateSkipsAutoRunWhileAnotherSyncIsActive() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        let runGate = WebCDLSyncRunGate()
+        var releaseRunningSync: CheckedContinuation<Void, Never>?
+        let activeSync = Task { @MainActor in
+            try? await runGate.run {
+                await withCheckedContinuation { continuation in
+                    releaseRunningSync = continuation
+                }
+            }
+        }
+        while releaseRunningSync == nil {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true,
+            runGate: runGate,
+            syncAction: { _, _ in
+                syncCallCount += 1
+                return makeAutoRunnerSummary()
+            }
+        )
+
+        let result = await runner.runIfDue(in: context, settings: settings, reason: "test")
+        releaseRunningSync?.resume()
+        releaseRunningSync = nil
+        await activeSync.value
+
+        XCTAssertEqual(result, .skipped(.syncAlreadyRunning))
+        XCTAssertEqual(syncCallCount, 0)
+    }
+}
+
+private final class AutoRunnerTokenStore: WebCDLSyncSecureTokenStoring {
+    var token: String
+
+    init(token: String) {
+        self.token = token
+    }
+
+    func loadToken() throws -> String {
+        token
+    }
+
+    func saveToken(_ token: String) throws {
+        self.token = token
+    }
+
+    func deleteToken() throws {
+        token = ""
+    }
+}
+
+@MainActor
+private func makeAutoRunnerSettings(
+    account: String = "synthetic-account",
+    token: String = "synthetic-local-token",
+    paused: Bool = false
+) -> WebCDLSyncConnectionSettings {
+    let suiteName = "WebCDLSyncForegroundAutoRunnerTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+    defaults.removePersistentDomain(forName: suiteName)
+    let settings = WebCDLSyncConnectionSettings(
+        defaults: defaults,
+        tokenStore: AutoRunnerTokenStore(token: token)
+    )
+    settings.backendURL = WebCDLSyncClient.defaultBackendURLString
+    settings.accountIdentifier = account
+    settings.bearerToken = token
+    settings.isPaused = paused
+    return settings
+}
+
+private func makeAutoRunnerDefaults() -> UserDefaults {
+    let suiteName = "WebCDLSyncForegroundAutoRunnerDefaults-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+    defaults.removePersistentDomain(forName: suiteName)
+    return defaults
+}
+
+private func makeAutoRunnerContainer() throws -> ModelContainer {
+    try ModelContainer(
+        for: Patient.self,
+        CaseRecord.self,
+        TaskItem.self,
+        CaseNote.self,
+        Appointment.self,
+        CDLCaseLog.self,
+        LabWorkLog.self,
+        DoctorContact.self,
+        DoctorDailyReportLog.self,
+        OperationalAsset.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
+}
+
+private func makeAutoRunnerSummary(accepted: Int = 0) -> WebCDLSyncSummary {
+    WebCDLSyncSummary(
+        status: .synced,
+        pulledCases: 0,
+        pulledTombstones: 0,
+        pulledChangesPendingApply: 0,
+        preparedLocalChanges: 0,
+        accepted: accepted,
+        conflicts: 0,
+        rejected: 0,
+        lastCursor: "auto-cursor",
+        completedAt: makeAutoRunnerDate(100)
+    )
+}
+
+private func makeAutoRunnerDate(_ offset: TimeInterval) -> Date {
+    Date(timeIntervalSince1970: offset)
+}

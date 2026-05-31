@@ -144,7 +144,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         if !hasStoredToken {
             return "Add a valid session token before running manual sync."
         }
-        return "Manual sync can run when the backend pilot gate is also enabled."
+        return "Manual and foreground sync can run when the backend pilot gate is also enabled."
     }
 
     func saveSettings() throws {

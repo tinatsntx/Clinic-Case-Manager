@@ -27,6 +27,7 @@ struct RootView: View {
     @State private var showLaunchWarning: Bool = true
     @StateObject private var agent = RuleBasedAgentService()
     @StateObject private var labSettings = LabSettingsService.shared
+    @StateObject private var webSyncAutoRunner = WebCDLSyncForegroundAutoRunner()
     @State private var selectedTab: RootTab = .home
     @State private var autoPauseTask: Task<Void, Never>?
 
@@ -96,6 +97,7 @@ struct RootView: View {
                 _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
                 _ = OperationalAssetBootstrapService.ensureStarterRecordsIfNeeded(in: modelContext)
                 refreshAutomaticBenchPause()
+                runForegroundWebSyncIfNeeded(reason: "app_launch")
             }
             FileProtection.apply()
             if appLockEnabled {
@@ -118,9 +120,15 @@ struct RootView: View {
         .onChange(of: appLockEnabled) { _, newValue in
             isUnlocked = !newValue
         }
+        .onChange(of: isUnlocked) { _, newValue in
+            if newValue {
+                runForegroundWebSyncIfNeeded(reason: "app_unlock")
+            }
+        }
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .active {
                 refreshAutomaticBenchPause()
+                runForegroundWebSyncIfNeeded(reason: "scene_active")
             }
         }
         .onChange(of: selectedTab) { _, _ in
@@ -210,6 +218,18 @@ struct RootView: View {
     private func refreshAutomaticBenchPause() {
         runAutomaticBenchPauseIfNeeded()
         scheduleAutomaticBenchPause()
+    }
+
+    private func runForegroundWebSyncIfNeeded(reason: String) {
+        guard launchWarning == nil, !lockIsActive else { return }
+        Task { @MainActor in
+            let persistedSettings = WebCDLSyncConnectionSettings()
+            _ = await webSyncAutoRunner.runIfDue(
+                in: modelContext,
+                settings: persistedSettings,
+                reason: reason
+            )
+        }
     }
 
     private func scheduleAutomaticBenchPause() {

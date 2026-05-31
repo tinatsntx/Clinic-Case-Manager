@@ -66,7 +66,8 @@ struct WebCDLSyncManualActionRunner {
     private let isEnabled: Bool
     private let backendURLString: String
     private let accountIdentifier: String
-    private let bearerToken: String
+    private let bearerTokenSnapshot: String
+    private let authTokenProvider: () async throws -> String?
     private let isPaused: Bool
     private let sourceDeviceId: String
     private let clientFactory: WebCDLSyncManualClientMaking
@@ -78,6 +79,7 @@ struct WebCDLSyncManualActionRunner {
         backendURLString: String,
         accountIdentifier: String,
         bearerToken: String,
+        authTokenProvider: (() async throws -> String?)? = nil,
         isPaused: Bool,
         sourceDeviceId: String = WebCDLSyncDeviceIdentifierStore().loadOrCreate(),
         clientFactory: WebCDLSyncManualClientMaking = WebCDLSyncManualClientFactory(),
@@ -92,7 +94,8 @@ struct WebCDLSyncManualActionRunner {
         self.isEnabled = isEnabled
         self.backendURLString = backendURLString
         self.accountIdentifier = accountIdentifier
-        self.bearerToken = bearerToken
+        self.bearerTokenSnapshot = bearerToken
+        self.authTokenProvider = authTokenProvider ?? { bearerToken }
         self.isPaused = isPaused
         self.sourceDeviceId = sourceDeviceId
         self.clientFactory = clientFactory
@@ -101,7 +104,7 @@ struct WebCDLSyncManualActionRunner {
     }
 
     func preview(in context: ModelContext) async throws -> WebCDLSyncSummary {
-        let config = try validatedConfig()
+        let config = try await validatedConfig()
         let localCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
         let client = try makeClient(token: config.token)
         let coordinator = WebCDLSyncCoordinator(
@@ -120,7 +123,7 @@ struct WebCDLSyncManualActionRunner {
     }
 
     func syncNow(in context: ModelContext) async throws -> WebCDLSyncSummary {
-        let config = try validatedConfig()
+        let config = try await validatedConfig()
         let client = try makeClient(token: config.token)
         let workflow = WebCDLSyncTwoWayWorkflow(
             isEnabled: true,
@@ -142,7 +145,7 @@ struct WebCDLSyncManualActionRunner {
         }
     }
 
-    private func validatedConfig() throws -> ValidatedConfig {
+    private func validatedConfig() async throws -> ValidatedConfig {
         guard isEnabled else {
             throw WebCDLSyncManualActionError.disabled
         }
@@ -153,7 +156,9 @@ struct WebCDLSyncManualActionRunner {
         guard !account.isEmpty else {
             throw WebCDLSyncManualActionError.missingAccountIdentifier
         }
-        let token = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawToken = try await authTokenProvider()
+        let token = rawToken?.trimmingCharacters(in: .whitespacesAndNewlines)
+            ?? bearerTokenSnapshot.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else {
             throw WebCDLSyncManualActionError.missingAuthToken
         }

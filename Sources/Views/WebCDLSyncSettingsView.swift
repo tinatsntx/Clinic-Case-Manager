@@ -3,10 +3,14 @@ import SwiftUI
 struct WebCDLSyncSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.openURL) private var openURL
     @StateObject private var settings: WebCDLSyncConnectionSettings
     @State private var statusMessage: String?
     @State private var statusIsError = false
     @State private var isRunningManualSync = false
+    @State private var isStartingOIDCSignIn = false
+    @State private var isCompletingOIDCSignIn = false
+    @State private var deviceCodeChallenge: WebCDLSyncOIDCDeviceCodeChallenge?
     @State private var storedPendingItems: [WebCDLSyncPendingItem] = []
     @State private var foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
     private let syncRunGate = WebCDLSyncRunGate.shared
@@ -74,9 +78,45 @@ struct WebCDLSyncSettingsView: View {
 
                 Toggle("Pause sync on this iPhone", isOn: pauseBinding)
 
-                Text("The token is stored in the iOS Keychain. These settings do not start automatic sync while the local feature gate is off.")
+                Text("Microsoft Entra access and refresh tokens are stored in the iOS Keychain. The manual token field remains an advanced pilot fallback. These settings do not start automatic sync while the local feature gate is off.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Microsoft Entra sign-in") {
+                Button(isStartingOIDCSignIn ? "Starting Sign-In..." : "Start Microsoft Sign-In") {
+                    startOIDCSignIn()
+                }
+                .disabled(!settings.syncFeatureEnabled || isRunningManualSync || isStartingOIDCSignIn || isCompletingOIDCSignIn)
+
+                if let deviceCodeChallenge {
+                    Text("Code: \(deviceCodeChallenge.userCode)")
+                        .font(.headline.monospaced())
+
+                    Text(deviceCodeChallenge.message ?? "Open Microsoft sign-in, enter the code, then return here to complete setup.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    Button("Open Microsoft Sign-In") {
+                        openURL(deviceCodeChallenge.verificationURL)
+                    }
+                    .disabled(isCompletingOIDCSignIn)
+
+                    Button(isCompletingOIDCSignIn ? "Completing Sign-In..." : "Complete Sign-In") {
+                        completeOIDCSignIn()
+                    }
+                    .disabled(isCompletingOIDCSignIn)
+                }
+
+                if settings.hasRefreshableOIDCSession {
+                    Text("A refreshable Microsoft Entra sync session is saved. Sync can renew access without pasting tokens while the refresh session remains valid.")
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusCompleted)
+                } else {
+                    Text("Pilot builds can sign in without a client secret by using Microsoft device-code flow. Normal builds keep iPhone sync disabled.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Actions") {
@@ -244,6 +284,9 @@ struct WebCDLSyncSettingsView: View {
                     backendURLString: settings.backendURL,
                     accountIdentifier: settings.accountIdentifier,
                     bearerToken: settings.bearerToken,
+                    authTokenProvider: {
+                        try await settings.validAccessTokenForSync()
+                    },
                     isPaused: settings.isPaused
                 )
                 let summary = try await syncRunGate.run {
@@ -264,6 +307,10 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = true
                 statusMessage = error.userMessage
                 AppHaptics.error()
+            } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
             } catch let error as WebCDLSyncError {
                 statusIsError = true
                 statusMessage = error.userMessage
@@ -274,6 +321,75 @@ struct WebCDLSyncSettingsView: View {
                 AppHaptics.error()
             }
             isRunningManualSync = false
+        }
+    }
+
+    private func startOIDCSignIn() {
+        guard !isStartingOIDCSignIn else { return }
+        do {
+            try settings.saveSettings()
+        } catch let error as WebCDLSyncConnectionError {
+            statusIsError = true
+            statusMessage = error.userMessage
+            AppHaptics.error()
+            return
+        } catch {
+            statusIsError = true
+            statusMessage = "Could not save web sync settings before sign-in: \(error.localizedDescription)"
+            AppHaptics.error()
+            return
+        }
+
+        isStartingOIDCSignIn = true
+        statusIsError = false
+        statusMessage = "Starting Microsoft Entra sign-in..."
+        Task { @MainActor in
+            do {
+                let challenge = try await settings.requestOIDCDeviceCode()
+                deviceCodeChallenge = challenge
+                statusIsError = false
+                statusMessage = "Enter the Microsoft code, then return here to complete sign-in."
+                AppHaptics.success()
+            } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch {
+                statusIsError = true
+                statusMessage = "Microsoft sign-in could not start."
+                AppHaptics.error()
+            }
+            isStartingOIDCSignIn = false
+        }
+    }
+
+    private func completeOIDCSignIn() {
+        guard !isCompletingOIDCSignIn,
+              let deviceCodeChallenge else {
+            return
+        }
+
+        isCompletingOIDCSignIn = true
+        statusIsError = false
+        statusMessage = "Waiting for Microsoft sign-in to finish..."
+        Task { @MainActor in
+            do {
+                _ = try await settings.completeOIDCDeviceCodeSignIn(challenge: deviceCodeChallenge)
+                self.deviceCodeChallenge = nil
+                statusIsError = false
+                statusMessage = "Microsoft Entra sign-in saved. Resume sync when you are ready to run the pilot."
+                refreshStoredPendingItems()
+                AppHaptics.success()
+            } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch {
+                statusIsError = true
+                statusMessage = "Microsoft sign-in could not be completed."
+                AppHaptics.error()
+            }
+            isCompletingOIDCSignIn = false
         }
     }
 

@@ -93,13 +93,25 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
 
     private let defaults: UserDefaults
     private let tokenStore: WebCDLSyncSecureTokenStoring
+    private let oidcSessionStore: WebCDLSyncOIDCSessionStoring
+    private let oidcAuthenticator: WebCDLSyncOIDCAuthenticating
+    private let now: () -> Date
+    private let syncFeatureEnabledOverride: Bool?
 
     init(
         defaults: UserDefaults = .standard,
-        tokenStore: WebCDLSyncSecureTokenStoring = WebCDLSyncKeychainTokenStore()
+        tokenStore: WebCDLSyncSecureTokenStoring = WebCDLSyncKeychainTokenStore(),
+        oidcSessionStore: WebCDLSyncOIDCSessionStoring = WebCDLSyncOIDCKeychainSessionStore(),
+        oidcAuthenticator: WebCDLSyncOIDCAuthenticating = WebCDLSyncOIDCDeviceCodeAuthenticator(),
+        now: @escaping () -> Date = Date.init,
+        syncFeatureEnabled: Bool? = nil
     ) {
         self.defaults = defaults
         self.tokenStore = tokenStore
+        self.oidcSessionStore = oidcSessionStore
+        self.oidcAuthenticator = oidcAuthenticator
+        self.now = now
+        self.syncFeatureEnabledOverride = syncFeatureEnabled
         backendURL = defaults.string(forKey: Self.backendURLDefaultsKey) ?? WebCDLSyncClient.defaultBackendURLString
         accountIdentifier = defaults.string(forKey: Self.accountIdentifierDefaultsKey) ?? ""
         if defaults.object(forKey: Self.pausedDefaultsKey) == nil {
@@ -107,21 +119,44 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         } else {
             isPaused = defaults.bool(forKey: Self.pausedDefaultsKey)
         }
+
+        let loadedSession: WebCDLSyncOIDCTokenSession?
+        var storageMessage: String?
+        do {
+            loadedSession = try oidcSessionStore.loadSession()
+        } catch {
+            loadedSession = nil
+            storageMessage = "Saved Microsoft Entra sign-in could not be read. Sign in again before any future sync pilot."
+        }
+
         do {
             bearerToken = try tokenStore.loadToken()
-            tokenStorageMessage = nil
+            if bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let loadedSession {
+                bearerToken = loadedSession.accessToken
+            }
+            tokenStorageMessage = storageMessage
         } catch {
-            bearerToken = ""
+            bearerToken = loadedSession?.accessToken ?? ""
             tokenStorageMessage = "Saved web sync token could not be read. Re-enter it before any future sync pilot."
         }
     }
 
     var syncFeatureEnabled: Bool {
-        WebCDLSyncFeature.isEnabled
+        syncFeatureEnabledOverride ?? WebCDLSyncFeature.isEnabled
     }
 
     var hasStoredToken: Bool {
         !bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var hasRefreshableOIDCSession: Bool {
+        guard let session = try? oidcSessionStore.loadSession(),
+              let refreshToken = session.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !refreshToken.isEmpty else {
+            return false
+        }
+        return true
     }
 
     var statusTitle: String {
@@ -142,7 +177,10 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             return "Sync is paused on this device."
         }
         if !hasStoredToken {
-            return "Add a valid session token before running manual or automatic sync."
+            return "Sign in with Microsoft Entra or add a valid session token before running manual or automatic sync."
+        }
+        if hasRefreshableOIDCSession {
+            return "Manual and automatic sync can refresh Microsoft Entra access when the backend pilot gate is also enabled."
         }
         return "Manual and automatic sync can run when the backend pilot gate is also enabled."
     }
@@ -156,6 +194,10 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         let normalizedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
 
         try tokenStore.saveToken(normalizedToken)
+        if let existingOIDCSession = try oidcSessionStore.loadSession(),
+           existingOIDCSession.accessToken != normalizedToken {
+            try oidcSessionStore.deleteSession()
+        }
         backendURL = normalizedBackendURL
         accountIdentifier = normalizedAccount
         bearerToken = normalizedToken
@@ -163,6 +205,45 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         defaults.set(normalizedAccount, forKey: Self.accountIdentifierDefaultsKey)
         defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
         tokenStorageMessage = nil
+    }
+
+    func requestOIDCDeviceCode() async throws -> WebCDLSyncOIDCDeviceCodeChallenge {
+        guard syncFeatureEnabled else {
+            throw WebCDLSyncOIDCDeviceCodeAuthError.invalidProviderConfiguration
+        }
+        return try await oidcAuthenticator.requestDeviceCode()
+    }
+
+    func completeOIDCDeviceCodeSignIn(
+        challenge: WebCDLSyncOIDCDeviceCodeChallenge
+    ) async throws -> WebCDLSyncOIDCTokenSession {
+        guard syncFeatureEnabled else {
+            throw WebCDLSyncOIDCDeviceCodeAuthError.invalidProviderConfiguration
+        }
+        let session = try await oidcAuthenticator.pollForToken(challenge: challenge)
+        try saveOIDCSession(session)
+        return session
+    }
+
+    func validAccessTokenForSync() async throws -> String? {
+        let rawFallbackToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let session = try oidcSessionStore.loadSession() else {
+            return rawFallbackToken.isEmpty ? nil : rawFallbackToken
+        }
+        if let accessToken = session.usableAccessToken(now: now()) {
+            bearerToken = accessToken
+            return accessToken
+        }
+        guard let refreshToken = session.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !refreshToken.isEmpty else {
+            if !rawFallbackToken.isEmpty && rawFallbackToken != session.accessToken {
+                return rawFallbackToken
+            }
+            return nil
+        }
+        let refreshed = try await oidcAuthenticator.refreshAccessToken(refreshToken: refreshToken)
+        try saveOIDCSession(refreshed)
+        return refreshed.accessToken
     }
 
     func pause() {
@@ -177,6 +258,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
 
     func disconnectAndClearLocalState() throws {
         try tokenStore.deleteToken()
+        try oidcSessionStore.deleteSession()
         for scope in stateScopesForDisconnect() {
             WebCDLSyncStateStore(
                 defaults: defaults,
@@ -188,6 +270,17 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         isPaused = true
         defaults.set(true, forKey: Self.pausedDefaultsKey)
         WebCDLSyncForegroundAutoRunner.clearStatus(defaults: defaults)
+        tokenStorageMessage = nil
+    }
+
+    private func saveOIDCSession(_ session: WebCDLSyncOIDCTokenSession) throws {
+        let normalizedToken = session.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedToken.isEmpty else {
+            throw WebCDLSyncOIDCDeviceCodeAuthError.invalidResponse
+        }
+        try oidcSessionStore.saveSession(session)
+        try tokenStore.saveToken(normalizedToken)
+        bearerToken = normalizedToken
         tokenStorageMessage = nil
     }
 

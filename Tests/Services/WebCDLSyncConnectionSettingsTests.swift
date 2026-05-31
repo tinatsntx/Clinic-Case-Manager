@@ -62,7 +62,8 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         let tokenStore = MemoryWebCDLSyncTokenStore()
         let settings = WebCDLSyncConnectionSettings(
             defaults: defaults,
-            tokenStore: tokenStore
+            tokenStore: tokenStore,
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore()
         )
         settings.backendURL = "https://api.cliniccasemanager.app/"
         settings.accountIdentifier = "  synthetic-admin  "
@@ -81,12 +82,92 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertNil(defaults.string(forKey: "web-cdl-sync-bearer-token"))
     }
 
+    func testCompletingOIDCSignInStoresAccessTokenAndRefreshableSession() async throws {
+        let tokenStore = MemoryWebCDLSyncTokenStore()
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore()
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        authenticator.tokenSession = WebCDLSyncOIDCTokenSession(
+            accessToken: "entra-access-token",
+            refreshToken: "entra-refresh-token",
+            expiresAt: Date(timeIntervalSince1970: 3_600),
+            tokenType: "Bearer",
+            scope: "ClinicCaseManager.Access"
+        )
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore,
+            oidcAuthenticator: authenticator,
+            syncFeatureEnabled: true
+        )
+
+        let session = try await settings.completeOIDCDeviceCodeSignIn(
+            challenge: WebCDLSyncOIDCDeviceCodeChallenge(
+                userCode: "ABCD-EFGH",
+                deviceCode: "device-code",
+                verificationURL: URL(string: "https://microsoft.com/devicelogin")!,
+                expiresAt: Date(timeIntervalSince1970: 900),
+                interval: 5,
+                message: nil
+            )
+        )
+
+        XCTAssertEqual(session.accessToken, "entra-access-token")
+        XCTAssertEqual(settings.bearerToken, "entra-access-token")
+        XCTAssertEqual(tokenStore.token, "entra-access-token")
+        XCTAssertEqual(sessionStore.session?.refreshToken, "entra-refresh-token")
+        XCTAssertTrue(settings.hasRefreshableOIDCSession)
+    }
+
+    func testValidAccessTokenRefreshesExpiredOIDCSession() async throws {
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "expired-access-token")
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
+            accessToken: "expired-access-token",
+            refreshToken: "refresh-token-value",
+            expiresAt: Date(timeIntervalSince1970: 100),
+            tokenType: "Bearer",
+            scope: nil
+        ))
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        authenticator.refreshedSession = WebCDLSyncOIDCTokenSession(
+            accessToken: "fresh-access-token",
+            refreshToken: "rotated-refresh-token",
+            expiresAt: Date(timeIntervalSince1970: 10_000),
+            tokenType: "Bearer",
+            scope: "ClinicCaseManager.Access"
+        )
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore,
+            oidcAuthenticator: authenticator,
+            now: { Date(timeIntervalSince1970: 1_000) },
+            syncFeatureEnabled: true
+        )
+
+        let accessToken = try await settings.validAccessTokenForSync()
+
+        XCTAssertEqual(accessToken, "fresh-access-token")
+        XCTAssertEqual(tokenStore.token, "fresh-access-token")
+        XCTAssertEqual(settings.bearerToken, "fresh-access-token")
+        XCTAssertEqual(sessionStore.session?.refreshToken, "rotated-refresh-token")
+        XCTAssertEqual(authenticator.refreshTokens, ["refresh-token-value"])
+    }
+
     func testDisconnectClearsTokenAndScopedSyncState() throws {
         let defaults = makeDefaults()
         let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "local-secret-token")
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
+            accessToken: "local-secret-token",
+            refreshToken: "refresh-token-value",
+            expiresAt: Date(timeIntervalSince1970: 3_600),
+            tokenType: "Bearer",
+            scope: nil
+        ))
         let settings = WebCDLSyncConnectionSettings(
             defaults: defaults,
-            tokenStore: tokenStore
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore
         )
         settings.backendURL = "https://api.cliniccasemanager.app"
         settings.accountIdentifier = "synthetic-admin"
@@ -114,6 +195,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
 
         XCTAssertEqual(settings.bearerToken, "")
         XCTAssertEqual(tokenStore.token, "")
+        XCTAssertNil(sessionStore.session)
         XCTAssertTrue(settings.isPaused)
         XCTAssertEqual(stateStore.load(), .empty)
         XCTAssertEqual(WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).outcome, .none)
@@ -124,7 +206,8 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "local-secret-token")
         let settings = WebCDLSyncConnectionSettings(
             defaults: defaults,
-            tokenStore: tokenStore
+            tokenStore: tokenStore,
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore()
         )
         settings.backendURL = "https://api.cliniccasemanager.app/"
         settings.accountIdentifier = "synthetic-admin"
@@ -178,5 +261,63 @@ private final class MemoryWebCDLSyncTokenStore: WebCDLSyncSecureTokenStoring {
 
     func deleteToken() throws {
         token = ""
+    }
+}
+
+private final class MemoryWebCDLSyncOIDCSessionStore: WebCDLSyncOIDCSessionStoring {
+    var session: WebCDLSyncOIDCTokenSession?
+
+    init(initialSession: WebCDLSyncOIDCTokenSession? = nil) {
+        session = initialSession
+    }
+
+    func loadSession() throws -> WebCDLSyncOIDCTokenSession? {
+        session
+    }
+
+    func saveSession(_ session: WebCDLSyncOIDCTokenSession) throws {
+        self.session = session
+    }
+
+    func deleteSession() throws {
+        session = nil
+    }
+}
+
+private final class FakeWebCDLSyncOIDCAuthenticator: WebCDLSyncOIDCAuthenticating {
+    var tokenSession = WebCDLSyncOIDCTokenSession(
+        accessToken: "access-token",
+        refreshToken: "refresh-token",
+        expiresAt: Date(timeIntervalSince1970: 3_600),
+        tokenType: "Bearer",
+        scope: nil
+    )
+    var refreshedSession = WebCDLSyncOIDCTokenSession(
+        accessToken: "refreshed-access-token",
+        refreshToken: "refreshed-refresh-token",
+        expiresAt: Date(timeIntervalSince1970: 7_200),
+        tokenType: "Bearer",
+        scope: nil
+    )
+    private(set) var refreshTokens: [String] = []
+
+    func requestDeviceCode() async throws -> WebCDLSyncOIDCDeviceCodeChallenge {
+        WebCDLSyncOIDCDeviceCodeChallenge(
+            userCode: "ABCD-EFGH",
+            deviceCode: "device-code",
+            verificationURL: URL(string: "https://microsoft.com/devicelogin")!,
+            expiresAt: Date(timeIntervalSince1970: 900),
+            interval: 5,
+            message: nil
+        )
+    }
+
+    func pollForToken(challenge: WebCDLSyncOIDCDeviceCodeChallenge) async throws -> WebCDLSyncOIDCTokenSession {
+        tokenSession
+    }
+
+    func refreshAccessToken(refreshToken: String) async throws -> WebCDLSyncOIDCTokenSession {
+        refreshTokens.append(refreshToken)
+        return refreshedSession
     }
 }

@@ -3,6 +3,14 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
+## 2026-05-31 Continuation Note
+
+- Current clean worktree: `C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop`
+- Current branch for active work: `codex/ios-sync-oidc-token-acquisition`
+- Base SHA: `c48236e0098e78dc4039a59171bb238589036387`
+- Chrome coordination status: Chrome is running and the Codex Chrome Extension/native host checks report installed, enabled, and correct, but `setupBrowserRuntime` timed out twice during bridge initialization. The loop is continuing from the repo's explicit next-step roadmap instead of idling on the bridge.
+- Current implementation step: add pilot-gated iPhone Microsoft Entra device-code token acquisition and Keychain refresh-session support so the owner-approved pilot build no longer depends on manually pasted access tokens.
+
 ## Session Baseline
 
 - Date: 2026-05-28
@@ -169,6 +177,26 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
   - changed-file secret/PII scan
   - artifact guard
 - Local iOS/Xcode validation could not run on this Windows host (`swift`, `xcodebuild`, and `xcodegen` were not available). iOS compile/test validation must come from GitHub Actions on the PR.
+
+### Step 6 - Pilot iPhone OIDC Token Acquisition
+
+- ChatGPT Pro bridge was unavailable because the Chrome runtime setup timed out after retry, while Chrome/extension/native-host checks passed.
+- Proceeded with the next roadmap item already recorded in `docs/web-sync/production-readiness-audit.md`: `feat: add iPhone sync OIDC token acquisition`.
+- Added a pilot-oriented Microsoft Entra device-code authenticator for the Clinic Case Manager app registration:
+  - requests `openid profile email offline_access api://.../ClinicCaseManager.Access`
+  - uses public-client device-code and refresh-token grants only
+  - does not use or store client secrets
+  - maps provider errors to safe messages without token or claim output
+- Added a Keychain-backed OIDC token-session store for access/refresh session data.
+- Extended `WebCDLSyncConnectionSettings` to:
+  - load saved Entra sessions
+  - refresh access tokens before sync when possible
+  - keep the manual token field as an advanced pilot fallback
+  - clear both manual and Entra session tokens on disconnect
+- Updated Settings -> Web Sync with pilot-gated Microsoft sign-in controls.
+- Updated manual/foreground sync runners to request a fresh access token through settings before calling the backend.
+- Added Swift unit coverage for device-code request construction, pending-then-success polling, refresh grant behavior, safe provider-error mapping, OIDC session persistence, and refresh-before-sync behavior.
+- Updated web-sync docs to move native OIDC token acquisition from upcoming blocker to implemented pilot capability while keeping physical-device proof, conflict UX, offline retry, PHI gates, and owner signoff as remaining work.
 
 ## Commands And Results
 

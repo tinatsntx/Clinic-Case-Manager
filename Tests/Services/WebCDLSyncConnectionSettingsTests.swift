@@ -206,7 +206,8 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "local-secret-token")
         let settings = WebCDLSyncConnectionSettings(
             defaults: defaults,
-            tokenStore: tokenStore
+            tokenStore: tokenStore,
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore()
         )
         settings.backendURL = "https://api.cliniccasemanager.app/"
         settings.accountIdentifier = "synthetic-admin"

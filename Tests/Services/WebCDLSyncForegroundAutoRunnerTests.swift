@@ -9,9 +9,12 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
         let container = try makeAutoRunnerContainer()
         let context = ModelContext(container)
         let settings = makeAutoRunnerSettings()
+        let defaults = makeAutoRunnerDefaults()
         var syncCallCount = 0
         let runner = WebCDLSyncForegroundAutoRunner(
             isEnabled: false,
+            defaults: defaults,
+            now: { makeAutoRunnerDate(100) },
             runGate: WebCDLSyncRunGate(),
             syncAction: { _, _ in
                 syncCallCount += 1
@@ -23,6 +26,18 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
 
         XCTAssertEqual(result, .skipped(.featureDisabled))
         XCTAssertEqual(syncCallCount, 0)
+        XCTAssertEqual(
+            WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults),
+            WebCDLSyncForegroundAutoRunStatus(
+                evaluatedAt: makeAutoRunnerDate(100),
+                attemptedAt: nil,
+                succeededAt: nil,
+                outcome: .skipped,
+                detail: "Foreground sync is disabled in this build.",
+                trigger: "test",
+                failureCount: 0
+            )
+        )
     }
 
     func testConfiguredRunnerRunsWhenDue() async throws {
@@ -51,6 +66,18 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
         XCTAssertEqual(
             defaults.object(forKey: WebCDLSyncForegroundAutoRunner.lastSuccessDefaultsKey) as? Date,
             makeAutoRunnerDate(100)
+        )
+        XCTAssertEqual(
+            WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults),
+            WebCDLSyncForegroundAutoRunStatus(
+                evaluatedAt: makeAutoRunnerDate(100),
+                attemptedAt: makeAutoRunnerDate(100),
+                succeededAt: makeAutoRunnerDate(100),
+                outcome: .synced,
+                detail: "Synced: pulled 0 cases, 0 archives, pending 0, prepared 0, accepted 2, conflicts 0, rejected 0.",
+                trigger: "test",
+                failureCount: 0
+            )
         )
     }
 
@@ -152,6 +179,18 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
         XCTAssertEqual(third, .failed(WebCDLSyncError.serverUnavailable.userMessage))
         XCTAssertEqual(syncCallCount, 2)
         XCTAssertEqual(defaults.integer(forKey: WebCDLSyncForegroundAutoRunner.failureCountDefaultsKey), 2)
+        XCTAssertEqual(
+            WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults),
+            WebCDLSyncForegroundAutoRunStatus(
+                evaluatedAt: makeAutoRunnerDate(161),
+                attemptedAt: makeAutoRunnerDate(161),
+                succeededAt: nil,
+                outcome: .failed,
+                detail: WebCDLSyncError.serverUnavailable.userMessage,
+                trigger: "test",
+                failureCount: 2
+            )
+        )
     }
 
     func testRecentSuccessPreventsOverFrequentForegroundRuns() async throws {
@@ -216,6 +255,28 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
 
         XCTAssertEqual(result, .skipped(.syncAlreadyRunning))
         XCTAssertEqual(syncCallCount, 0)
+    }
+
+    func testRunnerSanitizesForegroundStatusTrigger() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        let defaults = makeAutoRunnerDefaults()
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: false,
+            defaults: defaults,
+            runGate: WebCDLSyncRunGate()
+        )
+
+        _ = await runner.runIfDue(
+            in: context,
+            settings: settings,
+            reason: "app launch with token eyJ and spaces"
+        )
+
+        let snapshot = WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults)
+        XCTAssertEqual(snapshot.trigger, "custom")
+        XCTAssertFalse(snapshot.detail?.contains("eyJ") ?? true)
     }
 }
 

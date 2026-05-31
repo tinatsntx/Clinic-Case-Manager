@@ -104,6 +104,11 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             lastSyncSummary: nil,
             perCaseServerSyncVersion: ["00000000-0000-0000-0000-000000000001": 2]
         ))
+        defaults.set(Date(timeIntervalSince1970: 3), forKey: WebCDLSyncForegroundAutoRunner.lastEvaluationDefaultsKey)
+        defaults.set(
+            WebCDLSyncForegroundAutoRunStatus.Outcome.synced.rawValue,
+            forKey: WebCDLSyncForegroundAutoRunner.lastOutcomeDefaultsKey
+        )
 
         try settings.disconnectAndClearLocalState()
 
@@ -111,6 +116,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(tokenStore.token, "")
         XCTAssertTrue(settings.isPaused)
         XCTAssertEqual(stateStore.load(), .empty)
+        XCTAssertEqual(WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).outcome, .none)
     }
 
     func testDisconnectClearsSavedStateWhenFieldsHaveUnsavedEdits() throws {

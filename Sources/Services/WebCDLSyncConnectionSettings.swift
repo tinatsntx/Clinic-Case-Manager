@@ -87,11 +87,15 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     static let backendURLDefaultsKey = "WebCDLSyncBackendURL"
     static let accountIdentifierDefaultsKey = "WebCDLSyncAccountIdentifier"
     static let pausedDefaultsKey = "WebCDLSyncPaused"
+    static let completeSnapshotApprovalDefaultsKey = "WebCDLSyncCompleteSnapshotApproved"
+    static let completeSnapshotApprovalBackendDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedBackendURL"
+    static let completeSnapshotApprovalAccountDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedAccountIdentifier"
 
     @Published var backendURL: String
     @Published var accountIdentifier: String
     @Published var bearerToken: String
     @Published var isPaused: Bool
+    @Published var completeSnapshotSyncApproved: Bool
     @Published private(set) var tokenStorageMessage: String?
 
     private let defaults: UserDefaults
@@ -125,6 +129,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         } else {
             isPaused = defaults.bool(forKey: Self.pausedDefaultsKey)
         }
+        completeSnapshotSyncApproved = Self.savedCompleteSnapshotApprovalMatchesCurrentScope(defaults: defaults)
 
         let loadedSession: WebCDLSyncOIDCTokenSession?
         var storageMessage: String?
@@ -165,6 +170,22 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return true
     }
 
+    var canApproveCompleteSnapshotSyncTarget: Bool {
+        guard let savedBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey),
+              let savedAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey),
+              let normalizedBackendURL = try? normalizedBackendURL(from: backendURL) else {
+            return false
+        }
+        let normalizedAccount = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !normalizedAccount.isEmpty &&
+            savedBackendURL == normalizedBackendURL &&
+            savedAccount == normalizedAccount
+    }
+
+    var canChangeCompleteSnapshotSyncApproval: Bool {
+        completeSnapshotSyncApproved || canApproveCompleteSnapshotSyncTarget
+    }
+
     var statusTitle: String {
         if !syncFeatureEnabled {
             return "Disabled in this build"
@@ -198,6 +219,10 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             throw WebCDLSyncConnectionError.missingAccountIdentifier
         }
         let normalizedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        resetCompleteSnapshotApprovalIfScopeChanged(
+            normalizedBackendURL: normalizedBackendURL,
+            normalizedAccount: normalizedAccount
+        )
 
         try tokenStore.saveToken(normalizedToken)
         if let existingOIDCSession = try oidcSessionStore.loadSession(),
@@ -210,11 +235,20 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         defaults.set(normalizedBackendURL, forKey: Self.backendURLDefaultsKey)
         defaults.set(normalizedAccount, forKey: Self.accountIdentifierDefaultsKey)
         defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
+        if completeSnapshotSyncApproved {
+            persistCompleteSnapshotApproval(
+                backendURL: normalizedBackendURL,
+                accountIdentifier: normalizedAccount
+            )
+        } else {
+            clearCompleteSnapshotApproval()
+        }
         tokenStorageMessage = nil
     }
 
     func prepareOIDCSignIn() throws {
         let normalizedBackendURL = try normalizedBackendURL(from: backendURL)
+        resetCompleteSnapshotApprovalIfScopeChanged(normalizedBackendURL: normalizedBackendURL)
         backendURL = normalizedBackendURL
         defaults.set(normalizedBackendURL, forKey: Self.backendURLDefaultsKey)
         defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
@@ -292,6 +326,26 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         defaults.set(false, forKey: Self.pausedDefaultsKey)
     }
 
+    func setCompleteSnapshotSyncApproved(_ approved: Bool) {
+        guard approved else {
+            completeSnapshotSyncApproved = false
+            clearCompleteSnapshotApproval()
+            return
+        }
+        guard canApproveCompleteSnapshotSyncTarget,
+              let savedBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey),
+              let savedAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey) else {
+            completeSnapshotSyncApproved = false
+            clearCompleteSnapshotApproval()
+            return
+        }
+        completeSnapshotSyncApproved = true
+        persistCompleteSnapshotApproval(
+            backendURL: savedBackendURL,
+            accountIdentifier: savedAccount
+        )
+    }
+
     func disconnectAndClearLocalState() throws {
         try tokenStore.deleteToken()
         try oidcSessionStore.deleteSession()
@@ -304,7 +358,9 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
         bearerToken = ""
         isPaused = true
+        completeSnapshotSyncApproved = false
         defaults.set(true, forKey: Self.pausedDefaultsKey)
+        clearCompleteSnapshotApproval()
         WebCDLSyncForegroundAutoRunner.clearStatus(defaults: defaults)
         tokenStorageMessage = nil
     }
@@ -356,6 +412,47 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             throw WebCDLSyncConnectionError.invalidBackendURL
         }
         return normalizedURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    private func resetCompleteSnapshotApprovalIfScopeChanged(
+        normalizedBackendURL: String,
+        normalizedAccount: String? = nil
+    ) {
+        let savedBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey)
+        let savedAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey)
+        let backendChanged = savedBackendURL != normalizedBackendURL
+        let accountChanged = normalizedAccount != nil && savedAccount != normalizedAccount
+
+        if backendChanged || accountChanged {
+            completeSnapshotSyncApproved = false
+            clearCompleteSnapshotApproval()
+        }
+    }
+
+    private func persistCompleteSnapshotApproval(
+        backendURL: String,
+        accountIdentifier: String
+    ) {
+        defaults.set(true, forKey: Self.completeSnapshotApprovalDefaultsKey)
+        defaults.set(backendURL, forKey: Self.completeSnapshotApprovalBackendDefaultsKey)
+        defaults.set(accountIdentifier, forKey: Self.completeSnapshotApprovalAccountDefaultsKey)
+    }
+
+    private func clearCompleteSnapshotApproval() {
+        defaults.set(false, forKey: Self.completeSnapshotApprovalDefaultsKey)
+        defaults.removeObject(forKey: Self.completeSnapshotApprovalBackendDefaultsKey)
+        defaults.removeObject(forKey: Self.completeSnapshotApprovalAccountDefaultsKey)
+    }
+
+    private static func savedCompleteSnapshotApprovalMatchesCurrentScope(defaults: UserDefaults) -> Bool {
+        guard defaults.bool(forKey: completeSnapshotApprovalDefaultsKey),
+              let savedBackendURL = defaults.string(forKey: backendURLDefaultsKey),
+              let savedAccount = defaults.string(forKey: accountIdentifierDefaultsKey),
+              let approvedBackendURL = defaults.string(forKey: completeSnapshotApprovalBackendDefaultsKey),
+              let approvedAccount = defaults.string(forKey: completeSnapshotApprovalAccountDefaultsKey) else {
+            return false
+        }
+        return savedBackendURL == approvedBackendURL && savedAccount == approvedAccount
     }
 }
 

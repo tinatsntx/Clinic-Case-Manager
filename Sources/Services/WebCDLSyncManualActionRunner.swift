@@ -6,6 +6,7 @@ enum WebCDLSyncManualActionError: Error, Equatable {
     case paused
     case missingAccountIdentifier
     case missingAuthToken
+    case missingCompleteSnapshotApproval
 
     var userMessage: String {
         switch self {
@@ -17,6 +18,8 @@ enum WebCDLSyncManualActionError: Error, Equatable {
             return "Enter a local account label before running manual web sync."
         case .missingAuthToken:
             return "Enter and save a session token before running manual web sync."
+        case .missingCompleteSnapshotApproval:
+            return "Approve this iPhone and backend target before running Sync Now. Sync Now can upload the complete local CDL case snapshot."
         }
     }
 }
@@ -69,6 +72,7 @@ struct WebCDLSyncManualActionRunner {
     private let bearerTokenSnapshot: String
     private let authTokenProvider: () async throws -> String?
     private let isPaused: Bool
+    private let completeSnapshotSyncApproved: Bool
     private let sourceDeviceId: String
     private let clientFactory: WebCDLSyncManualClientMaking
     private let stateStoreFactory: (String, String) -> WebCDLSyncStateStore
@@ -81,6 +85,7 @@ struct WebCDLSyncManualActionRunner {
         bearerToken: String,
         authTokenProvider: (() async throws -> String?)? = nil,
         isPaused: Bool,
+        completeSnapshotSyncApproved: Bool = false,
         sourceDeviceId: String = WebCDLSyncDeviceIdentifierStore().loadOrCreate(),
         clientFactory: WebCDLSyncManualClientMaking = WebCDLSyncManualClientFactory(),
         stateStoreFactory: @escaping (String, String) -> WebCDLSyncStateStore = { backendIdentifier, accountIdentifier in
@@ -97,6 +102,7 @@ struct WebCDLSyncManualActionRunner {
         self.bearerTokenSnapshot = bearerToken
         self.authTokenProvider = authTokenProvider ?? { bearerToken }
         self.isPaused = isPaused
+        self.completeSnapshotSyncApproved = completeSnapshotSyncApproved
         self.sourceDeviceId = sourceDeviceId
         self.clientFactory = clientFactory
         self.stateStoreFactory = stateStoreFactory
@@ -104,7 +110,7 @@ struct WebCDLSyncManualActionRunner {
     }
 
     func preview(in context: ModelContext) async throws -> WebCDLSyncSummary {
-        let config = try await validatedConfig()
+        let config = try await validatedConfig(requiresCompleteSnapshotApproval: false)
         let localCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
         let client = try makeClient(token: config.token)
         let coordinator = WebCDLSyncCoordinator(
@@ -123,7 +129,7 @@ struct WebCDLSyncManualActionRunner {
     }
 
     func syncNow(in context: ModelContext) async throws -> WebCDLSyncSummary {
-        let config = try await validatedConfig()
+        let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
         let client = try makeClient(token: config.token)
         let workflow = WebCDLSyncTwoWayWorkflow(
             isEnabled: true,
@@ -145,7 +151,7 @@ struct WebCDLSyncManualActionRunner {
         }
     }
 
-    private func validatedConfig() async throws -> ValidatedConfig {
+    private func validatedConfig(requiresCompleteSnapshotApproval: Bool) async throws -> ValidatedConfig {
         guard isEnabled else {
             throw WebCDLSyncManualActionError.disabled
         }
@@ -155,6 +161,9 @@ struct WebCDLSyncManualActionRunner {
         let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !account.isEmpty else {
             throw WebCDLSyncManualActionError.missingAccountIdentifier
+        }
+        if requiresCompleteSnapshotApproval && !completeSnapshotSyncApproved {
+            throw WebCDLSyncManualActionError.missingCompleteSnapshotApproval
         }
         let rawToken = try await authTokenProvider()
         let token = rawToken?.trimmingCharacters(in: .whitespacesAndNewlines)

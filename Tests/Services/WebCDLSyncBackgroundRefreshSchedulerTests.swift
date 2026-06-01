@@ -31,10 +31,12 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
         let paused = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(paused: true))
         let missingAccount = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(account: " "))
         let missingToken = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(token: " "))
+        let missingApproval = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(completeSnapshotSyncApproved: false))
 
         XCTAssertEqual(paused, .skipped(.paused))
         XCTAssertEqual(missingAccount, .skipped(.missingAccountIdentifier))
         XCTAssertEqual(missingToken, .skipped(.missingAuthToken))
+        XCTAssertEqual(missingApproval, .skipped(.syncTargetNotApproved))
         XCTAssertTrue(submittedRequests.isEmpty)
     }
 
@@ -124,7 +126,8 @@ private final class BackgroundRefreshTokenStore: WebCDLSyncSecureTokenStoring {
 private func makeBackgroundRefreshSettings(
     account: String = "synthetic-account",
     token: String = "synthetic-local-token",
-    paused: Bool = false
+    paused: Bool = false,
+    completeSnapshotSyncApproved: Bool = true
 ) -> WebCDLSyncConnectionSettings {
     let suiteName = "WebCDLSyncBackgroundRefreshSchedulerTests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName) ?? .standard
@@ -137,5 +140,6 @@ private func makeBackgroundRefreshSettings(
     settings.accountIdentifier = account
     settings.bearerToken = token
     settings.isPaused = paused
+    settings.completeSnapshotSyncApproved = completeSnapshotSyncApproved
     return settings
 }

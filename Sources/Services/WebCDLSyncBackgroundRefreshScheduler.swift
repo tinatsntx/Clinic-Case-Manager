@@ -8,6 +8,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         case paused
         case missingAccountIdentifier
         case missingAuthToken
+        case syncTargetNotApproved
         case pendingReviewItems(Int)
     }
 
@@ -60,6 +61,9 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         }
         guard settings.hasStoredToken else {
             return .skipped(.missingAuthToken)
+        }
+        guard settings.completeSnapshotSyncApproved else {
+            return .skipped(.syncTargetNotApproved)
         }
 
         let pendingItems = pendingItemsProvider(settings)

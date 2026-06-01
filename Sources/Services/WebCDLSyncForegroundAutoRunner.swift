@@ -8,6 +8,7 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         case paused
         case missingAccountIdentifier
         case missingAuthToken
+        case syncTargetNotApproved
         case pendingReviewItems(Int)
         case backoffActive
         case syncAlreadyRunning
@@ -94,6 +95,9 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         }
         guard settings.hasStoredToken else {
             return skip(.missingAuthToken, at: currentDate, trigger: reason)
+        }
+        guard settings.completeSnapshotSyncApproved else {
+            return skip(.syncTargetNotApproved, at: currentDate, trigger: reason)
         }
 
         let pendingItems = pendingItemsProvider(settings)
@@ -222,7 +226,8 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             authTokenProvider: {
                 try await settings.validAccessTokenForSync()
             },
-            isPaused: settings.isPaused
+            isPaused: settings.isPaused,
+            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
         )
         return try await runner.syncNow(in: context)
     }
@@ -250,6 +255,8 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             return "Automatic web sync needs a saved local account label."
         case .missingAuthToken:
             return "Automatic web sync needs a saved session token."
+        case .syncTargetNotApproved:
+            return "Automatic web sync needs owner approval for this iPhone and backend target."
         case .pendingReviewItems(let count):
             let noun = count == 1 ? "item" : "items"
             return "\(count) pending review \(noun) must be reviewed before automatic web sync can continue."

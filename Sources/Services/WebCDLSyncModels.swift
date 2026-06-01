@@ -640,6 +640,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
     var conflicts: Int
     var rejected: Int
     var pendingSummary: WebCDLSyncPendingSummary
+    var conflictsResolved: Int
+    var resolvedUsingIPhone: Int
+    var resolvedUsingWeb: Int
     var lastCursor: String?
     var completedAt: Date?
 
@@ -655,6 +658,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
         conflicts: Int,
         rejected: Int,
         pendingSummary: WebCDLSyncPendingSummary = .empty,
+        conflictsResolved: Int = 0,
+        resolvedUsingIPhone: Int = 0,
+        resolvedUsingWeb: Int = 0,
         lastCursor: String?,
         completedAt: Date?
     ) {
@@ -669,6 +675,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
         self.conflicts = conflicts
         self.rejected = rejected
         self.pendingSummary = pendingSummary
+        self.conflictsResolved = conflictsResolved
+        self.resolvedUsingIPhone = resolvedUsingIPhone
+        self.resolvedUsingWeb = resolvedUsingWeb
         self.lastCursor = lastCursor
         self.completedAt = completedAt
     }
@@ -686,6 +695,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
             conflicts: 0,
             rejected: 0,
             pendingSummary: .empty,
+            conflictsResolved: 0,
+            resolvedUsingIPhone: 0,
+            resolvedUsingWeb: 0,
             lastCursor: nil,
             completedAt: nil
         )
@@ -703,6 +715,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
         case conflicts
         case rejected
         case pendingSummary
+        case conflictsResolved
+        case resolvedUsingIPhone
+        case resolvedUsingWeb
         case lastCursor
         case completedAt
     }
@@ -726,6 +741,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
             WebCDLSyncPendingSummary.self,
             forKey: .pendingSummary
         ) ?? .empty
+        conflictsResolved = try container.decodeIfPresent(Int.self, forKey: .conflictsResolved) ?? 0
+        resolvedUsingIPhone = try container.decodeIfPresent(Int.self, forKey: .resolvedUsingIPhone) ?? 0
+        resolvedUsingWeb = try container.decodeIfPresent(Int.self, forKey: .resolvedUsingWeb) ?? 0
         lastCursor = try container.decodeIfPresent(String.self, forKey: .lastCursor)
         completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
     }

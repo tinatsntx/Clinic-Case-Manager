@@ -391,6 +391,64 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(tokenCounter.callCount, 0)
     }
 
+    func testLeaveUnresolvedConflictDoesNotRequireTokenApprovalOrNetwork() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let localRow = makeManualRunnerCase(id: 1)
+        context.insert(localRow)
+        try context.save()
+        let key = localRow.id.uuidString.lowercased()
+        let store = makeManualRunnerStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-conflict",
+            lastSuccessfulSyncAt: makeManualRunnerDate(10),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            perCaseLastSyncedAt: [key: makeManualRunnerDate(10)],
+            perCaseProjectionFingerprint: [key: "previous-fingerprint"],
+            perCaseLocalOnlyFingerprint: [key: WebCDLSyncLocalOnlyProjection.fingerprint(for: localRow)],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: localRow.id,
+                    dirtySince: makeManualRunnerDate(11),
+                    lastKnownLocalUpdatedAt: localRow.updatedAt,
+                    lastKnownServerSyncVersion: 5,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeManualRunnerDate(12),
+                    lastErrorReason: "local_changes_pending",
+                    conflictState: .conflicted
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: localRow.id,
+                    operation: .upsert,
+                    reason: "local_changes_pending",
+                    serverSyncVersion: 5,
+                    localBaseSyncVersion: 4,
+                    fieldNamesChanged: ["status"]
+                )
+            ]
+        ))
+        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let tokenCounter = ManualRunnerTokenRequestCounter()
+        let runner = makeManualRunner(
+            token: " ",
+            completeSnapshotSyncApproved: false,
+            clientFactory: factory,
+            stateStore: store,
+            authTokenProvider: tokenCounter.token
+        )
+
+        let result = try await runner.resolveConflict(.leaveUnresolved, stableId: localRow.id, in: context)
+
+        XCTAssertEqual(result.outcome, .leftUnresolved)
+        XCTAssertEqual(result.pendingItemsRemaining, 1)
+        XCTAssertEqual(factory.makeClientCallCount, 0)
+        XCTAssertEqual(tokenCounter.callCount, 0)
+        XCTAssertEqual(store.load().pendingItems.count, 1)
+    }
+
     private func makeManualRunner(
         isEnabled: Bool = true,
         token: String = "synthetic-local-token",

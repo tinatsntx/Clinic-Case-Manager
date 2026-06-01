@@ -9,13 +9,16 @@ struct WebCDLSyncSettingsView: View {
     @State private var statusIsError = false
     @State private var isRunningManualSync = false
     @State private var isRunningSyntheticSmoke = false
+    @State private var isResolvingSyncConflict = false
     @State private var isStartingOIDCSignIn = false
     @State private var isCompletingOIDCSignIn = false
     @State private var deviceCodeChallenge: WebCDLSyncOIDCDeviceCodeChallenge?
     @State private var storedPendingItems: [WebCDLSyncPendingItem] = []
+    @State private var storedConflictReviewItems: [WebCDLSyncConflictReviewItem] = []
     @State private var storedPendingLocalChangeCount = 0
     @State private var foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
     @State private var foregroundRefreshStatus = WebCDLSyncForegroundRefreshScheduler.statusSnapshot()
+    @State private var pendingConflictResolution: PendingConflictResolution?
     private let syncRunGate = WebCDLSyncRunGate.shared
 
     init(settings: WebCDLSyncConnectionSettings = .shared) {
@@ -35,7 +38,7 @@ struct WebCDLSyncSettingsView: View {
     }
 
     private var isRunningAnySync: Bool {
-        isRunningManualSync || isRunningSyntheticSmoke
+        isRunningManualSync || isRunningSyntheticSmoke || isResolvingSyncConflict
     }
 
     private var pauseBinding: Binding<Bool> {
@@ -235,18 +238,30 @@ struct WebCDLSyncSettingsView: View {
             }
 
             if !storedPendingItems.isEmpty {
-                Section("Pending review") {
+                Section("Pending Sync Review") {
                     Text("\(storedPendingItems.count) sync item\(storedPendingItems.count == 1 ? "" : "s") need\(storedPendingItems.count == 1 ? "s" : "") review before the cursor can safely advance.")
                         .font(.caption)
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
 
-                    ForEach(storedPendingReviewMessages(), id: \.self) { message in
-                        Text(message)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                    if storedConflictReviewItems.isEmpty {
+                        ForEach(storedPendingReviewMessages(), id: \.self) { message in
+                            Text(message)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        WebCDLSyncConflictReviewView(
+                            items: storedConflictReviewItems,
+                            isResolving: isResolvingSyncConflict,
+                            resolve: requestConflictResolution
+                        )
                     }
 
-                    Text("This summary stores stable IDs, reason codes, and version numbers only. It does not store patient identifiers, notes, OCR, attachments, or case payload values.")
+                    Text("Choose which version to keep for each conflict. Use iPhone Version updates the web case with this iPhone's copy. Use Web Version updates the iPhone case with the web copy. Leave Unresolved keeps the item pending.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    Text("This review stores stable IDs, safe reason codes, changed field names, and version numbers only. It does not store tokens, notes, OCR, attachments, hidden backend fields, or raw case payload values.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -305,6 +320,30 @@ struct WebCDLSyncSettingsView: View {
         .onAppear {
             refreshStoredPendingItems()
             refreshForegroundStatus()
+        }
+        .confirmationDialog(
+            "Resolve Sync Conflict",
+            isPresented: Binding(
+                get: { pendingConflictResolution != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        pendingConflictResolution = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let pendingConflictResolution {
+                Button(pendingConflictResolution.choice.actionTitle) {
+                    runConflictResolution(pendingConflictResolution)
+                    self.pendingConflictResolution = nil
+                }
+                Button("Cancel", role: .cancel) {
+                    self.pendingConflictResolution = nil
+                }
+            }
+        } message: {
+            Text(pendingConflictResolution?.choice.confirmationMessage ?? "")
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -493,6 +532,86 @@ struct WebCDLSyncSettingsView: View {
         }
     }
 
+    private func requestConflictResolution(
+        _ item: WebCDLSyncConflictReviewItem,
+        _ choice: WebCDLSyncConflictResolutionChoice
+    ) {
+        if choice == .leaveUnresolved {
+            runConflictResolution(PendingConflictResolution(item: item, choice: choice))
+            return
+        }
+        pendingConflictResolution = PendingConflictResolution(item: item, choice: choice)
+    }
+
+    private func runConflictResolution(_ pending: PendingConflictResolution) {
+        guard !isResolvingSyncConflict else { return }
+        do {
+            try settings.saveSettings()
+        } catch let error as WebCDLSyncConnectionError {
+            statusIsError = true
+            statusMessage = error.userMessage
+            AppHaptics.error()
+            return
+        } catch {
+            statusIsError = true
+            statusMessage = "Could not save web sync settings before resolving conflict: \(error.localizedDescription)"
+            AppHaptics.error()
+            return
+        }
+
+        isResolvingSyncConflict = true
+        statusIsError = false
+        statusMessage = "Resolving sync conflict..."
+        Task { @MainActor in
+            do {
+                let runner = WebCDLSyncManualActionRunner(
+                    isEnabled: settings.syncFeatureEnabled,
+                    backendURLString: settings.backendURL,
+                    accountIdentifier: settings.accountIdentifier,
+                    bearerToken: settings.bearerToken,
+                    authTokenProvider: {
+                        try await settings.validAccessTokenForSync()
+                    },
+                    isPaused: settings.isPaused,
+                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+                )
+                let result = try await syncRunGate.run {
+                    try await runner.resolveConflict(pending.choice, stableId: pending.item.stableId, in: modelContext)
+                }
+                statusIsError = isConflictResolutionError(result)
+                statusMessage = conflictResolutionSummaryMessage(result)
+                refreshStoredPendingItems()
+                refreshForegroundStatus()
+                if statusIsError {
+                    AppHaptics.error()
+                } else {
+                    AppHaptics.success()
+                }
+            } catch let error as WebCDLSyncRunGateError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch let error as WebCDLSyncManualActionError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch let error as WebCDLSyncError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch {
+                statusIsError = true
+                statusMessage = "Could not resolve sync conflict: \(error.localizedDescription)"
+                AppHaptics.error()
+            }
+            isResolvingSyncConflict = false
+        }
+    }
+
     private func startOIDCSignIn() {
         guard !isStartingOIDCSignIn else { return }
         do {
@@ -590,11 +709,27 @@ struct WebCDLSyncSettingsView: View {
     private func manualSummaryMessage(_ summary: WebCDLSyncSummary, previewOnly: Bool) -> String {
         let action = previewOnly ? "Preview complete" : "Sync complete"
         var message = "\(action): scanned \(summary.localCasesScanned) local case\(summary.localCasesScanned == 1 ? "" : "s"), prepared \(summary.preparedLocalChanges), unchanged not sent \(summary.unchangedLocalCasesNotSent), pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), pending \(summary.pulledChangesPendingApply), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
+        if summary.conflictsResolved > 0 {
+            message += " Resolved \(summary.conflictsResolved) conflict\(summary.conflictsResolved == 1 ? "" : "s") (\(summary.resolvedUsingIPhone) using iPhone, \(summary.resolvedUsingWeb) using web)."
+        }
         let pendingLines = manualPendingReasonMessages(summary.pendingSummary)
         if !pendingLines.isEmpty {
             message += "\nNeeds review: " + pendingLines.joined(separator: " ")
         }
         return message
+    }
+
+    private func conflictResolutionSummaryMessage(_ result: WebCDLSyncConflictResolutionResult) -> String {
+        "\(result.message) Pending review items: \(result.pendingItemsRemaining). Accepted \(result.accepted), conflicts \(result.conflicts), rejected \(result.rejected)."
+    }
+
+    private func isConflictResolutionError(_ result: WebCDLSyncConflictResolutionResult) -> Bool {
+        switch result.outcome {
+        case .resolvedUsingIPhone, .resolvedUsingWeb, .leftUnresolved:
+            return false
+        case .needsFreshPull, .missingConflict, .missingLocalCase, .missingServerVersion, .rejected, .newConflict:
+            return true
+        }
     }
 
     private func syntheticSmokeSummaryMessage(_ summary: WebCDLSyncSyntheticSmokeSummary) -> String {
@@ -703,6 +838,7 @@ struct WebCDLSyncSettingsView: View {
         let account = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !account.isEmpty else {
             storedPendingItems = []
+            storedConflictReviewItems = []
             storedPendingLocalChangeCount = 0
             return
         }
@@ -712,6 +848,10 @@ struct WebCDLSyncSettingsView: View {
         ).load()
         storedPendingItems = state.pendingItems
         storedPendingLocalChangeCount = state.changeLedger.values.filter { $0.pendingOperation != nil }.count
+        storedConflictReviewItems = (try? WebCDLSyncConflictResolutionService.reviewItems(
+            in: modelContext,
+            state: state
+        )) ?? []
     }
 
     private var foregroundStatusTint: Color {
@@ -836,6 +976,15 @@ struct WebCDLSyncSettingsView: View {
         default:
             return reason.replacingOccurrences(of: "_", with: " ")
         }
+    }
+}
+
+private struct PendingConflictResolution: Identifiable {
+    var item: WebCDLSyncConflictReviewItem
+    var choice: WebCDLSyncConflictResolutionChoice
+
+    var id: String {
+        "\(item.id)-\(choice.rawValue)"
     }
 }
 

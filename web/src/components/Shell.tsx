@@ -1,4 +1,4 @@
-import { Activity, ClipboardList, LogOut, Plus, RefreshCcw, Upload } from "lucide-react";
+import { Activity, ClipboardList, LogOut, Plus, RefreshCcw, Stethoscope, Upload } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
 
@@ -34,6 +34,9 @@ export function Shell({
           </button>
           <button className={route.name === "cases" ? "active" : ""} onClick={() => setRoute({ name: "cases" })}>
             <ClipboardList size={18} /> CDL Cases
+          </button>
+          <button className={route.name === "doctors" ? "active" : ""} onClick={() => setRoute({ name: "doctors" })}>
+            <Stethoscope size={18} /> Doctors
           </button>
           {canImport ? (
             <button className={route.name === "import" ? "active" : ""} onClick={() => setRoute({ name: "import" })}>

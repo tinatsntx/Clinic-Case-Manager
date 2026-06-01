@@ -6,10 +6,10 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 ## 2026-05-31 Continuation Note
 
 - Current clean worktree: `C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop`
-- Current branch for active work: `codex/ios-sync-oidc-token-acquisition`
-- Base SHA: `c48236e0098e78dc4039a59171bb238589036387`
+- Current branch for active work: `codex/web-doctor-directory-parity`
+- Base SHA: `21f118e80c9bca5b5e50294f53f4f3c2d53f581f`
 - Chrome coordination status: Chrome is running and the Codex Chrome Extension/native host checks report installed, enabled, and correct, but `setupBrowserRuntime` timed out twice during bridge initialization. The loop is continuing from the repo's explicit next-step roadmap instead of idling on the bridge.
-- Current implementation step: add pilot-gated iPhone Microsoft Entra device-code token acquisition and Keychain refresh-session support so the owner-approved pilot build no longer depends on manually pasted access tokens.
+- Current implementation step: close web/iPhone CDL workflow parity gaps by adding a doctor-centric web queue that mirrors the iPhone app's provider-oriented case workflow.
 
 ## Session Baseline
 
@@ -197,6 +197,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Updated manual/foreground sync runners to request a fresh access token through settings before calling the backend.
 - Added Swift unit coverage for device-code request construction, pending-then-success polling, refresh grant behavior, safe provider-error mapping, OIDC session persistence, and refresh-before-sync behavior.
 - Updated web-sync docs to move native OIDC token acquisition from upcoming blocker to implemented pilot capability while keeping physical-device proof, conflict UX, offline retry, PHI gates, and owner signoff as remaining work.
+
+### Step 7 - Web Doctor Directory Parity
+
+- Proceeded with the next fast parity slice requested by the owner: make the web app more useful as a day-to-day clinic surface, not only a generic case table.
+- Added a Doctors route and sidebar item.
+- Added a doctor-centric CDL queue page that groups synced cases by provider, shows open/overdue/review counts, and lets staff drill into each doctor's case list.
+- Added web test coverage for the Doctors route and provider drill-in behavior.
+- Updated web-sync docs to record the Doctors page as a CDL workflow parity slice while keeping broader iPhone/web feature parity as an active roadmap.
 
 ## Commands And Results
 

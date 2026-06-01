@@ -214,6 +214,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Added web test coverage for report preview generation and doctor filtering.
 - Updated web-sync docs to record report drafts as another CDL workflow parity slice while avoiding automatic email sending.
 
+### Step 9 - Web Receive Case Shortcut
+
+- Added detail-page receive actions for at-CDL cases in the web app.
+- Operators/admins can mark an at-CDL case as `completed` with received/completed timestamps or as `rework` with a received timestamp while keeping it open.
+- Reuses the existing backend update/conflict path and does not add a new delete, auth, schema, or backend route.
+- Added web test coverage proving the receive + close payload updates direction, status, timestamps, base sync version, and web update source.
+
 ## Commands And Results
 
 - `git status --short --branch`

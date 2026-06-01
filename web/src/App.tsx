@@ -219,6 +219,44 @@ function AppContent({
     }
   }
 
+  async function receiveCase(item: CDLCaseSyncEnvelope, status: "completed" | "rework") {
+    const timestamp = new Date().toISOString();
+    const payload: CDLCaseSyncEnvelope = {
+      ...item,
+      record: {
+        ...item.record,
+        direction: "Incoming",
+        status,
+        receivedFromCdlAt: timestamp,
+        completedAt: status === "completed" ? timestamp : null
+      },
+      sync: {
+        ...item.sync,
+        updatedAt: timestamp,
+        baseSyncVersion: item.sync.syncVersion,
+        updateSource: "web",
+        sourceDeviceId: "chrome-web-app",
+        updatedByUserId: session?.userId ?? null,
+        conflict: null
+      }
+    };
+    try {
+      const saved = await apiClient.updateCase(item.record.id, payload);
+      const audit = await apiClient.auditForCase(item.record.id);
+      setSelectedCase(saved);
+      setAuditEvents(audit);
+      await refresh();
+      setRoute({ name: "detail", id: item.record.id });
+    } catch (err) {
+      if (err instanceof ApiError && isConflict(err.body)) {
+        setConflict(err.body);
+        setRoute({ name: "edit", id: item.record.id });
+        return;
+      }
+      setError("Receive failed. Check your role and backend connection.");
+    }
+  }
+
   let page: React.ReactNode;
   if (route.name === "dashboard") {
     page = <DashboardPage cases={cases} health={health} stale={stale} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
@@ -249,6 +287,7 @@ function AppContent({
         auditEvents={auditEvents}
         onEdit={() => setRoute({ name: "edit", id: selectedCase.record.id })}
         onArchive={() => archiveCase(selectedCase.record.id)}
+        onReceive={(status) => receiveCase(selectedCase, status)}
       />
     ) : (
       <div className="empty-state">Loading case...</div>

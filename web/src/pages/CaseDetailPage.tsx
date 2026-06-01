@@ -1,4 +1,4 @@
-import { Archive, Edit3 } from "lucide-react";
+import { Archive, Edit3, PackageCheck, RotateCcw } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { StatusPill } from "../components/StatusPill";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
@@ -23,14 +23,17 @@ export function CaseDetailPage({
   item,
   auditEvents,
   onEdit,
-  onArchive
+  onArchive,
+  onReceive
 }: {
   item: CDLCaseSyncEnvelope;
   auditEvents: AuditEvent[];
   onEdit: () => void;
   onArchive: () => void;
+  onReceive: (status: "completed" | "rework") => void;
 }) {
   const { canEdit, canArchive } = useAuth();
+  const canReceive = canEdit && item.record.status === "at-CDL" && item.record.receivedFromCdlAt === null;
   return (
     <div className="page-stack">
       <header className="page-header">
@@ -46,6 +49,16 @@ export function CaseDetailPage({
             <button onClick={onEdit}>
               <Edit3 size={18} /> Edit
             </button>
+          ) : null}
+          {canReceive ? (
+            <>
+              <button onClick={() => onReceive("completed")}>
+                <PackageCheck size={18} /> Receive + close
+              </button>
+              <button onClick={() => onReceive("rework")}>
+                <RotateCcw size={18} /> Receive + rework
+              </button>
+            </>
           ) : null}
           {canArchive ? (
             <button className="danger-button" onClick={onArchive}>

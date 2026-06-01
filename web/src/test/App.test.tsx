@@ -452,6 +452,29 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("update")).toBeInTheDocument();
   });
 
+  it("marks an at-CDL case received and closed from detail", async () => {
+    const updateCase = vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) =>
+      Promise.resolve({ ...payload, sync: { ...payload.sync, syncVersion: payload.sync.syncVersion + 1 } })
+    );
+    render(<App apiClient={makeApi({ updateCase })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
+
+    await screen.findByText("Audit summary");
+    await userEvent.click(screen.getByRole("button", { name: /Receive \+ close/i }));
+
+    await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(1));
+    const payload = updateCase.mock.calls[0][1] as CDLCaseSyncEnvelope;
+    expect(payload.record.direction).toBe("Incoming");
+    expect(payload.record.status).toBe("completed");
+    expect(payload.record.receivedFromCdlAt).toEqual(expect.any(String));
+    expect(payload.record.completedAt).toEqual(payload.record.receivedFromCdlAt);
+    expect(payload.sync.baseSyncVersion).toBe(1);
+    expect(payload.sync.updateSource).toBe("web");
+  });
+
   it("validates create form input", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");

@@ -77,6 +77,7 @@ struct WebCDLSyncManualActionRunner {
     private let clientFactory: WebCDLSyncManualClientMaking
     private let stateStoreFactory: (String, String) -> WebCDLSyncStateStore
     private let now: () -> Date
+    private let honorRetryBackoff: Bool
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -94,7 +95,8 @@ struct WebCDLSyncManualActionRunner {
                 accountIdentifier: accountIdentifier
             )
         },
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        honorRetryBackoff: Bool = false
     ) {
         self.isEnabled = isEnabled
         self.backendURLString = backendURLString
@@ -107,6 +109,7 @@ struct WebCDLSyncManualActionRunner {
         self.clientFactory = clientFactory
         self.stateStoreFactory = stateStoreFactory
         self.now = now
+        self.honorRetryBackoff = honorRetryBackoff
     }
 
     func preview(in context: ModelContext) async throws -> WebCDLSyncSummary {
@@ -120,7 +123,8 @@ struct WebCDLSyncManualActionRunner {
             client: client,
             backendIdentifier: config.backendURLString,
             stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
-            now: now
+            now: now,
+            honorRetryBackoff: honorRetryBackoff
         )
         return try await coordinator.previewSync(
             localCases: localCases,
@@ -137,7 +141,8 @@ struct WebCDLSyncManualActionRunner {
             sourceDeviceId: sourceDeviceId,
             client: client,
             stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
-            now: now
+            now: now,
+            honorRetryBackoff: honorRetryBackoff
         )
         do {
             return try await workflow.sync(

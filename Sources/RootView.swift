@@ -246,8 +246,11 @@ struct RootView: View {
                 in: modelContext,
                 settings: persistedSettings
             )
-            guard retryResult == .skipped(.noRetriablePendingChanges) else {
+            switch retryResult {
+            case .retried, .failed, .skipped(.syncAlreadyRunning):
                 return
+            case .skipped:
+                break
             }
             _ = await webSyncAutoRunner.runIfDue(
                 in: modelContext,

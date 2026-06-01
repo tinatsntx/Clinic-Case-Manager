@@ -15,6 +15,7 @@ struct WebCDLSyncCoordinator {
     private let stateStore: WebCDLSyncStateStore
     private let now: () -> Date
     private let maxPushChangesPerRequest: Int
+    private let honorRetryBackoff: Bool
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -24,7 +25,8 @@ struct WebCDLSyncCoordinator {
         backendIdentifier: String = WebCDLSyncClient.defaultBackendURLString,
         stateStore: WebCDLSyncStateStore? = nil,
         now: @escaping () -> Date = Date.init,
-        maxPushChangesPerRequest: Int = 100
+        maxPushChangesPerRequest: Int = 100,
+        honorRetryBackoff: Bool = false
     ) {
         self.isEnabled = isEnabled
         self.clientId = clientId
@@ -36,6 +38,7 @@ struct WebCDLSyncCoordinator {
         )
         self.now = now
         self.maxPushChangesPerRequest = max(1, maxPushChangesPerRequest)
+        self.honorRetryBackoff = honorRetryBackoff
     }
 
     func previewSync(
@@ -285,6 +288,7 @@ struct WebCDLSyncCoordinator {
             localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot,
             maxChanges: maxPushChangesPerRequest,
             now: now,
+            honorRetryBackoff: honorRetryBackoff,
             isSyncable: isSyncable
         )
     }

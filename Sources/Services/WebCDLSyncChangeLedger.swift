@@ -98,6 +98,7 @@ enum WebCDLSyncChangeLedger {
         localCasesAreCompleteSnapshot: Bool,
         maxChanges: Int,
         now: () -> Date,
+        honorRetryBackoff: Bool = false,
         isSyncable: (CDLCaseLog) -> Bool
     ) -> WebCDLSyncChangeLedgerPlan {
         var ledger = state.changeLedger
@@ -106,6 +107,7 @@ enum WebCDLSyncChangeLedger {
         var localOnlyFingerprints: [String: String] = [:]
         var unchangedNotSent = 0
         var localCasesByStableId: [String: CDLCaseLog] = [:]
+        let referenceDate = now()
 
         for row in localCases {
             let stableId = key(for: row.id)
@@ -150,6 +152,11 @@ enum WebCDLSyncChangeLedger {
                 continue
             }
 
+            if shouldDeferForRetryBackoff(entry, honorRetryBackoff: honorRetryBackoff, now: referenceDate) {
+                ledger[stableId] = entry
+                continue
+            }
+
             entry.dirtySince = entry.dirtySince ?? row.updatedAt
             entry.pendingOperation = .upsert
             entry.lastErrorReason = nil
@@ -181,7 +188,11 @@ enum WebCDLSyncChangeLedger {
                     ledger[stableId] = entry
                     continue
                 }
-                entry.dirtySince = entry.dirtySince ?? now()
+                if shouldDeferForRetryBackoff(entry, honorRetryBackoff: honorRetryBackoff, now: referenceDate) {
+                    ledger[stableId] = entry
+                    continue
+                }
+                entry.dirtySince = entry.dirtySince ?? referenceDate
                 entry.lastKnownLocalUpdatedAt = nil
                 entry.lastKnownServerSyncVersion = baseSyncVersion
                 entry.pendingOperation = .archive
@@ -349,5 +360,19 @@ enum WebCDLSyncChangeLedger {
 
     private static func key(for stableId: UUID) -> String {
         stableId.uuidString.lowercased()
+    }
+
+    private static func shouldDeferForRetryBackoff(
+        _ entry: WebCDLSyncChangeLedgerEntry,
+        honorRetryBackoff: Bool,
+        now: Date
+    ) -> Bool {
+        guard honorRetryBackoff,
+              entry.conflictState == .none,
+              entry.lastRetryCategory?.isRetriable == true,
+              let nextRetryAfter = entry.nextRetryAfter else {
+            return false
+        }
+        return nextRetryAfter > now
     }
 }

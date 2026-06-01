@@ -58,7 +58,7 @@ struct WebImportSessionUploadView: View {
 
     var body: some View {
         Form {
-            Section("One-time backup upload to web") {
+            Section("One-time backup upload") {
                 TextField("Backend API URL", text: backendURLInput)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
@@ -73,7 +73,7 @@ struct WebImportSessionUploadView: View {
                     .autocorrectionDisabled()
                     .disabled(isBusy)
 
-                Text("This does not delete or change your iPhone data. It uploads a metadata-only CDL case export to the web backend. Use only during an approved import window.")
+                Text("This does not delete or change your iPhone data. It uploads a metadata-only CDL case export to the web backend once. Use only during an approved import window.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -131,10 +131,13 @@ struct WebImportSessionUploadView: View {
                 Text("This is a manual one-time upload. It does not enable background sync, polling, or live iPhone sync.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                Text("For always-up-to-date two-way CDL case sync, use Settings -> Web Sync instead.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
         .clinicScreenSurface()
-        .navigationTitle("Upload Backup")
+        .navigationTitle("One-Time Upload")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Done") {

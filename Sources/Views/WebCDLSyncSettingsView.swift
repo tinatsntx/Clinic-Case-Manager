@@ -112,6 +112,10 @@ struct WebCDLSyncSettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
+                Text("This is the live two-way sync path for CDL case updates. The backup upload screen is a separate one-time import tool, not ongoing sync.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
                 if let tokenStorageMessage = settings.tokenStorageMessage {
                     Text(tokenStorageMessage)
                         .font(.caption2)

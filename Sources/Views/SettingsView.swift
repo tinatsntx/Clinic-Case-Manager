@@ -565,7 +565,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("Use this for real iPhone/web CDL case sync. It stays paused until you sign in, the backend verifies your role, and you resume sync on this iPhone.")
+                Text("Use this for the live two-way CDL case sync path that keeps the iPhone and web app up to date. It stays paused until you sign in, the backend verifies your role, and you resume sync on this iPhone.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -581,7 +581,7 @@ struct SettingsView: View {
                 }
                 .foregroundStyle(ClinicVAColor.statusDueSoon)
 
-                Button("One-time upload backup to web") {
+                Button("One-time backup upload (not live sync)") {
                     showWebUpload = true
                 }
 
@@ -590,6 +590,10 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
 
                 Text("Restore replaces all local CDL cases, lab logs, equipment records, and managed case photos on this device.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                Text("For always-up-to-date iPhone/web case activity, use Web Sync above. Backup upload is a separate one-time import tool.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import XCTest
 @testable import ClinicCaseManagerAgent
 
@@ -6,10 +7,17 @@ import XCTest
 final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
     func testDisabledSchedulerSkipsWithoutSubmittingRequest() {
         var submittedRequests: [(String, Date)] = []
+        var cancelledRequests: [String] = []
+        let defaults = makeBackgroundRefreshDefaults()
         let scheduler = WebCDLSyncBackgroundRefreshScheduler(
             isEnabled: false,
+            defaults: defaults,
+            now: { makeBackgroundRefreshDate(100) },
             submit: { identifier, date in
                 submittedRequests.append((identifier, date))
+            },
+            cancel: { identifier in
+                cancelledRequests.append(identifier)
             }
         )
 
@@ -17,6 +25,31 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
 
         XCTAssertEqual(result, .skipped(.featureDisabled))
         XCTAssertTrue(submittedRequests.isEmpty)
+        XCTAssertEqual(cancelledRequests, [WebCDLSyncBackgroundRefreshScheduler.taskIdentifier])
+        XCTAssertEqual(
+            WebCDLSyncBackgroundRefreshScheduler.statusSnapshot(defaults: defaults).detail,
+            "Background web refresh is unavailable by configuration."
+        )
+    }
+
+    func testSchedulerSkipsAndCancelsWhenBackgroundRefreshSettingIsOff() {
+        var submittedRequests: [(String, Date)] = []
+        var cancelledRequests: [String] = []
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            submit: { identifier, date in
+                submittedRequests.append((identifier, date))
+            },
+            cancel: { identifier in
+                cancelledRequests.append(identifier)
+            }
+        )
+
+        let result = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(backgroundPullRefreshEnabled: false))
+
+        XCTAssertEqual(result, .skipped(.backgroundPullRefreshDisabled))
+        XCTAssertTrue(submittedRequests.isEmpty)
+        XCTAssertEqual(cancelledRequests, [WebCDLSyncBackgroundRefreshScheduler.taskIdentifier])
     }
 
     func testSchedulerSkipsUnsafeConnectionStates() {
@@ -25,21 +58,38 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
             isEnabled: true,
             submit: { identifier, date in
                 submittedRequests.append((identifier, date))
-            }
+            },
+            cancel: { _ in }
         )
 
         let paused = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(paused: true))
-        let foregroundAutoDisabled = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(foregroundAutoSyncEnabled: false))
         let missingAccount = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(account: " "))
         let missingToken = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(token: " "))
         let missingApproval = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(completeSnapshotSyncApproved: false))
 
         XCTAssertEqual(paused, .skipped(.paused))
-        XCTAssertEqual(foregroundAutoDisabled, .skipped(.foregroundAutoSyncDisabled))
         XCTAssertEqual(missingAccount, .skipped(.missingAccountIdentifier))
         XCTAssertEqual(missingToken, .skipped(.missingAuthToken))
         XCTAssertEqual(missingApproval, .skipped(.syncTargetNotApproved))
         XCTAssertTrue(submittedRequests.isEmpty)
+    }
+
+    func testSchedulerDoesNotRequireForegroundAutoSyncSetting() {
+        let expectedNow = makeBackgroundRefreshDate(100)
+        var submittedRequests: [(String, Date)] = []
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            now: { expectedNow },
+            submit: { identifier, date in
+                submittedRequests.append((identifier, date))
+            }
+        )
+
+        let result = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(foregroundAutoSyncEnabled: false))
+
+        let expectedDate = expectedNow.addingTimeInterval(WebCDLSyncBackgroundRefreshScheduler.earliestRefreshInterval)
+        XCTAssertEqual(result, .scheduled(expectedDate))
+        XCTAssertEqual(submittedRequests.count, 1)
     }
 
     func testSchedulerSkipsWhenPendingReviewItemsExist() {
@@ -49,6 +99,7 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
             submit: { identifier, date in
                 submittedRequests.append((identifier, date))
             },
+            cancel: { _ in },
             pendingItemsProvider: { _ in [
                 WebCDLSyncPendingItem(
                     stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
@@ -67,7 +118,7 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
     }
 
     func testSchedulerSubmitsAppRefreshWithExpectedIdentifierAndEarliestDate() {
-        let expectedNow = Date(timeIntervalSince1970: 100)
+        let expectedNow = makeBackgroundRefreshDate(100)
         var submittedRequests: [(String, Date)] = []
         let scheduler = WebCDLSyncBackgroundRefreshScheduler(
             isEnabled: true,
@@ -86,6 +137,20 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
         XCTAssertEqual(submittedRequests.first?.1, expectedDate)
     }
 
+    func testCancelPendingRequestUsesExpectedIdentifier() {
+        var cancelledRequests: [String] = []
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            cancel: { identifier in
+                cancelledRequests.append(identifier)
+            }
+        )
+
+        let result = scheduler.cancelPendingRequest()
+
+        XCTAssertEqual(result, .cancelled)
+        XCTAssertEqual(cancelledRequests, [WebCDLSyncBackgroundRefreshScheduler.taskIdentifier])
+    }
+
     func testSchedulerReturnsSafeFailureMessageWithoutLeakingSubmitError() {
         let scheduler = WebCDLSyncBackgroundRefreshScheduler(
             isEnabled: true,
@@ -100,7 +165,122 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
 
         let result = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings())
 
-        XCTAssertEqual(result, .failed("Could not schedule background web sync refresh."))
+        XCTAssertEqual(result, .failed("Could not schedule background web refresh."))
+    }
+
+    func testRunRefreshRunsPullOnlyActionAndRecordsCountOnlyStatus() async throws {
+        let container = try makeBackgroundRefreshContainer()
+        let context = ModelContext(container)
+        let settings = makeBackgroundRefreshSettings(token: "synthetic-token-eyJ")
+        let defaults = makeBackgroundRefreshDefaults()
+        let summary = makeBackgroundRefreshSummary(pulledCases: 2, pulledTombstones: 1, accepted: 3)
+        var refreshCallCount = 0
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            defaults: defaults,
+            now: { makeBackgroundRefreshDate(100) },
+            runGate: WebCDLSyncRunGate(),
+            refreshAction: { _, _ in
+                refreshCallCount += 1
+                return summary
+            }
+        )
+
+        let result = await scheduler.runRefresh(in: context, settings: settings, reason: "test")
+        let snapshot = WebCDLSyncBackgroundRefreshScheduler.statusSnapshot(defaults: defaults)
+
+        XCTAssertEqual(result, .refreshed(summary))
+        XCTAssertEqual(refreshCallCount, 1)
+        XCTAssertEqual(snapshot.attemptedAt, makeBackgroundRefreshDate(100))
+        XCTAssertEqual(snapshot.succeededAt, makeBackgroundRefreshDate(100))
+        XCTAssertEqual(snapshot.outcome, .refreshed)
+        XCTAssertEqual(snapshot.detail, "Background refresh: pulled 2 cases, 1 archive, applied 3, pending 0, conflicts 0, rejected 0.")
+        XCTAssertFalse(String(describing: snapshot).contains("synthetic-token-eyJ"))
+    }
+
+    func testRunRefreshSkipsWhenBackgroundRefreshSettingIsOff() async throws {
+        let container = try makeBackgroundRefreshContainer()
+        let context = ModelContext(container)
+        var refreshCallCount = 0
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            runGate: WebCDLSyncRunGate(),
+            refreshAction: { _, _ in
+                refreshCallCount += 1
+                return makeBackgroundRefreshSummary()
+            }
+        )
+
+        let result = await scheduler.runRefresh(
+            in: context,
+            settings: makeBackgroundRefreshSettings(backgroundPullRefreshEnabled: false),
+            reason: "test"
+        )
+
+        XCTAssertEqual(result, .skipped(.backgroundPullRefreshDisabled))
+        XCTAssertEqual(refreshCallCount, 0)
+    }
+
+    func testRunRefreshSkipsWhileAnotherSyncIsActive() async throws {
+        let container = try makeBackgroundRefreshContainer()
+        let context = ModelContext(container)
+        let runGate = WebCDLSyncRunGate()
+        var releaseRunningSync: CheckedContinuation<Void, Never>?
+        let activeSync = Task { @MainActor in
+            try? await runGate.run {
+                await withCheckedContinuation { continuation in
+                    releaseRunningSync = continuation
+                }
+            }
+        }
+        while releaseRunningSync == nil {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        var refreshCallCount = 0
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            runGate: runGate,
+            refreshAction: { _, _ in
+                refreshCallCount += 1
+                return makeBackgroundRefreshSummary()
+            }
+        )
+
+        let result = await scheduler.runRefresh(in: context, settings: makeBackgroundRefreshSettings(), reason: "test")
+        releaseRunningSync?.resume()
+        releaseRunningSync = nil
+        await activeSync.value
+
+        XCTAssertEqual(result, .skipped(.syncAlreadyRunning))
+        XCTAssertEqual(refreshCallCount, 0)
+    }
+
+    func testRunRefreshRecordsSafeFailureWithoutPayloadOrToken() async throws {
+        let container = try makeBackgroundRefreshContainer()
+        let context = ModelContext(container)
+        let settings = makeBackgroundRefreshSettings(token: "synthetic-token-eyJ")
+        let defaults = makeBackgroundRefreshDefaults()
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            defaults: defaults,
+            now: { makeBackgroundRefreshDate(100) },
+            runGate: WebCDLSyncRunGate(),
+            refreshAction: { _, _ in
+                throw WebCDLSyncError.unauthorized
+            }
+        )
+
+        let result = await scheduler.runRefresh(
+            in: context,
+            settings: settings,
+            reason: "custom trigger token eyJ"
+        )
+        let snapshot = WebCDLSyncBackgroundRefreshScheduler.statusSnapshot(defaults: defaults)
+
+        XCTAssertEqual(result, .failed(WebCDLSyncError.unauthorized.userMessage))
+        XCTAssertEqual(snapshot.detail, WebCDLSyncError.unauthorized.userMessage)
+        XCTAssertEqual(snapshot.trigger, "custom")
+        XCTAssertFalse(String(describing: snapshot).contains("synthetic-token-eyJ"))
     }
 }
 
@@ -130,6 +310,7 @@ private func makeBackgroundRefreshSettings(
     token: String = "synthetic-local-token",
     paused: Bool = false,
     foregroundAutoSyncEnabled: Bool = true,
+    backgroundPullRefreshEnabled: Bool = true,
     completeSnapshotSyncApproved: Bool = true
 ) -> WebCDLSyncConnectionSettings {
     let suiteName = "WebCDLSyncBackgroundRefreshSchedulerTests-\(UUID().uuidString)"
@@ -144,6 +325,53 @@ private func makeBackgroundRefreshSettings(
     settings.bearerToken = token
     settings.isPaused = paused
     settings.foregroundAutoSyncEnabled = foregroundAutoSyncEnabled
+    settings.backgroundPullRefreshEnabled = backgroundPullRefreshEnabled
     settings.completeSnapshotSyncApproved = completeSnapshotSyncApproved
     return settings
+}
+
+private func makeBackgroundRefreshDefaults() -> UserDefaults {
+    let suiteName = "WebCDLSyncBackgroundRefreshDefaults-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+    defaults.removePersistentDomain(forName: suiteName)
+    return defaults
+}
+
+private func makeBackgroundRefreshContainer() throws -> ModelContainer {
+    try ModelContainer(
+        for: Patient.self,
+        CaseRecord.self,
+        TaskItem.self,
+        CaseNote.self,
+        Appointment.self,
+        CDLCaseLog.self,
+        LabWorkLog.self,
+        DoctorContact.self,
+        DoctorDailyReportLog.self,
+        OperationalAsset.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
+}
+
+private func makeBackgroundRefreshSummary(
+    pulledCases: Int = 0,
+    pulledTombstones: Int = 0,
+    accepted: Int = 0
+) -> WebCDLSyncSummary {
+    WebCDLSyncSummary(
+        status: .synced,
+        pulledCases: pulledCases,
+        pulledTombstones: pulledTombstones,
+        pulledChangesPendingApply: 0,
+        preparedLocalChanges: 0,
+        accepted: accepted,
+        conflicts: 0,
+        rejected: 0,
+        lastCursor: "background-cursor",
+        completedAt: makeBackgroundRefreshDate(100)
+    )
+}
+
+private func makeBackgroundRefreshDate(_ offset: TimeInterval) -> Date {
+    Date(timeIntervalSince1970: offset)
 }

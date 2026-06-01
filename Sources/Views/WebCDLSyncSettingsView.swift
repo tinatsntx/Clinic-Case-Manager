@@ -19,6 +19,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var storedRetrySnapshot = WebCDLSyncRetrySnapshot.empty
     @State private var foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
     @State private var foregroundRefreshStatus = WebCDLSyncForegroundRefreshScheduler.statusSnapshot()
+    @State private var backgroundRefreshStatus = WebCDLSyncBackgroundRefreshScheduler.statusSnapshot()
     @State private var pendingConflictResolution: PendingConflictResolution?
     private let syncRunGate = WebCDLSyncRunGate.shared
 
@@ -65,7 +66,18 @@ struct WebCDLSyncSettingsView: View {
             set: {
                 settings.setForegroundAutoSyncEnabled($0)
                 refreshStoredPendingItems()
-                refreshForegroundStatus()
+                refreshSyncStatus()
+            }
+        )
+    }
+
+    private var backgroundPullRefreshBinding: Binding<Bool> {
+        Binding(
+            get: { settings.backgroundPullRefreshEnabled },
+            set: {
+                settings.setBackgroundPullRefreshEnabled($0)
+                refreshStoredPendingItems()
+                refreshSyncStatus()
             }
         )
     }
@@ -120,11 +132,14 @@ struct WebCDLSyncSettingsView: View {
             Section("Sync target approval") {
                 Toggle("Approve this iPhone for this backend", isOn: Binding(
                     get: { settings.completeSnapshotSyncApproved },
-                    set: { settings.setCompleteSnapshotSyncApproved($0) }
+                    set: {
+                        settings.setCompleteSnapshotSyncApproved($0)
+                        refreshSyncStatus()
+                    }
                 ))
                     .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.canChangeCompleteSnapshotSyncApproval)
 
-                Text("Sync Now and automatic refresh scan this iPhone's CDL cases, upload only pending sync changes, and use the complete local set only to detect archives. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
+                Text("Sync Now and Foreground Auto-Sync can scan this iPhone's CDL cases, upload only pending sync changes, and use the complete local set only to detect archives. Background Web Refresh is pull-only. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 
@@ -177,6 +192,33 @@ struct WebCDLSyncSettingsView: View {
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {
                     Text("Default is Off. Manual Sync Now remains available when the existing safety gates are satisfied.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Background Web Refresh") {
+                Toggle("Background Web Refresh", isOn: backgroundPullRefreshBinding)
+                    .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.completeSnapshotSyncApproved)
+
+                Text("When iOS allows it, the app checks for web changes in the background. This does not upload iPhone changes in the background.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                Text("Local iPhone changes sync while the app is open or when you tap Sync Now.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                if settings.backgroundPullRefreshEnabled {
+                    Text("Background refresh: On.")
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusCompleted)
+
+                    Text("Background refresh still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, and the backend sync API enabled.")
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                } else {
+                    Text("Background refresh: Off. No background task is scheduled and no background network call happens.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -338,7 +380,24 @@ struct WebCDLSyncSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Foreground refresh does not run in the background.")
+                Divider()
+
+                Text(backgroundRefreshStatus.title)
+                    .font(.headline)
+
+                if let detail = backgroundRefreshStatus.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(backgroundRefreshTint)
+                }
+
+                ForEach(backgroundRefreshMetadata(), id: \.self) { message in
+                    Text(message)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Background refresh is pull-only and does not upload iPhone changes.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -357,7 +416,7 @@ struct WebCDLSyncSettingsView: View {
         .navigationTitle("Web Sync")
         .onAppear {
             refreshStoredPendingItems()
-            refreshForegroundStatus()
+            refreshSyncStatus()
         }
         .confirmationDialog(
             "Resolve Sync Conflict",
@@ -407,7 +466,7 @@ struct WebCDLSyncSettingsView: View {
                 ? "Web sync connection settings saved."
                 : "Connection settings saved. Sync remains unavailable in this build."
             refreshStoredPendingItems()
-            refreshForegroundStatus()
+            refreshSyncStatus()
             AppHaptics.success()
         } catch let error as WebCDLSyncConnectionError {
             statusIsError = true
@@ -430,7 +489,7 @@ struct WebCDLSyncSettingsView: View {
         }
         statusIsError = false
         refreshStoredPendingItems()
-        refreshForegroundStatus()
+        refreshSyncStatus()
         AppHaptics.selection()
     }
 
@@ -480,7 +539,7 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = false
                 statusMessage = manualSummaryMessage(summary, previewOnly: previewOnly)
                 refreshStoredPendingItems()
-                refreshForegroundStatus()
+                refreshSyncStatus()
                 AppHaptics.success()
             } catch let error as WebCDLSyncRunGateError {
                 statusIsError = true
@@ -558,7 +617,7 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = false
                 statusMessage = "Retry complete: accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected), still waiting \(summary.retriablePending), needs review \(summary.nonRetriablePending)."
                 refreshStoredPendingItems()
-                refreshForegroundStatus()
+                refreshSyncStatus()
                 AppHaptics.success()
             } catch let error as WebCDLSyncRunGateError {
                 statusIsError = true
@@ -634,7 +693,7 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = !summary.passed
                 statusMessage = syntheticSmokeSummaryMessage(summary)
                 refreshStoredPendingItems()
-                refreshForegroundStatus()
+                refreshSyncStatus()
                 if summary.passed {
                     AppHaptics.success()
                 } else {
@@ -702,7 +761,7 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = isConflictResolutionError(result)
                 statusMessage = conflictResolutionSummaryMessage(result)
                 refreshStoredPendingItems()
-                refreshForegroundStatus()
+                refreshSyncStatus()
                 if statusIsError {
                     AppHaptics.error()
                 } else {
@@ -789,7 +848,7 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = false
                 statusMessage = "Microsoft Entra sign-in verified by the backend as \(actor.role). Resume sync when you are ready to run the pilot."
                 refreshStoredPendingItems()
-                refreshForegroundStatus()
+                refreshSyncStatus()
                 AppHaptics.success()
             } catch let error as WebCDLSyncConnectionError {
                 statusIsError = true
@@ -818,7 +877,7 @@ struct WebCDLSyncSettingsView: View {
             statusIsError = false
             statusMessage = "Disconnected. Local sync token and cursor state were cleared."
             refreshStoredPendingItems()
-            refreshForegroundStatus()
+            refreshSyncStatus()
             AppHaptics.success()
         } catch {
             statusIsError = true
@@ -993,9 +1052,10 @@ struct WebCDLSyncSettingsView: View {
         }
     }
 
-    private func refreshForegroundStatus() {
+    private func refreshSyncStatus() {
         foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
         foregroundRefreshStatus = WebCDLSyncForegroundRefreshScheduler.statusSnapshot()
+        backgroundRefreshStatus = WebCDLSyncBackgroundRefreshScheduler.statusSnapshot()
     }
 
     private func foregroundStatusMetadata() -> [String] {
@@ -1067,6 +1127,46 @@ struct WebCDLSyncSettingsView: View {
         }
         if foregroundRefreshStatus.failureCount > 0 {
             messages.append("Web refresh retry count: \(foregroundRefreshStatus.failureCount).")
+        }
+        return messages
+    }
+
+    private var backgroundRefreshTint: Color {
+        switch backgroundRefreshStatus.outcome {
+        case .none:
+            return .secondary
+        case .skipped:
+            return ClinicVAColor.statusDueSoon
+        case .refreshed:
+            return ClinicVAColor.statusCompleted
+        case .failed:
+            return ClinicVAColor.statusLate
+        }
+    }
+
+    private func backgroundRefreshMetadata() -> [String] {
+        var messages: [String] = []
+        if settings.backgroundPullRefreshEnabled {
+            messages.append("Background refresh: On. iOS controls exact timing.")
+        } else {
+            messages.append("Background refresh: Off. No background task is scheduled.")
+        }
+        if let evaluatedAt = backgroundRefreshStatus.evaluatedAt {
+            messages.append("Last background check: \(formattedForegroundDate(evaluatedAt)).")
+        } else {
+            messages.append("Last background check: Never.")
+        }
+        if let attemptedAt = backgroundRefreshStatus.attemptedAt {
+            messages.append("Last background network attempt: \(formattedForegroundDate(attemptedAt)).")
+        }
+        if let succeededAt = backgroundRefreshStatus.succeededAt {
+            messages.append("Last background success: \(formattedForegroundDate(succeededAt)).")
+        }
+        if let trigger = backgroundRefreshStatus.trigger, !trigger.isEmpty {
+            messages.append("Last background trigger: \(trigger.replacingOccurrences(of: "_", with: " ")).")
+        }
+        if backgroundRefreshStatus.failureCount > 0 {
+            messages.append("Background refresh retry count: \(backgroundRefreshStatus.failureCount).")
         }
         return messages
     }

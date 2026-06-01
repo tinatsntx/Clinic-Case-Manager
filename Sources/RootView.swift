@@ -161,6 +161,12 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncForegroundAutoSyncDisabled)) { _ in
             cancelForegroundWebSyncTasks()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncBackgroundPullRefreshEnabled)) { _ in
+            WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncBackgroundPullRefreshDisabled)) { _ in
+            WebCDLSyncBackgroundRefreshScheduler.shared.cancelPendingRequest()
+        }
         .fullScreenCover(isPresented: Binding(get: { lockIsActive }, set: { _ in })) {
             AppLockView(isUnlocked: $isUnlocked)
         }

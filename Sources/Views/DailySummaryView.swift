@@ -43,9 +43,12 @@ struct DailySummaryView: View {
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse)]) private var labRows: [LabWorkLog]
+    @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @AppStorage("ExecutiveReportPeriodRawValue") private var storedExecutiveReportPeriodRawValue: String = ExecutiveReportPeriod.week.rawValue
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
+    @StateObject private var executiveReportDelivery = ExecutiveReportDeliverySettingsService.shared
     @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
+    @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
     @State private var weekAnchor: Date = Date()
     @State private var reportPeriod: ExecutiveReportPeriod = .week
@@ -60,6 +63,7 @@ struct DailySummaryView: View {
     @State private var exportingReport: Bool = false
     @State private var exportingDailyLabReport: Bool = false
     @State private var exportingCaseCoveragePrintout: Bool = false
+    @State private var executiveReportMailDraft: ExecutiveReportMailDraft?
     @State private var showDailyLabMailComposer: Bool = false
     @State private var dailyLabMailAttachmentURL: URL?
     @State private var dailyLabMailRecipient: String = DailyLabReportDeliveryService.defaultRecipientEmail
@@ -77,6 +81,13 @@ struct DailySummaryView: View {
             period: reportPeriod,
             anchorDate: reportAnchorDate
         )
+    }
+
+    private var monthlyExecutiveReportRecipientCount: Int {
+        ExecutiveReportDeliverySettingsService.resolvedRecipients(
+            doctors: doctorContacts,
+            extraRecipientsText: executiveReportDelivery.extraRecipientsText
+        ).count
     }
 
     private var hasCurrentExecutiveReport: Bool {
@@ -249,6 +260,15 @@ struct DailySummaryView: View {
                         generateExecutiveReportPDF()
                     }
                     .disabled(exportingReport)
+
+                    Button(exportingReport ? "Generating PDF..." : "Generate & Email Monthly Executive Report") {
+                        generateAndEmailMonthlyExecutiveReport()
+                    }
+                    .disabled(exportingReport)
+
+                    Text("\(monthlyExecutiveReportRecipientCount) doctor/executive recipient\(monthlyExecutiveReportRecipientCount == 1 ? "" : "s") configured. Recipients are added as Bcc.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
 
                     if hasCurrentExecutiveReport, let reportURL {
                         ShareLink(item: reportURL) {
@@ -505,13 +525,23 @@ struct DailySummaryView: View {
             }
             .clinicScreenSurface()
             .navigationTitle("Reports")
-            .alert("PDF export failed", isPresented: Binding(
+            .alert("Report action failed", isPresented: Binding(
                 get: { reportErrorMessage != nil },
                 set: { if !$0 { reportErrorMessage = nil } }
             )) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(reportErrorMessage ?? "")
+            }
+            .sheet(item: $executiveReportMailDraft) { draft in
+                ExecutiveReportMailComposeView(
+                    draft: draft,
+                    preferredFromAddress: doctorReportDelivery.resolvedFromAddress()
+                ) { _, error in
+                    if let error {
+                        reportErrorMessage = "Could not open executive report email: \(error.localizedDescription)"
+                    }
+                }
             }
             .sheet(isPresented: $showDailyLabMailComposer, onDismiss: {
                 dailyLabMailAttachmentURL = nil
@@ -610,31 +640,86 @@ No case activity recorded this week.
 
     private func generateExecutiveReportPDF() {
         exportingReport = true
+        let period = reportPeriod
+        let anchorDate = reportAnchorDate
 
         Task { @MainActor in
             defer { exportingReport = false }
 
             do {
-                let caseTypeRepairSummary = await CDLCaseTypeRepairService.repairInvalidCaseTypesUsingStoredEvidence(in: rows)
-                if caseTypeRepairSummary.changedRows > 0 {
-                    try modelContext.save()
-                }
-                let url = try ExecutiveReportPDFService.export(
-                    rows: rows,
-                    labRows: labRows,
-                    period: reportPeriod,
-                    anchorDate: reportAnchorDate
-                )
-                if let previous = reportURL {
-                    try? FileManager.default.removeItem(at: previous)
-                }
-                reportURL = url
-                generatedExecutivePeriod = reportPeriod
-                generatedExecutiveAnchorDate = Calendar.current.startOfDay(for: reportAnchorDate)
+                let url = try await exportExecutiveReport(period: period, anchorDate: anchorDate)
+                keepGeneratedExecutiveReport(url, period: period, anchorDate: anchorDate)
             } catch {
                 reportErrorMessage = "Could not generate report: \(error.localizedDescription)"
             }
         }
+    }
+
+    private func generateAndEmailMonthlyExecutiveReport() {
+        let invalidRecipients = ExecutiveReportDeliverySettingsService.invalidEmailTokens(executiveReportDelivery.extraRecipientsText)
+        guard invalidRecipients.isEmpty else {
+            reportErrorMessage = "Fix invalid executive report recipients in Settings: \(invalidRecipients.joined(separator: ", "))"
+            return
+        }
+
+        let recipients = ExecutiveReportDeliverySettingsService.resolvedRecipients(
+            doctors: doctorContacts,
+            extraRecipientsText: executiveReportDelivery.extraRecipientsText
+        )
+        guard !recipients.isEmpty else {
+            reportErrorMessage = "Add doctor contact emails or executive report recipients in Settings before emailing the monthly report."
+            return
+        }
+
+        guard MFMailComposeViewController.canSendMail() else {
+            reportErrorMessage = "Mail is not configured on this device. Use Share latest report after generating the PDF."
+            return
+        }
+
+        exportingReport = true
+        let period = ExecutiveReportPeriod.month
+        let anchorDate = reportAnchorDate
+
+        Task { @MainActor in
+            defer { exportingReport = false }
+
+            do {
+                let url = try await exportExecutiveReport(period: period, anchorDate: anchorDate)
+                reportPeriod = period
+                keepGeneratedExecutiveReport(url, period: period, anchorDate: anchorDate)
+                executiveReportMailDraft = ExecutiveReportMailDraft(
+                    period: period,
+                    anchorDate: anchorDate,
+                    attachmentURL: url,
+                    bccRecipients: recipients
+                )
+            } catch {
+                reportErrorMessage = "Could not generate monthly executive report email: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    @MainActor
+    private func exportExecutiveReport(period: ExecutiveReportPeriod, anchorDate: Date) async throws -> URL {
+        let caseTypeRepairSummary = await CDLCaseTypeRepairService.repairInvalidCaseTypesUsingStoredEvidence(in: rows)
+        if caseTypeRepairSummary.changedRows > 0 {
+            try modelContext.save()
+        }
+        return try ExecutiveReportPDFService.export(
+            rows: rows,
+            labRows: labRows,
+            period: period,
+            anchorDate: anchorDate
+        )
+    }
+
+    private func keepGeneratedExecutiveReport(_ url: URL, period: ExecutiveReportPeriod, anchorDate: Date) {
+        if let previous = reportURL, previous != url {
+            try? FileManager.default.removeItem(at: previous)
+        }
+        reportURL = url
+        generatedExecutivePeriod = period
+        generatedExecutiveAnchorDate = Calendar.current.startOfDay(for: anchorDate)
     }
 
     private func generateDailyLabReportPDF() {
@@ -823,6 +908,70 @@ private struct DoctorWeeklyStat: Identifiable {
     let needsReview: Int
     let lateReturns: Int
     let notes: [String]
+}
+
+private struct ExecutiveReportMailDraft: Identifiable {
+    let id = UUID()
+    let period: ExecutiveReportPeriod
+    let anchorDate: Date
+    let attachmentURL: URL
+    let bccRecipients: [String]
+
+    var subject: String {
+        "\(period.rawValue) Executive Report - \(period.rangeLabel(anchorDate: anchorDate))"
+    }
+
+    var body: String {
+        """
+        Attached is the \(period.rawValue.lowercased()) executive report generated from Clinic Case Manager.
+
+        Reporting range: \(period.rangeLabel(anchorDate: anchorDate))
+        """
+    }
+}
+
+private struct ExecutiveReportMailComposeView: UIViewControllerRepresentable {
+    let draft: ExecutiveReportMailDraft
+    let preferredFromAddress: String
+    let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let controller = MFMailComposeViewController()
+        controller.mailComposeDelegate = context.coordinator
+        controller.setBccRecipients(draft.bccRecipients)
+        if preferredFromAddress.isLikelyEmail {
+            controller.setPreferredSendingEmailAddress(preferredFromAddress)
+        }
+        controller.setSubject(draft.subject)
+        controller.setMessageBody(draft.body, isHTML: false)
+        if let data = try? Data(contentsOf: draft.attachmentURL) {
+            controller.addAttachmentData(data, mimeType: "application/pdf", fileName: draft.attachmentURL.lastPathComponent)
+        }
+        return controller
+    }
+
+    func updateUIViewController(_: MFMailComposeViewController, context _: Context) {}
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        private let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+        init(onFinish: @escaping (_ result: MFMailComposeResult, _ error: Error?) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        func mailComposeController(
+            _ controller: MFMailComposeViewController,
+            didFinishWith result: MFMailComposeResult,
+            error: Error?
+        ) {
+            onFinish(result, error)
+            controller.dismiss(animated: true)
+        }
+    }
 }
 
 private struct DailyLabReportMailComposeView: UIViewControllerRepresentable {

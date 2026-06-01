@@ -165,6 +165,19 @@ Send flow:
 Privacy:
 - Doctor report emails include patient identifiers because doctors use them to reconcile daily case status. Verify recipients before sending from iOS Mail.
 
+## Monthly Executive Reports
+
+Monthly executive report email is available from `Summary` -> `Generate & Email Monthly Executive Report`.
+
+Configuration:
+1. `Settings` -> `Doctor contacts` -> set each doctor's `Email To`.
+2. `Settings` -> `Executive report delivery` -> add extra non-doctor leader emails, such as Dr Glasgow, Yolanda, or Lashonda.
+3. `Settings` -> `Doctor daily report delivery` -> set the preferred From address used by Mail drafts.
+
+Send flow:
+- The app renders the Month executive PDF for the selected anchor date, attaches it to one Mail draft, and adds doctor plus executive recipients as Bcc.
+- iOS Mail must be configured on-device, and the user still confirms Send in Mail.
+
 ## Release Smoke Checklist
 
 1. Regenerate project from `project.yml` (`xcodegen generate --spec project.yml`).

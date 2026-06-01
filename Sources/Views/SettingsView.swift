@@ -24,6 +24,7 @@ struct SettingsView: View {
     @StateObject private var aiProxy = AIProxyClient.shared
     @StateObject private var labSettings = LabSettingsService.shared
     @StateObject private var dailyLabDelivery = DailyLabReportDeliveryService.shared
+    @StateObject private var executiveReportDelivery = ExecutiveReportDeliverySettingsService.shared
     @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
     @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
@@ -101,6 +102,12 @@ struct SettingsView: View {
         let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
         let isValid = regex?.firstMatch(in: trimmed, options: [], range: range) != nil
         return isValid ? nil : "Enter a valid email address for daily report delivery."
+    }
+
+    private var executiveReportExtraRecipientsValidationMessage: String? {
+        let invalid = ExecutiveReportDeliverySettingsService.invalidEmailTokens(executiveReportDelivery.extraRecipientsText)
+        guard !invalid.isEmpty else { return nil }
+        return "Enter valid executive report emails separated by commas: \(invalid.joined(separator: ", "))"
     }
 
     private var lateCaseReviewCopyValidationMessage: String? {
@@ -338,6 +345,24 @@ struct SettingsView: View {
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {
                     Text("Used by Reports -> Daily lab printout to auto-attach the report to email.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Executive report delivery") {
+                TextField("Extra executive emails (comma-separated)", text: $executiveReportDelivery.extraRecipientsText)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                Button("Save") { saveExecutiveReportDeliverySettings() }
+                    .disabled(executiveReportExtraRecipientsValidationMessage != nil)
+
+                if let executiveReportExtraRecipientsValidationMessage {
+                    Text(executiveReportExtraRecipientsValidationMessage)
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                } else {
+                    Text("Monthly executive report email includes every doctor contact with Email To, plus these extra leaders.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -999,6 +1024,11 @@ struct SettingsView: View {
 
     private func saveDailyLabRecipientSettings() {
         dailyLabDelivery.saveSettings()
+        AppHaptics.success()
+    }
+
+    private func saveExecutiveReportDeliverySettings() {
+        executiveReportDelivery.saveSettings()
         AppHaptics.success()
     }
 

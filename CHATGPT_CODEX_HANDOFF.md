@@ -206,6 +206,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Added web test coverage for the Doctors route and provider drill-in behavior.
 - Updated web-sync docs to record the Doctors page as a CDL workflow parity slice while keeping broader iPhone/web feature parity as an active roadmap.
 
+### Step 8 - Web Daily Doctor Reports Parity
+
+- Continued the web/iPhone parity push with the iPhone app's daily doctor report workflow as the next safe web slice.
+- Added a Reports route and sidebar item.
+- Added daily doctor CDL report drafts built from synced case data, with per-doctor/date selection, copy-to-clipboard, text download, and open-case drill-in.
+- Added web test coverage for report preview generation and doctor filtering.
+- Updated web-sync docs to record report drafts as another CDL workflow parity slice while avoiding automatic email sending.
+
 ## Commands And Results
 
 - `git status --short --branch`

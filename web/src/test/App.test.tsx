@@ -423,6 +423,24 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selectedDoctor as HTMLElement).queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
   });
 
+  it("renders daily doctor report preview and filters by doctor", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /Reports/i }));
+
+    expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+    const previewValue = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
+    expect(previewValue).toContain("CCM Daily Case Status Report");
+    expect(previewValue).toContain("Doctor: Synthetic Provider Alpha");
+    expect(previewValue).toContain("Currently at CDL");
+    expect(previewValue).toContain("SYNTHETIC, S0000");
+
+    await userEvent.selectOptions(screen.getByLabelText("Doctor"), "Synthetic Provider Beta");
+    const filteredPreviewValue = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
+    expect(filteredPreviewValue).toContain("Doctor: Synthetic Provider Beta");
+    expect(filteredPreviewValue).toContain("No CDL cases to report");
+  });
+
   it("opens detail and displays audit summary", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");

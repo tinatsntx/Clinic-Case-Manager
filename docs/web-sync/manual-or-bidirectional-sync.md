@@ -12,7 +12,7 @@ The owner goal is real two-way sync and eventual web/iPhone feature parity. The 
 - iOS best-effort background refresh now has a pilot-gated bridge. The app declares the background fetch mode and a permitted refresh task identifier, schedules only when the owner-approved pilot gate is enabled and saved sync setup is safe, and reuses the same foreground auto-runner/two-way workflow when iOS grants a refresh window. This is not continuous background service behavior; iOS decides when and whether refresh runs.
 - iPhone pulled-change apply planner: a pure, non-mutating planner classifies pulled web changes as inserts, updates, soft-delete archives, no-ops, or conflicts before any SwiftData write path runs.
 - iPhone pulled-case mapper and local apply service: pulled inserts/updates can be mapped and applied to SwiftData while preserving iPhone-only notes, attachments, raw OCR, labels, and handoff fields. Safe pull/apply runs now drain multiple server pages in one pilot sync cycle up to a bounded page cap, and any remaining page is surfaced as payload-free pending review instead of silently advancing past it. Server archives apply only when the local row is safe to remove; rows with iPhone-only payload values stay pending for future conflict/cleanup UX.
-- Web doctor queues: the web app now has a Doctors view that groups synced CDL cases by provider, summarizes open/overdue/review work, and lets staff drill into each provider's case list. This is a CDL workflow parity slice, not full iPhone feature parity by itself.
+- Web doctor queues and reports: the web app now has a Doctors view that groups synced CDL cases by provider, summarizes open/overdue/review work, and lets staff drill into each provider's case list. It also has a Reports view that drafts daily doctor CDL case status reports for copy/download from synced case data. These are CDL workflow parity slices, not full iPhone feature parity by themselves.
 
 None of these means the iPhone is automatically syncing yet.
 
@@ -48,7 +48,7 @@ Build parity incrementally:
 1. CDL case two-way sync foundation.
 2. iPhone client connection and disabled manual sync controls.
 3. Enabled manual sync with pulled-change apply, conflict, and offline safety.
-4. CDL workflow parity in the web app, including doctor-centric queues, case lifecycle controls, audit visibility, and reporting/export needs.
+4. CDL workflow parity in the web app, including doctor-centric queues, case lifecycle controls, audit visibility, reporting/export needs, and receive/check-in workflow shortcuts.
 5. Additional iPhone workflow parity only after field-level PHI/logging/audit requirements are reviewed.
 
 ## Safety Defaults

@@ -633,7 +633,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
     var pulledCases: Int
     var pulledTombstones: Int
     var pulledChangesPendingApply: Int
+    var localCasesScanned: Int
     var preparedLocalChanges: Int
+    var unchangedLocalCasesNotSent: Int
     var accepted: Int
     var conflicts: Int
     var rejected: Int
@@ -646,7 +648,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
         pulledCases: Int,
         pulledTombstones: Int,
         pulledChangesPendingApply: Int,
+        localCasesScanned: Int = 0,
         preparedLocalChanges: Int,
+        unchangedLocalCasesNotSent: Int = 0,
         accepted: Int,
         conflicts: Int,
         rejected: Int,
@@ -658,7 +662,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
         self.pulledCases = pulledCases
         self.pulledTombstones = pulledTombstones
         self.pulledChangesPendingApply = pulledChangesPendingApply
+        self.localCasesScanned = localCasesScanned
         self.preparedLocalChanges = preparedLocalChanges
+        self.unchangedLocalCasesNotSent = unchangedLocalCasesNotSent
         self.accepted = accepted
         self.conflicts = conflicts
         self.rejected = rejected
@@ -673,7 +679,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
             pulledCases: 0,
             pulledTombstones: 0,
             pulledChangesPendingApply: 0,
+            localCasesScanned: 0,
             preparedLocalChanges: 0,
+            unchangedLocalCasesNotSent: 0,
             accepted: 0,
             conflicts: 0,
             rejected: 0,
@@ -688,7 +696,9 @@ struct WebCDLSyncSummary: Codable, Equatable {
         case pulledCases
         case pulledTombstones
         case pulledChangesPendingApply
+        case localCasesScanned
         case preparedLocalChanges
+        case unchangedLocalCasesNotSent
         case accepted
         case conflicts
         case rejected
@@ -703,7 +713,12 @@ struct WebCDLSyncSummary: Codable, Equatable {
         pulledCases = try container.decode(Int.self, forKey: .pulledCases)
         pulledTombstones = try container.decode(Int.self, forKey: .pulledTombstones)
         pulledChangesPendingApply = try container.decode(Int.self, forKey: .pulledChangesPendingApply)
+        localCasesScanned = try container.decodeIfPresent(Int.self, forKey: .localCasesScanned) ?? 0
         preparedLocalChanges = try container.decode(Int.self, forKey: .preparedLocalChanges)
+        unchangedLocalCasesNotSent = try container.decodeIfPresent(
+            Int.self,
+            forKey: .unchangedLocalCasesNotSent
+        ) ?? 0
         accepted = try container.decode(Int.self, forKey: .accepted)
         conflicts = try container.decode(Int.self, forKey: .conflicts)
         rejected = try container.decode(Int.self, forKey: .rejected)

@@ -8,6 +8,7 @@ struct WebCDLSyncState: Codable, Equatable {
     var perCaseLastSyncedAt: [String: Date]
     var perCaseProjectionFingerprint: [String: String]
     var perCaseLocalOnlyFingerprint: [String: String]
+    var changeLedger: [String: WebCDLSyncChangeLedgerEntry]
     var pendingItems: [WebCDLSyncPendingItem]
 
     static let empty = WebCDLSyncState(
@@ -18,6 +19,7 @@ struct WebCDLSyncState: Codable, Equatable {
         perCaseLastSyncedAt: [:],
         perCaseProjectionFingerprint: [:],
         perCaseLocalOnlyFingerprint: [:],
+        changeLedger: [:],
         pendingItems: []
     )
 
@@ -29,6 +31,7 @@ struct WebCDLSyncState: Codable, Equatable {
         perCaseLastSyncedAt: [String: Date] = [:],
         perCaseProjectionFingerprint: [String: String] = [:],
         perCaseLocalOnlyFingerprint: [String: String] = [:],
+        changeLedger: [String: WebCDLSyncChangeLedgerEntry] = [:],
         pendingItems: [WebCDLSyncPendingItem] = []
     ) {
         self.lastPullCursor = lastPullCursor
@@ -38,6 +41,7 @@ struct WebCDLSyncState: Codable, Equatable {
         self.perCaseLastSyncedAt = perCaseLastSyncedAt
         self.perCaseProjectionFingerprint = perCaseProjectionFingerprint
         self.perCaseLocalOnlyFingerprint = perCaseLocalOnlyFingerprint
+        self.changeLedger = changeLedger
         self.pendingItems = pendingItems
     }
 
@@ -49,6 +53,7 @@ struct WebCDLSyncState: Codable, Equatable {
         case perCaseLastSyncedAt
         case perCaseProjectionFingerprint
         case perCaseLocalOnlyFingerprint
+        case changeLedger
         case pendingItems
     }
 
@@ -72,6 +77,10 @@ struct WebCDLSyncState: Codable, Equatable {
         perCaseLocalOnlyFingerprint = try container.decodeIfPresent(
             [String: String].self,
             forKey: .perCaseLocalOnlyFingerprint
+        ) ?? [:]
+        changeLedger = try container.decodeIfPresent(
+            [String: WebCDLSyncChangeLedgerEntry].self,
+            forKey: .changeLedger
         ) ?? [:]
         pendingItems = try container.decodeIfPresent(
             [WebCDLSyncPendingItem].self,

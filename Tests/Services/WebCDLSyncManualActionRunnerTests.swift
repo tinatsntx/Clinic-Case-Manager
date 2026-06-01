@@ -157,6 +157,66 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseServerSyncVersion[localRow.id.uuidString.lowercased()], 4)
     }
 
+    func testSyncNowDoesNotSendUnchangedRowsAfterAcceptedLedgerState() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let localRow = makeManualRunnerCase(id: 1)
+        context.insert(localRow)
+        try context.save()
+        let key = localRow.id.uuidString.lowercased()
+        let syncedRecord = WebCDLCaseSyncEnvelope(
+            row: localRow,
+            sourceDeviceId: "iphone-device-under-test",
+            syncVersion: 4,
+            baseSyncVersion: 4,
+            lastSyncedAt: localRow.updatedAt
+        ).record
+        let store = makeManualRunnerStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeManualRunnerDate(12),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            perCaseLastSyncedAt: [key: localRow.updatedAt],
+            perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: syncedRecord)]
+        ))
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "pull-apply-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(21),
+                nextCursor: "coordinator-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store
+        )
+
+        let summary = try await runner.syncNow(in: context)
+
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertTrue(client.pushRequests.first?.changes.isEmpty ?? false)
+        XCTAssertEqual(summary.localCasesScanned, 1)
+        XCTAssertEqual(summary.preparedLocalChanges, 0)
+        XCTAssertEqual(summary.unchangedLocalCasesNotSent, 1)
+        XCTAssertEqual(summary.accepted, 0)
+        XCTAssertEqual(
+            store.load().changeLedger[key]?.conflictState,
+            WebCDLSyncChangeLedgerEntry.ConflictState.none
+        )
+        XCTAssertNil(store.load().changeLedger[key]?.pendingOperation)
+    }
+
     func testSyncNowTreatsLocalRowsAsCompleteSnapshotForArchives() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)

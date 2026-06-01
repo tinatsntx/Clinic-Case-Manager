@@ -30,6 +30,18 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
             perCaseLastSyncedAt: ["00000000-0000-0000-0000-000000000001": Date(timeIntervalSince1970: 1_780_000_002)],
             perCaseProjectionFingerprint: ["00000000-0000-0000-0000-000000000001": "synthetic-fingerprint"],
             perCaseLocalOnlyFingerprint: ["00000000-0000-0000-0000-000000000001": "local-only-fingerprint"],
+            changeLedger: [
+                "00000000-0000-0000-0000-000000000001": WebCDLSyncChangeLedgerEntry(
+                    stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    dirtySince: Date(timeIntervalSince1970: 1_780_000_003),
+                    lastKnownLocalUpdatedAt: Date(timeIntervalSince1970: 1_780_000_004),
+                    lastKnownServerSyncVersion: 3,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: Date(timeIntervalSince1970: 1_780_000_005),
+                    lastErrorReason: "backend_newer",
+                    conflictState: .conflicted
+                )
+            ],
             pendingItems: [
                 WebCDLSyncPendingItem(
                     stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000001"),
@@ -123,6 +135,7 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
         let state = try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncState.self, from: data)
 
         XCTAssertEqual(state.lastPullCursor, "cursor-1")
+        XCTAssertTrue(state.changeLedger.isEmpty)
         XCTAssertTrue(state.pendingItems.isEmpty)
     }
 

@@ -43,6 +43,7 @@ private struct CDLCaseListMetadata {
 
 struct CDLCasesView: View {
     @Environment(\.modelContext) private var modelContext
+    @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
 
@@ -59,6 +60,7 @@ struct CDLCasesView: View {
     @State private var showDoctorReportDispatch: Bool = false
     @State private var doctorReportAutoStart: Bool = false
     @State private var listAlertMessage: String?
+    @State private var syncStatusRefreshToken: Int = 0
     @FocusState private var searchFieldFocused: Bool
 
     private var openCount: Int {
@@ -102,7 +104,9 @@ struct CDLCasesView: View {
     }
 
     var body: some View {
+        let _ = syncStatusRefreshToken
         let filteredRows = filtered
+        let syncState = WebCDLSyncStatusService.loadState(settings: syncSettings)
 
         NavigationStack {
             List {
@@ -221,6 +225,9 @@ struct CDLCasesView: View {
                                              labelBadge("Proof on file", tint: ClinicVAColor.statusCompleted)
                                          } else if row.isWalkoverDelivery {
                                              labelBadge("Proof pending", tint: ClinicVAColor.statusDueSoon)
+                                         }
+                                         if let syncBadge = syncStatusBadge(for: row, state: syncState) {
+                                             labelBadge(syncBadge.text, tint: syncBadge.tint)
                                          }
                                      }
 
@@ -367,6 +374,9 @@ struct CDLCasesView: View {
             } message: {
                 Text(listAlertMessage ?? "")
             }
+            .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncLocalChangeRecorded)) { _ in
+                syncStatusRefreshToken += 1
+            }
             .scrollDismissesKeyboard(.immediately)
         }
     }
@@ -408,6 +418,28 @@ struct CDLCasesView: View {
         }
         let fallback = (row.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return fallback.isEmpty ? "UNKNOWN" : fallback
+    }
+
+    private func syncStatusBadge(for row: CDLCaseLog, state: WebCDLSyncState) -> (text: String, tint: Color)? {
+        let status = WebCDLSyncStatusService.status(for: row, state: state)
+        switch status.kind {
+        case .synced:
+            return ("Synced", ClinicVAColor.statusCompleted)
+        case .pendingUpload:
+            return ("Pending sync", ClinicVAColor.primaryBlue)
+        case .waitingRetry:
+            return ("Retrying", ClinicVAColor.statusDueSoon)
+        case .conflict:
+            return ("Sync conflict", ClinicVAColor.statusLate)
+        case .rejected:
+            return ("Sync rejected", ClinicVAColor.statusLate)
+        case .webUpdatePending:
+            return ("Web update", ClinicVAColor.primaryBlue)
+        case .notTracked:
+            return nil
+        case .unknown:
+            return ("Sync unknown", ClinicVAColor.secondaryText)
+        }
     }
 
     private func buildCaseListMetadata() -> [UUID: CDLCaseListMetadata] {

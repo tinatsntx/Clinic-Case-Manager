@@ -66,6 +66,7 @@ function AppContent({
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -180,12 +181,20 @@ function AppContent({
 
       if (currentRoute.name === "detail") {
         try {
-          const [item, audit] = await Promise.all([apiClient.getCase(currentRoute.id), apiClient.auditForCase(currentRoute.id)]);
+          const item = await apiClient.getCase(currentRoute.id);
           setSelectedCase(item);
-          setAuditEvents(audit);
+          try {
+            const audit = await apiClient.auditForCase(currentRoute.id);
+            setAuditEvents(audit);
+            setAuditError(null);
+          } catch {
+            setAuditEvents([]);
+            setAuditError("Could not load activity. Case data is still available.");
+          }
         } catch {
           setSelectedCase(null);
           setAuditEvents([]);
+          setAuditError(null);
           setRoute({ name: "cases" });
           setError("That case is no longer available. Showing the refreshed case list.");
         }
@@ -195,9 +204,16 @@ function AppContent({
         if (isFormDirty && (selectedChanged || previousSignature !== nextSignature)) {
           setPendingFormUpdate(true);
         } else if (!isFormDirty && refreshedCase) {
-          const [item, audit] = await Promise.all([apiClient.getCase(currentRoute.id), apiClient.auditForCase(currentRoute.id)]);
+          const item = await apiClient.getCase(currentRoute.id);
           setSelectedCase(item);
-          setAuditEvents(audit);
+          try {
+            const audit = await apiClient.auditForCase(currentRoute.id);
+            setAuditEvents(audit);
+            setAuditError(null);
+          } catch {
+            setAuditEvents([]);
+            setAuditError("Could not load activity. Case data is still available.");
+          }
           setPendingFormUpdate(false);
         }
       } else if (currentRoute.name === "new" && isFormDirty && previousSignature !== nextSignature) {
@@ -224,9 +240,16 @@ function AppContent({
   useEffect(() => {
     async function loadSelected(id: string) {
       try {
-        const [item, audit] = await Promise.all([apiClient.getCase(id), apiClient.auditForCase(id)]);
+        const item = await apiClient.getCase(id);
         setSelectedCase(item);
-        setAuditEvents(audit);
+        try {
+          const audit = await apiClient.auditForCase(id);
+          setAuditEvents(audit);
+          setAuditError(null);
+        } catch {
+          setAuditEvents([]);
+          setAuditError("Could not load activity. Case data is still available.");
+        }
       } catch {
         setError("Unable to load that case from the backend.");
       }
@@ -236,6 +259,7 @@ function AppContent({
     } else {
       setSelectedCase(null);
       setAuditEvents([]);
+      setAuditError(null);
       setConflict(null);
     }
   }, [apiClient, route]);
@@ -320,9 +344,15 @@ function AppContent({
     };
     try {
       const saved = await apiClient.updateCase(item.record.id, payload);
-      const audit = await apiClient.auditForCase(item.record.id);
       setSelectedCase(saved);
-      setAuditEvents(audit);
+      try {
+        const audit = await apiClient.auditForCase(item.record.id);
+        setAuditEvents(audit);
+        setAuditError(null);
+      } catch {
+        setAuditEvents([]);
+        setAuditError("Could not load activity. Case data is still available.");
+      }
       await refresh();
       setRoute({ name: "detail", id: item.record.id });
     } catch (err) {
@@ -378,6 +408,7 @@ function AppContent({
       <CaseDetailPage
         item={selectedCase}
         auditEvents={auditEvents}
+        auditError={auditError}
         onEdit={() => setRoute({ name: "edit", id: selectedCase.record.id })}
         onArchive={() => archiveCase(selectedCase.record.id)}
         onReceive={(status) => receiveCase(selectedCase, status)}

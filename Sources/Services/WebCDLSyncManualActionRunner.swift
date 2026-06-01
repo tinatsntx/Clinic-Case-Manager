@@ -77,6 +77,7 @@ struct WebCDLSyncManualActionRunner {
     private let clientFactory: WebCDLSyncManualClientMaking
     private let stateStoreFactory: (String, String) -> WebCDLSyncStateStore
     private let now: () -> Date
+    private let honorRetryBackoff: Bool
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -94,7 +95,8 @@ struct WebCDLSyncManualActionRunner {
                 accountIdentifier: accountIdentifier
             )
         },
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        honorRetryBackoff: Bool = false
     ) {
         self.isEnabled = isEnabled
         self.backendURLString = backendURLString
@@ -107,6 +109,7 @@ struct WebCDLSyncManualActionRunner {
         self.clientFactory = clientFactory
         self.stateStoreFactory = stateStoreFactory
         self.now = now
+        self.honorRetryBackoff = honorRetryBackoff
     }
 
     func preview(in context: ModelContext) async throws -> WebCDLSyncSummary {
@@ -120,7 +123,8 @@ struct WebCDLSyncManualActionRunner {
             client: client,
             backendIdentifier: config.backendURLString,
             stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
-            now: now
+            now: now,
+            honorRetryBackoff: honorRetryBackoff
         )
         return try await coordinator.previewSync(
             localCases: localCases,
@@ -137,12 +141,18 @@ struct WebCDLSyncManualActionRunner {
             sourceDeviceId: sourceDeviceId,
             client: client,
             stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
-            now: now
+            now: now,
+            honorRetryBackoff: honorRetryBackoff
         )
-        return try await workflow.sync(
-            in: context,
-            localCasesAreCompleteSnapshot: true
-        )
+        do {
+            return try await workflow.sync(
+                in: context,
+                localCasesAreCompleteSnapshot: true
+            )
+        } catch {
+            recordRetryFailure(error, config: config)
+            throw error
+        }
     }
 
     func refreshFromServerOnly(in context: ModelContext) async throws -> WebCDLSyncSummary {
@@ -235,6 +245,28 @@ struct WebCDLSyncManualActionRunner {
             backendURLString: backendURLString,
             accountIdentifier: account
         )
+    }
+
+    private func recordRetryFailure(_ error: Error, config: ValidatedConfig) {
+        let policy = WebCDLSyncRetryPolicy.default
+        let category = policy.category(for: error)
+        let store = stateStoreFactory(config.backendURLString, config.accountIdentifier)
+        var state = store.load()
+        let failureDate = now()
+        let markedCount = WebCDLSyncChangeLedger.markFailureForPendingChanges(
+            in: &state,
+            category: category,
+            reason: policy.safeReason(for: error),
+            policy: policy,
+            at: failureDate
+        )
+        guard markedCount > 0 else { return }
+        if let summary = state.lastSyncSummary {
+            state.lastSyncSummary = summary.withRetrySnapshot(
+                WebCDLSyncRetryQueue.snapshot(state: state, now: failureDate)
+            )
+        }
+        try? store.save(state)
     }
 }
 

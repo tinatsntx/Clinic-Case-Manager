@@ -391,6 +391,54 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(tokenCounter.callCount, 0)
     }
 
+    func testSyncNowRecordsRetryMetadataWhenPushFails() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let localRow = makeManualRunnerCase(id: 1)
+        context.insert(localRow)
+        try context.save()
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "pull-apply-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(21),
+                nextCursor: "coordinator-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        client.pushError = WebCDLSyncError.serverUnavailable
+        let store = makeManualRunnerStateStore()
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store
+        )
+
+        do {
+            _ = try await runner.syncNow(in: context)
+            XCTFail("Expected push failure.")
+        } catch let error as WebCDLSyncError {
+            XCTAssertEqual(error, .serverUnavailable)
+        }
+
+        let key = localRow.id.uuidString.lowercased()
+        let entry = try XCTUnwrap(store.load().changeLedger[key])
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(entry.pendingOperation, .upsert)
+        XCTAssertEqual(entry.retryCount, 1)
+        XCTAssertEqual(entry.lastAttemptedAt, makeManualRunnerDate(30))
+        XCTAssertEqual(entry.lastRetryCategory, .serverUnavailable)
+        XCTAssertEqual(entry.lastRetryReason, WebCDLSyncRetryCategory.serverUnavailable.rawValue)
+        XCTAssertEqual(entry.nextRetryAfter, makeManualRunnerDate(45))
+    }
+
     func testLeaveUnresolvedConflictDoesNotRequireTokenApprovalOrNetwork() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)
@@ -514,6 +562,7 @@ private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting {
         rejected: [],
         nextCursor: nil
     )
+    var pushError: Error?
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         _ = try await authTokenProvider?()
@@ -533,6 +582,9 @@ private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting {
     func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
         _ = try await authTokenProvider?()
         pushRequests.append(request)
+        if let pushError {
+            throw pushError
+        }
         return pushResponse
     }
 }

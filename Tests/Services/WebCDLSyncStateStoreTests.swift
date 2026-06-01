@@ -22,6 +22,10 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
             conflictsResolved: 8,
             resolvedUsingIPhone: 3,
             resolvedUsingWeb: 5,
+            retriablePending: 1,
+            nonRetriablePending: 2,
+            nextRetryAt: Date(timeIntervalSince1970: 1_780_000_006),
+            lastRetryReason: WebCDLSyncRetryCategory.networkUnavailable.rawValue,
             lastCursor: "cursor-2",
             completedAt: Date(timeIntervalSince1970: 1_780_000_000)
         )
@@ -42,7 +46,11 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
                     pendingOperation: .upsert,
                     lastAttemptedAt: Date(timeIntervalSince1970: 1_780_000_005),
                     lastErrorReason: "backend_newer",
-                    conflictState: .conflicted
+                    conflictState: .conflicted,
+                    retryCount: 2,
+                    nextRetryAfter: Date(timeIntervalSince1970: 1_780_000_006),
+                    lastRetryReason: WebCDLSyncRetryCategory.networkUnavailable.rawValue,
+                    lastRetryCategory: .networkUnavailable
                 )
             ],
             pendingItems: [
@@ -123,6 +131,10 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
         XCTAssertEqual(summary.conflictsResolved, 0)
         XCTAssertEqual(summary.resolvedUsingIPhone, 0)
         XCTAssertEqual(summary.resolvedUsingWeb, 0)
+        XCTAssertEqual(summary.retriablePending, 0)
+        XCTAssertEqual(summary.nonRetriablePending, 0)
+        XCTAssertNil(summary.nextRetryAt)
+        XCTAssertNil(summary.lastRetryReason)
     }
 
     func testStateDecodesLegacyStateWithoutPendingItems() throws {
@@ -160,5 +172,28 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
 
         XCTAssertEqual(item.reason, "local_changes_pending")
         XCTAssertTrue(item.fieldNamesChanged.isEmpty)
+    }
+
+    func testChangeLedgerEntryDecodesLegacyEntryWithoutRetryMetadata() throws {
+        let data = Data("""
+        {
+          "stableId": "00000000-0000-0000-0000-000000000001",
+          "dirtySince": null,
+          "lastKnownLocalUpdatedAt": null,
+          "lastKnownServerSyncVersion": 4,
+          "pendingOperation": "upsert",
+          "lastAttemptedAt": null,
+          "lastErrorReason": null,
+          "conflictState": "none"
+        }
+        """.utf8)
+
+        let entry = try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncChangeLedgerEntry.self, from: data)
+
+        XCTAssertEqual(entry.pendingOperation, .upsert)
+        XCTAssertEqual(entry.retryCount, 0)
+        XCTAssertNil(entry.nextRetryAfter)
+        XCTAssertNil(entry.lastRetryReason)
+        XCTAssertNil(entry.lastRetryCategory)
     }
 }

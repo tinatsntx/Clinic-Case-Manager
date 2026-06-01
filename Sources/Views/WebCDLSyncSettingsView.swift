@@ -16,6 +16,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var storedPendingItems: [WebCDLSyncPendingItem] = []
     @State private var storedConflictReviewItems: [WebCDLSyncConflictReviewItem] = []
     @State private var storedPendingLocalChangeCount = 0
+    @State private var storedRetrySnapshot = WebCDLSyncRetrySnapshot.empty
     @State private var foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
     @State private var foregroundRefreshStatus = WebCDLSyncForegroundRefreshScheduler.statusSnapshot()
     @State private var pendingConflictResolution: PendingConflictResolution?
@@ -39,6 +40,10 @@ struct WebCDLSyncSettingsView: View {
 
     private var isRunningAnySync: Bool {
         isRunningManualSync || isRunningSyntheticSmoke || isResolvingSyncConflict
+    }
+
+    private var canRetryPendingChanges: Bool {
+        canRunManualSync && storedRetrySnapshot.retriablePending > 0 && !isRunningAnySync
     }
 
     private var pauseBinding: Binding<Bool> {
@@ -145,6 +150,28 @@ struct WebCDLSyncSettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
+                    Text("Waiting to retry: \(storedRetrySnapshot.retriablePending).")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    if storedRetrySnapshot.nonRetriablePending > 0 {
+                        Text("Needs review before retry: \(storedRetrySnapshot.nonRetriablePending).")
+                            .font(.caption2)
+                            .foregroundStyle(ClinicVAColor.statusDueSoon)
+                    }
+
+                    if let nextRetryAt = storedRetrySnapshot.nextRetryAt {
+                        Text("Next retry: \(formattedForegroundDate(nextRetryAt)).")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let lastRetryReason = storedRetrySnapshot.lastRetryReason {
+                        Text("Last retry reason: \(friendlyRetryReason(lastRetryReason)).")
+                            .font(.caption2)
+                            .foregroundStyle(ClinicVAColor.statusDueSoon)
+                    }
+
                     Text("Auto-sync still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, and the backend sync API enabled.")
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
@@ -223,6 +250,11 @@ struct WebCDLSyncSettingsView: View {
                 }
                 .disabled(!canRunManualSync || isRunningAnySync)
 
+                Button(isRunningManualSync ? "Retrying..." : "Retry Pending Changes") {
+                    runRetryPendingChanges()
+                }
+                .disabled(!canRetryPendingChanges)
+
                 Button("Disconnect and Clear Local Sync State", role: .destructive) {
                     disconnect()
                 }
@@ -278,6 +310,12 @@ struct WebCDLSyncSettingsView: View {
                 }
 
                 ForEach(foregroundStatusMetadata(), id: \.self) { message in
+                    Text(message)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                ForEach(retryStatusMetadata(), id: \.self) { message in
                     Text(message)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -463,6 +501,89 @@ struct WebCDLSyncSettingsView: View {
             } catch {
                 statusIsError = true
                 statusMessage = "Manual web sync failed: \(error.localizedDescription)"
+                AppHaptics.error()
+            }
+            isRunningManualSync = false
+        }
+    }
+
+    private func runRetryPendingChanges() {
+        guard !isRunningManualSync else { return }
+        refreshStoredPendingItems()
+        guard storedRetrySnapshot.retriablePending > 0 else {
+            statusIsError = false
+            statusMessage = "No retriable pending changes."
+            AppHaptics.selection()
+            return
+        }
+        if !settings.completeSnapshotSyncApproved {
+            statusIsError = true
+            statusMessage = WebCDLSyncManualActionError.missingCompleteSnapshotApproval.userMessage
+            AppHaptics.error()
+            return
+        }
+        do {
+            try settings.saveSettings()
+        } catch let error as WebCDLSyncConnectionError {
+            statusIsError = true
+            statusMessage = error.userMessage
+            AppHaptics.error()
+            return
+        } catch {
+            statusIsError = true
+            statusMessage = "Could not save web sync settings before retrying pending changes: \(error.localizedDescription)"
+            AppHaptics.error()
+            return
+        }
+
+        isRunningManualSync = true
+        statusIsError = false
+        statusMessage = "Retrying pending sync changes..."
+        Task { @MainActor in
+            do {
+                let runner = WebCDLSyncManualActionRunner(
+                    isEnabled: settings.syncFeatureEnabled,
+                    backendURLString: settings.backendURL,
+                    accountIdentifier: settings.accountIdentifier,
+                    bearerToken: settings.bearerToken,
+                    authTokenProvider: {
+                        try await settings.validAccessTokenForSync()
+                    },
+                    isPaused: settings.isPaused,
+                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+                )
+                let summary = try await syncRunGate.run {
+                    try await runner.syncNow(in: modelContext)
+                }
+                statusIsError = false
+                statusMessage = "Retry complete: accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected), still waiting \(summary.retriablePending), needs review \(summary.nonRetriablePending)."
+                refreshStoredPendingItems()
+                refreshForegroundStatus()
+                AppHaptics.success()
+            } catch let error as WebCDLSyncRunGateError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                refreshStoredPendingItems()
+                AppHaptics.error()
+            } catch let error as WebCDLSyncManualActionError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                refreshStoredPendingItems()
+                AppHaptics.error()
+            } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                refreshStoredPendingItems()
+                AppHaptics.error()
+            } catch let error as WebCDLSyncError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                refreshStoredPendingItems()
+                AppHaptics.error()
+            } catch {
+                statusIsError = true
+                statusMessage = "Could not retry pending sync changes: \(error.localizedDescription)"
+                refreshStoredPendingItems()
                 AppHaptics.error()
             }
             isRunningManualSync = false
@@ -712,6 +833,9 @@ struct WebCDLSyncSettingsView: View {
         if summary.conflictsResolved > 0 {
             message += " Resolved \(summary.conflictsResolved) conflict\(summary.conflictsResolved == 1 ? "" : "s") (\(summary.resolvedUsingIPhone) using iPhone, \(summary.resolvedUsingWeb) using web)."
         }
+        if summary.retriablePending > 0 || summary.nonRetriablePending > 0 {
+            message += " Retry queue: \(summary.retriablePending) waiting to retry, \(summary.nonRetriablePending) needing review."
+        }
         let pendingLines = manualPendingReasonMessages(summary.pendingSummary)
         if !pendingLines.isEmpty {
             message += "\nNeeds review: " + pendingLines.joined(separator: " ")
@@ -840,6 +964,7 @@ struct WebCDLSyncSettingsView: View {
             storedPendingItems = []
             storedConflictReviewItems = []
             storedPendingLocalChangeCount = 0
+            storedRetrySnapshot = .empty
             return
         }
         let state = WebCDLSyncStateStore(
@@ -847,7 +972,8 @@ struct WebCDLSyncSettingsView: View {
             accountIdentifier: account
         ).load()
         storedPendingItems = state.pendingItems
-        storedPendingLocalChangeCount = state.changeLedger.values.filter { $0.pendingOperation != nil }.count
+        storedRetrySnapshot = WebCDLSyncRetryQueue.snapshot(state: state, now: Date())
+        storedPendingLocalChangeCount = storedRetrySnapshot.pendingLocalChanges
         storedConflictReviewItems = (try? WebCDLSyncConflictResolutionService.reviewItems(
             in: modelContext,
             state: state
@@ -892,6 +1018,26 @@ struct WebCDLSyncSettingsView: View {
         return messages
     }
 
+    private func retryStatusMetadata() -> [String] {
+        var messages: [String] = []
+        if storedRetrySnapshot.pendingLocalChanges > 0 {
+            messages.append("Pending local changes: \(storedRetrySnapshot.pendingLocalChanges).")
+        }
+        if storedRetrySnapshot.retriablePending > 0 {
+            messages.append("Retriable pending changes: \(storedRetrySnapshot.retriablePending).")
+        }
+        if storedRetrySnapshot.nonRetriablePending > 0 {
+            messages.append("Pending changes needing review: \(storedRetrySnapshot.nonRetriablePending).")
+        }
+        if let nextRetryAt = storedRetrySnapshot.nextRetryAt {
+            messages.append("Next pending-change retry: \(formattedForegroundDate(nextRetryAt)).")
+        }
+        if let lastRetryReason = storedRetrySnapshot.lastRetryReason {
+            messages.append("Last pending-change retry reason: \(friendlyRetryReason(lastRetryReason)).")
+        }
+        return messages
+    }
+
     private var foregroundRefreshTint: Color {
         switch foregroundRefreshStatus.outcome {
         case .none:
@@ -927,6 +1073,13 @@ struct WebCDLSyncSettingsView: View {
 
     private func formattedForegroundDate(_ date: Date) -> String {
         date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func friendlyRetryReason(_ reason: String) -> String {
+        if let category = WebCDLSyncRetryCategory(rawValue: reason) {
+            return category.userMessage
+        }
+        return reason.replacingOccurrences(of: "_", with: " ")
     }
 
     private func storedPendingReviewMessages() -> [String] {

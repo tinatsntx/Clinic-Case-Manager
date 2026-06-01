@@ -57,6 +57,10 @@ enum WebCDLSyncChangeTracker {
         entry.pendingOperation = operation
         entry.lastErrorReason = nil
         entry.conflictState = .none
+        entry.retryCount = 0
+        entry.nextRetryAfter = nil
+        entry.lastRetryReason = nil
+        entry.lastRetryCategory = nil
         state.changeLedger[stableId] = entry
 
         return save(state, to: store) ? .recorded(operation) : .failed
@@ -104,6 +108,10 @@ enum WebCDLSyncChangeTracker {
         entry.pendingOperation = operation
         entry.lastErrorReason = nil
         entry.conflictState = .none
+        entry.retryCount = 0
+        entry.nextRetryAfter = nil
+        entry.lastRetryReason = nil
+        entry.lastRetryCategory = nil
         state.changeLedger[stableIdKey] = entry
 
         return save(state, to: store) ? .recorded(operation) : .failed

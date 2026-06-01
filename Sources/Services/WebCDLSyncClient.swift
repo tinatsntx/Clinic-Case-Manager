@@ -8,6 +8,7 @@ enum WebCDLSyncError: Error, Equatable {
     case syncDisabled
     case conflict
     case payloadTooLarge
+    case rateLimited
     case serverUnavailable
     case invalidResponse
     case networkUnavailable
@@ -28,6 +29,8 @@ enum WebCDLSyncError: Error, Equatable {
             return "The web backend reported a sync conflict that needs review."
         case .payloadTooLarge:
             return "The sync payload is too large for this sync window."
+        case .rateLimited:
+            return "The web sync backend is busy. Try again shortly."
         case .serverUnavailable:
             return "The web sync backend is temporarily unavailable."
         case .invalidResponse:
@@ -207,6 +210,8 @@ struct WebCDLSyncClient {
             throw WebCDLSyncError.conflict
         case 413:
             throw WebCDLSyncError.payloadTooLarge
+        case 429:
+            throw WebCDLSyncError.rateLimited
         case 500...599:
             throw WebCDLSyncError.serverUnavailable
         default:

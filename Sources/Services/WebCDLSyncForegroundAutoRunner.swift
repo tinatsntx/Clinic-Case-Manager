@@ -231,7 +231,8 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
                 try await settings.validAccessTokenForSync()
             },
             isPaused: settings.isPaused,
-            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+            honorRetryBackoff: true
         )
         return try await runner.syncNow(in: context)
     }

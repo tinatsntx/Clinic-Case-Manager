@@ -15,6 +15,7 @@ struct WebCDLSyncCoordinator {
     private let stateStore: WebCDLSyncStateStore
     private let now: () -> Date
     private let maxPushChangesPerRequest: Int
+    private let honorRetryBackoff: Bool
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -24,7 +25,8 @@ struct WebCDLSyncCoordinator {
         backendIdentifier: String = WebCDLSyncClient.defaultBackendURLString,
         stateStore: WebCDLSyncStateStore? = nil,
         now: @escaping () -> Date = Date.init,
-        maxPushChangesPerRequest: Int = 100
+        maxPushChangesPerRequest: Int = 100,
+        honorRetryBackoff: Bool = false
     ) {
         self.isEnabled = isEnabled
         self.clientId = clientId
@@ -36,6 +38,7 @@ struct WebCDLSyncCoordinator {
         )
         self.now = now
         self.maxPushChangesPerRequest = max(1, maxPushChangesPerRequest)
+        self.honorRetryBackoff = honorRetryBackoff
     }
 
     func previewSync(
@@ -67,6 +70,9 @@ struct WebCDLSyncCoordinator {
         )
         let pendingItems = applyPlan.pendingItems + (pullResponse.hasMore ? [.additionalPullPage()] : [])
         let pendingPulledChanges = pendingSummary.issueCount
+        var nextState = state
+        nextState.changeLedger = localChangePlan.changeLedger
+        nextState.pendingItems = pendingItems
         let summary = WebCDLSyncSummary(
             status: .previewed,
             pulledCases: pullResponse.cases.count,
@@ -81,11 +87,8 @@ struct WebCDLSyncCoordinator {
             pendingSummary: pendingSummary,
             lastCursor: state.lastPullCursor,
             completedAt: now()
-        )
-        var nextState = state
+        ).withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: nextState, now: now()))
         nextState.lastSyncSummary = summary
-        nextState.changeLedger = localChangePlan.changeLedger
-        nextState.pendingItems = pendingItems
         try stateStore.save(nextState)
         return summary
     }
@@ -120,6 +123,7 @@ struct WebCDLSyncCoordinator {
         let pendingItems = applyPlan.pendingItems + (pullResponse.hasMore ? [.additionalPullPage()] : [])
         let pendingPulledChanges = pendingSummary.issueCount
         if pendingPulledChanges > 0 {
+            state.changeLedger = localChangePlan.changeLedger
             let summary = WebCDLSyncSummary(
                 status: .synced,
                 pulledCases: pullResponse.cases.count,
@@ -134,8 +138,7 @@ struct WebCDLSyncCoordinator {
                 pendingSummary: pendingSummary,
                 lastCursor: state.lastPullCursor,
                 completedAt: now()
-            )
-            state.changeLedger = localChangePlan.changeLedger
+            ).withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: now()))
             state.lastSyncSummary = summary
             state.pendingItems = pendingItems
             try stateStore.save(state)
@@ -144,6 +147,7 @@ struct WebCDLSyncCoordinator {
         state.changeLedger = localChangePlan.changeLedger
         let attemptedAt = now()
         WebCDLSyncChangeLedger.markAttempted(localChangePlan.changes, in: &state, at: attemptedAt)
+        try stateStore.save(state)
         let pushResponse = try await client.push(WebCDLSyncPushRequest(
             clientId: clientId,
             baseCursor: pullResponse.nextCursor,
@@ -182,7 +186,7 @@ struct WebCDLSyncCoordinator {
         let pushPendingItems = pushResponse.conflicts.map(WebCDLSyncPendingItem.pushConflict) +
             pushResponse.rejected.map(WebCDLSyncPendingItem.rejectedPush) +
             postPushPendingItems(from: postPushPullResponse)
-        let summary = WebCDLSyncSummary(
+        var summary = WebCDLSyncSummary(
             status: .synced,
             pulledCases: pullResponse.cases.count,
             pulledTombstones: pullResponse.tombstones.count,
@@ -200,7 +204,6 @@ struct WebCDLSyncCoordinator {
 
         state.lastPullCursor = summary.lastCursor
         state.lastSuccessfulSyncAt = summary.completedAt
-        state.lastSyncSummary = summary
         state.pendingItems = pushPendingItems
         for accepted in pushResponse.accepted {
             let stableId = accepted.stableId.uuidString.lowercased()
@@ -230,6 +233,8 @@ struct WebCDLSyncCoordinator {
         for rejected in pushResponse.rejected {
             WebCDLSyncChangeLedger.markRejected(rejected, in: &state, at: attemptedAt)
         }
+        summary = summary.withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: now()))
+        state.lastSyncSummary = summary
         try stateStore.save(state)
         return summary
     }
@@ -283,6 +288,7 @@ struct WebCDLSyncCoordinator {
             localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot,
             maxChanges: maxPushChangesPerRequest,
             now: now,
+            honorRetryBackoff: honorRetryBackoff,
             isSyncable: isSyncable
         )
     }

@@ -11,6 +11,7 @@ struct WebCDLSyncTwoWayWorkflow {
     private let stateStore: WebCDLSyncStateStore
     private let now: () -> Date
     private let maxPushChangesPerRequest: Int
+    private let honorRetryBackoff: Bool
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -20,7 +21,8 @@ struct WebCDLSyncTwoWayWorkflow {
         backendIdentifier: String = WebCDLSyncClient.defaultBackendURLString,
         stateStore: WebCDLSyncStateStore? = nil,
         now: @escaping () -> Date = Date.init,
-        maxPushChangesPerRequest: Int = 100
+        maxPushChangesPerRequest: Int = 100,
+        honorRetryBackoff: Bool = false
     ) {
         self.isEnabled = isEnabled
         self.clientId = clientId
@@ -33,6 +35,7 @@ struct WebCDLSyncTwoWayWorkflow {
         )
         self.now = now
         self.maxPushChangesPerRequest = max(1, maxPushChangesPerRequest)
+        self.honorRetryBackoff = honorRetryBackoff
     }
 
     func sync(
@@ -65,7 +68,8 @@ struct WebCDLSyncTwoWayWorkflow {
             backendIdentifier: backendIdentifier,
             stateStore: stateStore,
             now: now,
-            maxPushChangesPerRequest: maxPushChangesPerRequest
+            maxPushChangesPerRequest: maxPushChangesPerRequest,
+            honorRetryBackoff: honorRetryBackoff
         )
         let pushSummary = try await coordinator.syncNow(
             localCases: localCases,

@@ -87,6 +87,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     static let backendURLDefaultsKey = "WebCDLSyncBackendURL"
     static let accountIdentifierDefaultsKey = "WebCDLSyncAccountIdentifier"
     static let pausedDefaultsKey = "WebCDLSyncPaused"
+    static let foregroundAutoSyncEnabledDefaultsKey = "WebCDLSyncForegroundAutoSyncEnabled"
     static let completeSnapshotApprovalDefaultsKey = "WebCDLSyncCompleteSnapshotApproved"
     static let completeSnapshotApprovalBackendDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedBackendURL"
     static let completeSnapshotApprovalAccountDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedAccountIdentifier"
@@ -95,6 +96,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     @Published var accountIdentifier: String
     @Published var bearerToken: String
     @Published var isPaused: Bool
+    @Published var foregroundAutoSyncEnabled: Bool
     @Published var completeSnapshotSyncApproved: Bool
     @Published private(set) var tokenStorageMessage: String?
 
@@ -129,6 +131,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         } else {
             isPaused = defaults.bool(forKey: Self.pausedDefaultsKey)
         }
+        foregroundAutoSyncEnabled = defaults.bool(forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
         completeSnapshotSyncApproved = Self.savedCompleteSnapshotApprovalMatchesCurrentScope(defaults: defaults)
 
         let loadedSession: WebCDLSyncOIDCTokenSession?
@@ -235,6 +238,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         defaults.set(normalizedBackendURL, forKey: Self.backendURLDefaultsKey)
         defaults.set(normalizedAccount, forKey: Self.accountIdentifierDefaultsKey)
         defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
+        defaults.set(foregroundAutoSyncEnabled, forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
         if completeSnapshotSyncApproved {
             persistCompleteSnapshotApproval(
                 backendURL: normalizedBackendURL,
@@ -326,6 +330,14 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         defaults.set(false, forKey: Self.pausedDefaultsKey)
     }
 
+    func setForegroundAutoSyncEnabled(_ enabled: Bool) {
+        foregroundAutoSyncEnabled = enabled
+        defaults.set(enabled, forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
+        if !enabled {
+            NotificationCenter.default.post(name: .webCDLSyncForegroundAutoSyncDisabled, object: nil)
+        }
+    }
+
     func setCompleteSnapshotSyncApproved(_ approved: Bool) {
         guard approved else {
             completeSnapshotSyncApproved = false
@@ -358,8 +370,14 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
         bearerToken = ""
         isPaused = true
+        let wasForegroundAutoSyncEnabled = foregroundAutoSyncEnabled
+        foregroundAutoSyncEnabled = false
         completeSnapshotSyncApproved = false
         defaults.set(true, forKey: Self.pausedDefaultsKey)
+        defaults.set(false, forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
+        if wasForegroundAutoSyncEnabled {
+            NotificationCenter.default.post(name: .webCDLSyncForegroundAutoSyncDisabled, object: nil)
+        }
         clearCompleteSnapshotApproval()
         WebCDLSyncForegroundAutoRunner.clearStatus(defaults: defaults)
         tokenStorageMessage = nil

@@ -245,6 +245,8 @@ The backend includes a disabled-by-default CDL case sync API foundation for iPho
 
 `Preview Sync` may run without target approval because it counts prepared local changes without pushing local payloads. `Sync Now`, foreground auto-sync, and background refresh require explicit approval for the current iPhone/backend target before they can upload the complete local CDL case snapshot. Do not grant that approval for the non-PHI rehearsal backend from a phone that contains real clinic data; use a synthetic-only device data set or a separate clean PHI production backend after owner signoff.
 
+Settings -> Web Sync also includes `Run Synthetic Sync Smoke` for the first live iPhone/backend proof. It creates only `SYNTHETIC, S9701` / `SYNC-SMOKE-S9701`, pushes through the real sync API, pulls it back, archives it, and reports counts. It does not read the phone's local CDL case list and does not upload real local case payloads. Use this before any complete-snapshot `Sync Now` test. Hosted physical-device evidence is still required before PHI sync approval: enable `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` only for a time-boxed non-PHI smoke window, run the synthetic smoke, verify active cases return to `0`, review backend logs, and return the backend flag to `false`.
+
 Keep the backend and iPhone gates disabled in PHI production unless an owner-approved, non-destructive iPhone sync pilot is underway:
 
 ```text

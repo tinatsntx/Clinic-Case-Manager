@@ -226,6 +226,156 @@ enum WebCDLSyncChangeLedger {
         )
     }
 
+    static func pendingRetryUpsertStableIds(
+        state: WebCDLSyncState,
+        now: Date
+    ) -> [UUID] {
+        state.changeLedger
+            .values
+            .filter { entry in
+                entry.pendingOperation == .upsert &&
+                    entry.conflictState == .none &&
+                    entry.lastRetryCategory?.isRetriable == true &&
+                    (entry.nextRetryAfter ?? Date(timeIntervalSince1970: 0)) <= now
+            }
+            .map(\.stableId)
+            .sorted { $0.uuidString < $1.uuidString }
+    }
+
+    static func prepareTrackedPendingPushChanges(
+        localCasesByStableId: [String: CDLCaseLog],
+        state: WebCDLSyncState,
+        sourceDeviceId: String?,
+        clientId: String,
+        maxChanges: Int,
+        now: () -> Date,
+        honorRetryBackoff: Bool = true,
+        requireRetriableFailure: Bool = true,
+        isSyncable: (CDLCaseLog) -> Bool
+    ) -> WebCDLSyncChangeLedgerPlan {
+        var ledger = state.changeLedger
+        var changes: [WebCDLSyncPushChange] = []
+        var projectionFingerprints: [String: String] = [:]
+        var localOnlyFingerprints: [String: String] = [:]
+        var unchangedNotSent = 0
+        let referenceDate = now()
+
+        for stableId in state.changeLedger.keys.sorted() {
+            guard var entry = ledger[stableId],
+                  let operation = entry.pendingOperation,
+                  entry.conflictState == .none else {
+                continue
+            }
+            if requireRetriableFailure {
+                guard entry.lastRetryCategory?.isRetriable == true else {
+                    continue
+                }
+            }
+            if shouldDeferForRetryBackoff(entry, honorRetryBackoff: honorRetryBackoff, now: referenceDate) {
+                ledger[stableId] = entry
+                continue
+            }
+
+            switch operation {
+            case .upsert:
+                guard let row = localCasesByStableId[stableId] else {
+                    ledger[stableId] = entry
+                    continue
+                }
+                entry.lastKnownLocalUpdatedAt = row.updatedAt
+                entry.lastKnownServerSyncVersion = entry.lastKnownServerSyncVersion
+                    ?? state.perCaseServerSyncVersion[stableId]
+
+                guard isSyncable(row) else {
+                    ledger[stableId] = entry
+                    continue
+                }
+
+                let baseSyncVersion = entry.lastKnownServerSyncVersion
+                    ?? state.perCaseServerSyncVersion[stableId]
+                    ?? 0
+                let caseRecord = WebCDLCaseSyncEnvelope(
+                    row: row,
+                    sourceDeviceId: sourceDeviceId ?? clientId,
+                    syncVersion: state.perCaseServerSyncVersion[stableId] ?? baseSyncVersion,
+                    baseSyncVersion: baseSyncVersion,
+                    lastSyncedAt: state.perCaseLastSyncedAt[stableId] ?? state.lastSuccessfulSyncAt
+                )
+                let projectionFingerprint = WebCDLSyncProjection.fingerprint(for: caseRecord.record)
+                let localOnlyFingerprint = WebCDLSyncLocalOnlyProjection.fingerprint(for: row)
+                projectionFingerprints[stableId] = projectionFingerprint
+                localOnlyFingerprints[stableId] = localOnlyFingerprint
+
+                if state.perCaseProjectionFingerprint[stableId] == projectionFingerprint {
+                    unchangedNotSent += 1
+                    entry.dirtySince = nil
+                    entry.pendingOperation = nil
+                    entry.lastErrorReason = nil
+                    entry.conflictState = .none
+                    entry.retryCount = 0
+                    entry.nextRetryAfter = nil
+                    entry.lastRetryReason = nil
+                    entry.lastRetryCategory = nil
+                    ledger[stableId] = entry
+                    continue
+                }
+
+                entry.lastErrorReason = nil
+                entry.conflictState = .none
+                entry.nextRetryAfter = nil
+                entry.lastRetryReason = nil
+                entry.lastRetryCategory = nil
+                ledger[stableId] = entry
+
+                guard changes.count < maxChanges else { continue }
+                changes.append(WebCDLSyncPushChange(
+                    stableId: row.id,
+                    baseSyncVersion: baseSyncVersion,
+                    clientUpdatedAt: row.updatedAt,
+                    operation: .upsert,
+                    caseRecord: caseRecord
+                ))
+            case .archive:
+                guard let uuid = UUID(uuidString: stableId),
+                      let baseSyncVersion = entry.lastKnownServerSyncVersion
+                        ?? state.perCaseServerSyncVersion[stableId] else {
+                    ledger[stableId] = entry
+                    continue
+                }
+
+                entry.lastKnownLocalUpdatedAt = nil
+                entry.lastKnownServerSyncVersion = baseSyncVersion
+                entry.lastErrorReason = nil
+                entry.conflictState = .none
+                entry.nextRetryAfter = nil
+                entry.lastRetryReason = nil
+                entry.lastRetryCategory = nil
+                ledger[stableId] = entry
+
+                guard changes.count < maxChanges else { continue }
+                changes.append(WebCDLSyncPushChange(
+                    stableId: uuid,
+                    baseSyncVersion: baseSyncVersion,
+                    clientUpdatedAt: entry.dirtySince
+                        ?? state.perCaseLastSyncedAt[stableId]
+                        ?? state.lastSuccessfulSyncAt
+                        ?? referenceDate,
+                    operation: .archive,
+                    caseRecord: nil
+                ))
+            }
+        }
+
+        return WebCDLSyncChangeLedgerPlan(
+            changes: changes,
+            localCasesScanned: localCasesByStableId.count,
+            unchangedLocalCasesNotSent: unchangedNotSent,
+            projectionFingerprintsByStableId: projectionFingerprints,
+            localOnlyFingerprintsByStableId: localOnlyFingerprints,
+            changeLedger: ledger
+        )
+    }
+
     static func markAttempted(_ changes: [WebCDLSyncPushChange], in state: inout WebCDLSyncState, at attemptedAt: Date) {
         for change in changes {
             let stableId = key(for: change.stableId)

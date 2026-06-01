@@ -155,6 +155,99 @@ struct WebCDLSyncManualActionRunner {
         }
     }
 
+    func retryTrackedPendingChangesOnly(in context: ModelContext) async throws -> WebCDLSyncSummary {
+        guard isEnabled else {
+            throw WebCDLSyncManualActionError.disabled
+        }
+        guard !isPaused else {
+            throw WebCDLSyncManualActionError.paused
+        }
+        guard completeSnapshotSyncApproved else {
+            throw WebCDLSyncManualActionError.missingCompleteSnapshotApproval
+        }
+        let localConfig = try validatedLocalStateConfig()
+        let stateStore = stateStoreFactory(localConfig.backendURLString, localConfig.accountIdentifier)
+        let state = stateStore.load()
+        let currentDate = now()
+        let retrySnapshot = WebCDLSyncRetryQueue.snapshot(state: state, now: currentDate)
+        if !state.pendingItems.isEmpty {
+            let summary = WebCDLSyncSummary(
+                status: .synced,
+                pulledCases: 0,
+                pulledTombstones: 0,
+                pulledChangesPendingApply: state.pendingItems.count,
+                preparedLocalChanges: 0,
+                accepted: 0,
+                conflicts: 0,
+                rejected: 0,
+                pendingSummary: WebCDLSyncPendingSummary(
+                    pulledChangesNeedingApply: state.pendingItems.count,
+                    conflictingPulledChanges: 0,
+                    skippedExistingInserts: 0,
+                    skippedMissingUpdates: 0,
+                    skippedLocallyChangedUpdates: 0,
+                    skippedArchives: 0,
+                    additionalPullPages: 0,
+                    postPushServerChanges: 0,
+                    pushConflicts: 0,
+                    pushRejected: 0
+                ),
+                lastCursor: state.lastPullCursor,
+                completedAt: currentDate
+            ).withRetrySnapshot(retrySnapshot)
+            var nextState = state
+            nextState.lastSyncSummary = summary
+            try stateStore.save(nextState)
+            return summary
+        }
+        guard retrySnapshot.dueNow > 0 else {
+            let summary = WebCDLSyncSummary(
+                status: .synced,
+                pulledCases: 0,
+                pulledTombstones: 0,
+                pulledChangesPendingApply: 0,
+                preparedLocalChanges: 0,
+                accepted: 0,
+                conflicts: 0,
+                rejected: 0,
+                lastCursor: state.lastPullCursor,
+                completedAt: currentDate
+            ).withRetrySnapshot(retrySnapshot)
+            var nextState = state
+            nextState.lastSyncSummary = summary
+            try stateStore.save(nextState)
+            return summary
+        }
+        let retryUpsertIds = WebCDLSyncChangeLedger.pendingRetryUpsertStableIds(
+            state: state,
+            now: currentDate
+        )
+        let localCasesByStableId = try fetchLocalCasesByStableId(
+            retryUpsertIds,
+            in: context
+        )
+        let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+        let client = try makeClient(token: config.token)
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: config.accountIdentifier,
+            sourceDeviceId: sourceDeviceId,
+            client: client,
+            backendIdentifier: config.backendURLString,
+            stateStore: stateStore,
+            now: now,
+            honorRetryBackoff: true
+        )
+        do {
+            return try await coordinator.syncTrackedPendingChanges(
+                localCasesByStableId: localCasesByStableId
+            )
+        } catch {
+            recordRetryFailure(error, config: config)
+            throw error
+        }
+    }
+
     func refreshFromServerOnly(in context: ModelContext) async throws -> WebCDLSyncSummary {
         let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
         let client = try makeClient(token: config.token)
@@ -267,6 +360,25 @@ struct WebCDLSyncManualActionRunner {
             )
         }
         try? store.save(state)
+    }
+
+    private func fetchLocalCasesByStableId(
+        _ stableIds: [UUID],
+        in context: ModelContext
+    ) throws -> [String: CDLCaseLog] {
+        var rows: [String: CDLCaseLog] = [:]
+        for stableId in stableIds {
+            var descriptor = FetchDescriptor<CDLCaseLog>(
+                predicate: #Predicate<CDLCaseLog> { row in
+                    row.id == stableId
+                }
+            )
+            descriptor.fetchLimit = 1
+            if let row = try context.fetch(descriptor).first {
+                rows[stableId.uuidString.lowercased()] = row
+            }
+        }
+        return rows
     }
 }
 

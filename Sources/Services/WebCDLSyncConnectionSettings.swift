@@ -89,6 +89,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     static let pausedDefaultsKey = "WebCDLSyncPaused"
     static let foregroundAutoSyncEnabledDefaultsKey = "WebCDLSyncForegroundAutoSyncEnabled"
     static let backgroundPullRefreshEnabledDefaultsKey = "WebCDLSyncBackgroundPullRefreshEnabled"
+    static let backgroundUploadRetryEnabledDefaultsKey = "WebCDLSyncBackgroundUploadRetryEnabled"
     static let completeSnapshotApprovalDefaultsKey = "WebCDLSyncCompleteSnapshotApproved"
     static let completeSnapshotApprovalBackendDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedBackendURL"
     static let completeSnapshotApprovalAccountDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedAccountIdentifier"
@@ -99,6 +100,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     @Published var isPaused: Bool
     @Published var foregroundAutoSyncEnabled: Bool
     @Published var backgroundPullRefreshEnabled: Bool
+    @Published var backgroundUploadRetryEnabled: Bool
     @Published var completeSnapshotSyncApproved: Bool
     @Published private(set) var tokenStorageMessage: String?
 
@@ -135,11 +137,16 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
         foregroundAutoSyncEnabled = defaults.bool(forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
         let savedBackgroundPullRefreshEnabled = defaults.bool(forKey: Self.backgroundPullRefreshEnabledDefaultsKey)
+        let savedBackgroundUploadRetryEnabled = defaults.bool(forKey: Self.backgroundUploadRetryEnabledDefaultsKey)
         let savedCompleteSnapshotSyncApproved = Self.savedCompleteSnapshotApprovalMatchesCurrentScope(defaults: defaults)
         backgroundPullRefreshEnabled = savedCompleteSnapshotSyncApproved ? savedBackgroundPullRefreshEnabled : false
+        backgroundUploadRetryEnabled = savedCompleteSnapshotSyncApproved ? savedBackgroundUploadRetryEnabled : false
         completeSnapshotSyncApproved = savedCompleteSnapshotSyncApproved
         if !savedCompleteSnapshotSyncApproved && savedBackgroundPullRefreshEnabled {
             defaults.set(false, forKey: Self.backgroundPullRefreshEnabledDefaultsKey)
+        }
+        if !savedCompleteSnapshotSyncApproved && savedBackgroundUploadRetryEnabled {
+            defaults.set(false, forKey: Self.backgroundUploadRetryEnabledDefaultsKey)
         }
 
         let loadedSession: WebCDLSyncOIDCTokenSession?
@@ -250,6 +257,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
         defaults.set(foregroundAutoSyncEnabled, forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
         defaults.set(backgroundPullRefreshEnabled, forKey: Self.backgroundPullRefreshEnabledDefaultsKey)
+        defaults.set(backgroundUploadRetryEnabled, forKey: Self.backgroundUploadRetryEnabledDefaultsKey)
         if completeSnapshotSyncApproved {
             persistCompleteSnapshotApproval(
                 backendURL: normalizedBackendURL,
@@ -361,11 +369,22 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
     }
 
+    func setBackgroundUploadRetryEnabled(_ enabled: Bool) {
+        backgroundUploadRetryEnabled = enabled
+        defaults.set(enabled, forKey: Self.backgroundUploadRetryEnabledDefaultsKey)
+        if enabled {
+            NotificationCenter.default.post(name: .webCDLSyncBackgroundUploadRetryEnabled, object: nil)
+        } else {
+            NotificationCenter.default.post(name: .webCDLSyncBackgroundUploadRetryDisabled, object: nil)
+        }
+    }
+
     func setCompleteSnapshotSyncApproved(_ approved: Bool) {
         guard approved else {
             completeSnapshotSyncApproved = false
             clearCompleteSnapshotApproval()
             setBackgroundPullRefreshEnabled(false)
+            setBackgroundUploadRetryEnabled(false)
             return
         }
         guard canApproveCompleteSnapshotSyncTarget,
@@ -398,15 +417,21 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         foregroundAutoSyncEnabled = false
         let wasBackgroundPullRefreshEnabled = backgroundPullRefreshEnabled
         backgroundPullRefreshEnabled = false
+        let wasBackgroundUploadRetryEnabled = backgroundUploadRetryEnabled
+        backgroundUploadRetryEnabled = false
         completeSnapshotSyncApproved = false
         defaults.set(true, forKey: Self.pausedDefaultsKey)
         defaults.set(false, forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
         defaults.set(false, forKey: Self.backgroundPullRefreshEnabledDefaultsKey)
+        defaults.set(false, forKey: Self.backgroundUploadRetryEnabledDefaultsKey)
         if wasForegroundAutoSyncEnabled {
             NotificationCenter.default.post(name: .webCDLSyncForegroundAutoSyncDisabled, object: nil)
         }
         if wasBackgroundPullRefreshEnabled {
             NotificationCenter.default.post(name: .webCDLSyncBackgroundPullRefreshDisabled, object: nil)
+        }
+        if wasBackgroundUploadRetryEnabled {
+            NotificationCenter.default.post(name: .webCDLSyncBackgroundUploadRetryDisabled, object: nil)
         }
         clearCompleteSnapshotApproval()
         WebCDLSyncForegroundAutoRunner.clearStatus(defaults: defaults)
@@ -477,6 +502,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             completeSnapshotSyncApproved = false
             clearCompleteSnapshotApproval()
             setBackgroundPullRefreshEnabled(false)
+            setBackgroundUploadRetryEnabled(false)
         }
     }
 

@@ -239,6 +239,199 @@ struct WebCDLSyncCoordinator {
         return summary
     }
 
+    func syncTrackedPendingChanges(
+        localCasesByStableId: [String: CDLCaseLog]
+    ) async throws -> WebCDLSyncSummary {
+        guard isEnabled else {
+            return .disabled()
+        }
+
+        var state = stateStore.load()
+        let pullResponse = try await client.pull(WebCDLSyncPullRequest(
+            clientId: clientId,
+            sinceCursor: state.lastPullCursor,
+            limit: nil
+        ))
+
+        let pulledChanges = pullResponse.cases.count +
+            pullResponse.tombstones.count +
+            (pullResponse.hasMore ? 1 : 0)
+        if pulledChanges > 0 {
+            let pendingSummary = WebCDLSyncPendingSummary(
+                pulledChangesNeedingApply: pullResponse.cases.count + pullResponse.tombstones.count,
+                conflictingPulledChanges: 0,
+                skippedExistingInserts: 0,
+                skippedMissingUpdates: 0,
+                skippedLocallyChangedUpdates: 0,
+                skippedArchives: 0,
+                additionalPullPages: pullResponse.hasMore ? 1 : 0,
+                postPushServerChanges: 0,
+                pushConflicts: 0,
+                pushRejected: 0
+            )
+            state.pendingItems = pullResponse.cases.map { caseRecord in
+                WebCDLSyncPendingItem(
+                    stableId: caseRecord.sync.stableId,
+                    operation: .upsert,
+                    reason: "server_change_before_background_upload",
+                    serverSyncVersion: caseRecord.sync.syncVersion,
+                    localBaseSyncVersion: nil
+                )
+            } + pullResponse.tombstones.map { tombstone in
+                WebCDLSyncPendingItem(
+                    stableId: tombstone.stableId,
+                    operation: .archive,
+                    reason: "server_archive_before_background_upload",
+                    serverSyncVersion: tombstone.syncVersion,
+                    localBaseSyncVersion: nil
+                )
+            } + (pullResponse.hasMore ? [.additionalPullPage()] : [])
+
+            let summary = WebCDLSyncSummary(
+                status: .synced,
+                pulledCases: pullResponse.cases.count,
+                pulledTombstones: pullResponse.tombstones.count,
+                pulledChangesPendingApply: pulledChanges,
+                localCasesScanned: localCasesByStableId.count,
+                preparedLocalChanges: 0,
+                unchangedLocalCasesNotSent: 0,
+                accepted: 0,
+                conflicts: 0,
+                rejected: 0,
+                pendingSummary: pendingSummary,
+                lastCursor: state.lastPullCursor,
+                completedAt: now()
+            ).withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: now()))
+            state.lastSyncSummary = summary
+            try stateStore.save(state)
+            return summary
+        }
+
+        let localChangePlan = makeTrackedPendingPushChangePlan(
+            localCasesByStableId: localCasesByStableId,
+            state: state
+        )
+        state.changeLedger = localChangePlan.changeLedger
+
+        guard !localChangePlan.changes.isEmpty else {
+            let completedAt = now()
+            let summary = WebCDLSyncSummary(
+                status: .synced,
+                pulledCases: 0,
+                pulledTombstones: 0,
+                pulledChangesPendingApply: 0,
+                localCasesScanned: localChangePlan.localCasesScanned,
+                preparedLocalChanges: 0,
+                unchangedLocalCasesNotSent: localChangePlan.unchangedLocalCasesNotSent,
+                accepted: 0,
+                conflicts: 0,
+                rejected: 0,
+                pendingSummary: .empty,
+                lastCursor: pullResponse.nextCursor ?? state.lastPullCursor,
+                completedAt: completedAt
+            ).withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: completedAt))
+            state.lastPullCursor = summary.lastCursor
+            state.lastSuccessfulSyncAt = completedAt
+            state.pendingItems = []
+            state.lastSyncSummary = summary
+            try stateStore.save(state)
+            return summary
+        }
+
+        let attemptedAt = now()
+        WebCDLSyncChangeLedger.markAttempted(localChangePlan.changes, in: &state, at: attemptedAt)
+        try stateStore.save(state)
+        let pushResponse = try await client.push(WebCDLSyncPushRequest(
+            clientId: clientId,
+            baseCursor: pullResponse.nextCursor,
+            changes: localChangePlan.changes
+        ))
+        let postPushPullResponse = try await pullAfterAcceptedPushesIfSafe(
+            pullCursor: pullResponse.nextCursor,
+            pushResponse: pushResponse,
+            pendingPulledChanges: 0
+        )
+        let postPushPendingChanges: Int
+        let safeCursor: String?
+        if let postPushPullResponse {
+            postPushPendingChanges = postPushPullResponse.cases.count +
+                postPushPullResponse.tombstones.count +
+                (postPushPullResponse.hasMore ? 1 : 0)
+            safeCursor = postPushPendingChanges == 0
+                ? (postPushPullResponse.nextCursor ?? pullResponse.nextCursor ?? state.lastPullCursor)
+                : state.lastPullCursor
+        } else {
+            postPushPendingChanges = 0
+            safeCursor = state.lastPullCursor
+        }
+        let pushPendingSummary = WebCDLSyncPendingSummary(
+            pulledChangesNeedingApply: 0,
+            conflictingPulledChanges: 0,
+            skippedExistingInserts: 0,
+            skippedMissingUpdates: 0,
+            skippedLocallyChangedUpdates: 0,
+            skippedArchives: 0,
+            additionalPullPages: 0,
+            postPushServerChanges: postPushPendingChanges,
+            pushConflicts: pushResponse.conflicts.count,
+            pushRejected: pushResponse.rejected.count
+        )
+        let pushPendingItems = pushResponse.conflicts.map(WebCDLSyncPendingItem.pushConflict) +
+            pushResponse.rejected.map(WebCDLSyncPendingItem.rejectedPush) +
+            postPushPendingItems(from: postPushPullResponse)
+        var summary = WebCDLSyncSummary(
+            status: .synced,
+            pulledCases: 0,
+            pulledTombstones: 0,
+            pulledChangesPendingApply: postPushPendingChanges,
+            localCasesScanned: localChangePlan.localCasesScanned,
+            preparedLocalChanges: localChangePlan.changes.count,
+            unchangedLocalCasesNotSent: localChangePlan.unchangedLocalCasesNotSent,
+            accepted: pushResponse.accepted.count,
+            conflicts: pushResponse.conflicts.count,
+            rejected: pushResponse.rejected.count,
+            pendingSummary: pushPendingSummary,
+            lastCursor: safeCursor,
+            completedAt: now()
+        )
+
+        state.lastPullCursor = summary.lastCursor
+        state.lastSuccessfulSyncAt = summary.completedAt
+        state.pendingItems = pushPendingItems
+        for accepted in pushResponse.accepted {
+            let stableId = accepted.stableId.uuidString.lowercased()
+            if accepted.tombstone != nil, accepted.caseRecord == nil {
+                state.perCaseServerSyncVersion.removeValue(forKey: stableId)
+                state.perCaseLastSyncedAt.removeValue(forKey: stableId)
+                state.perCaseProjectionFingerprint.removeValue(forKey: stableId)
+                state.perCaseLocalOnlyFingerprint.removeValue(forKey: stableId)
+                WebCDLSyncChangeLedger.markAccepted(accepted, in: &state, at: attemptedAt)
+                continue
+            }
+            state.perCaseServerSyncVersion[stableId] = accepted.syncVersion
+            if let updatedAt = accepted.caseRecord?.sync.updatedAt ?? accepted.tombstone?.updatedAt {
+                state.perCaseLastSyncedAt[stableId] = updatedAt
+            }
+            if let fingerprint = localChangePlan.projectionFingerprintsByStableId[stableId] {
+                state.perCaseProjectionFingerprint[stableId] = fingerprint
+            }
+            if let fingerprint = localChangePlan.localOnlyFingerprintsByStableId[stableId] {
+                state.perCaseLocalOnlyFingerprint[stableId] = fingerprint
+            }
+            WebCDLSyncChangeLedger.markAccepted(accepted, in: &state, at: attemptedAt)
+        }
+        for conflict in pushResponse.conflicts {
+            WebCDLSyncChangeLedger.markConflict(conflict, in: &state, at: attemptedAt)
+        }
+        for rejected in pushResponse.rejected {
+            WebCDLSyncChangeLedger.markRejected(rejected, in: &state, at: attemptedAt)
+        }
+        summary = summary.withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: now()))
+        state.lastSyncSummary = summary
+        try stateStore.save(state)
+        return summary
+    }
+
     private func postPushPendingItems(from response: WebCDLSyncPullResponse?) -> [WebCDLSyncPendingItem] {
         guard let response else { return [] }
         let caseItems = response.cases.map { caseRecord in
@@ -289,6 +482,23 @@ struct WebCDLSyncCoordinator {
             maxChanges: maxPushChangesPerRequest,
             now: now,
             honorRetryBackoff: honorRetryBackoff,
+            isSyncable: isSyncable
+        )
+    }
+
+    func makeTrackedPendingPushChangePlan(
+        localCasesByStableId: [String: CDLCaseLog],
+        state: WebCDLSyncState
+    ) -> WebCDLSyncChangeLedgerPlan {
+        WebCDLSyncChangeLedger.prepareTrackedPendingPushChanges(
+            localCasesByStableId: localCasesByStableId,
+            state: state,
+            sourceDeviceId: sourceDeviceId,
+            clientId: clientId,
+            maxChanges: maxPushChangesPerRequest,
+            now: now,
+            honorRetryBackoff: true,
+            requireRetriableFailure: true,
             isSyncable: isSyncable
         )
     }

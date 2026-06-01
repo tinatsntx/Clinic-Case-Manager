@@ -334,6 +334,145 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         XCTAssertEqual(manualPlan.changes.map(\.stableId), [waitingRow.id, freshRow.id])
     }
 
+    func testTrackedPendingRetryPlanOnlyUsesDueLedgerEntries() {
+        let dueRow = makeLedgerCase(id: 1)
+        let freshRow = makeLedgerCase(id: 2)
+        let waitingRow = makeLedgerCase(id: 3)
+        let dueKey = dueRow.id.uuidString.lowercased()
+        let freshKey = freshRow.id.uuidString.lowercased()
+        let waitingKey = waitingRow.id.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [dueKey: 4, waitingKey: 5],
+            changeLedger: [
+                dueKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: dueRow.id,
+                    dirtySince: makeLedgerDate(4),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    retryCount: 1,
+                    nextRetryAfter: makeLedgerDate(10),
+                    lastRetryReason: WebCDLSyncRetryCategory.serverUnavailable.rawValue,
+                    lastRetryCategory: .serverUnavailable
+                ),
+                freshKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: freshRow.id,
+                    dirtySince: makeLedgerDate(12),
+                    pendingOperation: .upsert
+                ),
+                waitingKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: waitingRow.id,
+                    dirtySince: makeLedgerDate(4),
+                    pendingOperation: .upsert,
+                    retryCount: 1,
+                    nextRetryAfter: makeLedgerDate(50),
+                    lastRetryReason: WebCDLSyncRetryCategory.networkUnavailable.rawValue,
+                    lastRetryCategory: .networkUnavailable
+                )
+            ]
+        )
+
+        let plan = WebCDLSyncChangeLedger.prepareTrackedPendingPushChanges(
+            localCasesByStableId: [
+                dueKey: dueRow,
+                freshKey: freshRow,
+                waitingKey: waitingRow
+            ],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            maxChanges: 100,
+            now: { makeLedgerDate(20) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertEqual(plan.changes.map(\.stableId), [dueRow.id])
+        XCTAssertEqual(plan.changes.first?.baseSyncVersion, 4)
+        XCTAssertEqual(plan.localCasesScanned, 3)
+        XCTAssertEqual(plan.changeLedger[freshKey]?.pendingOperation, .upsert)
+        XCTAssertEqual(plan.changeLedger[waitingKey]?.nextRetryAfter, makeLedgerDate(50))
+    }
+
+    func testTrackedPendingRetryPlanDoesNotInferArchiveFromMissingLocalRows() {
+        let trackedRow = makeLedgerCase(id: 1)
+        let missingId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let trackedKey = trackedRow.id.uuidString.lowercased()
+        let missingKey = missingId.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeLedgerDate(4),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [trackedKey: 6, missingKey: 9],
+            perCaseLastSyncedAt: [missingKey: makeLedgerDate(4)],
+            changeLedger: [
+                trackedKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: trackedRow.id,
+                    dirtySince: makeLedgerDate(5),
+                    lastKnownServerSyncVersion: 6,
+                    pendingOperation: .upsert,
+                    retryCount: 1,
+                    nextRetryAfter: makeLedgerDate(6),
+                    lastRetryReason: WebCDLSyncRetryCategory.serverUnavailable.rawValue,
+                    lastRetryCategory: .serverUnavailable
+                )
+            ]
+        )
+
+        let plan = WebCDLSyncChangeLedger.prepareTrackedPendingPushChanges(
+            localCasesByStableId: [trackedKey: trackedRow],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertEqual(plan.changes.map(\.operation), [.upsert])
+        XCTAssertFalse(plan.changes.contains { $0.stableId == missingId })
+    }
+
+    func testTrackedPendingRetryPlanCanRetryExplicitArchiveLedgerEntry() {
+        let archiveId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let archiveKey = archiveId.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeLedgerDate(4),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [archiveKey: 6],
+            perCaseLastSyncedAt: [archiveKey: makeLedgerDate(4)],
+            changeLedger: [
+                archiveKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: archiveId,
+                    dirtySince: makeLedgerDate(5),
+                    lastKnownServerSyncVersion: 6,
+                    pendingOperation: .archive,
+                    retryCount: 1,
+                    nextRetryAfter: makeLedgerDate(6),
+                    lastRetryReason: WebCDLSyncRetryCategory.serverUnavailable.rawValue,
+                    lastRetryCategory: .serverUnavailable
+                )
+            ]
+        )
+
+        let plan = WebCDLSyncChangeLedger.prepareTrackedPendingPushChanges(
+            localCasesByStableId: [:],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertEqual(plan.changes.map(\.operation), [.archive])
+        XCTAssertEqual(plan.changes.first?.stableId, archiveId)
+        XCTAssertEqual(plan.changes.first?.baseSyncVersion, 6)
+        XCTAssertNil(plan.changes.first?.caseRecord)
+    }
+
     func testArchiveChangeRequiresCompleteSnapshotAndRemovesLedgerAfterAcceptance() {
         let archiveId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
         let key = archiveId.uuidString.lowercased()

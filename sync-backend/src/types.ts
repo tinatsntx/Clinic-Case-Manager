@@ -35,10 +35,15 @@ export interface CDLCaseRecord {
   priority: "routine" | "urgent" | "rush";
   labName: string;
   doctorCaseId: string | null;
+  digitalCase: boolean | null;
+  deliveryMode: string | null;
   product: string | null;
   tooth: string | null;
   shade: string | null;
+  shipDate: string | null;
+  estimatedArrivalAtCdl: string | null;
   requestedReturnDate: string | null;
+  nextWalkoverDate: string | null;
   sentToCdlAt: string | null;
   receivedFromCdlAt: string | null;
   completedAt: string | null;

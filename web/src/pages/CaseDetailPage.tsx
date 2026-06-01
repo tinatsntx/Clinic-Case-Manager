@@ -71,6 +71,8 @@ export function CaseDetailPage({
       <section className="detail-grid">
         <Field label="Lab" value={item.record.labName} />
         <Field label="Doctor case ID" value={item.record.doctorCaseId} />
+        <Field label="Digital case" value={item.record.digitalCase === null ? null : item.record.digitalCase ? "Digital" : "Physical"} />
+        <Field label="Delivery mode" value={item.record.deliveryMode} />
         <Field label="Direction" value={item.record.direction} />
         <Field label="Case type" value={item.record.caseType} />
         <Field label="Priority" value={item.record.priority} />
@@ -82,7 +84,10 @@ export function CaseDetailPage({
       </section>
 
       <section className="timeline-band">
+        <Field label="Ship date" value={formatDate(item.record.shipDate)} />
+        <Field label="Estimated arrival at CDL" value={formatDate(item.record.estimatedArrivalAtCdl)} />
         <Field label="Requested return" value={formatDate(item.record.requestedReturnDate)} />
+        <Field label="Next walkover" value={formatDate(item.record.nextWalkoverDate)} />
         <Field label="Sent to CDL" value={formatDate(item.record.sentToCdlAt)} />
         <Field label="Received from CDL" value={formatDate(item.record.receivedFromCdlAt)} />
         <Field label="Completed" value={formatDate(item.record.completedAt)} />

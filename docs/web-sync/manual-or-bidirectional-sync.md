@@ -15,6 +15,7 @@ The owner goal is real two-way sync and eventual web/iPhone feature parity. The 
 - iPhone pulled-change apply planner: a pure, non-mutating planner classifies pulled web changes as inserts, updates, soft-delete archives, no-ops, or conflicts before any SwiftData write path runs. For pulled case conflicts, it records safe field names such as `status` or `receivedFromCdlAt`, never field values.
 - iPhone pulled-case mapper and local apply service: pulled inserts/updates can be mapped and applied to SwiftData while preserving iPhone-only notes, attachments, raw OCR, labels, and handoff fields. Safe pull/apply runs now drain multiple server pages in one pilot sync cycle up to a bounded page cap, and any remaining page is surfaced as payload-free pending review instead of silently advancing past it. Server archives apply only when the local row is safe to remove; rows with iPhone-only payload values stay pending for future conflict/cleanup UX.
 - Web doctor queues, reports, and receive shortcut: the web app now has a Doctors view that groups synced CDL cases by provider, summarizes open/overdue/review work, and lets staff drill into each provider's case list. It also has a Reports view that drafts daily doctor CDL case status reports for copy/download from synced case data, plus detail-page receive actions for closing or reopening cases returned from CDL. These are CDL workflow parity slices, not full iPhone feature parity by themselves.
+- Expanded CDL field parity: the sync DTO, backend database/API, iPhone apply path, backup import, and web detail/create/edit screens now carry the safe scalar operational fields `digitalCase`, `deliveryMode`, `shipDate`, `estimatedArrivalAtCdl`, and `nextWalkoverDate`. These fields participate in conflict field names and audit changed-field metadata only; raw values are not logged.
 
 None of these means the iPhone is automatically syncing immediately after install. It becomes live only after the operator signs in, resumes sync on the phone, approves that specific iPhone/backend target, and the approved backend enables `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`.
 
@@ -28,7 +29,7 @@ When explicitly enabled in a safe test environment, the backend can:
 - Keep deletes as archive/soft-delete tombstones only.
 - Record metadata-only audit events for pull, push, conflict, and archive activity.
 
-The API excludes attachments, images, raw OCR, free-text notes, backup packages, and unrelated iPhone app entities.
+The API excludes attachments, images, raw OCR, free-text notes, backup packages, labels/display aliases, handoff notes/proof attachments, AI prompts/responses, Google Sheets state, audit records, and unrelated iPhone app entities.
 
 ## What Still Has To Be Built For Real Two-Way Sync
 

@@ -103,6 +103,10 @@ function booleanField(record: Record<string, unknown>, field: string, defaultVal
   return typeof record[field] === "boolean" ? Boolean(record[field]) : defaultValue;
 }
 
+function optionalBoolean(record: Record<string, unknown>, field: string): boolean | null {
+  return typeof record[field] === "boolean" ? Boolean(record[field]) : null;
+}
+
 function optionalString(record: Record<string, unknown>, field: string): string | null {
   const value = record[field];
   if (value === undefined || value === null) {
@@ -172,10 +176,15 @@ function recordFieldNames(): (keyof CDLCaseRecord)[] {
     "priority",
     "labName",
     "doctorCaseId",
+    "digitalCase",
+    "deliveryMode",
     "product",
     "tooth",
     "shade",
+    "shipDate",
+    "estimatedArrivalAtCdl",
     "requestedReturnDate",
+    "nextWalkoverDate",
     "sentToCdlAt",
     "receivedFromCdlAt",
     "completedAt",
@@ -382,10 +391,15 @@ function prepareCase(raw: unknown, seenIds: Set<string>): PreparedCase | null {
       priority: resolvedPriority,
       labName: stringField(record, "labName") ?? "CDL",
       doctorCaseId: optionalString(record, "docCaseId"),
+      digitalCase: optionalBoolean(record, "digitalCase"),
+      deliveryMode: optionalString(record, "deliveryMode"),
       product: optionalString(record, "product"),
       tooth: optionalString(record, "tooth"),
       shade: optionalString(record, "shade"),
+      shipDate: optionalIsoDate(record, "shipDate"),
+      estimatedArrivalAtCdl: optionalIsoDate(record, "estimatedArrivalAtCdl"),
       requestedReturnDate: optionalIsoDate(record, "requestedReturnDate"),
+      nextWalkoverDate: optionalIsoDate(record, "nextWalkoverDate"),
       sentToCdlAt: optionalIsoDate(record, "sentToCdlAt"),
       receivedFromCdlAt: optionalIsoDate(record, "receivedFromCdlAt"),
       completedAt: optionalIsoDate(record, "completedAt"),

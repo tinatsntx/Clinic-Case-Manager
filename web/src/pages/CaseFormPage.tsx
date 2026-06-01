@@ -17,10 +17,15 @@ function emptyRecord(): CDLCaseRecord {
     priority: "routine",
     labName: "CDL",
     doctorCaseId: "",
+    digitalCase: null,
+    deliveryMode: "",
     product: "",
     tooth: "",
     shade: "",
+    shipDate: null,
+    estimatedArrivalAtCdl: null,
     requestedReturnDate: null,
+    nextWalkoverDate: null,
     sentToCdlAt: null,
     receivedFromCdlAt: null,
     completedAt: null,
@@ -82,6 +87,7 @@ export function CaseFormPage({
         caseType: record.caseType.trim(),
         labName: record.labName.trim() || "CDL",
         doctorCaseId: normalizeOptional(record.doctorCaseId ?? ""),
+        deliveryMode: normalizeOptional(record.deliveryMode ?? ""),
         product: normalizeOptional(record.product ?? ""),
         tooth: normalizeOptional(record.tooth ?? ""),
         shade: normalizeOptional(record.shade ?? "")
@@ -144,6 +150,23 @@ export function CaseFormPage({
           <input value={record.doctorCaseId ?? ""} onChange={(event) => update("doctorCaseId", event.target.value)} />
         </label>
         <label>
+          Digital case
+          <select
+            value={record.digitalCase === null ? "" : record.digitalCase ? "true" : "false"}
+            onChange={(event) =>
+              update("digitalCase", event.target.value === "" ? null : event.target.value === "true")
+            }
+          >
+            <option value="">Not set</option>
+            <option value="true">Digital</option>
+            <option value="false">Physical</option>
+          </select>
+        </label>
+        <label>
+          Delivery mode
+          <input value={record.deliveryMode ?? ""} onChange={(event) => update("deliveryMode", event.target.value)} />
+        </label>
+        <label>
           Direction
           <select value={record.direction} onChange={(event) => update("direction", event.target.value as CDLCaseRecord["direction"])}>
             <option>Outgoing</option>
@@ -184,11 +207,35 @@ export function CaseFormPage({
           <input value={record.shade ?? ""} onChange={(event) => update("shade", event.target.value)} />
         </label>
         <label>
+          Ship date
+          <input
+            type="datetime-local"
+            value={toInputDate(record.shipDate)}
+            onChange={(event) => update("shipDate", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label>
+          Estimated arrival at CDL
+          <input
+            type="datetime-local"
+            value={toInputDate(record.estimatedArrivalAtCdl)}
+            onChange={(event) => update("estimatedArrivalAtCdl", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label>
           Requested return
           <input
             type="datetime-local"
             value={toInputDate(record.requestedReturnDate)}
             onChange={(event) => update("requestedReturnDate", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label>
+          Next walkover
+          <input
+            type="datetime-local"
+            value={toInputDate(record.nextWalkoverDate)}
+            onChange={(event) => update("nextWalkoverDate", fromInputDate(event.target.value))}
           />
         </label>
         <label>

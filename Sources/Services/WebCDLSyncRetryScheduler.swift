@@ -12,6 +12,7 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
         case syncTargetNotApproved
         case pendingReviewItems(Int)
         case noRetriablePendingChanges
+        case requiresManualSyncBaseline
         case retryNotDue(Date)
         case syncAlreadyRunning
     }
@@ -76,6 +77,9 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
         guard snapshot.retriablePending > 0 else {
             return .skipped(.noRetriablePendingChanges)
         }
+        guard state.lastSuccessfulSyncAt != nil else {
+            return .skipped(.requiresManualSyncBaseline)
+        }
         guard snapshot.dueNow > 0 else {
             return .skipped(.retryNotDue(snapshot.nextRetryAt ?? currentDate))
         }
@@ -108,7 +112,7 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
             isPaused: settings.isPaused,
             completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
         )
-        return try await runner.syncNow(in: context)
+        return try await runner.retryTrackedPendingChangesOnly(in: context)
     }
 
     static func safeMessage(for error: Error) -> String {

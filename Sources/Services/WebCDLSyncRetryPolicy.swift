@@ -129,7 +129,7 @@ struct WebCDLSyncRetryPolicy: Equatable {
         switch error {
         case .disabled:
             return .syncDisabled
-        case .paused, .missingCompleteSnapshotApproval:
+        case .paused, .missingCompleteSnapshotApproval, .requiresManualSyncBaseline:
             return .targetUnapproved
         case .missingAccountIdentifier, .missingAuthToken:
             return .authTemporarilyUnavailable

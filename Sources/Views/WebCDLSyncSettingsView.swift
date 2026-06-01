@@ -20,6 +20,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
     @State private var foregroundRefreshStatus = WebCDLSyncForegroundRefreshScheduler.statusSnapshot()
     @State private var backgroundRefreshStatus = WebCDLSyncBackgroundRefreshScheduler.statusSnapshot()
+    @State private var backgroundUploadStatus = WebCDLSyncBackgroundRefreshScheduler.backgroundUploadStatusSnapshot()
     @State private var pendingConflictResolution: PendingConflictResolution?
     private let syncRunGate = WebCDLSyncRunGate.shared
 
@@ -154,7 +155,7 @@ struct WebCDLSyncSettingsView: View {
                 ))
                     .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.canChangeCompleteSnapshotSyncApproval)
 
-                Text("Sync Now and Foreground Auto-Sync can scan this iPhone's CDL cases, upload only pending sync changes, and use the complete local set only to detect archives. Background Web Refresh is pull-only; Background Upload Retry can only retry already tracked pending ledger changes. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
+                Text("Sync Now and Foreground Auto-Sync can scan this iPhone's CDL cases, upload only pending sync changes, and use the complete local set only to detect archives. Background Web Refresh is pull-only; Background Upload Pending Changes can only send already tracked, due retry ledger changes after a successful manual or foreground sync baseline. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 
@@ -239,28 +240,28 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
 
-            Section("Background Upload Retry") {
-                Toggle("Background Upload Retry", isOn: backgroundUploadRetryBinding)
+            Section("Background Upload Pending Changes") {
+                Toggle("Background Upload Pending Changes", isOn: backgroundUploadRetryBinding)
                     .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.completeSnapshotSyncApproved)
 
                 Text("When iOS allows it, the app may retry already pending CDL upload changes that were recorded in the local sync ledger. It never performs first sync, never scans all CDL cases, and never infers archives from the complete local case list.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
-                Text("Use Sync Now or Foreground Auto-Sync for first sync and normal iPhone uploads. This setting is only for retrying changes that previously failed safely.")
+                Text("Use Sync Now or Foreground Auto-Sync for the first approved sync and normal iPhone uploads. This setting only drains previously tracked pending changes after that baseline exists.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
                 if settings.backgroundUploadRetryEnabled {
-                    Text("Background upload retry: On.")
+                    Text("Background pending upload: On.")
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusCompleted)
 
-                    Text("Retry still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, a due retriable ledger entry, and the backend sync API enabled.")
+                    Text("Background pending upload still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, a successful manual or foreground sync baseline, a due retriable ledger entry, and the backend sync API enabled.")
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {
-                    Text("Background upload retry: Off. No local iPhone changes are uploaded in the background.")
+                    Text("Background pending upload: Off. No local iPhone changes are uploaded in the background.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -439,7 +440,24 @@ struct WebCDLSyncSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Background upload retry only sends already tracked retry changes; first sync and full local scans stay foreground/manual.")
+                Divider()
+
+                Text(backgroundUploadStatus.title)
+                    .font(.headline)
+
+                if let detail = backgroundUploadStatus.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(backgroundUploadTint)
+                }
+
+                ForEach(backgroundUploadMetadata(), id: \.self) { message in
+                    Text(message)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Background Upload Pending Changes only sends already tracked due retry changes after a prior baseline; first sync and full local scans stay foreground/manual.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -1090,6 +1108,7 @@ struct WebCDLSyncSettingsView: View {
         foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
         foregroundRefreshStatus = WebCDLSyncForegroundRefreshScheduler.statusSnapshot()
         backgroundRefreshStatus = WebCDLSyncBackgroundRefreshScheduler.statusSnapshot()
+        backgroundUploadStatus = WebCDLSyncBackgroundRefreshScheduler.backgroundUploadStatusSnapshot()
     }
 
     private func foregroundStatusMetadata() -> [String] {
@@ -1178,6 +1197,19 @@ struct WebCDLSyncSettingsView: View {
         }
     }
 
+    private var backgroundUploadTint: Color {
+        switch backgroundUploadStatus.outcome {
+        case .none:
+            return .secondary
+        case .skipped:
+            return ClinicVAColor.statusDueSoon
+        case .refreshed:
+            return ClinicVAColor.statusCompleted
+        case .failed:
+            return ClinicVAColor.statusLate
+        }
+    }
+
     private func backgroundRefreshMetadata() -> [String] {
         var messages: [String] = []
         if settings.backgroundPullRefreshEnabled {
@@ -1186,9 +1218,9 @@ struct WebCDLSyncSettingsView: View {
             messages.append("Background refresh: Off. No background task is scheduled.")
         }
         if settings.backgroundUploadRetryEnabled {
-            messages.append("Background upload retry: On for due ledger retries only.")
+            messages.append("Background pending upload: On for due ledger retries after a baseline only.")
         } else {
-            messages.append("Background upload retry: Off.")
+            messages.append("Background pending upload: Off.")
         }
         if let evaluatedAt = backgroundRefreshStatus.evaluatedAt {
             messages.append("Last background check: \(formattedForegroundDate(evaluatedAt)).")
@@ -1206,6 +1238,28 @@ struct WebCDLSyncSettingsView: View {
         }
         if backgroundRefreshStatus.failureCount > 0 {
             messages.append("Background refresh retry count: \(backgroundRefreshStatus.failureCount).")
+        }
+        return messages
+    }
+
+    private func backgroundUploadMetadata() -> [String] {
+        var messages: [String] = []
+        if let evaluatedAt = backgroundUploadStatus.evaluatedAt {
+            messages.append("Last pending upload check: \(formattedForegroundDate(evaluatedAt)).")
+        } else {
+            messages.append("Last pending upload check: Never.")
+        }
+        if let succeededAt = backgroundUploadStatus.succeededAt {
+            messages.append("Last pending upload success: \(formattedForegroundDate(succeededAt)).")
+        }
+        if let trigger = backgroundUploadStatus.trigger, !trigger.isEmpty {
+            messages.append("Last pending upload trigger: \(trigger.replacingOccurrences(of: "_", with: " ")).")
+        }
+        if !backgroundUploadStatus.isEmpty {
+            messages.append("Prepared: \(backgroundUploadStatus.prepared).")
+            messages.append("Accepted: \(backgroundUploadStatus.accepted).")
+            messages.append("Conflicts: \(backgroundUploadStatus.conflicts).")
+            messages.append("Rejected: \(backgroundUploadStatus.rejected).")
         }
         return messages
     }

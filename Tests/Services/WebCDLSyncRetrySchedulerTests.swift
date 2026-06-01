@@ -33,7 +33,7 @@ final class WebCDLSyncRetrySchedulerTests: XCTestCase {
         let retryAt = makeRetrySchedulerDate(130)
         try store.save(WebCDLSyncState(
             lastPullCursor: nil,
-            lastSuccessfulSyncAt: nil,
+            lastSuccessfulSyncAt: makeRetrySchedulerDate(10),
             lastSyncSummary: nil,
             perCaseServerSyncVersion: [:],
             changeLedger: [
@@ -75,7 +75,7 @@ final class WebCDLSyncRetrySchedulerTests: XCTestCase {
         let summary = makeRetrySchedulerSummary(accepted: 1)
         try store.save(WebCDLSyncState(
             lastPullCursor: nil,
-            lastSuccessfulSyncAt: nil,
+            lastSuccessfulSyncAt: makeRetrySchedulerDate(10),
             lastSyncSummary: nil,
             perCaseServerSyncVersion: [:],
             changeLedger: [
@@ -106,6 +106,47 @@ final class WebCDLSyncRetrySchedulerTests: XCTestCase {
 
         XCTAssertEqual(result, .retried(summary))
         XCTAssertEqual(retryCallCount, 1)
+    }
+
+    func testRetrySchedulerSkipsRetriableChangeWithoutSuccessfulBaselineBeforeNetwork() async throws {
+        let container = try makeRetrySchedulerContainer()
+        let context = ModelContext(container)
+        let store = makeRetrySchedulerStateStore()
+        let settings = makeRetrySchedulerSettings()
+        let rowId = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [
+                rowId.uuidString.lowercased(): WebCDLSyncChangeLedgerEntry(
+                    stableId: rowId,
+                    dirtySince: makeRetrySchedulerDate(1),
+                    pendingOperation: .upsert,
+                    retryCount: 1,
+                    nextRetryAfter: makeRetrySchedulerDate(90),
+                    lastRetryReason: WebCDLSyncRetryCategory.networkUnavailable.rawValue,
+                    lastRetryCategory: .networkUnavailable
+                )
+            ]
+        ))
+        var retryCallCount = 0
+        let scheduler = WebCDLSyncRetryScheduler(
+            isEnabled: true,
+            now: { makeRetrySchedulerDate(120) },
+            runGate: WebCDLSyncRunGate(),
+            stateStoreFactory: { _, _ in store },
+            retryAction: { _, _ in
+                retryCallCount += 1
+                return makeRetrySchedulerSummary()
+            }
+        )
+
+        let result = await scheduler.runIfDue(in: context, settings: settings)
+
+        XCTAssertEqual(result, .skipped(.requiresManualSyncBaseline))
+        XCTAssertEqual(retryCallCount, 0)
     }
 
     func testRetrySchedulerSkipsUnsafeStatesBeforeNetwork() async throws {

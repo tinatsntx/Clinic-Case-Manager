@@ -12,6 +12,9 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         case missingAuthToken
         case syncTargetNotApproved
         case pendingReviewItems(Int)
+        case noRetriablePendingChanges
+        case requiresManualSyncBaseline
+        case retryNotDue(Date)
         case syncAlreadyRunning
     }
 
@@ -31,6 +34,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     typealias SubmitAction = @MainActor (String, Date) throws -> Void
     typealias CancelAction = @MainActor (String) -> Void
     typealias PendingItemsProvider = @MainActor (WebCDLSyncConnectionSettings) -> [WebCDLSyncPendingItem]
+    typealias StateProvider = @MainActor (WebCDLSyncConnectionSettings) -> WebCDLSyncState
     typealias RefreshAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings) async throws -> WebCDLSyncSummary
     typealias UploadRetryAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings) async throws -> WebCDLSyncSummary
 
@@ -45,6 +49,15 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     static let lastOutcomeDefaultsKey = "WebCDLSyncBackgroundRefreshLastOutcome"
     static let lastDetailDefaultsKey = "WebCDLSyncBackgroundRefreshLastDetail"
     static let lastTriggerDefaultsKey = "WebCDLSyncBackgroundRefreshLastTrigger"
+    static let uploadLastEvaluationDefaultsKey = "WebCDLSyncBackgroundUploadLastEvaluationAt"
+    static let uploadLastSuccessDefaultsKey = "WebCDLSyncBackgroundUploadLastSuccessAt"
+    static let uploadLastOutcomeDefaultsKey = "WebCDLSyncBackgroundUploadLastOutcome"
+    static let uploadLastDetailDefaultsKey = "WebCDLSyncBackgroundUploadLastDetail"
+    static let uploadLastTriggerDefaultsKey = "WebCDLSyncBackgroundUploadLastTrigger"
+    static let uploadPreparedDefaultsKey = "WebCDLSyncBackgroundUploadPrepared"
+    static let uploadAcceptedDefaultsKey = "WebCDLSyncBackgroundUploadAccepted"
+    static let uploadConflictsDefaultsKey = "WebCDLSyncBackgroundUploadConflicts"
+    static let uploadRejectedDefaultsKey = "WebCDLSyncBackgroundUploadRejected"
 
     private let isEnabled: Bool
     private let defaults: UserDefaults
@@ -53,6 +66,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     private let cancel: CancelAction
     private let runGate: WebCDLSyncRunGate
     private let pendingItemsProvider: PendingItemsProvider
+    private let stateProvider: StateProvider
     private let refreshAction: RefreshAction
     private let uploadRetryAction: UploadRetryAction
 
@@ -65,6 +79,9 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         runGate: WebCDLSyncRunGate = .shared,
         pendingItemsProvider: @escaping PendingItemsProvider = { settings in
             WebCDLSyncBackgroundRefreshScheduler.loadPendingItems(settings: settings)
+        },
+        stateProvider: @escaping StateProvider = { settings in
+            WebCDLSyncBackgroundRefreshScheduler.loadState(settings: settings)
         },
         refreshAction: @escaping RefreshAction = { context, settings in
             try await WebCDLSyncBackgroundRefreshScheduler.runPullOnlyRefresh(
@@ -86,6 +103,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         self.cancel = cancel
         self.runGate = runGate
         self.pendingItemsProvider = pendingItemsProvider
+        self.stateProvider = stateProvider
         self.refreshAction = refreshAction
         self.uploadRetryAction = uploadRetryAction
     }
@@ -99,6 +117,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         case .some(let reason):
             cancel(Self.taskIdentifier)
             recordStatus(outcome: .skipped, detail: Self.safeDetail(for: reason), at: currentDate, reason: "schedule")
+            recordBackgroundUploadStatusIfNeeded(reason, at: currentDate, trigger: "schedule")
             return .skipped(reason)
         case .none:
             break
@@ -142,6 +161,11 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         if let skipReason = safetySkipReason(settings: settings) {
             return skip(skipReason, at: currentDate, trigger: reason)
         }
+        if !settings.backgroundPullRefreshEnabled,
+           settings.backgroundUploadRetryEnabled,
+           let uploadSkipReason = backgroundUploadSkipReason(settings: settings, requireDue: true) {
+            return skip(uploadSkipReason, at: currentDate, trigger: reason)
+        }
 
         do {
             let summary = try await runGate.run {
@@ -151,7 +175,35 @@ final class WebCDLSyncBackgroundRefreshScheduler {
                     summaries.append(try await refreshAction(context, settings))
                 }
                 if settings.backgroundUploadRetryEnabled {
-                    summaries.append(try await uploadRetryAction(context, settings))
+                    if let uploadSkipReason = backgroundUploadSkipReason(settings: settings, requireDue: true) {
+                        recordBackgroundUploadStatus(
+                            outcome: .skipped,
+                            detail: Self.safeDetail(for: uploadSkipReason),
+                            at: now(),
+                            reason: reason
+                        )
+                    } else {
+                        do {
+                            let uploadSummary = try await uploadRetryAction(context, settings)
+                            summaries.append(uploadSummary)
+                            recordBackgroundUploadStatus(
+                                outcome: .refreshed,
+                                detail: Self.safeBackgroundUploadDetail(for: uploadSummary),
+                                at: now(),
+                                reason: reason,
+                                summary: uploadSummary
+                            )
+                        } catch {
+                            let message = Self.safeMessage(for: error)
+                            recordBackgroundUploadStatus(
+                                outcome: .failed,
+                                detail: message,
+                                at: now(),
+                                reason: reason
+                            )
+                            throw error
+                        }
+                    }
                 }
                 return Self.combinedSummary(summaries, completedAt: now())
             }
@@ -190,6 +242,22 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         )
     }
 
+    static func backgroundUploadStatusSnapshot(defaults: UserDefaults = .standard) -> WebCDLSyncBackgroundUploadStatus {
+        WebCDLSyncBackgroundUploadStatus(
+            evaluatedAt: defaults.object(forKey: uploadLastEvaluationDefaultsKey) as? Date,
+            succeededAt: defaults.object(forKey: uploadLastSuccessDefaultsKey) as? Date,
+            outcome: WebCDLSyncBackgroundUploadStatus.Outcome(
+                rawValue: defaults.string(forKey: uploadLastOutcomeDefaultsKey) ?? ""
+            ) ?? .none,
+            detail: defaults.string(forKey: uploadLastDetailDefaultsKey),
+            trigger: defaults.string(forKey: uploadLastTriggerDefaultsKey),
+            prepared: defaults.integer(forKey: uploadPreparedDefaultsKey),
+            accepted: defaults.integer(forKey: uploadAcceptedDefaultsKey),
+            conflicts: defaults.integer(forKey: uploadConflictsDefaultsKey),
+            rejected: defaults.integer(forKey: uploadRejectedDefaultsKey)
+        )
+    }
+
     static func clearStatus(defaults: UserDefaults = .standard) {
         for key in [
             lastAttemptDefaultsKey,
@@ -198,7 +266,16 @@ final class WebCDLSyncBackgroundRefreshScheduler {
             lastEvaluationDefaultsKey,
             lastOutcomeDefaultsKey,
             lastDetailDefaultsKey,
-            lastTriggerDefaultsKey
+            lastTriggerDefaultsKey,
+            uploadLastEvaluationDefaultsKey,
+            uploadLastSuccessDefaultsKey,
+            uploadLastOutcomeDefaultsKey,
+            uploadLastDetailDefaultsKey,
+            uploadLastTriggerDefaultsKey,
+            uploadPreparedDefaultsKey,
+            uploadAcceptedDefaultsKey,
+            uploadConflictsDefaultsKey,
+            uploadRejectedDefaultsKey
         ] {
             defaults.removeObject(forKey: key)
         }
@@ -229,6 +306,30 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         guard pendingItems.isEmpty else {
             return .pendingReviewItems(pendingItems.count)
         }
+        if !settings.backgroundPullRefreshEnabled,
+           settings.backgroundUploadRetryEnabled,
+           let uploadSkipReason = backgroundUploadSkipReason(settings: settings, requireDue: false) {
+            return uploadSkipReason
+        }
+        return nil
+    }
+
+    @MainActor
+    private func backgroundUploadSkipReason(
+        settings: WebCDLSyncConnectionSettings,
+        requireDue: Bool
+    ) -> SkipReason? {
+        let state = stateProvider(settings)
+        let snapshot = WebCDLSyncRetryQueue.snapshot(state: state, now: now())
+        guard snapshot.retriablePending > 0 else {
+            return .noRetriablePendingChanges
+        }
+        guard state.lastSuccessfulSyncAt != nil else {
+            return .requiresManualSyncBaseline
+        }
+        if requireDue, snapshot.dueNow == 0 {
+            return .retryNotDue(snapshot.nextRetryAt ?? now())
+        }
         return nil
     }
 
@@ -239,6 +340,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
             at: date,
             reason: triggerReason
         )
+        recordBackgroundUploadStatusIfNeeded(reason, at: date, trigger: triggerReason)
         return .skipped(reason)
     }
 
@@ -252,6 +354,52 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         defaults.set(outcome.rawValue, forKey: Self.lastOutcomeDefaultsKey)
         defaults.set(detail, forKey: Self.lastDetailDefaultsKey)
         defaults.set(Self.safeTriggerReason(reason), forKey: Self.lastTriggerDefaultsKey)
+    }
+
+    private func recordBackgroundUploadStatus(
+        outcome: WebCDLSyncBackgroundUploadStatus.Outcome,
+        detail: String,
+        at date: Date,
+        reason: String,
+        summary: WebCDLSyncSummary? = nil
+    ) {
+        defaults.set(date, forKey: Self.uploadLastEvaluationDefaultsKey)
+        defaults.set(outcome.rawValue, forKey: Self.uploadLastOutcomeDefaultsKey)
+        defaults.set(detail, forKey: Self.uploadLastDetailDefaultsKey)
+        defaults.set(Self.safeTriggerReason(reason), forKey: Self.uploadLastTriggerDefaultsKey)
+        if outcome == .refreshed {
+            defaults.set(date, forKey: Self.uploadLastSuccessDefaultsKey)
+        }
+        defaults.set(summary?.preparedLocalChanges ?? 0, forKey: Self.uploadPreparedDefaultsKey)
+        defaults.set(summary?.accepted ?? 0, forKey: Self.uploadAcceptedDefaultsKey)
+        defaults.set(summary?.conflicts ?? 0, forKey: Self.uploadConflictsDefaultsKey)
+        defaults.set(summary?.rejected ?? 0, forKey: Self.uploadRejectedDefaultsKey)
+    }
+
+    private func recordBackgroundUploadStatusIfNeeded(
+        _ reason: SkipReason,
+        at date: Date,
+        trigger: String
+    ) {
+        switch reason {
+        case .noRetriablePendingChanges, .requiresManualSyncBaseline, .retryNotDue(_):
+            recordBackgroundUploadStatus(
+                outcome: .skipped,
+                detail: Self.safeDetail(for: reason),
+                at: date,
+                reason: trigger
+            )
+        case .featureDisabled,
+             .backgroundPullRefreshDisabled,
+             .backgroundSyncDisabled,
+             .paused,
+             .missingAccountIdentifier,
+             .missingAuthToken,
+             .syncTargetNotApproved,
+             .pendingReviewItems(_),
+             .syncAlreadyRunning:
+            break
+        }
     }
 
     @MainActor
@@ -274,6 +422,16 @@ final class WebCDLSyncBackgroundRefreshScheduler {
             backendIdentifier: settings.backendURL,
             accountIdentifier: account
         ).load().pendingItems
+    }
+
+    @MainActor
+    private static func loadState(settings: WebCDLSyncConnectionSettings) -> WebCDLSyncState {
+        let account = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !account.isEmpty else { return .empty }
+        return WebCDLSyncStateStore(
+            backendIdentifier: settings.backendURL,
+            accountIdentifier: account
+        ).load()
     }
 
     @MainActor
@@ -334,7 +492,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         case .backgroundPullRefreshDisabled:
             return "Background Web Refresh is off. No background task is scheduled."
         case .backgroundSyncDisabled:
-            return "Background Web Refresh and Background Upload Retry are off. No background task is scheduled."
+            return "Background Web Refresh and Background Upload Pending Changes are off. No background task is scheduled."
         case .paused:
             return "Background web refresh is paused on this iPhone."
         case .missingAccountIdentifier:
@@ -346,9 +504,19 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         case .pendingReviewItems(let count):
             let noun = count == 1 ? "item" : "items"
             return "\(count) pending review \(noun) must be reviewed before background web refresh can continue."
+        case .noRetriablePendingChanges:
+            return "Background Upload Pending Changes has no retriable local ledger changes to send."
+        case .requiresManualSyncBaseline:
+            return "Background Upload Pending Changes needs one approved manual or foreground sync baseline first."
+        case .retryNotDue(let date):
+            return "Background Upload Pending Changes is waiting until \(date.formatted(date: .abbreviated, time: .shortened))."
         case .syncAlreadyRunning:
             return "Another web sync is already running."
         }
+    }
+
+    private static func safeBackgroundUploadDetail(for summary: WebCDLSyncSummary) -> String {
+        "Background pending upload: prepared \(summary.preparedLocalChanges), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
     }
 
     private static func safeDetail(for summary: WebCDLSyncSummary) -> String {
@@ -438,5 +606,41 @@ struct WebCDLSyncBackgroundRefreshStatus: Equatable {
 
     var isEmpty: Bool {
         evaluatedAt == nil && attemptedAt == nil && succeededAt == nil && outcome == .none
+    }
+}
+
+struct WebCDLSyncBackgroundUploadStatus: Equatable {
+    enum Outcome: String {
+        case none
+        case skipped
+        case refreshed
+        case failed
+    }
+
+    var evaluatedAt: Date?
+    var succeededAt: Date?
+    var outcome: Outcome
+    var detail: String?
+    var trigger: String?
+    var prepared: Int
+    var accepted: Int
+    var conflicts: Int
+    var rejected: Int
+
+    var title: String {
+        switch outcome {
+        case .none:
+            return "No background pending upload yet"
+        case .skipped:
+            return "Last background pending upload skipped"
+        case .refreshed:
+            return "Last background pending upload completed"
+        case .failed:
+            return "Last background pending upload failed"
+        }
+    }
+
+    var isEmpty: Bool {
+        evaluatedAt == nil && succeededAt == nil && outcome == .none
     }
 }

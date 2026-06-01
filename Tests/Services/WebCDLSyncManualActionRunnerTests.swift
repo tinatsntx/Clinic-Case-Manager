@@ -536,6 +536,12 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)
         let store = makeManualRunnerStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeManualRunnerDate(10),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:]
+        ))
         let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
         let tokenCounter = ManualRunnerTokenRequestCounter()
         let runner = makeManualRunner(
@@ -550,6 +556,49 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(summary.retriablePending, 0)
         XCTAssertEqual(factory.makeClientCallCount, 0)
         XCTAssertEqual(tokenCounter.callCount, 0)
+    }
+
+    func testRetryTrackedPendingChangesOnlyRequiresSuccessfulBaselineBeforeNetwork() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let store = makeManualRunnerStateStore()
+        let rowId = UUID(uuidString: "00000000-0000-0000-0000-000000000077")!
+        let key = rowId.uuidString.lowercased()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: rowId,
+                    dirtySince: makeManualRunnerDate(1),
+                    pendingOperation: .upsert,
+                    retryCount: 1,
+                    nextRetryAfter: makeManualRunnerDate(2),
+                    lastRetryReason: WebCDLSyncRetryCategory.networkUnavailable.rawValue,
+                    lastRetryCategory: .networkUnavailable
+                )
+            ]
+        ))
+        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let tokenCounter = ManualRunnerTokenRequestCounter()
+        let runner = makeManualRunner(
+            clientFactory: factory,
+            stateStore: store,
+            authTokenProvider: tokenCounter.token
+        )
+
+        do {
+            _ = try await runner.retryTrackedPendingChangesOnly(in: context)
+            XCTFail("Expected retry-only sync to require a manual or foreground baseline first.")
+        } catch let error as WebCDLSyncManualActionError {
+            XCTAssertEqual(error, .requiresManualSyncBaseline)
+        }
+
+        XCTAssertEqual(factory.makeClientCallCount, 0)
+        XCTAssertEqual(tokenCounter.callCount, 0)
+        XCTAssertEqual(store.load().changeLedger[key]?.pendingOperation, .upsert)
     }
 
     func testLeaveUnresolvedConflictDoesNotRequireTokenApprovalOrNetwork() async throws {

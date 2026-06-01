@@ -60,7 +60,8 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
             now: { expectedNow },
             submit: { identifier, date in
                 submittedRequests.append((identifier, date))
-            }
+            },
+            stateProvider: { _ in makeBackgroundRefreshState() }
         )
 
         let result = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(
@@ -71,6 +72,39 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
         let expectedDate = expectedNow.addingTimeInterval(WebCDLSyncBackgroundRefreshScheduler.earliestRefreshInterval)
         XCTAssertEqual(result, .scheduled(expectedDate))
         XCTAssertEqual(submittedRequests.first?.0, WebCDLSyncBackgroundRefreshScheduler.taskIdentifier)
+    }
+
+    func testSchedulerSkipsUploadRetryWithoutSuccessfulBaselineBeforeSubmittingRequest() {
+        var submittedRequests: [(String, Date)] = []
+        var cancelledRequests: [String] = []
+        let defaults = makeBackgroundRefreshDefaults()
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            defaults: defaults,
+            now: { makeBackgroundRefreshDate(100) },
+            submit: { identifier, date in
+                submittedRequests.append((identifier, date))
+            },
+            cancel: { identifier in
+                cancelledRequests.append(identifier)
+            },
+            stateProvider: { _ in makeBackgroundRefreshState(hasBaseline: false) }
+        )
+
+        let result = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(
+            backgroundPullRefreshEnabled: false,
+            backgroundUploadRetryEnabled: true
+        ))
+        let uploadStatus = WebCDLSyncBackgroundRefreshScheduler.backgroundUploadStatusSnapshot(defaults: defaults)
+
+        XCTAssertEqual(result, .skipped(.requiresManualSyncBaseline))
+        XCTAssertTrue(submittedRequests.isEmpty)
+        XCTAssertEqual(cancelledRequests, [WebCDLSyncBackgroundRefreshScheduler.taskIdentifier])
+        XCTAssertEqual(uploadStatus.outcome, .skipped)
+        XCTAssertEqual(
+            uploadStatus.detail,
+            "Background Upload Pending Changes needs one approved manual or foreground sync baseline first."
+        )
     }
 
     func testSchedulerSkipsUnsafeConnectionStates() {
@@ -222,12 +256,15 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
     func testRunRefreshRunsTrackedUploadRetryWithoutPullingWhenOnlyUploadSettingIsOn() async throws {
         let container = try makeBackgroundRefreshContainer()
         let context = ModelContext(container)
+        let defaults = makeBackgroundRefreshDefaults()
         let summary = makeBackgroundRefreshSummary(accepted: 1, preparedLocalChanges: 1, scanned: 1)
         var refreshCallCount = 0
         var uploadCallCount = 0
         let scheduler = WebCDLSyncBackgroundRefreshScheduler(
             isEnabled: true,
+            defaults: defaults,
             runGate: WebCDLSyncRunGate(),
+            stateProvider: { _ in makeBackgroundRefreshState() },
             refreshAction: { _, _ in
                 refreshCallCount += 1
                 return makeBackgroundRefreshSummary(pulledCases: 1)
@@ -250,6 +287,57 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
         XCTAssertEqual(result, .refreshed(summary))
         XCTAssertEqual(refreshCallCount, 0)
         XCTAssertEqual(uploadCallCount, 1)
+        let uploadStatus = WebCDLSyncBackgroundRefreshScheduler.backgroundUploadStatusSnapshot(defaults: defaults)
+        XCTAssertEqual(uploadStatus.outcome, .refreshed)
+        XCTAssertEqual(uploadStatus.prepared, 1)
+        XCTAssertEqual(uploadStatus.accepted, 1)
+        XCTAssertEqual(uploadStatus.detail, "Background pending upload: prepared 1, accepted 1, conflicts 0, rejected 0.")
+    }
+
+    func testRunRefreshSkipsUploadRetryWithoutSuccessfulBaselineAndRecordsStatus() async throws {
+        let container = try makeBackgroundRefreshContainer()
+        let context = ModelContext(container)
+        let defaults = makeBackgroundRefreshDefaults()
+        var refreshCallCount = 0
+        var uploadCallCount = 0
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            defaults: defaults,
+            now: { makeBackgroundRefreshDate(100) },
+            runGate: WebCDLSyncRunGate(),
+            stateProvider: { _ in makeBackgroundRefreshState(hasBaseline: false) },
+            refreshAction: { _, _ in
+                refreshCallCount += 1
+                return makeBackgroundRefreshSummary()
+            },
+            uploadRetryAction: { _, _ in
+                uploadCallCount += 1
+                return makeBackgroundRefreshSummary()
+            }
+        )
+
+        let result = await scheduler.runRefresh(
+            in: context,
+            settings: makeBackgroundRefreshSettings(
+                backgroundPullRefreshEnabled: false,
+                backgroundUploadRetryEnabled: true
+            ),
+            reason: "test"
+        )
+        let refreshStatus = WebCDLSyncBackgroundRefreshScheduler.statusSnapshot(defaults: defaults)
+        let uploadStatus = WebCDLSyncBackgroundRefreshScheduler.backgroundUploadStatusSnapshot(defaults: defaults)
+
+        XCTAssertEqual(result, .skipped(.requiresManualSyncBaseline))
+        XCTAssertEqual(refreshCallCount, 0)
+        XCTAssertEqual(uploadCallCount, 0)
+        XCTAssertNil(refreshStatus.attemptedAt)
+        XCTAssertEqual(uploadStatus.outcome, .skipped)
+        XCTAssertEqual(uploadStatus.prepared, 0)
+        XCTAssertEqual(uploadStatus.accepted, 0)
+        XCTAssertEqual(
+            uploadStatus.detail,
+            "Background Upload Pending Changes needs one approved manual or foreground sync baseline first."
+        )
     }
 
     func testRunRefreshSkipsWhenBackgroundSettingsAreOff() async throws {
@@ -434,6 +522,39 @@ private func makeBackgroundRefreshSummary(
         rejected: 0,
         lastCursor: "background-cursor",
         completedAt: makeBackgroundRefreshDate(100)
+    )
+}
+
+private func makeBackgroundRefreshState(
+    hasBaseline: Bool = true,
+    hasRetriablePendingChange: Bool = true,
+    retryAt: Date? = nil
+) -> WebCDLSyncState {
+    let rowId = UUID(uuidString: "00000000-0000-0000-0000-000000000901")!
+    let effectiveRetryAt = retryAt ?? makeBackgroundRefreshDate(90)
+    let ledger: [String: WebCDLSyncChangeLedgerEntry]
+    if hasRetriablePendingChange {
+        ledger = [
+            rowId.uuidString.lowercased(): WebCDLSyncChangeLedgerEntry(
+                stableId: rowId,
+                dirtySince: makeBackgroundRefreshDate(10),
+                pendingOperation: .upsert,
+                retryCount: 1,
+                nextRetryAfter: effectiveRetryAt,
+                lastRetryReason: WebCDLSyncRetryCategory.networkUnavailable.rawValue,
+                lastRetryCategory: .networkUnavailable
+            )
+        ]
+    } else {
+        ledger = [:]
+    }
+
+    return WebCDLSyncState(
+        lastPullCursor: nil,
+        lastSuccessfulSyncAt: hasBaseline ? makeBackgroundRefreshDate(20) : nil,
+        lastSyncSummary: nil,
+        perCaseServerSyncVersion: [:],
+        changeLedger: ledger
     )
 }
 

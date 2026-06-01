@@ -7,6 +7,7 @@ enum WebCDLSyncManualActionError: Error, Equatable {
     case missingAccountIdentifier
     case missingAuthToken
     case missingCompleteSnapshotApproval
+    case requiresManualSyncBaseline
 
     var userMessage: String {
         switch self {
@@ -20,6 +21,8 @@ enum WebCDLSyncManualActionError: Error, Equatable {
             return "Enter and save a session token before running manual web sync."
         case .missingCompleteSnapshotApproval:
             return "Approve this iPhone and backend target before running Sync Now. First sync can upload unsynced local CDL cases; later sync sends only pending changes."
+        case .requiresManualSyncBaseline:
+            return "Run one approved manual or foreground sync before retrying pending changes in the background."
         }
     }
 }
@@ -170,6 +173,9 @@ struct WebCDLSyncManualActionRunner {
         let state = stateStore.load()
         let currentDate = now()
         let retrySnapshot = WebCDLSyncRetryQueue.snapshot(state: state, now: currentDate)
+        guard retrySnapshot.retriablePending == 0 || state.lastSuccessfulSyncAt != nil else {
+            throw WebCDLSyncManualActionError.requiresManualSyncBaseline
+        }
         if !state.pendingItems.isEmpty {
             let summary = WebCDLSyncSummary(
                 status: .synced,

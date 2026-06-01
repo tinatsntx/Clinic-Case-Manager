@@ -393,6 +393,12 @@ This rehearsal is a go only if all items are true:
 - No PHI, real clinic data, screenshots, backups, OCR dumps, tokens, or secrets were committed.
 - No iPhone sync was enabled.
 
+## Future Physical iPhone Sync Smoke Gate
+
+The normal iPhone build now contains the Web Sync client, but `Sync Now`, foreground auto-sync, and background refresh require explicit approval for the current iPhone/backend target before they can upload the complete local CDL case snapshot. `Preview Sync` can run without that approval because it counts prepared local changes without pushing local payloads.
+
+Do not approve this non-PHI prod-rehearsal backend on any iPhone that contains real clinic data. A physical iPhone two-way smoke against prod rehearsal must use a synthetic-only phone data set, or the team must first cut over to separate clean PHI production resources and complete owner signoff. Keep `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` unless an approved, time-boxed non-PHI physical smoke window is actively running.
+
 Remaining PHI production blockers after this rehearsal:
 
 - BAA/HIPAA posture confirmation for hosting, database, logs, backups, auth, and any monitoring.

@@ -20,6 +20,10 @@ struct WebCDLSyncSettingsView: View {
     }
 
     private var canRunManualSync: Bool {
+        canPreviewManualSync && settings.completeSnapshotSyncApproved
+    }
+
+    private var canPreviewManualSync: Bool {
         settings.syncFeatureEnabled && !settings.isPaused && settings.hasStoredToken
     }
 
@@ -83,6 +87,26 @@ struct WebCDLSyncSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Sync target approval") {
+                Toggle("Approve this iPhone for this backend", isOn: Binding(
+                    get: { settings.completeSnapshotSyncApproved },
+                    set: { settings.setCompleteSnapshotSyncApproved($0) }
+                ))
+                    .disabled(!settings.syncFeatureEnabled || isRunningManualSync || !settings.canChangeCompleteSnapshotSyncApproval)
+
+                Text("Sync Now and automatic refresh can upload this iPhone's complete CDL case snapshot to the selected backend. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+
+                Text("Preview Sync can run without this approval because it counts prepared local changes without pushing local case payloads.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                Text("Save settings or complete Microsoft sign-in first so approval is tied to the saved backend/account scope.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Microsoft Entra sign-in") {
                 Button(isStartingOIDCSignIn ? "Starting Sign-In..." : "Start Microsoft Sign-In") {
                     startOIDCSignIn()
@@ -133,7 +157,7 @@ struct WebCDLSyncSettingsView: View {
                 Button(isRunningManualSync ? "Running..." : "Preview Sync") {
                     runManualAction(previewOnly: true)
                 }
-                .disabled(!canRunManualSync || isRunningManualSync)
+                .disabled(!canPreviewManualSync || isRunningManualSync)
 
                 Button(isRunningManualSync ? "Running..." : "Sync Now") {
                     runManualAction(previewOnly: false)
@@ -194,7 +218,7 @@ struct WebCDLSyncSettingsView: View {
             }
 
             Section("Safety") {
-                Text("Live two-way sync is available but paused by default. It runs only after Microsoft sign-in or a saved session token, backend identity verification, and Resume Sync on this iPhone.")
+                Text("Live two-way sync is available but paused by default. It runs only after Microsoft sign-in or a saved session token, backend identity verification, Resume Sync on this iPhone, and sync target approval.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 
@@ -260,6 +284,12 @@ struct WebCDLSyncSettingsView: View {
 
     private func runManualAction(previewOnly: Bool) {
         guard !isRunningManualSync else { return }
+        if !previewOnly && !settings.completeSnapshotSyncApproved {
+            statusIsError = true
+            statusMessage = WebCDLSyncManualActionError.missingCompleteSnapshotApproval.userMessage
+            AppHaptics.error()
+            return
+        }
         do {
             try settings.saveSettings()
         } catch let error as WebCDLSyncConnectionError {
@@ -287,7 +317,8 @@ struct WebCDLSyncSettingsView: View {
                     authTokenProvider: {
                         try await settings.validAccessTokenForSync()
                     },
-                    isPaused: settings.isPaused
+                    isPaused: settings.isPaused,
+                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
                 )
                 let summary = try await syncRunGate.run {
                     try await (previewOnly

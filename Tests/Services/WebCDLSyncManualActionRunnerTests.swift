@@ -255,24 +255,61 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(factory.makeClientCallCount, 0)
     }
 
+    func testSyncNowRequiresCompleteSnapshotApprovalBeforeNetwork() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        context.insert(makeManualRunnerCase(id: 1))
+        try context.save()
+        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let tokenCounter = ManualRunnerTokenRequestCounter()
+        let runner = makeManualRunner(
+            completeSnapshotSyncApproved: false,
+            clientFactory: factory,
+            authTokenProvider: tokenCounter.token
+        )
+
+        do {
+            _ = try await runner.syncNow(in: context)
+            XCTFail("Expected missing complete snapshot approval to throw.")
+        } catch let error as WebCDLSyncManualActionError {
+            XCTAssertEqual(error, .missingCompleteSnapshotApproval)
+        }
+
+        XCTAssertEqual(factory.makeClientCallCount, 0)
+        XCTAssertEqual(tokenCounter.callCount, 0)
+    }
+
     private func makeManualRunner(
         isEnabled: Bool = true,
         token: String = "synthetic-local-token",
         isPaused: Bool = false,
+        completeSnapshotSyncApproved: Bool = true,
         clientFactory: ManualRunnerFakeClientFactory,
-        stateStore: WebCDLSyncStateStore = makeManualRunnerStateStore()
+        stateStore: WebCDLSyncStateStore = makeManualRunnerStateStore(),
+        authTokenProvider: (() async throws -> String?)? = nil
     ) -> WebCDLSyncManualActionRunner {
         WebCDLSyncManualActionRunner(
             isEnabled: isEnabled,
             backendURLString: WebCDLSyncClient.defaultBackendURLString,
             accountIdentifier: "synthetic-account",
             bearerToken: token,
+            authTokenProvider: authTokenProvider,
             isPaused: isPaused,
+            completeSnapshotSyncApproved: completeSnapshotSyncApproved,
             sourceDeviceId: "iphone-device-under-test",
             clientFactory: clientFactory,
             stateStoreFactory: { _, _ in stateStore },
             now: { makeManualRunnerDate(30) }
         )
+    }
+}
+
+private final class ManualRunnerTokenRequestCounter {
+    private(set) var callCount = 0
+
+    func token() async throws -> String? {
+        callCount += 1
+        return "synthetic-local-token"
     }
 }
 

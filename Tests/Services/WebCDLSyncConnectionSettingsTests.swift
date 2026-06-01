@@ -75,6 +75,52 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertNil(defaults.string(forKey: "web-cdl-sync-bearer-token"))
     }
 
+    func testCompleteSnapshotApprovalPersistsAndResetsWhenScopeChanges() throws {
+        let defaults = makeDefaults()
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore()
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app"
+        settings.accountIdentifier = "synthetic-admin"
+        settings.bearerToken = "local-secret-token"
+
+        try settings.saveSettings()
+
+        settings.setCompleteSnapshotSyncApproved(true)
+        try settings.saveSettings()
+
+        XCTAssertTrue(settings.completeSnapshotSyncApproved)
+        XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
+        XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey), "https://api.cliniccasemanager.app")
+        XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalAccountDefaultsKey), "synthetic-admin")
+
+        settings.accountIdentifier = "different-admin"
+        try settings.saveSettings()
+
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
+    }
+
+    func testCompleteSnapshotApprovalResetsOnFirstPersistedScope() throws {
+        let defaults = makeDefaults()
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore()
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app"
+        settings.accountIdentifier = "synthetic-admin"
+        settings.bearerToken = "local-secret-token"
+        settings.setCompleteSnapshotSyncApproved(true)
+
+        try settings.saveSettings()
+
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
+    }
+
     func testCompletingOIDCSignInStoresAccessTokenAndRefreshableSession() async throws {
         let tokenStore = MemoryWebCDLSyncTokenStore()
         let sessionStore = MemoryWebCDLSyncOIDCSessionStore()
@@ -127,6 +173,99 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
 
         XCTAssertEqual(settings.backendURL, "https://api.cliniccasemanager.app")
         XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey), "https://api.cliniccasemanager.app")
+    }
+
+    func testPrepareOIDCSignInResetsApprovalWhenBackendScopeChanges() throws {
+        let defaults = makeDefaults()
+        defaults.set("https://previous-approved.example.invalid", forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        defaults.set(true, forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey)
+        defaults.set("https://previous-approved.example.invalid", forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey)
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalAccountDefaultsKey)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncFeatureEnabled: true
+        )
+        XCTAssertTrue(settings.completeSnapshotSyncApproved)
+        settings.backendURL = "https://api.cliniccasemanager.app"
+
+        try settings.prepareOIDCSignIn()
+
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
+    }
+
+    func testCompleteSnapshotApprovalTogglePersistsRevocationImmediately() throws {
+        let defaults = makeDefaults()
+        defaults.set("https://api.cliniccasemanager.app", forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        defaults.set(true, forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey)
+        defaults.set("https://api.cliniccasemanager.app", forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey)
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalAccountDefaultsKey)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore()
+        )
+        XCTAssertTrue(settings.completeSnapshotSyncApproved)
+
+        settings.setCompleteSnapshotSyncApproved(false)
+
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
+
+        let reloadedSettings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore()
+        )
+        XCTAssertFalse(reloadedSettings.completeSnapshotSyncApproved)
+    }
+
+    func testCompleteSnapshotApprovalRevocationAllowedWithUnsavedScopeEdits() throws {
+        let defaults = makeDefaults()
+        defaults.set("https://api.cliniccasemanager.app", forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        defaults.set(true, forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey)
+        defaults.set("https://api.cliniccasemanager.app", forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey)
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalAccountDefaultsKey)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore()
+        )
+
+        settings.backendURL = "https://api.unsaved.example.invalid"
+
+        XCTAssertTrue(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(settings.canApproveCompleteSnapshotSyncTarget)
+        XCTAssertTrue(settings.canChangeCompleteSnapshotSyncApproval)
+
+        settings.setCompleteSnapshotSyncApproved(false)
+
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
+    }
+
+    func testCompleteSnapshotApprovalRequiresSavedCurrentScope() throws {
+        let defaults = makeDefaults()
+        defaults.set("https://api.cliniccasemanager.app", forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore()
+        )
+        settings.accountIdentifier = "unsaved-admin"
+
+        settings.setCompleteSnapshotSyncApproved(true)
+
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
+        XCTAssertNil(defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey))
+        XCTAssertNil(defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalAccountDefaultsKey))
     }
 
     func testVerifyOIDCSessionWithBackendStoresBackendVerifiedActorScope() async throws {

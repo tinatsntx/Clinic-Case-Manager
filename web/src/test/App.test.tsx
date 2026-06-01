@@ -406,6 +406,23 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
   });
 
+  it("renders doctor queues and opens a doctor's cases", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /Doctors/i }));
+
+    expect(await screen.findByRole("heading", { name: "Doctors" })).toBeInTheDocument();
+    expect(screen.getAllByText("Synthetic Provider Alpha").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Synthetic Provider Beta").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("1 open").length).toBeGreaterThan(0);
+
+    await userEvent.click(screen.getByRole("button", { name: /Synthetic Provider Beta/i }));
+    const selectedDoctor = screen.getByRole("heading", { name: "Synthetic Provider Beta" }).closest("section");
+    expect(selectedDoctor).not.toBeNull();
+    expect(within(selectedDoctor as HTMLElement).getByText("SYNTHETIC, S0001")).toBeInTheDocument();
+    expect(within(selectedDoctor as HTMLElement).queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
+  });
+
   it("opens detail and displays audit summary", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");

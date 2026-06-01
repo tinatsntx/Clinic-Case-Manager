@@ -307,6 +307,10 @@ label {
   align-items: center;
 }
 
+.doctors-toolbar {
+  grid-template-columns: minmax(240px, 420px);
+}
+
 .search-box {
   position: relative;
   display: block;
@@ -418,6 +422,52 @@ label {
   background: rgba(213, 67, 9, 0.15);
   color: var(--ccm-status-late);
   border-color: rgba(213, 67, 9, 0.38);
+}
+
+.doctor-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.doctor-list {
+  display: grid;
+  gap: 10px;
+}
+
+.doctor-card {
+  width: 100%;
+  min-height: 116px;
+  display: grid;
+  justify-items: stretch;
+  align-content: start;
+  gap: 8px;
+  text-align: left;
+  background: var(--ccm-card);
+}
+
+.doctor-card.active {
+  border-color: var(--ccm-primary-blue);
+  background: var(--ccm-selected-field);
+}
+
+.doctor-card span:first-child {
+  font-weight: 800;
+}
+
+.doctor-card small {
+  color: var(--ccm-secondary-text);
+}
+
+.doctor-card-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.doctor-detail {
+  min-width: 0;
 }
 
 .detail-grid,
@@ -634,6 +684,7 @@ label {
   }
 
   .toolbar,
+  .doctor-layout,
   .metric-grid,
   .detail-grid,
   .timeline-band,
@@ -656,6 +707,7 @@ label {
   }
 
   .toolbar,
+  .doctor-layout,
   .metric-grid,
   .detail-grid,
   .timeline-band,

@@ -7,7 +7,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current clean worktree: `C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop`
 - Current branch for active work: `main`, tracking `origin/main`
-- Current main SHA: `ee135dd18cfb5270db3fd1dcf794f611f0a40e0b`
+- Main SHA at start of this continuation: `4b764c769d40cb740f1d3ad44a10c6df97727028`; use `git rev-parse HEAD` for the latest pushed docs refresh commit.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Original checkout note: `C:\Users\mstin\code\Clinic-Case-Manager` is on an older dirty branch and is intentionally left untouched.
 - Chrome coordination status: the Codex Chrome Extension/native host checks report installed, enabled, and correct, but `setupBrowserRuntime` timed out because the browser bridge lacks `nodeRepl.nativePipe` in this context. Computer Use can reach the existing ChatGPT Pro project chat in Chrome and remains the active coordination path.
@@ -420,7 +420,7 @@ Current repository summary from Codex:
 - Repo: tinatsntx/Clinic-Case-Manager
 - Worktree: <local-codex-worktree>\ccm-autonomous-loop
 - Branch: main
-- Current SHA: ee135dd18cfb5270db3fd1dcf794f611f0a40e0b
+- Current SHA: use `git rev-parse HEAD` in the clean `main` worktree for the latest pushed docs refresh commit.
 - Original checkout had unrelated dirty changes; Codex is using a separate clean worktree and will not touch them.
 - iOS app: SwiftUI + SwiftData under Sources/ and Supporting/, XcodeGen project.yml, iOS 17 target. Local Windows host cannot run Xcode checks.
 - Web backend: sync-backend, Node 20, TypeScript, Fastify, Postgres, Zod, jose, Vitest. Scripts include npm test, npm run build, npm audit --audit-level=high, preflight:production, smoke:production, drill:db-restore.

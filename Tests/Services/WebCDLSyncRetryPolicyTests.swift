@@ -60,8 +60,8 @@ final class WebCDLSyncRetryPolicyTests: XCTestCase {
                     stableId: waitingId,
                     dirtySince: now,
                     pendingOperation: .upsert,
-                    nextRetryAfter: now.addingTimeInterval(30),
                     lastAttemptedAt: now.addingTimeInterval(-5),
+                    nextRetryAfter: now.addingTimeInterval(30),
                     lastRetryReason: WebCDLSyncRetryCategory.serverUnavailable.rawValue,
                     lastRetryCategory: .serverUnavailable
                 ),

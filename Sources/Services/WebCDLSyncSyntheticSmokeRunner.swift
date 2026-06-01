@@ -87,7 +87,6 @@ struct WebCDLSyncSyntheticSmokeRunner {
     private let accountIdentifier: String
     private let bearerTokenSnapshot: String
     private let authTokenProvider: () async throws -> String?
-    private let isPaused: Bool
     private let sourceDeviceId: String
     private let clientFactory: WebCDLSyncManualClientMaking
     private let stableIdProvider: () -> UUID
@@ -100,7 +99,6 @@ struct WebCDLSyncSyntheticSmokeRunner {
         accountIdentifier: String,
         bearerToken: String,
         authTokenProvider: (() async throws -> String?)? = nil,
-        isPaused: Bool,
         sourceDeviceId: String = WebCDLSyncDeviceIdentifierStore().loadOrCreate(),
         clientFactory: WebCDLSyncManualClientMaking = WebCDLSyncManualClientFactory(),
         stableIdProvider: @escaping () -> UUID = UUID.init,
@@ -118,7 +116,6 @@ struct WebCDLSyncSyntheticSmokeRunner {
         self.accountIdentifier = accountIdentifier
         self.bearerTokenSnapshot = bearerToken
         self.authTokenProvider = authTokenProvider ?? { bearerToken }
-        self.isPaused = isPaused
         self.sourceDeviceId = sourceDeviceId
         self.clientFactory = clientFactory
         self.stableIdProvider = stableIdProvider
@@ -384,9 +381,6 @@ struct WebCDLSyncSyntheticSmokeRunner {
     private func validatedConfig() async throws -> ValidatedConfig {
         guard isEnabled else {
             throw WebCDLSyncManualActionError.disabled
-        }
-        guard !isPaused else {
-            throw WebCDLSyncManualActionError.paused
         }
         let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !account.isEmpty else {

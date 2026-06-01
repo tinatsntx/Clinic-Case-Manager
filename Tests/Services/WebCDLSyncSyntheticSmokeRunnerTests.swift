@@ -277,7 +277,6 @@ final class WebCDLSyncSyntheticSmokeRunnerTests: XCTestCase {
             accountIdentifier: "synthetic-account",
             bearerToken: token,
             authTokenProvider: authTokenProvider,
-            isPaused: false,
             sourceDeviceId: "iphone-device-under-test",
             clientFactory: factory ?? SyntheticSmokeFakeClientFactory(client: client),
             stableIdProvider: { stableId },

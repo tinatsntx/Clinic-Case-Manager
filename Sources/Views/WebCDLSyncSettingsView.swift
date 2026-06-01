@@ -32,7 +32,7 @@ struct WebCDLSyncSettingsView: View {
     }
 
     private var canRunSyntheticSmoke: Bool {
-        canPreviewManualSync
+        settings.syncFeatureEnabled && settings.hasStoredToken
     }
 
     private var canPreviewManualSync: Bool {
@@ -715,8 +715,7 @@ struct WebCDLSyncSettingsView: View {
                     bearerToken: settings.bearerToken,
                     authTokenProvider: {
                         try await settings.validAccessTokenForSync()
-                    },
-                    isPaused: settings.isPaused
+                    }
                 )
                 let summary = try await syncRunGate.run {
                     await runner.run()

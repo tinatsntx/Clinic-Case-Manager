@@ -41,6 +41,7 @@ struct WebCDLSyncApplyConflict: Equatable {
     var reason: String
     var serverSyncVersion: Int
     var localBaseSyncVersion: Int?
+    var fieldNamesChanged: [String] = []
 }
 
 struct WebCDLSyncApplyNoop: Equatable {
@@ -122,7 +123,8 @@ struct WebCDLSyncApplyPlanner {
                 operation: .upsert,
                 reason: "local_record_not_tracked",
                 serverSyncVersion: serverSyncVersion,
-                localBaseSyncVersion: nil
+                localBaseSyncVersion: nil,
+                fieldNamesChanged: changedFieldNames(localRow: localRow, serverRecord: caseRecord.record)
             ))
             return
         }
@@ -133,7 +135,8 @@ struct WebCDLSyncApplyPlanner {
                 operation: .upsert,
                 reason: "local_changes_pending",
                 serverSyncVersion: serverSyncVersion,
-                localBaseSyncVersion: localBaseSyncVersion
+                localBaseSyncVersion: localBaseSyncVersion,
+                fieldNamesChanged: changedFieldNames(localRow: localRow, serverRecord: caseRecord.record)
             ))
             return
         }
@@ -225,5 +228,42 @@ struct WebCDLSyncApplyPlanner {
             lastSyncedAt: state.perCaseLastSyncedAt[key] ?? state.lastSuccessfulSyncAt
         ).record
         return WebCDLSyncProjection.fingerprint(for: localRecord) != previousFingerprint
+    }
+
+    private func changedFieldNames(
+        localRow: CDLCaseLog,
+        serverRecord: WebCDLCaseSyncEnvelope.Record
+    ) -> [String] {
+        let localRecord = WebCDLCaseSyncEnvelope.Record(row: localRow)
+        var fields: [String] = []
+        appendChangedField(&fields, "caseDate", localRecord.caseDate, serverRecord.caseDate)
+        appendChangedField(&fields, "direction", localRecord.direction, serverRecord.direction)
+        appendChangedField(&fields, "status", localRecord.status, serverRecord.status)
+        appendChangedField(&fields, "providerName", localRecord.providerName, serverRecord.providerName)
+        appendChangedField(&fields, "patientIdentifier", localRecord.patientIdentifier, serverRecord.patientIdentifier)
+        appendChangedField(&fields, "caseType", localRecord.caseType, serverRecord.caseType)
+        appendChangedField(&fields, "priority", localRecord.priority, serverRecord.priority)
+        appendChangedField(&fields, "labName", localRecord.labName, serverRecord.labName)
+        appendChangedField(&fields, "doctorCaseId", localRecord.doctorCaseId, serverRecord.doctorCaseId)
+        appendChangedField(&fields, "product", localRecord.product, serverRecord.product)
+        appendChangedField(&fields, "tooth", localRecord.tooth, serverRecord.tooth)
+        appendChangedField(&fields, "shade", localRecord.shade, serverRecord.shade)
+        appendChangedField(&fields, "requestedReturnDate", localRecord.requestedReturnDate, serverRecord.requestedReturnDate)
+        appendChangedField(&fields, "sentToCdlAt", localRecord.sentToCdlAt, serverRecord.sentToCdlAt)
+        appendChangedField(&fields, "receivedFromCdlAt", localRecord.receivedFromCdlAt, serverRecord.receivedFromCdlAt)
+        appendChangedField(&fields, "completedAt", localRecord.completedAt, serverRecord.completedAt)
+        appendChangedField(&fields, "needsReview", localRecord.needsReview, serverRecord.needsReview)
+        return fields.sorted()
+    }
+
+    private func appendChangedField<Value: Equatable>(
+        _ fields: inout [String],
+        _ fieldName: String,
+        _ localValue: Value,
+        _ serverValue: Value
+    ) {
+        if localValue != serverValue {
+            fields.append(fieldName)
+        }
     }
 }

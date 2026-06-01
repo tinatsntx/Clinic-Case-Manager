@@ -699,7 +699,18 @@ struct WebCDLSyncSettingsView: View {
         let grouped = Dictionary(grouping: storedPendingItems, by: { friendlyPendingReason($0.reason) })
         return grouped
             .map { reason, items in
-                "\(items.count) \(items.count == 1 ? "item" : "items"): \(reason)."
+                var message = "\(items.count) \(items.count == 1 ? "item" : "items"): \(reason)."
+                let fields = Array(Set(items.flatMap(\.fieldNamesChanged))).sorted()
+                if !fields.isEmpty {
+                    let visibleFields = fields.prefix(6).joined(separator: ", ")
+                    let extraCount = max(0, fields.count - 6)
+                    message += " Fields: \(visibleFields)"
+                    if extraCount > 0 {
+                        message += " and \(extraCount) more"
+                    }
+                    message += "."
+                }
+                return message
             }
             .sorted()
     }

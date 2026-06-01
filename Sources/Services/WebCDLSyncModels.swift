@@ -101,6 +101,42 @@ struct WebCDLSyncPendingItem: Codable, Equatable {
     var reason: String
     var serverSyncVersion: Int?
     var localBaseSyncVersion: Int?
+    var fieldNamesChanged: [String]
+
+    init(
+        stableId: UUID?,
+        operation: WebCDLSyncOperation?,
+        reason: String,
+        serverSyncVersion: Int?,
+        localBaseSyncVersion: Int?,
+        fieldNamesChanged: [String] = []
+    ) {
+        self.stableId = stableId
+        self.operation = operation
+        self.reason = reason
+        self.serverSyncVersion = serverSyncVersion
+        self.localBaseSyncVersion = localBaseSyncVersion
+        self.fieldNamesChanged = fieldNamesChanged
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case stableId
+        case operation
+        case reason
+        case serverSyncVersion
+        case localBaseSyncVersion
+        case fieldNamesChanged
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        stableId = try container.decodeIfPresent(UUID.self, forKey: .stableId)
+        operation = try container.decodeIfPresent(WebCDLSyncOperation.self, forKey: .operation)
+        reason = try container.decode(String.self, forKey: .reason)
+        serverSyncVersion = try container.decodeIfPresent(Int.self, forKey: .serverSyncVersion)
+        localBaseSyncVersion = try container.decodeIfPresent(Int.self, forKey: .localBaseSyncVersion)
+        fieldNamesChanged = try container.decodeIfPresent([String].self, forKey: .fieldNamesChanged) ?? []
+    }
 
     static func pulledCase(
         _ change: WebCDLSyncPulledCaseChange,
@@ -134,7 +170,8 @@ struct WebCDLSyncPendingItem: Codable, Equatable {
             operation: conflict.operation,
             reason: conflict.reason,
             serverSyncVersion: conflict.serverSyncVersion,
-            localBaseSyncVersion: conflict.localBaseSyncVersion
+            localBaseSyncVersion: conflict.localBaseSyncVersion,
+            fieldNamesChanged: conflict.fieldNamesChanged
         )
     }
 
@@ -144,7 +181,8 @@ struct WebCDLSyncPendingItem: Codable, Equatable {
             operation: conflict.operation,
             reason: conflict.reason,
             serverSyncVersion: conflict.serverSyncVersion,
-            localBaseSyncVersion: conflict.clientBaseSyncVersion
+            localBaseSyncVersion: conflict.clientBaseSyncVersion,
+            fieldNamesChanged: conflict.conflictingFields.sorted()
         )
     }
 

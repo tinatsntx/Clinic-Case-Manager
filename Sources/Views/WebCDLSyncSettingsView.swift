@@ -32,7 +32,7 @@ struct WebCDLSyncSettingsView: View {
     }
 
     private var canRunSyntheticSmoke: Bool {
-        canRunManualSync
+        canPreviewManualSync
     }
 
     private var canPreviewManualSync: Bool {
@@ -689,12 +689,6 @@ struct WebCDLSyncSettingsView: View {
 
     private func runSyntheticSmoke() {
         guard !isRunningSyntheticSmoke else { return }
-        if !settings.completeSnapshotSyncApproved {
-            statusIsError = true
-            statusMessage = WebCDLSyncManualActionError.missingCompleteSnapshotApproval.userMessage
-            AppHaptics.error()
-            return
-        }
         do {
             try settings.saveSettings()
         } catch let error as WebCDLSyncConnectionError {
@@ -722,8 +716,7 @@ struct WebCDLSyncSettingsView: View {
                     authTokenProvider: {
                         try await settings.validAccessTokenForSync()
                     },
-                    isPaused: settings.isPaused,
-                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+                    isPaused: settings.isPaused
                 )
                 let summary = try await syncRunGate.run {
                     await runner.run()

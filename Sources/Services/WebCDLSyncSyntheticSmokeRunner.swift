@@ -88,7 +88,6 @@ struct WebCDLSyncSyntheticSmokeRunner {
     private let bearerTokenSnapshot: String
     private let authTokenProvider: () async throws -> String?
     private let isPaused: Bool
-    private let completeSnapshotSyncApproved: Bool
     private let sourceDeviceId: String
     private let clientFactory: WebCDLSyncManualClientMaking
     private let stableIdProvider: () -> UUID
@@ -102,7 +101,6 @@ struct WebCDLSyncSyntheticSmokeRunner {
         bearerToken: String,
         authTokenProvider: (() async throws -> String?)? = nil,
         isPaused: Bool,
-        completeSnapshotSyncApproved: Bool = false,
         sourceDeviceId: String = WebCDLSyncDeviceIdentifierStore().loadOrCreate(),
         clientFactory: WebCDLSyncManualClientMaking = WebCDLSyncManualClientFactory(),
         stableIdProvider: @escaping () -> UUID = UUID.init,
@@ -121,7 +119,6 @@ struct WebCDLSyncSyntheticSmokeRunner {
         self.bearerTokenSnapshot = bearerToken
         self.authTokenProvider = authTokenProvider ?? { bearerToken }
         self.isPaused = isPaused
-        self.completeSnapshotSyncApproved = completeSnapshotSyncApproved
         self.sourceDeviceId = sourceDeviceId
         self.clientFactory = clientFactory
         self.stableIdProvider = stableIdProvider
@@ -394,9 +391,6 @@ struct WebCDLSyncSyntheticSmokeRunner {
         let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !account.isEmpty else {
             throw WebCDLSyncManualActionError.missingAccountIdentifier
-        }
-        guard completeSnapshotSyncApproved else {
-            throw WebCDLSyncManualActionError.missingCompleteSnapshotApproval
         }
         _ = try WebCDLSyncClient.validatedBaseURL(backendURLString)
         let rawToken = try await authTokenProvider()

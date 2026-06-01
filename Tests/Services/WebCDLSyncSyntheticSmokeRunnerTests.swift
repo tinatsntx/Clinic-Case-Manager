@@ -55,26 +55,26 @@ final class WebCDLSyncSyntheticSmokeRunnerTests: XCTestCase {
         XCTAssertTrue(client.pullRequests.isEmpty)
     }
 
-    func testUnapprovedTargetReturnsBeforeTokenOrNetwork() async throws {
+    func testSyntheticSmokeDoesNotRequireCompleteSnapshotApproval() async throws {
+        let stableId = syntheticSmokeStableId()
         let client = SyntheticSmokeFakeClient()
-        let factory = SyntheticSmokeFakeClientFactory(client: client)
-        let tokenProbe = SyntheticSmokeTokenProbe(token: "synthetic-token")
+        client.pushResponses = [
+            pushResponse(accepted: [acceptedUpsert(stableId: stableId, syncVersion: 1)]),
+            pushResponse(accepted: [acceptedArchive(stableId: stableId, syncVersion: 2)])
+        ]
+        client.pullResponses = [
+            pullResponse(cases: [syntheticEnvelope(stableId: stableId, syncVersion: 1)])
+        ]
         let runner = makeSyntheticSmokeRunner(
-            completeSnapshotSyncApproved: false,
-            client: client,
-            factory: factory,
-            authTokenProvider: tokenProbe.token
+            stableId: stableId,
+            client: client
         )
 
         let summary = await runner.run()
 
-        XCTAssertFalse(summary.passed)
-        XCTAssertEqual(summary.failureStep, "configuration")
-        XCTAssertEqual(summary.failureReason, WebCDLSyncManualActionError.missingCompleteSnapshotApproval.userMessage)
-        XCTAssertEqual(factory.makeClientCallCount, 0)
-        XCTAssertEqual(tokenProbe.callCount, 0)
-        XCTAssertTrue(client.pushRequests.isEmpty)
-        XCTAssertTrue(client.pullRequests.isEmpty)
+        XCTAssertTrue(summary.passed)
+        XCTAssertEqual(client.pushRequests.count, 2)
+        XCTAssertEqual(client.pullRequests.count, 1)
     }
 
     func testInvalidBackendURLReturnsBeforeTokenOrNetwork() async throws {
@@ -266,7 +266,6 @@ final class WebCDLSyncSyntheticSmokeRunnerTests: XCTestCase {
         backendURLString: String = WebCDLSyncClient.defaultBackendURLString,
         stableId: UUID = syntheticSmokeStableId(),
         token: String = "synthetic-token",
-        completeSnapshotSyncApproved: Bool = true,
         client: SyntheticSmokeFakeClient,
         factory: SyntheticSmokeFakeClientFactory? = nil,
         authTokenProvider: (() async throws -> String?)? = nil,
@@ -279,7 +278,6 @@ final class WebCDLSyncSyntheticSmokeRunnerTests: XCTestCase {
             bearerToken: token,
             authTokenProvider: authTokenProvider,
             isPaused: false,
-            completeSnapshotSyncApproved: completeSnapshotSyncApproved,
             sourceDeviceId: "iphone-device-under-test",
             clientFactory: factory ?? SyntheticSmokeFakeClientFactory(client: client),
             stableIdProvider: { stableId },

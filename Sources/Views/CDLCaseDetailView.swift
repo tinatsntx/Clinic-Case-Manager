@@ -7,6 +7,7 @@ import UIKit
 struct CDLCaseDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @Bindable var row: CDLCaseLog
     
     @State private var selectedItem: PhotosPickerItem?
@@ -23,6 +24,7 @@ struct CDLCaseDetailView: View {
     @State private var auditEvents: [CDLCaseAuditEvent] = []
     @State private var persistErrorMessage: String?
     @State private var photoErrorMessage: String?
+    @State private var syncStatusRefreshToken: Int = 0
 
     private var caseTitle: String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -46,6 +48,10 @@ struct CDLCaseDetailView: View {
     }
     
     var body: some View {
+        let _ = syncStatusRefreshToken
+        let syncState = WebCDLSyncStatusService.loadState(settings: syncSettings)
+        let syncStatus = WebCDLSyncStatusService.status(for: row, state: syncState)
+
         Form {
             Section("Identity") {
                 TextField("Patient ID", text: $row.patientId)
@@ -121,6 +127,13 @@ struct CDLCaseDetailView: View {
                 Text("Stored OCR excerpts are retained for case-type repair. Operational case photos are retained.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            Section("Web Sync Status") {
+                WebCDLSyncCaseStatusView(status: syncStatus)
+                NavigationLink("Open sync settings") {
+                    WebCDLSyncSettingsView()
+                }
+                .font(.caption)
             }
             Section("Case photos (send/receive)") {
                 if let attachments = row.attachments, !attachments.isEmpty {
@@ -357,6 +370,9 @@ struct CDLCaseDetailView: View {
                 row.status = suggestedStatus
             }
             _ = normalizeCaseDatesForStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncLocalChangeRecorded)) { _ in
+            syncStatusRefreshToken += 1
         }
         .sheet(isPresented: $showCamera) {
             CameraImagePicker { image in

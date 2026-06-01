@@ -110,6 +110,23 @@ These now join the existing synced CDL fields: stable ID, case date, direction, 
 
 The API still excludes or leaves iPhone-only: `label`, free-text `notes`, raw OCR/charting fields, attachments/images, handoff notes/proof attachments, report/PDF payloads, AI prompts/responses, Google Sheets state, audit log records, and unrelated app entities. Adding those requires separate PHI, logging, audit, and UI review.
 
+## Sync Status And Activity Visibility
+
+The iPhone now derives per-case sync status from existing sidecar state only; no SwiftData columns are required. The status service reads the backend/account-scoped `WebCDLSyncStateStore`, per-case server sync version/timestamp dictionaries, payload-free change ledger, retry metadata, and pending review items. It classifies rows as:
+
+- `notTracked`: no sidecar ledger or server version exists yet.
+- `synced`: the case has a known backend sync version and no pending local/review state.
+- `pendingUpload`: a local upsert or archive is waiting to upload.
+- `waitingRetry`: a pending local change has a retriable failure and a future retry time.
+- `conflict`: local/web changes require review.
+- `rejected`: a non-retryable upload rejection requires review.
+- `webUpdatePending`: a pulled web change is waiting for local review/apply.
+- `unknown`: safe fallback when state cannot be classified.
+
+The iPhone detail/list UI shows labels, version/timing, pending operation, and retry/review status only. It does not add schema fields, change sync mutation behavior, display raw backend payloads, or store tokens/PHI in status records.
+
+The web case detail uses the existing metadata-only audit endpoint for the `Sync / Activity` timeline. It shows sync version, last updated time, archive status, safe source labels, safe action labels, actor role, timestamp, and safe changed-field names only. It does not display raw old/new values, patient identifiers beyond the already visible case detail context, raw payload JSON, tokens, or account-specific identifiers.
+
 ## Suggested Read-Only MVP Shape
 
 For the first Chrome dashboard, prefer a reduced projection:

@@ -582,20 +582,38 @@ describe("Clinic Case Manager web app", () => {
     expect(filteredPreviewValue).toContain("No CDL cases to report");
   });
 
-  it("opens detail and displays audit summary", async () => {
+  it("opens detail and displays sync activity metadata", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
     await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
     await userEvent.click(screen.getByRole("button", { name: "All" }));
     await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
-    expect(await screen.findByText("Audit summary")).toBeInTheDocument();
+    expect(await screen.findByText("Sync / Activity")).toBeInTheDocument();
     expect(screen.getByText("Synthetic Provider Alpha")).toBeInTheDocument();
     expect(screen.getByText("Physical")).toBeInTheDocument();
     expect(screen.getByText("walk-over")).toBeInTheDocument();
     expect(screen.getByText("Ship date")).toBeInTheDocument();
     expect(screen.getByText("Estimated arrival at CDL")).toBeInTheDocument();
     expect(screen.getByText("Next walkover")).toBeInTheDocument();
-    expect(screen.getByText("update")).toBeInTheDocument();
+    expect(screen.getByText("Sync version")).toBeInTheDocument();
+    expect(screen.getByText("Last source")).toBeInTheDocument();
+    expect(screen.getByText("Web user updated case")).toBeInTheDocument();
+    expect(screen.getByText("Web app - operator")).toBeInTheDocument();
+    expect(screen.getByText("status")).toBeInTheDocument();
+  });
+
+  it("keeps case detail available when activity lookup fails", async () => {
+    const auditForCase = vi.fn().mockRejectedValue(new Error("audit unavailable"));
+    render(<App apiClient={makeApi({ auditForCase })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
+
+    expect(await screen.findByText("Sync / Activity")).toBeInTheDocument();
+    expect(screen.getByText("Synthetic Provider Alpha")).toBeInTheDocument();
+    expect(screen.getByText("Could not load activity. Case data is still available.")).toBeInTheDocument();
+    expect(screen.getByText("No sync activity recorded yet.")).toBeInTheDocument();
   });
 
   it("edits expanded operational sync fields", async () => {
@@ -608,7 +626,7 @@ describe("Clinic Case Manager web app", () => {
     await user.click(screen.getByRole("button", { name: /CDL Cases/i }));
     await user.click(screen.getByRole("button", { name: "All" }));
     await user.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
-    await screen.findByText("Audit summary");
+    await screen.findByText("Sync / Activity");
     await user.click(screen.getByRole("button", { name: /Edit/i }));
 
     await user.selectOptions(screen.getByLabelText("Digital case"), "true");
@@ -643,7 +661,7 @@ describe("Clinic Case Manager web app", () => {
     await user.click(screen.getByRole("button", { name: /CDL Cases/i }));
     await user.click(screen.getByRole("button", { name: "All" }));
     await user.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
-    await screen.findByText("Audit summary");
+    await screen.findByText("Sync / Activity");
     await user.click(screen.getByRole("button", { name: /Edit/i }));
 
     const providerInput = screen.getByLabelText("Provider");
@@ -668,7 +686,7 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: "All" }));
     await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
 
-    await screen.findByText("Audit summary");
+    await screen.findByText("Sync / Activity");
     await userEvent.click(screen.getByRole("button", { name: /Receive \+ close/i }));
 
     await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(1));
@@ -709,7 +727,7 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
     await userEvent.click(screen.getByRole("button", { name: "All" }));
     await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
-    await screen.findByText("Audit summary");
+    await screen.findByText("Sync / Activity");
     await userEvent.click(screen.getByRole("button", { name: /Edit/i }));
     await userEvent.click(screen.getByRole("button", { name: /Save/i }));
     expect(await screen.findByText("Sync conflict")).toBeInTheDocument();
@@ -723,7 +741,7 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
     await userEvent.click(screen.getByRole("button", { name: "All" }));
     await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
-    expect(await screen.findByText("Audit summary")).toBeInTheDocument();
+    expect(await screen.findByText("Sync / Activity")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Edit/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Archive/i })).not.toBeInTheDocument();
   });
@@ -734,7 +752,7 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
     await userEvent.click(screen.getByRole("button", { name: "All" }));
     await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
-    const detail = await screen.findByText("Audit summary");
+    const detail = await screen.findByText("Sync / Activity");
     expect(detail).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Archive/i })).toBeInTheDocument();
   });

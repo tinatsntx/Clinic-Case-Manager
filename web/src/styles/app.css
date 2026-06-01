@@ -309,6 +309,23 @@ label {
   margin-top: 14px;
 }
 
+.sync-status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.activity-warning {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ccm-status-due-soon);
+  background: color-mix(in srgb, var(--ccm-status-due-soon) 12%, white);
+  color: var(--ccm-text);
+  font-size: 0.9rem;
+  border-radius: 6px;
+}
+
 .recent-list button {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
@@ -552,6 +569,10 @@ label {
   gap: 12px;
   padding: 12px 0;
   border-top: 1px solid var(--ccm-divider);
+}
+
+.activity-list div {
+  grid-template-columns: minmax(170px, 1.2fr) minmax(130px, 0.8fr) minmax(170px, 0.8fr) minmax(160px, 1fr);
 }
 
 .checkbox-row {

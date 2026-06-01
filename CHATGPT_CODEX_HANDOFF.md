@@ -3,13 +3,16 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## 2026-05-31 Continuation Note
+## 2026-06-01 Continuation Note
 
 - Current clean worktree: `C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop`
-- Current branch for active work: `codex/web-doctor-directory-parity`
-- Base SHA: `21f118e80c9bca5b5e50294f53f4f3c2d53f581f`
-- Chrome coordination status: Chrome is running and the Codex Chrome Extension/native host checks report installed, enabled, and correct, but `setupBrowserRuntime` timed out twice during bridge initialization. The loop is continuing from the repo's explicit next-step roadmap instead of idling on the bridge.
-- Current implementation step: close web/iPhone CDL workflow parity gaps by adding a doctor-centric web queue that mirrors the iPhone app's provider-oriented case workflow.
+- Current branch for active work: `main`, tracking `origin/main`
+- Current main SHA: `b300888f8ffb8431b5a26aaa6664fdb2b12e991c`
+- Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
+- Original checkout note: `C:\Users\mstin\code\Clinic-Case-Manager` is on an older dirty branch and is intentionally left untouched.
+- Chrome coordination status: the Codex Chrome Extension/native host checks report installed, enabled, and correct, but `setupBrowserRuntime` timed out because the browser bridge lacks `nodeRepl.nativePipe` in this context. Computer Use can reach the existing ChatGPT Pro project chat in Chrome and remains the active coordination path.
+- Latest visible ChatGPT Pro step: `test: add automated CDL bidirectional sync smoke harness`. This is already present on current `main` in `Tests\Services\WebCDLSyncBidirectionalSmokeHarnessTests.swift` from commit `f3292a7`.
+- Current action: report the existing bidirectional smoke harness evidence back to ChatGPT Pro, then continue with its next single implementation step.
 
 ## Session Baseline
 
@@ -378,6 +381,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - 2026-06-01 update: PR #116 merged into `main` at `98abcba9b45b8789991503dd7c360921c02ccd86`. Using Computer Use against the existing ChatGPT Pro project chat, Codex received the next step `feat: add web CDL live refresh` and started branch `codex/web-cdl-live-refresh`. Scope: add a web-only read refresh layer for dashboard/list/detail using existing backend read endpoints, pause polling when hidden, refresh on visible/manual action, protect dirty create/edit forms from overwrite, add status UI/tests/docs, and do not change backend writes, iPhone runtime files, WebSockets, PHI production, secrets, or sync enablement.
 - 2026-06-01 update: PR #117 merged into `main` at `b06faf96631c06edf312b965181236461a7b94fc`. Using Computer Use against the existing ChatGPT Pro project chat, Codex received the next step `feat: add CDL sync status and activity timeline` and started branch `codex/cdl-sync-status-activity`. Scope: add read-only per-case sync status visibility on iPhone using the existing sidecar state/change ledger, add a web `Sync / Activity` timeline using existing metadata-only audit lookup, add tests/docs, and do not change SwiftData schema, `ModelContainer`, sync mutation behavior, background behavior, PHI production resources, secrets, screenshots, or raw payload logging.
 - 2026-06-01 update: PR #118 merged into `main` at `2e8df1fc745ab718cfff9b949a9b2b0a96d9ad5a` after Web Sync CI and iOS Tests passed. Using Computer Use against the existing ChatGPT Pro project chat, Codex received the next visible step `test: add automated CDL bidirectional sync smoke harness` and started branch `codex/automated-cdl-bidirectional-sync-smoke`. Scope: add a non-PHI CI harness that uses the real iPhone two-way workflow with an in-memory synthetic local case and fake backend contract to prove push, web-side pull/apply, concurrent edit conflict recording, backend tombstone archive apply, status/activity summaries, tests/docs, and still no SwiftData schema, `ModelContainer`, PHI, secrets, real tokens, screenshots, raw logs, physical-device claims, or iPhone sync enablement.
+- 2026-06-01 update: The automated CDL bidirectional sync smoke harness is present on current `main` from commit `f3292a7`. It exercises the real `WebCDLSyncTwoWayWorkflow` with an in-memory synthetic `CDLCaseLog` and fake backend contract, covering local iPhone push, web update pull/apply, concurrent edit conflict recording, backend tombstone/archive application, per-case sync status, and payload-free activity assertions. Current `main` also includes later direct-main commits `e1a7560` (`fix: clarify iPhone web sync entry points`) and `b300888` (`Tighten in-lab card scan parsing`). Latest GitHub Actions evidence on `b300888`: iOS Tests `26762072608` passed and Build iOS IPA (unsigned) `26762072576` passed; Web Sync CI on `e1a7560` `26761980506` passed. Live prod-rehearsal API health and web root were previously verified through the custom domains, and the iPhone bidirectional backend route remains deployed but gated with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` outside an explicitly approved synthetic smoke window.
 
 ## Manual Handoff Packet If Chrome Coordination Remains Blocked
 

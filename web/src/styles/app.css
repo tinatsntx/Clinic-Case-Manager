@@ -311,6 +311,10 @@ label {
   grid-template-columns: minmax(240px, 420px);
 }
 
+.reports-toolbar {
+  grid-template-columns: minmax(220px, 360px) minmax(180px, 220px);
+}
+
 .search-box {
   position: relative;
   display: block;
@@ -467,6 +471,30 @@ label {
 }
 
 .doctor-detail {
+  min-width: 0;
+}
+
+.report-layout {
+  display: grid;
+  grid-template-columns: minmax(360px, 0.95fr) minmax(0, 1.05fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.report-preview {
+  width: 100%;
+  min-height: 420px;
+  resize: vertical;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: #f7f9fb;
+  color: var(--ccm-text);
+  padding: 14px;
+  font: 0.92rem/1.5 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  white-space: pre-wrap;
+}
+
+.report-cases {
   min-width: 0;
 }
 
@@ -685,6 +713,7 @@ label {
 
   .toolbar,
   .doctor-layout,
+  .report-layout,
   .metric-grid,
   .detail-grid,
   .timeline-band,
@@ -708,6 +737,7 @@ label {
 
   .toolbar,
   .doctor-layout,
+  .report-layout,
   .metric-grid,
   .detail-grid,
   .timeline-band,

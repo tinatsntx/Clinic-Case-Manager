@@ -11,6 +11,7 @@ import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseFormPage } from "./pages/CaseFormPage";
 import { DoctorsPage } from "./pages/DoctorsPage";
 import { ImportPage } from "./pages/ImportPage";
+import { ReportsPage } from "./pages/ReportsPage";
 import type { AppRoute } from "./routes/routes";
 import type { AuditEvent, AuthenticatedActor, CDLCaseSyncEnvelope, ConflictResponse, HealthResponse, Session, WebAuthMode } from "./types";
 import "./styles/app.css";
@@ -225,6 +226,8 @@ function AppContent({
     page = <CaseListPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
   } else if (route.name === "doctors") {
     page = <DoctorsPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
+  } else if (route.name === "reports") {
+    page = <ReportsPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
   } else if (route.name === "new") {
     page = <CaseFormPage conflict={conflict} onSubmit={saveCase} onCancel={() => setRoute({ name: "cases" })} />;
   } else if (route.name === "edit") {

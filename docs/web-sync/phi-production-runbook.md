@@ -48,10 +48,10 @@ Completed evidence:
 - Live CSP `connect-src` is exactly `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`; it does not include the old Render backend origin.
 - Backend log review over 100 recent entries found no token, auth header, JWT-looking value, database URL, patient identifier, synthetic identifier, or raw case payload pattern hits.
 - Backend env remains safety-gated with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`.
+- Interactive Entra custom-domain smoke loaded the Microsoft Entra session on `https://www.cliniccasemanager.app`, loaded the dashboard, verified backend `/v1/me` as `admin`, showed backend status online, and showed `0` open/active cases.
 
 Remaining before PHI entry:
 
-- Complete an interactive Entra browser or device-code smoke against the cut-over PHI custom domains and verify `/v1/me`, role, and case list `0`. Current evidence: Chrome loaded the Microsoft Entra session on `https://www.cliniccasemanager.app`, the dashboard loaded, backend `/v1/me` verified `admin`, backend status was online, and open/active cases were `0`.
 - Confirm BAA/HIPAA/vendor posture, backup ownership, log access/retention owner, pilot scope, rollback owner, and owner GO.
 - Run `npm run preflight:phi-production` with the untracked owner-approved gate env file only after the evidence package is reviewed.
 

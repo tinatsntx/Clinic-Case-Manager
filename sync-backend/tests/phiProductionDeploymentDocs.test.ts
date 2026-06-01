@@ -55,4 +55,34 @@ describe("PHI production deployment package docs", () => {
     expect(deployment).toContain("docs/web-sync/phi-production-runbook.md");
     expect(readiness).toContain("docs/web-sync/phi-production-runbook.md");
   });
+
+  it("keeps completed smoke evidence separate from remaining owner gates", () => {
+    const runbook = readRepoFile("docs/web-sync/phi-production-runbook.md");
+    const goNoGo = readRepoFile("docs/web-sync/phi-pilot-go-no-go.md");
+    const readiness = readRepoFile("docs/web-sync/production-readiness-audit.md");
+    const rehearsal = readRepoFile("docs/web-sync/prod-rehearsal-runbook.md");
+    const handoff = readRepoFile("CHATGPT_CODEX_HANDOFF.md");
+
+    for (const doc of [runbook, readiness, handoff]) {
+      expect(doc.toLowerCase()).toContain("interactive");
+      expect(doc).toContain("/v1/me");
+      expect(doc).toContain("admin");
+    }
+    expect(goNoGo).toContain("Final clean PHI production custom-domain smoke");
+    expect(goNoGo).toContain("/v1/me");
+    expect(goNoGo).toContain("admin");
+
+    expect(runbook).toContain("Interactive Entra custom-domain smoke");
+    expect(runbook).not.toContain("Complete an interactive Entra browser or device-code smoke");
+    expect(runbook).toContain("Confirm BAA/HIPAA/vendor posture");
+    expect(runbook).toContain("Run `npm run preflight:phi-production`");
+    expect(goNoGo).toContain("PHI production resource gate `PASS`");
+    expect(readiness).toContain("Owner go/no-go package is not signed");
+    expect(rehearsal).toContain("The public custom domains were later moved to separate clean PHI production services");
+    expect(rehearsal).toContain("This gate must fail for the prod-rehearsal service names");
+
+    for (const doc of [runbook, goNoGo, readiness]) {
+      expect(doc).toContain("IPHONE_SYNC_ENABLED=false");
+    }
+  });
 });

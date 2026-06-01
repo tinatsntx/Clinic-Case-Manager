@@ -373,6 +373,7 @@ struct WebCDLSyncOIDCDeviceCodeAuthenticator: WebCDLSyncOIDCAuthenticating {
         }
         return host == "microsoft.com" ||
             host == "www.microsoft.com" ||
+            host == "login.microsoft.com" ||
             host == "login.microsoftonline.com"
     }
 

@@ -58,6 +58,25 @@ final class WebCDLSyncOIDCDeviceCodeAuthTests: XCTestCase {
         XCTAssertEqual(challenge.verificationURL.absoluteString, "https://microsoft.com/devicelogin?otc=ABCD-EFGH")
     }
 
+    func testDeviceCodeAllowsCurrentMicrosoftVerificationHost() async throws {
+        let httpClient = FakeOIDCHTTPClient(responses: [
+            (200, """
+            {
+              "user_code": "ABCD-EFGH",
+              "device_code": "device-code-value",
+              "verification_uri": "https://login.microsoft.com/device",
+              "expires_in": 900,
+              "interval": 5
+            }
+            """)
+        ])
+        let auth = WebCDLSyncOIDCDeviceCodeAuthenticator(httpClient: httpClient)
+
+        let challenge = try await auth.requestDeviceCode()
+
+        XCTAssertEqual(challenge.verificationURL.absoluteString, "https://login.microsoft.com/device")
+    }
+
     func testPollHandlesPendingThenTokenSuccess() async throws {
         var slept: [UInt64] = []
         let httpClient = FakeOIDCHTTPClient(responses: [

@@ -1,0 +1,405 @@
+import Foundation
+import SwiftData
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+@MainActor
+final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
+    func testReviewItemsExposeSafeReasonFieldsAndActions() throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(conflictState(for: local, fieldNames: ["status", "receivedFromCdlAt"]))
+
+        let items = try WebCDLSyncConflictResolutionService.reviewItems(in: context, stateStore: store)
+
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items.first?.caseDisplayLabel, "SYNTHETIC, S0001 - Crown")
+        XCTAssertEqual(items.first?.reason, "Web and iPhone both changed this case")
+        XCTAssertEqual(items.first?.fieldNamesChanged, ["received date", "status"])
+        XCTAssertEqual(items.first?.serverSyncVersion, 5)
+        XCTAssertEqual(items.first?.localKnownSyncVersion, 4)
+        XCTAssertEqual(items.first?.availableActions, [.useIPhoneVersion, .useWebVersion, .leaveUnresolved])
+    }
+
+    func testLeaveUnresolvedKeepsConflictPendingWithoutNetwork() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(conflictState(for: local))
+        let client = ConflictResolutionFakeClient()
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.leaveUnresolved, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .leftUnresolved)
+        XCTAssertEqual(result.pendingItemsRemaining, 1)
+        XCTAssertTrue(client.pullRequests.isEmpty)
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(store.load().pendingItems.count, 1)
+    }
+
+    func testUseIPhoneVersionPushesSingleCaseWithLatestServerVersionAndClearsConflict() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(conflictState(for: local))
+        let client = ConflictResolutionFakeClient()
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(20),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: local.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 6,
+                    caseRecord: envelope(for: local, syncVersion: 6, baseSyncVersion: 5),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "after-resolution"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useIPhoneVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .resolvedUsingIPhone)
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.stableId, local.id)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 5)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.record.status, "rework")
+        XCTAssertTrue(client.pullRequests.isEmpty)
+        let state = store.load()
+        XCTAssertTrue(state.pendingItems.isEmpty)
+        XCTAssertEqual(state.perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
+        XCTAssertEqual(
+            state.changeLedger[local.id.uuidString.lowercased()]?.conflictState,
+            WebCDLSyncChangeLedgerEntry.ConflictState.none
+        )
+        XCTAssertEqual(state.lastSyncSummary?.conflictsResolved, 1)
+        XCTAssertEqual(state.lastSyncSummary?.resolvedUsingIPhone, 1)
+    }
+
+    func testUseIPhoneVersionKeepsNewConflictPending() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(conflictState(for: local))
+        let server = makeConflictResolutionCase(id: 1, status: "completed")
+        let client = ConflictResolutionFakeClient()
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(20),
+            accepted: [],
+            conflicts: [
+                WebCDLSyncConflict(
+                    stableId: local.id,
+                    operation: .upsert,
+                    reason: "backend_newer",
+                    serverSyncVersion: 6,
+                    clientBaseSyncVersion: 5,
+                    conflictingFields: ["status"],
+                    serverRecord: envelope(for: server, syncVersion: 6, baseSyncVersion: 5),
+                    attemptedRecord: envelope(for: local, syncVersion: 5, baseSyncVersion: 5)
+                )
+            ],
+            rejected: [],
+            nextCursor: nil
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useIPhoneVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .newConflict("backend_newer"))
+        XCTAssertEqual(store.load().pendingItems.count, 1)
+        XCTAssertEqual(store.load().pendingItems.first?.reason, "backend_newer")
+        XCTAssertEqual(store.load().changeLedger[local.id.uuidString.lowercased()]?.conflictState, .conflicted)
+    }
+
+    func testUseWebVersionAppliesFreshPulledServerCaseAndClearsConflict() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework", notes: "Keep iPhone-only note.")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(conflictState(for: local))
+        let server = makeConflictResolutionCase(id: 1, status: "completed")
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(20),
+                nextCursor: "after-pull",
+                hasMore: false,
+                cases: [envelope(for: server, syncVersion: 5, baseSyncVersion: 4)],
+                tombstones: []
+            )
+        ]
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useWebVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .resolvedUsingWeb)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [Optional("before-conflict")])
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(rows.first?.status, "completed")
+        XCTAssertEqual(rows.first?.notes, "Keep iPhone-only note.")
+        let state = store.load()
+        XCTAssertTrue(state.pendingItems.isEmpty)
+        XCTAssertEqual(state.perCaseServerSyncVersion[local.id.uuidString.lowercased()], 5)
+        XCTAssertEqual(
+            state.changeLedger[local.id.uuidString.lowercased()]?.conflictState,
+            WebCDLSyncChangeLedgerEntry.ConflictState.none
+        )
+        XCTAssertEqual(state.lastSyncSummary?.resolvedUsingWeb, 1)
+    }
+
+    func testUseWebVersionRequiresFreshPullWhenServerPayloadUnavailable() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(conflictState(for: local))
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(20),
+                nextCursor: "after-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useWebVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .needsFreshPull)
+        XCTAssertEqual(store.load().pendingItems.count, 1)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "rework")
+    }
+
+    func testUseWebVersionAppliesTombstoneWithoutHardDeletingBackend() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var state = conflictState(for: local)
+        state.pendingItems = [
+            WebCDLSyncPendingItem(
+                stableId: local.id,
+                operation: .archive,
+                reason: "server_archive_waiting_for_local_review",
+                serverSyncVersion: 5,
+                localBaseSyncVersion: 4
+            )
+        ]
+        try store.save(state)
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(20),
+                nextCursor: "after-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: [
+                    WebCDLSyncTombstone(
+                        stableId: local.id,
+                        syncVersion: 5,
+                        updatedAt: makeConflictResolutionDate(20),
+                        deletedAt: makeConflictResolutionDate(20)
+                    )
+                ]
+            )
+        ]
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useWebVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .resolvedUsingWeb)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertNil(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()])
+        XCTAssertTrue(client.pushRequests.isEmpty)
+    }
+}
+
+private final class ConflictResolutionFakeClient: WebCDLSyncClienting {
+    var pullRequests: [WebCDLSyncPullRequest] = []
+    var pushRequests: [WebCDLSyncPushRequest] = []
+    var pullResponses: [WebCDLSyncPullResponse] = []
+    var pushResponse = WebCDLSyncPushResponse(
+        serverTime: makeConflictResolutionDate(2),
+        accepted: [],
+        conflicts: [],
+        rejected: [],
+        nextCursor: nil
+    )
+
+    func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
+        pullRequests.append(request)
+        if !pullResponses.isEmpty {
+            return pullResponses.removeFirst()
+        }
+        return WebCDLSyncPullResponse(
+            serverTime: makeConflictResolutionDate(1),
+            nextCursor: request.sinceCursor,
+            hasMore: false,
+            cases: [],
+            tombstones: []
+        )
+    }
+
+    func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
+        pushRequests.append(request)
+        return pushResponse
+    }
+}
+
+@MainActor
+private func makeConflictResolutionService(
+    client: ConflictResolutionFakeClient,
+    store: WebCDLSyncStateStore
+) -> WebCDLSyncConflictResolutionService {
+    WebCDLSyncConflictResolutionService(
+        clientId: "synthetic-account",
+        sourceDeviceId: "iphone-device-under-test",
+        client: client,
+        stateStore: store,
+        now: { makeConflictResolutionDate(30) }
+    )
+}
+
+private func conflictState(
+    for local: CDLCaseLog,
+    fieldNames: [String] = ["status"]
+) -> WebCDLSyncState {
+    let key = local.id.uuidString.lowercased()
+    let original = makeConflictResolutionCase(id: 1, status: "at-CDL")
+    let originalEnvelope = envelope(for: original, syncVersion: 4, baseSyncVersion: 4)
+    return WebCDLSyncState(
+        lastPullCursor: "before-conflict",
+        lastSuccessfulSyncAt: makeConflictResolutionDate(10),
+        lastSyncSummary: nil,
+        perCaseServerSyncVersion: [key: 4],
+        perCaseLastSyncedAt: [key: makeConflictResolutionDate(10)],
+        perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: originalEnvelope.record)],
+        perCaseLocalOnlyFingerprint: [key: WebCDLSyncLocalOnlyProjection.fingerprint(for: local)],
+        changeLedger: [
+            key: WebCDLSyncChangeLedgerEntry(
+                stableId: local.id,
+                dirtySince: makeConflictResolutionDate(11),
+                lastKnownLocalUpdatedAt: local.updatedAt,
+                lastKnownServerSyncVersion: 5,
+                pendingOperation: .upsert,
+                lastAttemptedAt: makeConflictResolutionDate(12),
+                lastErrorReason: "local_changes_pending",
+                conflictState: .conflicted
+            )
+        ],
+        pendingItems: [
+            WebCDLSyncPendingItem(
+                stableId: local.id,
+                operation: .upsert,
+                reason: "local_changes_pending",
+                serverSyncVersion: 5,
+                localBaseSyncVersion: 4,
+                fieldNamesChanged: fieldNames
+            )
+        ]
+    )
+}
+
+private func makeConflictResolutionContainer() throws -> ModelContainer {
+    try ModelContainer(
+        for: Patient.self,
+        CaseRecord.self,
+        TaskItem.self,
+        CaseNote.self,
+        Appointment.self,
+        CDLCaseLog.self,
+        LabWorkLog.self,
+        DoctorContact.self,
+        DoctorDailyReportLog.self,
+        OperationalAsset.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
+}
+
+private func makeConflictResolutionStateStore() -> WebCDLSyncStateStore {
+    let suiteName = "WebCDLSyncConflictResolutionServiceTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+    defaults.removePersistentDomain(forName: suiteName)
+    return WebCDLSyncStateStore(defaults: defaults, key: "state")
+}
+
+private func envelope(
+    for row: CDLCaseLog,
+    syncVersion: Int,
+    baseSyncVersion: Int
+) -> WebCDLCaseSyncEnvelope {
+    WebCDLCaseSyncEnvelope(
+        row: row,
+        sourceDeviceId: "web",
+        syncVersion: syncVersion,
+        baseSyncVersion: baseSyncVersion,
+        lastSyncedAt: makeConflictResolutionDate(10)
+    )
+}
+
+private func makeConflictResolutionCase(
+    id: Int,
+    status: String,
+    notes: String? = nil
+) -> CDLCaseLog {
+    CDLCaseLog(
+        id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", id))")!,
+        date: makeConflictResolutionDate(1),
+        direction: "Outgoing",
+        status: status,
+        provider: "Synthetic Provider",
+        patientId: "SYNTHETIC, S\(String(format: "%04d", id))",
+        caseType: "Crown",
+        priority: "routine",
+        sentToCdlAt: makeConflictResolutionDate(2),
+        receivedFromCdlAt: nil,
+        completedAt: status == "completed" ? makeConflictResolutionDate(5) : nil,
+        notes: notes,
+        label: "Synthetic label",
+        digitalCase: true,
+        deliveryMode: "pickup",
+        labName: "CDL",
+        docCaseId: "SYN-\(id)",
+        product: "Crown",
+        tooth: "8",
+        shade: "A2",
+        requestedReturnDate: makeConflictResolutionDate(6),
+        needsReview: false,
+        attachments: ["local-photo.jpg"],
+        createdAt: makeConflictResolutionDate(3),
+        updatedAt: makeConflictResolutionDate(4)
+    )
+}
+
+private func makeConflictResolutionDate(_ offset: TimeInterval) -> Date {
+    Date(timeIntervalSince1970: offset)
+}

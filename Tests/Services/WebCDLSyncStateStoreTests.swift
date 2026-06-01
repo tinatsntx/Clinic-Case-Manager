@@ -19,6 +19,9 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
             accepted: 5,
             conflicts: 6,
             rejected: 7,
+            conflictsResolved: 8,
+            resolvedUsingIPhone: 3,
+            resolvedUsingWeb: 5,
             lastCursor: "cursor-2",
             completedAt: Date(timeIntervalSince1970: 1_780_000_000)
         )
@@ -117,6 +120,9 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
 
         XCTAssertEqual(summary.pulledChangesPendingApply, 2)
         XCTAssertEqual(summary.pendingSummary, .empty)
+        XCTAssertEqual(summary.conflictsResolved, 0)
+        XCTAssertEqual(summary.resolvedUsingIPhone, 0)
+        XCTAssertEqual(summary.resolvedUsingWeb, 0)
     }
 
     func testStateDecodesLegacyStateWithoutPendingItems() throws {

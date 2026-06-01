@@ -159,6 +159,35 @@ struct WebCDLSyncManualActionRunner {
         return try await workflow.applyPulledChanges(in: context)
     }
 
+    func resolveConflict(
+        _ choice: WebCDLSyncConflictResolutionChoice,
+        stableId: UUID,
+        in context: ModelContext
+    ) async throws -> WebCDLSyncConflictResolutionResult {
+        if choice == .leaveUnresolved {
+            let config = try validatedLocalStateConfig()
+            let service = WebCDLSyncConflictResolutionService(
+                clientId: config.accountIdentifier,
+                sourceDeviceId: sourceDeviceId,
+                client: WebCDLSyncNoopConflictResolutionClient(),
+                stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
+                now: now
+            )
+            return try await service.resolve(choice, stableId: stableId, in: context)
+        }
+
+        let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+        let client = try makeClient(token: config.token)
+        let service = WebCDLSyncConflictResolutionService(
+            clientId: config.accountIdentifier,
+            sourceDeviceId: sourceDeviceId,
+            client: client,
+            stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
+            now: now
+        )
+        return try await service.resolve(choice, stableId: stableId, in: context)
+    }
+
     private func makeClient(token: String) throws -> WebCDLSyncClienting {
         try clientFactory.makeClient(baseURLString: backendURLString) {
             token
@@ -192,10 +221,40 @@ struct WebCDLSyncManualActionRunner {
             token: token
         )
     }
+
+    private func validatedLocalStateConfig() throws -> ValidatedLocalStateConfig {
+        guard isEnabled else {
+            throw WebCDLSyncManualActionError.disabled
+        }
+        let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !account.isEmpty else {
+            throw WebCDLSyncManualActionError.missingAccountIdentifier
+        }
+        _ = try WebCDLSyncClient.validatedBaseURL(backendURLString)
+        return ValidatedLocalStateConfig(
+            backendURLString: backendURLString,
+            accountIdentifier: account
+        )
+    }
 }
 
 private struct ValidatedConfig {
     var backendURLString: String
     var accountIdentifier: String
     var token: String
+}
+
+private struct ValidatedLocalStateConfig {
+    var backendURLString: String
+    var accountIdentifier: String
+}
+
+private struct WebCDLSyncNoopConflictResolutionClient: WebCDLSyncClienting {
+    func pull(_: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
+        throw WebCDLSyncError.invalidResponse
+    }
+
+    func push(_: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
+        throw WebCDLSyncError.invalidResponse
+    }
 }

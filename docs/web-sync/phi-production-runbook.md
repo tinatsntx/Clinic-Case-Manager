@@ -23,6 +23,40 @@ Do not reuse:
 
 The PHI production database must start clean or contain only owner-approved pilot seed state. It must not contain synthetic rehearsal cases, synthetic staging cases, or rehearsal audit rows.
 
+## Current PHI Production Cutover Status
+
+As of 2026-06-01 from main `6f51af1a629e66a9371ca46d2bb5eced8891530a`, the separate clean PHI production resources exist and the public custom domains have been moved to them:
+
+- Backend service: `clinic-case-manager-sync-backend-phi-production` (`srv-d8es4ahkh4rs73ccgldg`)
+- Backend service origin: `https://clinic-case-manager-sync-backend-phi.onrender.com`
+- API custom domain: `https://api.cliniccasemanager.app`
+- Web/static service: `clinic-case-manager-web-phi-production` (`srv-d8es4b42m8qs7399dp00`)
+- Web service origin: `https://clinic-case-manager-web-phi-production.onrender.com`
+- Web custom domain: `https://www.cliniccasemanager.app`
+- Apex redirect domain: `https://cliniccasemanager.app`
+- Database: `clinic-case-manager-sync-phi-production-db` (`dpg-d8es3142m8qs7399cav0-a`)
+
+Completed evidence:
+
+- Backend deploy `dep-d8es4apkh4rs73ccgm70` is live.
+- Web deploy `dep-d8es4bc2m8qs7399dpr0` is live.
+- Migration job `job-d8es5b1kh4rs73cchkug` succeeded.
+- Clean-start verification job `job-d8es8ff40ujc73aqrpl0` succeeded and logged `PHI_DB_CLEAN_START_PASS total=0 active=0 audit=0`.
+- Production preflight passed with safe hostnames only: `www.cliniccasemanager.app`, `api.cliniccasemanager.app`, and `login.microsoftonline.com`.
+- `https://api.cliniccasemanager.app/health` returned HTTP `200`.
+- `https://www.cliniccasemanager.app` returned HTTP `200`.
+- Live CSP `connect-src` is exactly `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`; it does not include the old Render backend origin.
+- Backend log review over 100 recent entries found no token, auth header, JWT-looking value, database URL, patient identifier, synthetic identifier, or raw case payload pattern hits.
+- Backend env remains safety-gated with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`.
+
+Remaining before PHI entry:
+
+- Complete an interactive Entra browser or device-code smoke against the cut-over PHI custom domains and verify `/v1/me`, role, case list `0`, invalid token `401`, and no CSP/CORS console issues. The automated device-code poll was attempted, but no interactive Microsoft code approval occurred during the 15-minute window.
+- Confirm BAA/HIPAA/vendor posture, backup ownership, log access/retention owner, pilot scope, rollback owner, and owner GO.
+- Run `npm run preflight:phi-production` with the untracked owner-approved gate env file only after the evidence package is reviewed.
+
+Do not enter PHI until the remaining items pass and the owner records GO.
+
 ## Required Sequence
 
 1. Provision clean PHI resources from `deploy/render/web-sync-phi-production.yaml`.
@@ -36,7 +70,7 @@ The PHI production database must start clean or contain only owner-approved pilo
 9. Run the PHI production resource gate as the final `GO` record before PHI entry.
 10. Begin the limited web-only PHI pilot.
 
-Do not cut `https://www.cliniccasemanager.app` or `https://api.cliniccasemanager.app` to PHI production until this sequence reaches the final validation steps. If distinct PHI production domains are chosen instead, update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src` before smoke testing.
+The custom domains have been cut over to the clean PHI production services. If distinct PHI production domains are chosen later, update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src` before smoke testing.
 
 ## Backend Env
 

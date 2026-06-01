@@ -1,35 +1,37 @@
-# Web Sync Planning
+# Web Sync Overview
 
-This folder is the safety-first planning area for a future Chrome-accessible web app and backend sync path for Clinic Case Manager.
+This folder is the safety-first operating area for the Clinic Case Manager web app, sync backend, production runbooks, and iPhone sync gates.
 
-The current iPhone app remains the source of operational continuity until sync is proven safe. The app is local-first today, uses SwiftData on device, and must keep working offline even if any future backend or web app is unavailable.
+The current iPhone app remains local-first and must keep working offline even if the backend or web app is unavailable. Web sync is available through approved backend APIs, but iPhone upload/sync actions remain gated by sign-in, target approval, backend feature flags, and owner signoff.
 
-The first implementation milestone should be read-only web visibility and reporting, not two-way editing. Editing from the web should wait until the data contract, conflict handling, audit trail, rollback plan, and manual QA gates are documented and tested.
+Clean PHI production resources now exist for the web stack, and the public custom domains are:
+
+- Web: `https://www.cliniccasemanager.app`
+- API: `https://api.cliniccasemanager.app`
+
+Do not enter PHI until the owner go/no-go package is signed, BAA/HIPAA/vendor posture is confirmed, the final production preflight and smoke checks pass, and the pilot scope is approved.
 
 ## Direction
 
-- Chrome web app: React/Next.js or a similarly documented browser stack.
-- Backend API: Node/TypeScript or another clearly documented server stack.
+- Chrome web app: React/Vite under `web/`.
+- Backend API: Node/TypeScript/Fastify under `sync-backend/`.
 - Database: Postgres or equivalent, with HIPAA/BAA readiness before storing or transmitting PHI outside the device.
 - iPhone app: remains local-first with SwiftData as the local/offline cache.
 - Sync: versioned API records with stable UUIDs, `createdAt`, `updatedAt`, optional `deletedAt`, `syncVersion`, `lastSyncedAt`, update source metadata, conflict metadata, and an audit trail.
 
-## Non-goals for the First PR
+## Still Gated
 
-- No web app implementation.
-- No backend implementation.
-- No live sync endpoints.
-- No production database credentials.
-- No SwiftData schema changes or migrations.
-- No changes to app launch, backup/restore, App Lock, import paperwork, receive case sheet, reports, Google Sheets webhook, AI proxy, or release workflows.
+- Do not use synthetic staging, non-PHI prod rehearsal, or any database containing synthetic smoke rows/audit rows for PHI.
+- Do not enable iPhone sync against real clinic data until the production backend is approved for that phone/account and the owner has signed GO.
+- Do not commit secrets, tokens, credentialed database URLs, screenshots, OCR dumps, backups, or raw logs.
+- Do not change SwiftData schema or `ModelContainer` without a specific reviewed migration plan.
 
-## First Safe Milestone
+## Current Safe Milestones
 
-Build a read-only path first:
-
-1. Define and test DTO/export mapping with synthetic data only.
-2. Stand up a local/dev backend skeleton with mock or synthetic CDL case records.
-3. Build a Chrome dashboard that reads from that dev backend.
-4. Only then consider an iOS sync client, behind a disabled feature flag, starting with export-only or read-only pull.
+- Web/OIDC/custom-domain mechanics are proven.
+- Viewer/operator/admin role behavior is proven.
+- Browser create/edit/archive is proven.
+- CLI and physical iPhone synthetic smoke paths are proven with non-PHI data.
+- Backup/restore evidence exists for rehearsal; PHI production restore ownership and final owner signoff still matter before clinic data entry.
 
 Google Sheets must not become the authoritative production database for PHI. It can remain an optional export/reporting integration only if privacy, security, BAA/HIPAA, and outbound URL controls are satisfied.

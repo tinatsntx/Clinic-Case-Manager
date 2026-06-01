@@ -4,29 +4,31 @@ Date: 2026-05-28
 
 Final technical rehearsal main SHA: `7faec3493dd3cc69e58fa20864dd3bd7982f306c`
 
+Clean PHI production cutover evidence SHA: `8ce500b0010bc2252d505a20d091d7a25be8b499`
+
 This package is the final owner decision checklist before any limited PHI pilot for the web sync stack. It does not approve PHI entry by itself. No real clinic data should be entered until the owner signs off on the business, vendor, access, backup, logging, production-resource, and pilot-scope items below.
 
-**P0 warning: Do not enter PHI into the non-PHI prod-rehearsal stack.**
+**P0 warning: Do not enter PHI until owner GO is signed.**
 
-The current custom domains `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` point to the non-PHI prod-rehearsal stack. That stack has intentionally used synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. It is proof that the mechanics work; it is not approved for PHI entry.
+The public custom domains `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` now point to separate clean PHI production resources. The older non-PHI prod-rehearsal stack intentionally used synthetic smoke cases, soft-deleted synthetic rows, and rehearsal audit rows. It remains proof that the mechanics worked; it must not receive PHI and must not be reused as the PHI database.
 
-The owner cannot sign `GO` until a separate clean PHI production stack exists and the approved web/API domains are cut over to that stack, or until distinct PHI production domains are created and validated.
+The owner cannot sign `GO` until the clean PHI production stack, custom-domain cutover, preflight, smoke, restore/log posture, BAA/HIPAA/vendor posture, role/MFA roster, rollback owner, and pilot scope are reviewed and accepted.
 
 Use `docs/web-sync/phi-production-runbook.md` and `deploy/render/web-sync-phi-production.yaml` for the clean PHI production package. The prod-rehearsal Blueprint and database must not be reused for PHI.
 
 ## Required Clean PHI Production Stack
 
-Before any PHI entry, create and validate separate PHI production resources:
+Before any PHI entry, create and validate separate PHI production resources. Current cutover status: complete, pending owner GO.
 
-- Separate PHI production backend service.
-- Separate PHI production web service or static site.
-- Separate clean PHI production database.
+- Separate PHI production backend service: `clinic-case-manager-sync-backend-phi-production`.
+- Separate PHI production web service or static site: `clinic-case-manager-web-phi-production`.
+- Separate clean PHI production database: `clinic-case-manager-sync-phi-production-db`.
 - Separate PHI production environment variables and secrets.
 - No reuse of the non-PHI prod-rehearsal database.
 - No reuse of the synthetic staging database.
 - No reuse of any database that contains synthetic smoke cases, soft-deleted synthetic rows, or rehearsal audit rows.
 
-The PHI production database must start clean or contain only an owner-approved pilot seed state. It must not contain synthetic rehearsal cases or audit rows.
+The PHI production database must start clean or contain only an owner-approved pilot seed state. Current clean-start verification proved `total=0`, `active=0`, and `audit=0`. It must not contain synthetic rehearsal cases or audit rows.
 
 ## Required PHI Production Resource Gate
 
@@ -82,19 +84,19 @@ Before the PHI pilot, choose one domain path:
 1. Move `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` to the separate clean PHI production web/API services.
 2. Create distinct PHI production web/API domains and update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src` to match.
 
-After cutover, rerun all PHI production validation checks below. The current non-PHI prod-rehearsal custom-domain smoke cannot be reused as PHI production approval. Do not set `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` until the API origin has been verified to route to the clean PHI production backend.
+After cutover, rerun all PHI production validation checks below. Current status: cutover is complete and `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` may be used only in the final untracked PHI preflight env after verifying the API origin routes to the clean PHI production backend.
 
 ## Final Custom-Domain Configuration
 
-- Current rehearsed web origin: `https://www.cliniccasemanager.app`
-- Current rehearsed API origin: `https://api.cliniccasemanager.app`
-- Current rehearsed Microsoft Entra callback URL: `https://www.cliniccasemanager.app/auth/callback`
-- Current rehearsed backend CORS origin: `https://www.cliniccasemanager.app`
-- Current rehearsed web API base URL: `https://api.cliniccasemanager.app`
-- Current rehearsed web OIDC redirect URI: `https://www.cliniccasemanager.app/auth/callback`
-- Current rehearsed web CSP `connect-src`: `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`
+- Current production web origin: `https://www.cliniccasemanager.app`
+- Current production API origin: `https://api.cliniccasemanager.app`
+- Current Microsoft Entra callback URL: `https://www.cliniccasemanager.app/auth/callback`
+- Current backend CORS origin: `https://www.cliniccasemanager.app`
+- Current web API base URL: `https://api.cliniccasemanager.app`
+- Current web OIDC redirect URI: `https://www.cliniccasemanager.app/auth/callback`
+- Current web CSP `connect-src`: `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`
 
-The apex `https://cliniccasemanager.app` may serve the static app, but the canonical rehearsed OIDC/CORS origin is `https://www.cliniccasemanager.app`. These origins are PHI-ready only after they are moved to separate clean PHI production services and pass final validation.
+The apex `https://cliniccasemanager.app` redirects to the canonical OIDC/CORS origin `https://www.cliniccasemanager.app`. These origins now route to separate clean PHI production services, but PHI entry still requires owner GO.
 
 ## Final Technical Rehearsal
 
@@ -123,22 +125,31 @@ Final custom-domain smoke after PR #61 merge and web redeploy:
 
 This evidence is rehearsal evidence only. It proves the web/OIDC/Render mechanics, role model, restore path, and custom-domain configuration. It does not approve entering PHI into the rehearsal database or services.
 
+Final clean PHI production custom-domain smoke observed on 2026-06-01:
+
+- `https://www.cliniccasemanager.app` loaded in Chrome.
+- `https://api.cliniccasemanager.app/health` returned `ok: true`.
+- Microsoft Entra login session loaded the dashboard.
+- Backend `/v1/me` verified the signed-in actor as `admin`.
+- Dashboard showed backend online and `0` open/active cases.
+- Live CSP `connect-src` remained `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`.
+
 ## Explicit Safety Statements
 
-- No PHI production deployment has happened yet.
+- Clean PHI production infrastructure has been deployed, but no PHI data entry has happened yet.
 - No PHI should be entered until this package is signed off.
-- iPhone sync is not enabled.
+- iPhone sync remains gated and must not be enabled for real clinic data until explicitly approved for the clean PHI production backend/account.
 - The iPhone app remains local-first and is the fallback workflow.
 - The first PHI pilot starts with web-only controlled access.
-- Any future iPhone sync must be a separate disabled-by-default PR with backup, restore, rollback, conflict, and offline-safety evidence.
+- Any future real-data iPhone sync pilot must keep backup, restore, rollback, conflict, offline-safety, and log-review evidence attached to the owner-approved pilot scope.
 
 ## Remaining Business And Ops Signoffs
 
 Complete each line before the owner approves PHI entry:
 
-- Separate clean PHI production backend service created.
-- Separate clean PHI production web/static service created.
-- Separate clean PHI production database created.
+- Separate clean PHI production backend service created. Current evidence: `clinic-case-manager-sync-backend-phi-production`.
+- Separate clean PHI production web/static service created. Current evidence: `clinic-case-manager-web-phi-production`.
+- Separate clean PHI production database created. Current evidence: `clinic-case-manager-sync-phi-production-db`.
 - Separate PHI production env vars/secrets configured.
 - Confirmed no PHI production service uses the synthetic staging database.
 - Confirmed no PHI production service uses the non-PHI prod-rehearsal database.

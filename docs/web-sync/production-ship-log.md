@@ -1,5 +1,17 @@
 # Production Ship Log
 
+## Current Status Supersedes Early Planning Notes
+
+As of 2026-06-01, the early 2026-05-26 blockers below are historical. Separate clean PHI production Render resources exist for the web sync stack, and the public custom domains now route to those PHI production services:
+
+- Web: `https://www.cliniccasemanager.app`
+- API: `https://api.cliniccasemanager.app`
+- PHI backend service: `clinic-case-manager-sync-backend-phi-production`
+- PHI web service: `clinic-case-manager-web-phi-production`
+- PHI database: `clinic-case-manager-sync-phi-production-db`
+
+The clean PHI database start was verified with `total=0`, `active=0`, and `audit=0`; API health and web root returned HTTP `200`; live CSP `connect-src` is `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`; and sensitive log-pattern review passed. Do not enter PHI until owner GO, BAA/HIPAA/vendor posture, pilot scope, backup/log ownership, final production preflight, and final interactive OIDC smoke are recorded.
+
 Date: 2026-05-26
 Branch: `codex/production-web-sync-ship`
 
@@ -28,25 +40,25 @@ Branch: `codex/production-web-sync-ship`
 - `npm test` in `ai-proxy/` passed locally on Windows: 15 tests passed.
 - GitHub Actions `iOS Tests` passed for merged PR #23 and PR #22 before this production branch.
 
-## Validation Not Performed Yet
+## Historical Validation Not Performed Yet
 
 - Local `xcodegen`, `xcodebuild test`, and iOS simulator build were not run on this Windows environment because `swift`, `xcodegen`, and `xcodebuild` are not installed.
-- Production backend/web deployment was not attempted because required production sync inputs are missing or unconfirmed.
+- At the time of this historical entry, production backend/web deployment had not been attempted because required production sync inputs were missing or unconfirmed. This is superseded by the 2026-06-01 clean PHI production cutover note above.
 
-## Current Hard Blockers For Full Production Sync Ship
+## Historical Hard Blockers For Full Production Sync Ship
 
-- No production sync database URL or managed Postgres-equivalent service is configured for this repo/environment.
-- No production sync API signing secret/JWT secret is configured.
-- No identity provider/OIDC tenant, client ID, role mapping, or MFA policy is configured.
-- No GitHub repository secrets/variables are currently present for sync backend/web deployment.
-- No BAA/HIPAA-capable vendor confirmation is present in the repo for hosting, database, logging/observability, object storage, auth, or production AI/data processors.
-- No owner-approved production sync endpoint allowlist exists.
-- No tested backup/restore gate has been run for sync metadata or any two-way sync behavior.
+These were true for the 2026-05-26 planning state and are retained as historical context only. Current remaining gates are tracked in `docs/web-sync/phi-pilot-go-no-go.md`, `docs/web-sync/production-deployment-checklist.md`, and `docs/web-sync/production-readiness-audit.md`.
 
-## Safety Status
+- Separate PHI production web/backend/database resources now exist, but owner GO is still required before PHI entry.
+- Microsoft Entra OIDC is configured for the web stack, but final production role roster/MFA policy remains an owner signoff item.
+- BAA/HIPAA-capable vendor posture remains a business/operations gate.
+- Production backup/log ownership and rollback owner must be named before PHI pilot.
+- iPhone sync is technically available behind gates, but must remain off for real clinic data until separately approved for the clean PHI production backend/account.
+
+## Historical Safety Status
 
 - The iPhone app remains local-first.
-- No live sync endpoint, backend, web app, production database URL, production token, or PHI fixture has been added.
+- Live web/backend production resources now exist, but no PHI fixture or real clinic data should be added until owner GO.
 - No SwiftData schema or `ModelContainer` registration changes have been made on this branch.
 - Sync writes and two-way editing remain blocked until auth, authorization, audit, conflict handling, backup/restore, rollback, and BAA/vendor gates are proven.
 

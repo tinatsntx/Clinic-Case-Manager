@@ -18,6 +18,8 @@ This checklist is for a Render staging environment that uses synthetic data only
 
 ## Render Staging Environment
 
+This section records the historical synthetic staging shape. Current production custom domains use the separate clean PHI production origins `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app`; do not use the synthetic staging URLs below for PHI.
+
 Use names that make the environment impossible to confuse with production, for example:
 
 - Database: `clinic-case-manager-sync-staging-db`

@@ -7,12 +7,12 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current clean worktree: `C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop`
 - Current branch for active work: `main`, tracking `origin/main`
-- Current main SHA: `b300888f8ffb8431b5a26aaa6664fdb2b12e991c`
+- Current main SHA: `ee135dd18cfb5270db3fd1dcf794f611f0a40e0b`
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Original checkout note: `C:\Users\mstin\code\Clinic-Case-Manager` is on an older dirty branch and is intentionally left untouched.
 - Chrome coordination status: the Codex Chrome Extension/native host checks report installed, enabled, and correct, but `setupBrowserRuntime` timed out because the browser bridge lacks `nodeRepl.nativePipe` in this context. Computer Use can reach the existing ChatGPT Pro project chat in Chrome and remains the active coordination path.
 - Latest visible ChatGPT Pro step: `test: add automated CDL bidirectional sync smoke harness`. This is already present on current `main` in `Tests\Services\WebCDLSyncBidirectionalSmokeHarnessTests.swift` from commit `f3292a7`.
-- Current action: report the existing bidirectional smoke harness evidence back to ChatGPT Pro, then continue with its next single implementation step.
+- Current action: keep docs/handoff aligned with the clean PHI production cutover, physical iPhone synthetic smoke proof, and remaining owner/business gates.
 
 ## Session Baseline
 
@@ -64,21 +64,25 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Current Product State
 
-- Non-PHI production rehearsal is technically complete.
-- Custom domains currently point to the non-PHI prod-rehearsal stack:
+- Non-PHI production rehearsal is technically complete, and separate clean PHI production resources now exist.
+- Custom domains currently point to the clean PHI production stack:
   - Web: `https://www.cliniccasemanager.app`
   - API: `https://api.cliniccasemanager.app`
-- Current custom-domain rehearsal evidence:
-  - Microsoft Entra OIDC login works.
-  - Backend `/v1/me` verifies the signed-in actor/role.
+- Current custom-domain and production evidence:
+  - Backend service: `clinic-case-manager-sync-backend-phi-production`.
+  - Web service: `clinic-case-manager-web-phi-production`.
+  - Database: `clinic-case-manager-sync-phi-production-db`, clean-start verified with `total=0`, `active=0`, and `audit=0`.
+  - API health and web root return HTTP `200`.
+  - Live CSP `connect-src` is exactly `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`.
+  - Microsoft Entra OIDC login works on the cut-over PHI custom-domain web app.
+  - Backend `/v1/me` verifies the signed-in actor/role; latest interactive Chrome smoke verified `admin`.
   - Viewer/operator/admin roles have been proven.
   - Browser create/edit/archive, CLI smoke, conflict handling, audit lookup, archive/soft-delete cleanup, and isolated restore evidence have been proven with synthetic/non-PHI data.
   - Active cases returned to `0`.
-  - Live CSP no longer includes the old Render backend origin.
+  - Physical iPhone synthetic sync smoke passed against the non-PHI prod-rehearsal backend during a time-boxed `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` window; the gate was closed afterward.
 - Safety gate:
-  - Do not enter PHI into the non-PHI prod-rehearsal stack.
-  - Separate clean PHI production backend, web/static service, database, env vars/secrets, domain cutover or distinct PHI domains, final preflight, final smoke, restore evidence, log review, BAA/HIPAA posture, and owner signoff are required before PHI entry.
-  - iPhone sync remains disabled and must not be enabled without a separate disabled-by-default tested PR.
+  - Do not enter PHI until owner GO, BAA/HIPAA/vendor posture, final pilot scope, backup/log ownership, rollback owner, and final production preflight are recorded.
+  - iPhone sync remains gated and must not be enabled for real clinic data without explicit owner approval for the clean PHI production backend/account.
 
 ## Environment And Config Patterns
 
@@ -387,6 +391,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - 2026-06-01 update: Owner provided physical iPhone screenshots showing `Microsoft Entra returned an unexpected sign-in response` from Settings -> Web Sync. Codex reproduced the public Microsoft device-code response shape without printing codes or tokens and found Microsoft now returns `verification_uri=https://login.microsoft.com/device`. The iPhone client allowed `microsoft.com`, `www.microsoft.com`, and `login.microsoftonline.com`, but not `login.microsoft.com`, so it rejected a valid sign-in response before saving the local account label. Fixed direct on `main` at `a6fb9a72f3520eb05162362edd22b6085e0bd9f2` by allowing `login.microsoft.com` as an approved Microsoft verification host and adding regression coverage in `WebCDLSyncOIDCDeviceCodeAuthTests`. GitHub Actions passed for that commit: iOS Tests `26765359139` and Build iOS IPA (unsigned) `26765359391`.
 - 2026-06-01 update: Owner updated the iPhone app and confirmed Microsoft Entra sign-in now works in Settings -> Web Sync. Codex enabled the non-PHI prod-rehearsal backend iPhone sync gate for a short synthetic smoke window, then diagnosed the first smoke failure as prod-rehearsal database schema drift: the live backend logged `column "digital_case" of relation "cdl_cases" does not exist`. The first one-shot migration deploy failed because older audit constraint migrations were not rerunnable against newer non-PHI audit rows. Codex fixed direct on `main` at `1693493275c5c94a1e84ba7f1199245b765f8480` by making rerunnable audit migrations accept the current audit action set and adding `WebCDLSync` backend regression coverage. Local backend `npm test`, `npm run build`, and `git diff --check` passed. Codex redeployed the backend with `RUN_MIGRATIONS_ON_START=true`, confirmed the CDL scalar parity columns exist, immediately redeployed with `RUN_MIGRATIONS_ON_START=false`, and verified API health. The owner reran the physical iPhone synthetic smoke and it passed: pushed 1, pulled 1, archived 1, conflicts 0, rejected 0, cleanup complete. Codex then closed the temporary backend gate with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`, verified `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`, health `ok`, active cases `0`, recent audit actions included create/iPhone push/pull/archive/soft-delete cleanup, and recent backend logs contained no bearer/auth/token/JWT/database URL patterns.
 - 2026-06-01 update: User approved proceeding directly on `main` with no more branches/PRs. Codex provisioned separate clean PHI production Render resources, without entering PHI and without enabling iPhone sync: backend `clinic-case-manager-sync-backend-phi-production` (`srv-d8es4ahkh4rs73ccgldg`), web/static `clinic-case-manager-web-phi-production` (`srv-d8es4b42m8qs7399dp00`), and database `clinic-case-manager-sync-phi-production-db` (`dpg-d8es3142m8qs7399cav0-a`). Backend deploy `dep-d8es4apkh4rs73ccgm70`, web deploy `dep-d8es4bc2m8qs7399dpr0`, and migration job `job-d8es5b1kh4rs73cchkug` completed. Clean-start verification job `job-d8es8ff40ujc73aqrpl0` proved the PHI database starts with `total=0`, `active=0`, and `audit=0`. Production preflight passed with safe hostnames only. Custom domains were moved from non-PHI prod-rehearsal resources to the clean PHI resources: `https://api.cliniccasemanager.app` now points at the PHI backend and `https://www.cliniccasemanager.app` / `https://cliniccasemanager.app` now point at the PHI web/static service. API health and web root returned HTTP `200`; live CSP `connect-src` is exactly `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`; 100 recent PHI backend logs had zero token/auth-header/JWT/database URL/patient/synthetic/raw-payload pattern hits. Docs were updated and pushed direct to `main` at `8ce500b0010bc2252d505a20d091d7a25be8b499`; Web Sync CI passed on that SHA. Remaining before PHI entry: complete an interactive Entra browser/device-code smoke against the cut-over PHI custom domains and record owner/business GO for BAA/HIPAA/vendor posture, pilot scope, backup/log ownership, rollback owner, and final `preflight:phi-production`.
+- 2026-06-01 update: Computer Use against the existing Chrome session verified the cut-over PHI custom-domain web app interactively: `https://www.cliniccasemanager.app` loaded the Clinic Case Manager dashboard, Microsoft Entra session was active, backend status was online, backend `/v1/me` verified `admin`, and open/active cases were `0`. No tokens, screenshots, account identifiers, PHI, or credentialed URLs were committed. Remaining before PHI entry: owner/business GO for BAA/HIPAA/vendor posture, pilot scope, backup/log ownership, rollback owner, and final `preflight:phi-production`.
 
 ## Manual Handoff Packet If Chrome Coordination Remains Blocked
 
@@ -414,16 +419,16 @@ Current repository summary from Codex:
 
 - Repo: tinatsntx/Clinic-Case-Manager
 - Worktree: <local-codex-worktree>\ccm-autonomous-loop
-- Branch: codex/autonomous-chatgpt-loop
-- Base SHA: 276e10acc0f6afb677814841581c568b924305de
+- Branch: main
+- Current SHA: ee135dd18cfb5270db3fd1dcf794f611f0a40e0b
 - Original checkout had unrelated dirty changes; Codex is using a separate clean worktree and will not touch them.
 - iOS app: SwiftUI + SwiftData under Sources/ and Supporting/, XcodeGen project.yml, iOS 17 target. Local Windows host cannot run Xcode checks.
 - Web backend: sync-backend, Node 20, TypeScript, Fastify, Postgres, Zod, jose, Vitest. Scripts include npm test, npm run build, npm audit --audit-level=high, preflight:production, smoke:production, drill:db-restore.
 - Web app: web, React 18, TypeScript, Vite, oidc-client-ts, Vitest/testing-library. Scripts include npm test, npm run build, npm audit --audit-level=high.
 - AI proxy: ai-proxy, Node 20, native node:test.
 - Web Sync CI: backend, web, compose-config, security-scan, artifact-guard.
-- Current product state: non-PHI production rehearsal is technically complete. Custom domains currently point to the non-PHI prod-rehearsal stack: https://www.cliniccasemanager.app and https://api.cliniccasemanager.app. OIDC, roles, browser create/edit/archive, CLI smoke, conflict/audit, archive cleanup, isolated restore evidence, log review, and active-case cleanup are proven with synthetic/non-PHI data.
-- Critical safety gate: Do not enter PHI into the non-PHI prod-rehearsal stack. Separate clean PHI production backend, web/static service, database, env vars/secrets, domain cutover or distinct PHI domains, final preflight, final smoke, restore evidence, log review, BAA/HIPAA posture, and owner signoff are required before PHI entry. iPhone sync remains disabled.
+- Current product state: non-PHI production rehearsal is technically complete, and separate clean PHI production Render resources now exist. Custom domains now point to the clean PHI production stack: https://www.cliniccasemanager.app and https://api.cliniccasemanager.app. OIDC, roles, browser create/edit/archive, CLI smoke, conflict/audit, archive cleanup, isolated restore evidence, log review, active-case cleanup, and physical iPhone synthetic sync smoke are proven with synthetic/non-PHI data.
+- Critical safety gate: Do not enter PHI until owner GO, BAA/HIPAA/vendor posture, final pilot scope, backup/log ownership, rollback owner, and final production preflight are recorded. iPhone sync remains gated and must not be enabled for real clinic data without explicit owner approval for the clean PHI production backend/account.
 - A root handoff file has been created locally at CHATGPT_CODEX_HANDOFF.md.
 
 Please give Codex the first implementation step.

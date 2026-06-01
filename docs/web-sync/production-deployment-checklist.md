@@ -12,9 +12,22 @@ Final PHI pilot owner signoff must follow `docs/web-sync/phi-pilot-go-no-go.md`.
 
 Before the PHI pilot, either move the custom domains to the separate clean PHI production services or create distinct PHI production domains and update Microsoft Entra, backend CORS, web `VITE_API_BASE_URL`, web `VITE_OIDC_REDIRECT_URI`, and CSP `connect-src`. After cutover, rerun production preflight, backend `/health`, web root, Entra login, `/v1/me`, role checks or approved pilot role scope, smoke runner, backup/restore validation, log review, and clean-database checks.
 
-2026-06-01 PHI production cutover status from main `6f51af1a629e66a9371ca46d2bb5eced8891530a`: separate clean PHI production resources now exist and the custom domains have been moved to them. Backend service `clinic-case-manager-sync-backend-phi-production` (`srv-d8es4ahkh4rs73ccgldg`) serves `https://api.cliniccasemanager.app`; web/static service `clinic-case-manager-web-phi-production` (`srv-d8es4b42m8qs7399dp00`) serves `https://www.cliniccasemanager.app`; database `clinic-case-manager-sync-phi-production-db` (`dpg-d8es3142m8qs7399cav0-a`) started clean. Migration job `job-d8es5b1kh4rs73cchkug` succeeded, clean-start verification job `job-d8es8ff40ujc73aqrpl0` proved `total=0`, `active=0`, and `audit=0`, production preflight passed, backend health and web root returned HTTP `200`, live CSP contains only the custom API and Microsoft login origins, and 100 recent backend logs passed the sensitive-pattern review. Interactive Entra smoke against the cut-over PHI domains still needs a signed-in operator to complete the device-code/browser approval; do not enter PHI until that smoke and owner GO are recorded.
+2026-06-01 PHI production cutover status from main `6f51af1a629e66a9371ca46d2bb5eced8891530a`: separate clean PHI production resources now exist and the custom domains have been moved to them. Backend service `clinic-case-manager-sync-backend-phi-production` (`srv-d8es4ahkh4rs73ccgldg`) serves `https://api.cliniccasemanager.app`; web/static service `clinic-case-manager-web-phi-production` (`srv-d8es4b42m8qs7399dp00`) serves `https://www.cliniccasemanager.app`; database `clinic-case-manager-sync-phi-production-db` (`dpg-d8es3142m8qs7399cav0-a`) started clean. Migration job `job-d8es5b1kh4rs73cchkug` succeeded, clean-start verification job `job-d8es8ff40ujc73aqrpl0` proved `total=0`, `active=0`, and `audit=0`, production preflight passed, backend health and web root returned HTTP `200`, live CSP contains only the custom API and Microsoft login origins, and 100 recent backend logs passed the sensitive-pattern review. Follow-up interactive Chrome smoke on the cut-over PHI domains loaded the Microsoft Entra session, dashboard, backend `/v1/me` verified `admin`, backend status was online, and the case list showed `0` open/active cases. Do not enter PHI until owner GO is recorded.
 
 Use `docs/web-sync/phi-production-runbook.md` and `deploy/render/web-sync-phi-production.yaml` for the separate clean PHI production package. Do not use `deploy/render/web-sync-prod-rehearsal.yaml` for PHI.
+
+## Current Clean PHI Production Endpoints
+
+- Production web origin: `https://www.cliniccasemanager.app`
+- Apex redirect: `https://cliniccasemanager.app` -> `https://www.cliniccasemanager.app/`
+- Production API origin: `https://api.cliniccasemanager.app`
+- Microsoft Entra callback: `https://www.cliniccasemanager.app/auth/callback`
+- Backend CORS origin: `https://www.cliniccasemanager.app`
+- Web `VITE_API_BASE_URL`: `https://api.cliniccasemanager.app`
+- Web `VITE_OIDC_REDIRECT_URI`: `https://www.cliniccasemanager.app/auth/callback`
+- Web CSP `connect-src`: `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`
+
+These endpoints now route to the separate clean PHI production services, not the synthetic staging or non-PHI prod-rehearsal stack. PHI entry is still blocked until owner GO and the final PHI pilot gates pass.
 
 ## Render Path
 

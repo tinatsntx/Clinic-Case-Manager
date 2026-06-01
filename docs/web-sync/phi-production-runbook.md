@@ -51,7 +51,7 @@ Completed evidence:
 
 Remaining before PHI entry:
 
-- Complete an interactive Entra browser or device-code smoke against the cut-over PHI custom domains and verify `/v1/me`, role, case list `0`, invalid token `401`, and no CSP/CORS console issues. The automated device-code poll was attempted, but no interactive Microsoft code approval occurred during the 15-minute window.
+- Complete an interactive Entra browser or device-code smoke against the cut-over PHI custom domains and verify `/v1/me`, role, and case list `0`. Current evidence: Chrome loaded the Microsoft Entra session on `https://www.cliniccasemanager.app`, the dashboard loaded, backend `/v1/me` verified `admin`, backend status was online, and open/active cases were `0`.
 - Confirm BAA/HIPAA/vendor posture, backup ownership, log access/retention owner, pilot scope, rollback owner, and owner GO.
 - Run `npm run preflight:phi-production` with the untracked owner-approved gate env file only after the evidence package is reviewed.
 

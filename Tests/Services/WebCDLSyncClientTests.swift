@@ -165,6 +165,7 @@ final class WebCDLSyncClientTests: XCTestCase {
             (404, .syncDisabled),
             (409, .conflict),
             (413, .payloadTooLarge),
+            (429, .rateLimited),
             (500, .serverUnavailable)
         ]
 

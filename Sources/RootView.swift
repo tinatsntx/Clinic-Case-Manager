@@ -28,6 +28,7 @@ struct RootView: View {
     @StateObject private var agent = RuleBasedAgentService()
     @StateObject private var labSettings = LabSettingsService.shared
     @StateObject private var webSyncAutoRunner = WebCDLSyncForegroundAutoRunner()
+    @StateObject private var webSyncRetryScheduler = WebCDLSyncRetryScheduler()
     @StateObject private var webSyncRefreshScheduler = WebCDLSyncForegroundRefreshScheduler()
     @State private var selectedTab: RootTab = .home
     @State private var autoPauseTask: Task<Void, Never>?
@@ -241,6 +242,13 @@ struct RootView: View {
         guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
         Task { @MainActor in
             let persistedSettings = WebCDLSyncConnectionSettings()
+            let retryResult = await webSyncRetryScheduler.runIfDue(
+                in: modelContext,
+                settings: persistedSettings
+            )
+            guard retryResult == .skipped(.noRetriablePendingChanges) else {
+                return
+            }
             _ = await webSyncAutoRunner.runIfDue(
                 in: modelContext,
                 settings: persistedSettings,

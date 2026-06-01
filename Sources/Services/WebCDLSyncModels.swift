@@ -643,6 +643,10 @@ struct WebCDLSyncSummary: Codable, Equatable {
     var conflictsResolved: Int
     var resolvedUsingIPhone: Int
     var resolvedUsingWeb: Int
+    var retriablePending: Int
+    var nonRetriablePending: Int
+    var nextRetryAt: Date?
+    var lastRetryReason: String?
     var lastCursor: String?
     var completedAt: Date?
 
@@ -661,6 +665,10 @@ struct WebCDLSyncSummary: Codable, Equatable {
         conflictsResolved: Int = 0,
         resolvedUsingIPhone: Int = 0,
         resolvedUsingWeb: Int = 0,
+        retriablePending: Int = 0,
+        nonRetriablePending: Int = 0,
+        nextRetryAt: Date? = nil,
+        lastRetryReason: String? = nil,
         lastCursor: String?,
         completedAt: Date?
     ) {
@@ -678,6 +686,10 @@ struct WebCDLSyncSummary: Codable, Equatable {
         self.conflictsResolved = conflictsResolved
         self.resolvedUsingIPhone = resolvedUsingIPhone
         self.resolvedUsingWeb = resolvedUsingWeb
+        self.retriablePending = retriablePending
+        self.nonRetriablePending = nonRetriablePending
+        self.nextRetryAt = nextRetryAt
+        self.lastRetryReason = lastRetryReason
         self.lastCursor = lastCursor
         self.completedAt = completedAt
     }
@@ -698,6 +710,10 @@ struct WebCDLSyncSummary: Codable, Equatable {
             conflictsResolved: 0,
             resolvedUsingIPhone: 0,
             resolvedUsingWeb: 0,
+            retriablePending: 0,
+            nonRetriablePending: 0,
+            nextRetryAt: nil,
+            lastRetryReason: nil,
             lastCursor: nil,
             completedAt: nil
         )
@@ -718,6 +734,10 @@ struct WebCDLSyncSummary: Codable, Equatable {
         case conflictsResolved
         case resolvedUsingIPhone
         case resolvedUsingWeb
+        case retriablePending
+        case nonRetriablePending
+        case nextRetryAt
+        case lastRetryReason
         case lastCursor
         case completedAt
     }
@@ -744,8 +764,23 @@ struct WebCDLSyncSummary: Codable, Equatable {
         conflictsResolved = try container.decodeIfPresent(Int.self, forKey: .conflictsResolved) ?? 0
         resolvedUsingIPhone = try container.decodeIfPresent(Int.self, forKey: .resolvedUsingIPhone) ?? 0
         resolvedUsingWeb = try container.decodeIfPresent(Int.self, forKey: .resolvedUsingWeb) ?? 0
+        retriablePending = try container.decodeIfPresent(Int.self, forKey: .retriablePending) ?? 0
+        nonRetriablePending = try container.decodeIfPresent(Int.self, forKey: .nonRetriablePending) ?? 0
+        nextRetryAt = try container.decodeIfPresent(Date.self, forKey: .nextRetryAt)
+        lastRetryReason = try container.decodeIfPresent(String.self, forKey: .lastRetryReason)
         lastCursor = try container.decodeIfPresent(String.self, forKey: .lastCursor)
         completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
+    }
+}
+
+extension WebCDLSyncSummary {
+    func withRetrySnapshot(_ snapshot: WebCDLSyncRetrySnapshot) -> WebCDLSyncSummary {
+        var copy = self
+        copy.retriablePending = snapshot.retriablePending
+        copy.nonRetriablePending = snapshot.nonRetriablePending
+        copy.nextRetryAt = snapshot.nextRetryAt
+        copy.lastRetryReason = snapshot.lastRetryReason
+        return copy
     }
 }
 

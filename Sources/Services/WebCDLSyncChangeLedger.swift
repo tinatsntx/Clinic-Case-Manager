@@ -15,6 +15,10 @@ struct WebCDLSyncChangeLedgerEntry: Codable, Equatable {
     var lastAttemptedAt: Date?
     var lastErrorReason: String?
     var conflictState: ConflictState
+    var retryCount: Int
+    var nextRetryAfter: Date?
+    var lastRetryReason: String?
+    var lastRetryCategory: WebCDLSyncRetryCategory?
 
     init(
         stableId: UUID,
@@ -24,7 +28,11 @@ struct WebCDLSyncChangeLedgerEntry: Codable, Equatable {
         pendingOperation: WebCDLSyncOperation? = nil,
         lastAttemptedAt: Date? = nil,
         lastErrorReason: String? = nil,
-        conflictState: ConflictState = .none
+        conflictState: ConflictState = .none,
+        retryCount: Int = 0,
+        nextRetryAfter: Date? = nil,
+        lastRetryReason: String? = nil,
+        lastRetryCategory: WebCDLSyncRetryCategory? = nil
     ) {
         self.stableId = stableId
         self.dirtySince = dirtySince
@@ -34,6 +42,41 @@ struct WebCDLSyncChangeLedgerEntry: Codable, Equatable {
         self.lastAttemptedAt = lastAttemptedAt
         self.lastErrorReason = lastErrorReason
         self.conflictState = conflictState
+        self.retryCount = retryCount
+        self.nextRetryAfter = nextRetryAfter
+        self.lastRetryReason = lastRetryReason
+        self.lastRetryCategory = lastRetryCategory
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case stableId
+        case dirtySince
+        case lastKnownLocalUpdatedAt
+        case lastKnownServerSyncVersion
+        case pendingOperation
+        case lastAttemptedAt
+        case lastErrorReason
+        case conflictState
+        case retryCount
+        case nextRetryAfter
+        case lastRetryReason
+        case lastRetryCategory
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        stableId = try container.decode(UUID.self, forKey: .stableId)
+        dirtySince = try container.decodeIfPresent(Date.self, forKey: .dirtySince)
+        lastKnownLocalUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .lastKnownLocalUpdatedAt)
+        lastKnownServerSyncVersion = try container.decodeIfPresent(Int.self, forKey: .lastKnownServerSyncVersion)
+        pendingOperation = try container.decodeIfPresent(WebCDLSyncOperation.self, forKey: .pendingOperation)
+        lastAttemptedAt = try container.decodeIfPresent(Date.self, forKey: .lastAttemptedAt)
+        lastErrorReason = try container.decodeIfPresent(String.self, forKey: .lastErrorReason)
+        conflictState = try container.decodeIfPresent(ConflictState.self, forKey: .conflictState) ?? .none
+        retryCount = try container.decodeIfPresent(Int.self, forKey: .retryCount) ?? 0
+        nextRetryAfter = try container.decodeIfPresent(Date.self, forKey: .nextRetryAfter)
+        lastRetryReason = try container.decodeIfPresent(String.self, forKey: .lastRetryReason)
+        lastRetryCategory = try container.decodeIfPresent(WebCDLSyncRetryCategory.self, forKey: .lastRetryCategory)
     }
 }
 
@@ -99,6 +142,10 @@ enum WebCDLSyncChangeLedger {
                 entry.pendingOperation = nil
                 entry.lastErrorReason = nil
                 entry.conflictState = .none
+                entry.retryCount = 0
+                entry.nextRetryAfter = nil
+                entry.lastRetryReason = nil
+                entry.lastRetryCategory = nil
                 ledger[stableId] = entry
                 continue
             }
@@ -107,6 +154,9 @@ enum WebCDLSyncChangeLedger {
             entry.pendingOperation = .upsert
             entry.lastErrorReason = nil
             entry.conflictState = .none
+            entry.nextRetryAfter = nil
+            entry.lastRetryReason = nil
+            entry.lastRetryCategory = nil
             ledger[stableId] = entry
 
             guard changes.count < maxChanges else { continue }
@@ -137,6 +187,9 @@ enum WebCDLSyncChangeLedger {
                 entry.pendingOperation = .archive
                 entry.lastErrorReason = nil
                 entry.conflictState = .none
+                entry.nextRetryAfter = nil
+                entry.lastRetryReason = nil
+                entry.lastRetryCategory = nil
                 ledger[stableId] = entry
 
                 guard changes.count < maxChanges else { continue }
@@ -185,6 +238,10 @@ enum WebCDLSyncChangeLedger {
         entry.lastAttemptedAt = attemptedAt
         entry.lastErrorReason = nil
         entry.conflictState = .none
+        entry.retryCount = 0
+        entry.nextRetryAfter = nil
+        entry.lastRetryReason = nil
+        entry.lastRetryCategory = nil
         state.changeLedger[stableId] = entry
     }
 
@@ -198,6 +255,9 @@ enum WebCDLSyncChangeLedger {
         entry.lastAttemptedAt = attemptedAt
         entry.lastErrorReason = conflict.reason
         entry.conflictState = .conflicted
+        entry.nextRetryAfter = nil
+        entry.lastRetryReason = WebCDLSyncRetryCategory.conflict.rawValue
+        entry.lastRetryCategory = .conflict
         state.changeLedger[stableId] = entry
     }
 
@@ -211,6 +271,9 @@ enum WebCDLSyncChangeLedger {
         entry.lastAttemptedAt = attemptedAt
         entry.lastErrorReason = rejected.error
         entry.conflictState = .rejected
+        entry.nextRetryAfter = nil
+        entry.lastRetryReason = WebCDLSyncRetryCategory.validationRejected.rawValue
+        entry.lastRetryCategory = .validationRejected
         state.changeLedger[stableId] = entry
     }
 
@@ -227,6 +290,10 @@ enum WebCDLSyncChangeLedger {
         entry.pendingOperation = nil
         entry.lastErrorReason = nil
         entry.conflictState = .none
+        entry.retryCount = 0
+        entry.nextRetryAfter = nil
+        entry.lastRetryReason = nil
+        entry.lastRetryCategory = nil
         state.changeLedger[stableId] = entry
     }
 
@@ -241,7 +308,43 @@ enum WebCDLSyncChangeLedger {
         entry.pendingOperation = conflict.operation
         entry.lastErrorReason = conflict.reason
         entry.conflictState = .conflicted
+        entry.nextRetryAfter = nil
+        entry.lastRetryReason = WebCDLSyncRetryCategory.conflict.rawValue
+        entry.lastRetryCategory = .conflict
         state.changeLedger[stableId] = entry
+    }
+
+    @discardableResult
+    static func markFailureForPendingChanges(
+        in state: inout WebCDLSyncState,
+        category: WebCDLSyncRetryCategory,
+        reason: String,
+        policy: WebCDLSyncRetryPolicy = .default,
+        at failedAt: Date
+    ) -> Int {
+        var marked = 0
+        for stableId in state.changeLedger.keys.sorted() {
+            guard var entry = state.changeLedger[stableId],
+                  entry.pendingOperation != nil,
+                  entry.conflictState == .none else {
+                continue
+            }
+            entry.lastAttemptedAt = failedAt
+            entry.lastErrorReason = reason
+            entry.lastRetryReason = reason
+            entry.lastRetryCategory = category
+            if category.isRetriable {
+                entry.retryCount += 1
+                entry.nextRetryAfter = failedAt.addingTimeInterval(
+                    policy.retryDelay(afterFailureCount: entry.retryCount)
+                )
+            } else {
+                entry.nextRetryAfter = nil
+            }
+            state.changeLedger[stableId] = entry
+            marked += 1
+        }
+        return marked
     }
 
     private static func key(for stableId: UUID) -> String {

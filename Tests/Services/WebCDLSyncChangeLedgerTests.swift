@@ -213,6 +213,76 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         XCTAssertEqual(plan.changeLedger[key]?.lastErrorReason, "validation_failed")
     }
 
+    func testRetryableFailureKeepsPendingAndSchedulesNextRetry() {
+        let row = makeLedgerCase(id: 1)
+        let key = row.id.uuidString.lowercased()
+        var state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeLedgerDate(4),
+                    pendingOperation: .upsert
+                )
+            ]
+        )
+
+        let marked = WebCDLSyncChangeLedger.markFailureForPendingChanges(
+            in: &state,
+            category: .networkUnavailable,
+            reason: WebCDLSyncRetryCategory.networkUnavailable.rawValue,
+            policy: WebCDLSyncRetryPolicy(
+                firstDelay: 15,
+                secondDelay: 30,
+                thirdDelay: 60,
+                maximumDelay: 300
+            ),
+            at: makeLedgerDate(10)
+        )
+
+        XCTAssertEqual(marked, 1)
+        XCTAssertEqual(state.changeLedger[key]?.pendingOperation, .upsert)
+        XCTAssertEqual(state.changeLedger[key]?.retryCount, 1)
+        XCTAssertEqual(state.changeLedger[key]?.lastAttemptedAt, makeLedgerDate(10))
+        XCTAssertEqual(state.changeLedger[key]?.nextRetryAfter, makeLedgerDate(25))
+        XCTAssertEqual(state.changeLedger[key]?.lastRetryReason, WebCDLSyncRetryCategory.networkUnavailable.rawValue)
+        XCTAssertEqual(state.changeLedger[key]?.lastRetryCategory, .networkUnavailable)
+    }
+
+    func testNonRetryableFailureKeepsPendingWithoutNextRetry() {
+        let row = makeLedgerCase(id: 1)
+        let key = row.id.uuidString.lowercased()
+        var state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeLedgerDate(4),
+                    pendingOperation: .upsert
+                )
+            ]
+        )
+
+        let marked = WebCDLSyncChangeLedger.markFailureForPendingChanges(
+            in: &state,
+            category: .payloadTooLarge,
+            reason: WebCDLSyncRetryCategory.payloadTooLarge.rawValue,
+            at: makeLedgerDate(10)
+        )
+
+        XCTAssertEqual(marked, 1)
+        XCTAssertEqual(state.changeLedger[key]?.pendingOperation, .upsert)
+        XCTAssertEqual(state.changeLedger[key]?.retryCount, 0)
+        XCTAssertNil(state.changeLedger[key]?.nextRetryAfter)
+        XCTAssertEqual(state.changeLedger[key]?.lastRetryCategory, .payloadTooLarge)
+    }
+
     func testArchiveChangeRequiresCompleteSnapshotAndRemovesLedgerAfterAcceptance() {
         let archiveId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
         let key = archiveId.uuidString.lowercased()

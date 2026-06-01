@@ -27,7 +27,7 @@ final class WebCDLSyncChangeTrackerTests: XCTestCase {
         XCTAssertEqual(entry?.dirtySince, row.updatedAt)
         XCTAssertEqual(entry?.lastKnownLocalUpdatedAt, row.updatedAt)
         XCTAssertNil(entry?.lastKnownServerSyncVersion)
-        XCTAssertEqual(entry?.conflictState, .none)
+        XCTAssertEqual(entry?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
 
         let persistedState = try XCTUnwrap(defaults.data(
             forKey: WebCDLSyncStateStore.storageKey(
@@ -106,7 +106,7 @@ final class WebCDLSyncChangeTrackerTests: XCTestCase {
         XCTAssertEqual(entry?.dirtySince, Date(timeIntervalSince1970: 300))
         XCTAssertNil(entry?.lastKnownLocalUpdatedAt)
         XCTAssertEqual(entry?.lastKnownServerSyncVersion, 7)
-        XCTAssertEqual(entry?.conflictState, .none)
+        XCTAssertEqual(entry?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
     }
 
     func testRecordArchiveSkipsUntrackedCase() {

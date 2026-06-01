@@ -2,6 +2,7 @@ import Foundation
 
 extension Notification.Name {
     static let webCDLSyncLocalChangeRecorded = Notification.Name("WebCDLSyncLocalChangeRecorded")
+    static let webCDLSyncForegroundAutoSyncEnabled = Notification.Name("WebCDLSyncForegroundAutoSyncEnabled")
     static let webCDLSyncForegroundAutoSyncDisabled = Notification.Name("WebCDLSyncForegroundAutoSyncDisabled")
 }
 

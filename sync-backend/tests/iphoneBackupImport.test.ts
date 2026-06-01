@@ -50,10 +50,10 @@ function backupRecord(overrides: Record<string, unknown> = {}) {
     product: "Synthetic Crown",
     tooth: "12",
     shade: "A1",
-    shipDate: null,
-    estimatedArrivalAtCdl: null,
+    shipDate: "2026-05-20T18:00:00Z",
+    estimatedArrivalAtCdl: "2026-05-21T15:00:00Z",
     requestedReturnDate: "2026-05-27T20:00:00Z",
-    nextWalkoverDate: null,
+    nextWalkoverDate: "2026-05-20T18:00:00Z",
     rxInstructionsRaw: null,
     chartingNotesRaw: null,
     needsReview: false,
@@ -104,10 +104,15 @@ function caseToBackup(item: CDLCaseSyncEnvelope, overrides: Record<string, unkno
     completedAt: item.record.completedAt,
     labName: item.record.labName,
     docCaseId: item.record.doctorCaseId,
+    digitalCase: item.record.digitalCase,
+    deliveryMode: item.record.deliveryMode,
     product: item.record.product,
     tooth: item.record.tooth,
     shade: item.record.shade,
+    shipDate: item.record.shipDate,
+    estimatedArrivalAtCdl: item.record.estimatedArrivalAtCdl,
     requestedReturnDate: item.record.requestedReturnDate,
+    nextWalkoverDate: item.record.nextWalkoverDate,
     needsReview: item.record.needsReview,
     createdAt: item.sync.createdAt,
     updatedAt: item.sync.updatedAt,
@@ -370,6 +375,11 @@ describe("iPhone backup import", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ newCases: 1, updates: 0, committed: true });
     expect(imported.record.patientIdentifier).toBe("SYNTHETIC, S1001");
+    expect(imported.record.digitalCase).toBe(true);
+    expect(imported.record.deliveryMode).toBe("courier");
+    expect(imported.record.shipDate).toBe("2026-05-20T18:00:00.000Z");
+    expect(imported.record.estimatedArrivalAtCdl).toBe("2026-05-21T15:00:00.000Z");
+    expect(imported.record.nextWalkoverDate).toBe("2026-05-20T18:00:00.000Z");
     expect(imported.sync.updateSource).toBe("iphone");
     expect(imported.sync.sourceDeviceId).toBe("web-import");
     expect(audit.json().data[0]).toMatchObject({

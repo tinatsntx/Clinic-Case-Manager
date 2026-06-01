@@ -56,10 +56,15 @@ struct CDLCaseSyncDTO: Codable, Equatable {
         let priority: String
         let labName: String
         let doctorCaseId: String?
+        let digitalCase: Bool?
+        let deliveryMode: String?
         let product: String?
         let tooth: String?
         let shade: String?
+        let shipDate: Date?
+        let estimatedArrivalAtCdl: Date?
         let requestedReturnDate: Date?
+        let nextWalkoverDate: Date?
         let sentToCdlAt: Date?
         let receivedFromCdlAt: Date?
         let completedAt: Date?
@@ -76,10 +81,15 @@ struct CDLCaseSyncDTO: Codable, Equatable {
             priority = row.priority
             labName = row.resolvedLabName
             doctorCaseId = row.docCaseId
+            digitalCase = row.digitalCase
+            deliveryMode = CDLCaseLog.trimmedValue(row.deliveryMode)
             product = row.product
             tooth = row.tooth
             shade = row.shade
+            shipDate = row.shipDate
+            estimatedArrivalAtCdl = row.estimatedArrivalAtCdl
             requestedReturnDate = row.requestedReturnDate
+            nextWalkoverDate = row.nextWalkoverDate
             sentToCdlAt = row.sentToCdlAt
             receivedFromCdlAt = row.receivedFromCdlAt
             completedAt = row.completedAt
@@ -97,10 +107,15 @@ struct CDLCaseSyncDTO: Codable, Equatable {
             case priority
             case labName
             case doctorCaseId
+            case digitalCase
+            case deliveryMode
             case product
             case tooth
             case shade
+            case shipDate
+            case estimatedArrivalAtCdl
             case requestedReturnDate
+            case nextWalkoverDate
             case sentToCdlAt
             case receivedFromCdlAt
             case completedAt
@@ -119,10 +134,15 @@ struct CDLCaseSyncDTO: Codable, Equatable {
             try container.encode(priority, forKey: .priority)
             try container.encode(labName, forKey: .labName)
             try encodeOptional(doctorCaseId, to: &container, forKey: .doctorCaseId)
+            try encodeOptional(digitalCase, to: &container, forKey: .digitalCase)
+            try encodeOptional(deliveryMode, to: &container, forKey: .deliveryMode)
             try encodeOptional(product, to: &container, forKey: .product)
             try encodeOptional(tooth, to: &container, forKey: .tooth)
             try encodeOptional(shade, to: &container, forKey: .shade)
+            try encodeOptional(shipDate, to: &container, forKey: .shipDate)
+            try encodeOptional(estimatedArrivalAtCdl, to: &container, forKey: .estimatedArrivalAtCdl)
             try encodeOptional(requestedReturnDate, to: &container, forKey: .requestedReturnDate)
+            try encodeOptional(nextWalkoverDate, to: &container, forKey: .nextWalkoverDate)
             try encodeOptional(sentToCdlAt, to: &container, forKey: .sentToCdlAt)
             try encodeOptional(receivedFromCdlAt, to: &container, forKey: .receivedFromCdlAt)
             try encodeOptional(completedAt, to: &container, forKey: .completedAt)

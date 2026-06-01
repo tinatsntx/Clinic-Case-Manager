@@ -41,10 +41,15 @@ const cases: CDLCaseSyncEnvelope[] = [
       priority: "urgent",
       labName: "CDL",
       doctorCaseId: "SYN-CASE-101",
+      digitalCase: false,
+      deliveryMode: "walk-over",
       product: "Synthetic Crown",
       tooth: "12",
       shade: "A1",
+      shipDate: "2026-05-20T18:00:00.000Z",
+      estimatedArrivalAtCdl: "2026-05-21T15:00:00.000Z",
       requestedReturnDate: "2026-05-24T20:00:00.000Z",
+      nextWalkoverDate: "2026-05-20T18:00:00.000Z",
       sentToCdlAt: "2026-05-20T15:30:00.000Z",
       receivedFromCdlAt: null,
       completedAt: null,
@@ -78,10 +83,15 @@ const cases: CDLCaseSyncEnvelope[] = [
       priority: "routine",
       labName: "CDL",
       doctorCaseId: "SYN-CASE-102",
+      digitalCase: true,
+      deliveryMode: "digital",
       product: "Synthetic Bridge",
       tooth: "19",
       shade: "B2",
+      shipDate: null,
+      estimatedArrivalAtCdl: null,
       requestedReturnDate: "2026-05-29T20:00:00.000Z",
+      nextWalkoverDate: null,
       sentToCdlAt: "2026-05-21T15:00:00.000Z",
       receivedFromCdlAt: "2026-05-22T15:00:00.000Z",
       completedAt: "2026-05-22T16:00:00.000Z",
@@ -449,7 +459,45 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
     expect(await screen.findByText("Audit summary")).toBeInTheDocument();
     expect(screen.getByText("Synthetic Provider Alpha")).toBeInTheDocument();
+    expect(screen.getByText("Physical")).toBeInTheDocument();
+    expect(screen.getByText("walk-over")).toBeInTheDocument();
+    expect(screen.getByText("Ship date")).toBeInTheDocument();
+    expect(screen.getByText("Estimated arrival at CDL")).toBeInTheDocument();
+    expect(screen.getByText("Next walkover")).toBeInTheDocument();
     expect(screen.getByText("update")).toBeInTheDocument();
+  });
+
+  it("edits expanded operational sync fields", async () => {
+    const user = userEvent.setup();
+    const updateCase = vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) =>
+      Promise.resolve({ ...payload, sync: { ...payload.sync, syncVersion: payload.sync.syncVersion + 1 } })
+    );
+    render(<App apiClient={makeApi({ updateCase })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /CDL Cases/i }));
+    await user.click(screen.getByRole("button", { name: "All" }));
+    await user.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
+    await screen.findByText("Audit summary");
+    await user.click(screen.getByRole("button", { name: /Edit/i }));
+
+    await user.selectOptions(screen.getByLabelText("Digital case"), "true");
+    await user.clear(screen.getByLabelText("Delivery mode"));
+    await user.type(screen.getByLabelText("Delivery mode"), "courier");
+    await user.clear(screen.getByLabelText("Ship date"));
+    await user.type(screen.getByLabelText("Ship date"), "2026-05-23T09:30");
+    await user.clear(screen.getByLabelText("Estimated arrival at CDL"));
+    await user.type(screen.getByLabelText("Estimated arrival at CDL"), "2026-05-24T11:00");
+    await user.clear(screen.getByLabelText("Next walkover"));
+    await user.type(screen.getByLabelText("Next walkover"), "2026-05-25T08:15");
+    await user.click(screen.getByRole("button", { name: /Save/i }));
+
+    await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(1));
+    const payload = updateCase.mock.calls[0][1] as CDLCaseSyncEnvelope;
+    expect(payload.record.digitalCase).toBe(true);
+    expect(payload.record.deliveryMode).toBe("courier");
+    expect(payload.record.shipDate).toBe(new Date("2026-05-23T09:30").toISOString());
+    expect(payload.record.estimatedArrivalAtCdl).toBe(new Date("2026-05-24T11:00").toISOString());
+    expect(payload.record.nextWalkoverDate).toBe(new Date("2026-05-25T08:15").toISOString());
   });
 
   it("marks an at-CDL case received and closed from detail", async () => {

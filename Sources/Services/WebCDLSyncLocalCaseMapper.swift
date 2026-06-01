@@ -31,14 +31,17 @@ enum WebCDLSyncLocalCaseMapper {
             completedAt: record.completedAt,
             notes: nil,
             label: nil,
-            digitalCase: nil,
-            deliveryMode: nil,
+            digitalCase: record.digitalCase,
+            deliveryMode: record.deliveryMode,
             labName: record.labName,
             docCaseId: record.doctorCaseId,
             product: record.product,
             tooth: record.tooth,
             shade: record.shade,
+            shipDate: record.shipDate,
+            estimatedArrivalAtCdl: record.estimatedArrivalAtCdl,
             requestedReturnDate: record.requestedReturnDate,
+            nextWalkoverDate: record.nextWalkoverDate,
             needsReview: record.needsReview,
             attachments: nil,
             handoffBatchCode: nil,
@@ -72,12 +75,17 @@ enum WebCDLSyncLocalCaseMapper {
         row.sentToCdlAt = record.sentToCdlAt
         row.receivedFromCdlAt = record.receivedFromCdlAt
         row.completedAt = record.completedAt
+        row.digitalCase = record.digitalCase
+        row.deliveryMode = record.deliveryMode
         row.labName = CDLCaseLog.normalizedLabName(record.labName)
         row.docCaseId = record.doctorCaseId
         row.product = record.product
         row.tooth = record.tooth
         row.shade = record.shade
+        row.shipDate = record.shipDate
+        row.estimatedArrivalAtCdl = record.estimatedArrivalAtCdl
         row.requestedReturnDate = record.requestedReturnDate
+        row.nextWalkoverDate = record.nextWalkoverDate
         row.needsReview = record.needsReview
         row.createdAt = sync.createdAt
         row.updatedAt = sync.updatedAt

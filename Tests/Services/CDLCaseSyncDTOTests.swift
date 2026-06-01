@@ -27,10 +27,15 @@ final class CDLCaseSyncDTOTests: XCTestCase {
         XCTAssertEqual(dto.record.priority, "routine")
         XCTAssertEqual(dto.record.labName, "Synthetic Lab")
         XCTAssertEqual(dto.record.doctorCaseId, "SYN-CASE-001")
+        XCTAssertEqual(dto.record.digitalCase, false)
+        XCTAssertEqual(dto.record.deliveryMode, "walk-over")
         XCTAssertEqual(dto.record.product, "Synthetic Product")
         XCTAssertEqual(dto.record.tooth, "12")
         XCTAssertEqual(dto.record.shade, "A1")
+        XCTAssertEqual(dto.record.shipDate, makeDate(2026, 5, 26, 12, 0))
+        XCTAssertEqual(dto.record.estimatedArrivalAtCdl, makeDate(2026, 5, 27, 9, 0))
         XCTAssertEqual(dto.record.requestedReturnDate, makeDate(2026, 5, 30, 14, 0))
+        XCTAssertEqual(dto.record.nextWalkoverDate, makeDate(2026, 5, 29, 13, 0))
         XCTAssertEqual(dto.record.sentToCdlAt, makeDate(2026, 5, 26, 9, 30))
         XCTAssertEqual(dto.record.receivedFromCdlAt, makeDate(2026, 5, 28, 10, 15))
         XCTAssertEqual(dto.record.completedAt, makeDate(2026, 5, 28, 11, 45))
@@ -70,15 +75,25 @@ final class CDLCaseSyncDTOTests: XCTestCase {
 
         XCTAssertEqual(dto.record.labName, "CDL")
         XCTAssertNil(dto.record.doctorCaseId)
+        XCTAssertNil(dto.record.digitalCase)
+        XCTAssertNil(dto.record.deliveryMode)
         XCTAssertNil(dto.record.product)
         XCTAssertNil(dto.record.tooth)
         XCTAssertNil(dto.record.shade)
+        XCTAssertNil(dto.record.shipDate)
+        XCTAssertNil(dto.record.estimatedArrivalAtCdl)
         XCTAssertNil(dto.record.requestedReturnDate)
+        XCTAssertNil(dto.record.nextWalkoverDate)
         XCTAssertNil(dto.record.sentToCdlAt)
         XCTAssertNil(dto.record.receivedFromCdlAt)
         XCTAssertNil(dto.record.completedAt)
         XCTAssertTrue(json.contains("\"doctorCaseId\":null"))
+        XCTAssertTrue(json.contains("\"digitalCase\":null"))
+        XCTAssertTrue(json.contains("\"deliveryMode\":null"))
+        XCTAssertTrue(json.contains("\"shipDate\":null"))
+        XCTAssertTrue(json.contains("\"estimatedArrivalAtCdl\":null"))
         XCTAssertTrue(json.contains("\"requestedReturnDate\":null"))
+        XCTAssertTrue(json.contains("\"nextWalkoverDate\":null"))
         XCTAssertTrue(json.contains("\"deletedAt\":null"))
         XCTAssertTrue(json.contains("\"conflict\":null"))
     }
@@ -176,6 +191,7 @@ final class CDLCaseSyncDTOTests: XCTestCase {
             shipDate: makeDate(2026, 5, 26, 12, 0),
             estimatedArrivalAtCdl: makeDate(2026, 5, 27, 9, 0),
             requestedReturnDate: makeDate(2026, 5, 30, 14, 0),
+            nextWalkoverDate: makeDate(2026, 5, 29, 13, 0),
             rxInstructionsRaw: rxInstructionsRaw,
             chartingNotesRaw: chartingNotesRaw,
             needsReview: false,

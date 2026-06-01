@@ -26,10 +26,15 @@ final class WebCDLSyncLocalCaseMapperTests: XCTestCase {
         XCTAssertEqual(row.completedAt, makeLocalCaseMapperDate(5))
         XCTAssertEqual(row.resolvedLabName, "CDL")
         XCTAssertEqual(row.docCaseId, "SYN-1")
+        XCTAssertEqual(row.digitalCase, false)
+        XCTAssertEqual(row.deliveryMode, "digital")
         XCTAssertEqual(row.product, "Crown")
         XCTAssertEqual(row.tooth, "8")
         XCTAssertEqual(row.shade, "A2")
+        XCTAssertEqual(row.shipDate, makeLocalCaseMapperDate(7))
+        XCTAssertEqual(row.estimatedArrivalAtCdl, makeLocalCaseMapperDate(8))
         XCTAssertEqual(row.requestedReturnDate, makeLocalCaseMapperDate(6))
+        XCTAssertEqual(row.nextWalkoverDate, makeLocalCaseMapperDate(9))
         XCTAssertFalse(row.needsReview)
         XCTAssertEqual(row.createdAt, makeLocalCaseMapperDate(3))
         XCTAssertEqual(row.updatedAt, makeLocalCaseMapperDate(4))
@@ -95,17 +100,20 @@ final class WebCDLSyncLocalCaseMapperTests: XCTestCase {
         XCTAssertNil(original.completedAt)
         XCTAssertEqual(original.resolvedLabName, "CDL")
         XCTAssertEqual(original.docCaseId, "SYN-2")
+        XCTAssertEqual(original.digitalCase, false)
+        XCTAssertEqual(original.deliveryMode, "digital")
         XCTAssertEqual(original.product, "Crown")
         XCTAssertEqual(original.tooth, "8")
         XCTAssertEqual(original.shade, "A2")
+        XCTAssertEqual(original.shipDate, makeLocalCaseMapperDate(7))
+        XCTAssertEqual(original.estimatedArrivalAtCdl, makeLocalCaseMapperDate(8))
         XCTAssertEqual(original.requestedReturnDate, makeLocalCaseMapperDate(6))
+        XCTAssertEqual(original.nextWalkoverDate, makeLocalCaseMapperDate(9))
         XCTAssertEqual(original.createdAt, makeLocalCaseMapperDate(3))
         XCTAssertEqual(original.updatedAt, makeLocalCaseMapperDate(4))
         XCTAssertEqual(original.caseKey, "1970-01-01 | synthetic, s0002 | synthetic provider | crown")
         XCTAssertEqual(original.notes, "Do not erase local notes.")
         XCTAssertEqual(original.label, "Local Label")
-        XCTAssertEqual(original.digitalCase, true)
-        XCTAssertEqual(original.deliveryMode, "walk-over")
         XCTAssertEqual(original.rxInstructionsRaw, "Do not erase raw OCR.")
         XCTAssertEqual(original.chartingNotesRaw, "Do not erase charting.")
         XCTAssertEqual(original.attachments, ["local-photo.jpg"])
@@ -174,12 +182,17 @@ private func makePulledCaseChange(
         sentToCdlAt: makeLocalCaseMapperDate(2),
         receivedFromCdlAt: nil,
         completedAt: status == "completed" ? makeLocalCaseMapperDate(5) : nil,
+        digitalCase: false,
+        deliveryMode: "digital",
         labName: "CDL",
         docCaseId: "SYN-\(id)",
         product: "Crown",
         tooth: "8",
         shade: "A2",
+        shipDate: makeLocalCaseMapperDate(7),
+        estimatedArrivalAtCdl: makeLocalCaseMapperDate(8),
         requestedReturnDate: makeLocalCaseMapperDate(6),
+        nextWalkoverDate: makeLocalCaseMapperDate(9),
         needsReview: false,
         createdAt: makeLocalCaseMapperDate(3),
         updatedAt: makeLocalCaseMapperDate(4)

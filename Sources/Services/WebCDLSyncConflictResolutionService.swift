@@ -572,8 +572,18 @@ struct WebCDLSyncConflictResolutionService {
             return "lab"
         case "doctorCaseId":
             return "doctor case ID"
+        case "digitalCase":
+            return "digital case flag"
+        case "deliveryMode":
+            return "delivery mode"
+        case "shipDate":
+            return "ship date"
+        case "estimatedArrivalAtCdl":
+            return "estimated arrival at CDL"
         case "requestedReturnDate":
             return "requested return date"
+        case "nextWalkoverDate":
+            return "next walkover date"
         case "sentToCdlAt":
             return "sent to CDL date"
         case "receivedFromCdlAt":

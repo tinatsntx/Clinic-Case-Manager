@@ -159,11 +159,6 @@ enum WebCDLSyncLocalOnlyProjection {
     private struct Record: Codable {
         var notes: String?
         var label: String?
-        var digitalCase: Bool?
-        var deliveryMode: String?
-        var shipDate: Date?
-        var estimatedArrivalAtCdl: Date?
-        var nextWalkoverDate: Date?
         var rxInstructionsRaw: String?
         var chartingNotesRaw: String?
         var attachments: [String]?
@@ -177,11 +172,6 @@ enum WebCDLSyncLocalOnlyProjection {
         init(row: CDLCaseLog) {
             notes = row.notes
             label = row.label
-            digitalCase = row.digitalCase
-            deliveryMode = row.deliveryMode
-            shipDate = row.shipDate
-            estimatedArrivalAtCdl = row.estimatedArrivalAtCdl
-            nextWalkoverDate = row.nextWalkoverDate
             rxInstructionsRaw = row.rxInstructionsRaw
             chartingNotesRaw = row.chartingNotesRaw
             attachments = row.attachments
@@ -196,11 +186,6 @@ enum WebCDLSyncLocalOnlyProjection {
         var hasValues: Bool {
             hasText(notes) ||
                 hasText(label) ||
-                digitalCase != nil ||
-                hasText(deliveryMode) ||
-                shipDate != nil ||
-                estimatedArrivalAtCdl != nil ||
-                nextWalkoverDate != nil ||
                 hasText(rxInstructionsRaw) ||
                 hasText(chartingNotesRaw) ||
                 !(attachments ?? []).isEmpty ||

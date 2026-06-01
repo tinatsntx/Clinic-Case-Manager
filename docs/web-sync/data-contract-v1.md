@@ -96,6 +96,20 @@ The sample above uses synthetic values only.
 | `createdAt` | `createdAt` | ISO 8601 string | Operational | Existing model timestamp. |
 | `updatedAt` | `updatedAt` | ISO 8601 string | Operational | Existing model timestamp. |
 
+## Current Synced CDL Field Set
+
+The first field-parity expansion syncs these safe scalar `CDLCaseLog` fields end-to-end across iPhone DTOs, backend storage/API records, backup import, and the web detail/create/edit UI:
+
+- `digitalCase`
+- `deliveryMode`
+- `shipDate`
+- `estimatedArrivalAtCdl`
+- `nextWalkoverDate`
+
+These now join the existing synced CDL fields: stable ID, case date, direction, status, provider name, patient identifier, case type, priority, lab name, doctor case ID, product, tooth, shade, requested return date, sent/received/completed dates, and `needsReview`.
+
+The API still excludes or leaves iPhone-only: `label`, free-text `notes`, raw OCR/charting fields, attachments/images, handoff notes/proof attachments, report/PDF payloads, AI prompts/responses, Google Sheets state, audit log records, and unrelated app entities. Adding those requires separate PHI, logging, audit, and UI review.
+
 ## Suggested Read-Only MVP Shape
 
 For the first Chrome dashboard, prefer a reduced projection:
@@ -112,8 +126,15 @@ For the first Chrome dashboard, prefer a reduced projection:
   "priority": "routine",
   "labName": "CDL",
   "doctorCaseId": "SYN-CASE-001",
+  "digitalCase": true,
+  "deliveryMode": "walk-over",
   "product": "Synthetic Product",
+  "tooth": "12",
+  "shade": "A1",
+  "shipDate": "2026-05-26T14:00:00Z",
+  "estimatedArrivalAtCdl": "2026-05-26T18:00:00Z",
   "requestedReturnDate": "2026-05-30T00:00:00Z",
+  "nextWalkoverDate": "2026-05-27T14:00:00Z",
   "sentToCdlAt": "2026-05-26T00:00:00Z",
   "receivedFromCdlAt": null,
   "completedAt": null,

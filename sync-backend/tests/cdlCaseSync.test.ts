@@ -56,10 +56,15 @@ function envelope(number: number, overrides: Partial<CDLCaseSyncEnvelope> = {}):
       priority: "routine",
       labName: "CDL",
       doctorCaseId: `SYN-SYNC-${number}`,
+      digitalCase: false,
+      deliveryMode: "walk-over",
       product: "Synthetic Product",
       tooth: "12",
       shade: "A1",
+      shipDate: iso(15),
+      estimatedArrivalAtCdl: iso(20),
       requestedReturnDate: iso(30),
+      nextWalkoverDate: iso(25),
       sentToCdlAt: iso(10),
       receivedFromCdlAt: null,
       completedAt: null,
@@ -307,6 +312,8 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     expect(updated.statusCode).toBe(200);
     expect(updated.json().accepted[0]).toMatchObject({ stableId: uuid(1), operation: "upsert", status: "updated", syncVersion: 2 });
     expect((await store.getCase(uuid(1)))?.record.status).toBe("completed");
+    expect((await store.getCase(uuid(1)))?.record.deliveryMode).toBe("walk-over");
+    expect((await store.getCase(uuid(1)))?.record.shipDate).toBe(iso(15));
     await app.close();
   });
 
@@ -363,7 +370,7 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
       sync: { ...current.sync, baseSyncVersion: 1, updatedAt: iso(10) }
     });
     const sameTimeMismatch = envelope(1, {
-      record: { ...current.record, status: "rework" },
+      record: { ...current.record, status: "rework", deliveryMode: "digital" },
       sync: { ...current.sync, baseSyncVersion: 2, updatedAt: iso(31) }
     });
 
@@ -388,6 +395,7 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
 
     expect(staleResponse.json().conflicts[0]).toMatchObject({ stableId: uuid(1), reason: "backend_newer", serverSyncVersion: 3 });
     expect(mismatchResponse.json().conflicts[0]).toMatchObject({ stableId: uuid(1), reason: "sync_version_mismatch", serverSyncVersion: 3 });
+    expect(mismatchResponse.json().conflicts[0].conflictingFields).toEqual(expect.arrayContaining(["deliveryMode", "status"]));
     expect(deletedResponse.json().conflicts[0]).toMatchObject({ stableId: uuid(2), reason: "backend_deleted" });
     await app.close();
   });

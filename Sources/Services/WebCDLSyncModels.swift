@@ -270,10 +270,15 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
                 priority: "routine",
                 labName: "Synthetic Web Sync Lab",
                 doctorCaseId: doctorCaseId,
+                digitalCase: nil,
+                deliveryMode: nil,
                 product: nil,
                 tooth: nil,
                 shade: nil,
+                shipDate: nil,
+                estimatedArrivalAtCdl: nil,
                 requestedReturnDate: nil,
+                nextWalkoverDate: nil,
                 sentToCdlAt: nil,
                 receivedFromCdlAt: nil,
                 completedAt: nil,
@@ -306,10 +311,15 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         var priority: String
         var labName: String
         var doctorCaseId: String?
+        var digitalCase: Bool?
+        var deliveryMode: String?
         var product: String?
         var tooth: String?
         var shade: String?
+        var shipDate: Date?
+        var estimatedArrivalAtCdl: Date?
         var requestedReturnDate: Date?
+        var nextWalkoverDate: Date?
         var sentToCdlAt: Date?
         var receivedFromCdlAt: Date?
         var completedAt: Date?
@@ -326,10 +336,15 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             priority: String,
             labName: String,
             doctorCaseId: String?,
+            digitalCase: Bool?,
+            deliveryMode: String?,
             product: String?,
             tooth: String?,
             shade: String?,
+            shipDate: Date?,
+            estimatedArrivalAtCdl: Date?,
             requestedReturnDate: Date?,
+            nextWalkoverDate: Date?,
             sentToCdlAt: Date?,
             receivedFromCdlAt: Date?,
             completedAt: Date?,
@@ -345,10 +360,15 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             self.priority = priority
             self.labName = labName
             self.doctorCaseId = doctorCaseId
+            self.digitalCase = digitalCase
+            self.deliveryMode = CDLCaseLog.trimmedValue(deliveryMode)
             self.product = product
             self.tooth = tooth
             self.shade = shade
+            self.shipDate = shipDate
+            self.estimatedArrivalAtCdl = estimatedArrivalAtCdl
             self.requestedReturnDate = requestedReturnDate
+            self.nextWalkoverDate = nextWalkoverDate
             self.sentToCdlAt = sentToCdlAt
             self.receivedFromCdlAt = receivedFromCdlAt
             self.completedAt = completedAt
@@ -366,10 +386,15 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             priority = row.priority
             labName = row.resolvedLabName
             doctorCaseId = row.docCaseId
+            digitalCase = row.digitalCase
+            deliveryMode = CDLCaseLog.trimmedValue(row.deliveryMode)
             product = row.product
             tooth = row.tooth
             shade = row.shade
+            shipDate = row.shipDate
+            estimatedArrivalAtCdl = row.estimatedArrivalAtCdl
             requestedReturnDate = row.requestedReturnDate
+            nextWalkoverDate = row.nextWalkoverDate
             sentToCdlAt = row.sentToCdlAt
             receivedFromCdlAt = row.receivedFromCdlAt
             completedAt = row.completedAt
@@ -387,10 +412,15 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             case priority
             case labName
             case doctorCaseId
+            case digitalCase
+            case deliveryMode
             case product
             case tooth
             case shade
+            case shipDate
+            case estimatedArrivalAtCdl
             case requestedReturnDate
+            case nextWalkoverDate
             case sentToCdlAt
             case receivedFromCdlAt
             case completedAt
@@ -409,10 +439,15 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             try container.encode(priority, forKey: .priority)
             try container.encode(labName, forKey: .labName)
             try encodeNullable(doctorCaseId, forKey: .doctorCaseId, into: &container)
+            try encodeNullable(digitalCase, forKey: .digitalCase, into: &container)
+            try encodeNullable(deliveryMode, forKey: .deliveryMode, into: &container)
             try encodeNullable(product, forKey: .product, into: &container)
             try encodeNullable(tooth, forKey: .tooth, into: &container)
             try encodeNullable(shade, forKey: .shade, into: &container)
+            try encodeNullable(shipDate, forKey: .shipDate, into: &container)
+            try encodeNullable(estimatedArrivalAtCdl, forKey: .estimatedArrivalAtCdl, into: &container)
             try encodeNullable(requestedReturnDate, forKey: .requestedReturnDate, into: &container)
+            try encodeNullable(nextWalkoverDate, forKey: .nextWalkoverDate, into: &container)
             try encodeNullable(sentToCdlAt, forKey: .sentToCdlAt, into: &container)
             try encodeNullable(receivedFromCdlAt, forKey: .receivedFromCdlAt, into: &container)
             try encodeNullable(completedAt, forKey: .completedAt, into: &container)

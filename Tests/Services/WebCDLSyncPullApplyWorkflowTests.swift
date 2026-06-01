@@ -68,7 +68,64 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertEqual(store.load().lastSuccessfulSyncAt, makePullApplyDate(21))
     }
 
-    func testWorkflowReportsPendingWhenMorePullPagesRemain() async throws {
+    func testWorkflowDrainsSafePullPagesAndAdvancesToFinalCursor() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makePullApplyDate(20),
+                nextCursor: "after-first-page",
+                hasMore: true,
+                cases: [
+                    WebCDLCaseSyncEnvelope(
+                        row: makePullApplyCase(id: 1, status: "intake"),
+                        sourceDeviceId: "web",
+                        syncVersion: 1,
+                        baseSyncVersion: 0
+                    )
+                ],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makePullApplyDate(22),
+                nextCursor: "after-second-page",
+                hasMore: false,
+                cases: [
+                    WebCDLCaseSyncEnvelope(
+                        row: makePullApplyCase(id: 2, status: "at-CDL"),
+                        sourceDeviceId: "web",
+                        syncVersion: 2,
+                        baseSyncVersion: 0
+                    )
+                ],
+                tombstones: []
+            )
+        ]
+        let store = makePullApplyStateStore()
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makePullApplyDate(21) }
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil, "after-first-page"])
+        XCTAssertEqual(summary.pulledCases, 2)
+        XCTAssertEqual(summary.accepted, 2)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.pendingSummary.additionalPullPages, 0)
+        XCTAssertEqual(summary.lastCursor, "after-second-page")
+        XCTAssertEqual(rows.map(\.patientId).sorted(), ["SYNTHETIC, S0001", "SYNTHETIC, S0002"])
+        XCTAssertEqual(store.load().lastPullCursor, "after-second-page")
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+    }
+
+    func testWorkflowReportsPendingWhenPullPageLimitReached() async throws {
         let container = try makePullApplyContainer()
         let context = ModelContext(container)
         let client = PullApplyFakeWebCDLSyncClient()
@@ -92,15 +149,56 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
             clientId: "iphone-local-client-id",
             client: client,
             stateStore: store,
+            now: { makePullApplyDate(21) },
+            maxPullPagesPerRun: 1
+        )
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil])
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(summary.pendingSummary.additionalPullPages, 1)
+        XCTAssertEqual(summary.lastCursor, "after-first-page")
+        XCTAssertEqual(store.load().lastPullCursor, "after-first-page")
+        XCTAssertEqual(store.load().pendingItems, [.additionalPullPage()])
+    }
+
+    func testWorkflowReportsPendingWhenBackendHasMoreWithoutContinuationCursor() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makePullApplyDate(20),
+            nextCursor: nil,
+            hasMore: true,
+            cases: [
+                WebCDLCaseSyncEnvelope(
+                    row: makePullApplyCase(id: 1, status: "intake"),
+                    sourceDeviceId: "web",
+                    syncVersion: 1,
+                    baseSyncVersion: 0
+                )
+            ],
+            tombstones: []
+        )
+        let store = makePullApplyStateStore()
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
             now: { makePullApplyDate(21) }
         )
 
         let summary = try await workflow.applyPulledChanges(in: context)
 
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil])
         XCTAssertEqual(summary.accepted, 1)
         XCTAssertEqual(summary.pulledChangesPendingApply, 1)
-        XCTAssertEqual(summary.lastCursor, "after-first-page")
-        XCTAssertEqual(store.load().lastPullCursor, "after-first-page")
+        XCTAssertEqual(summary.pendingSummary.additionalPullPages, 1)
+        XCTAssertNil(summary.lastCursor)
+        XCTAssertEqual(store.load().pendingItems, [.additionalPullPage()])
     }
 
     func testWorkflowAppliesPulledUpdateAndPreservesLocalOnlyFields() async throws {
@@ -330,6 +428,7 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
 
 private final class PullApplyFakeWebCDLSyncClient: WebCDLSyncClienting {
     var pullRequests: [WebCDLSyncPullRequest] = []
+    var pullResponses: [WebCDLSyncPullResponse] = []
     var pullResponse = WebCDLSyncPullResponse(
         serverTime: makePullApplyDate(1),
         nextCursor: nil,
@@ -340,6 +439,9 @@ private final class PullApplyFakeWebCDLSyncClient: WebCDLSyncClienting {
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         pullRequests.append(request)
+        if !pullResponses.isEmpty {
+            return pullResponses.removeFirst()
+        }
         return pullResponse
     }
 

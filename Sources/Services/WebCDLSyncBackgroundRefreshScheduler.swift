@@ -6,6 +6,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     enum SkipReason: Equatable {
         case featureDisabled
         case backgroundPullRefreshDisabled
+        case backgroundSyncDisabled
         case paused
         case missingAccountIdentifier
         case missingAuthToken
@@ -31,6 +32,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     typealias CancelAction = @MainActor (String) -> Void
     typealias PendingItemsProvider = @MainActor (WebCDLSyncConnectionSettings) -> [WebCDLSyncPendingItem]
     typealias RefreshAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings) async throws -> WebCDLSyncSummary
+    typealias UploadRetryAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings) async throws -> WebCDLSyncSummary
 
     static let shared = WebCDLSyncBackgroundRefreshScheduler()
     static let taskIdentifier = "com.tinatsntx.cliniccasemanageragent.web-cdl-sync-refresh"
@@ -52,6 +54,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     private let runGate: WebCDLSyncRunGate
     private let pendingItemsProvider: PendingItemsProvider
     private let refreshAction: RefreshAction
+    private let uploadRetryAction: UploadRetryAction
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -68,6 +71,12 @@ final class WebCDLSyncBackgroundRefreshScheduler {
                 context: context,
                 settings: settings
             )
+        },
+        uploadRetryAction: @escaping UploadRetryAction = { context, settings in
+            try await WebCDLSyncBackgroundRefreshScheduler.runTrackedPendingUploadRetry(
+                context: context,
+                settings: settings
+            )
         }
     ) {
         self.isEnabled = isEnabled
@@ -78,6 +87,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         self.runGate = runGate
         self.pendingItemsProvider = pendingItemsProvider
         self.refreshAction = refreshAction
+        self.uploadRetryAction = uploadRetryAction
     }
 
     @MainActor
@@ -136,7 +146,14 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         do {
             let summary = try await runGate.run {
                 defaults.set(currentDate, forKey: Self.lastAttemptDefaultsKey)
-                return try await refreshAction(context, settings)
+                var summaries: [WebCDLSyncSummary] = []
+                if settings.backgroundPullRefreshEnabled {
+                    summaries.append(try await refreshAction(context, settings))
+                }
+                if settings.backgroundUploadRetryEnabled {
+                    summaries.append(try await uploadRetryAction(context, settings))
+                }
+                return Self.combinedSummary(summaries, completedAt: now())
             }
             let successDate = now()
             defaults.set(successDate, forKey: Self.lastSuccessDefaultsKey)
@@ -192,8 +209,8 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         guard isEnabled else {
             return .featureDisabled
         }
-        guard settings.backgroundPullRefreshEnabled else {
-            return .backgroundPullRefreshDisabled
+        guard settings.backgroundPullRefreshEnabled || settings.backgroundUploadRetryEnabled else {
+            return .backgroundSyncDisabled
         }
         guard !settings.isPaused else {
             return .paused
@@ -278,6 +295,25 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         return try await runner.refreshFromServerOnly(in: context)
     }
 
+    @MainActor
+    private static func runTrackedPendingUploadRetry(
+        context: ModelContext,
+        settings: WebCDLSyncConnectionSettings
+    ) async throws -> WebCDLSyncSummary {
+        let runner = WebCDLSyncManualActionRunner(
+            isEnabled: settings.syncFeatureEnabled,
+            backendURLString: settings.backendURL,
+            accountIdentifier: settings.accountIdentifier,
+            bearerToken: settings.bearerToken,
+            authTokenProvider: {
+                try await settings.validAccessTokenForSync()
+            },
+            isPaused: settings.isPaused,
+            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+        )
+        return try await runner.retryTrackedPendingChangesOnly(in: context)
+    }
+
     private static func safeMessage(for error: Error) -> String {
         if let error = error as? WebCDLSyncManualActionError {
             return error.userMessage
@@ -297,6 +333,8 @@ final class WebCDLSyncBackgroundRefreshScheduler {
             return "Background web refresh is unavailable by configuration."
         case .backgroundPullRefreshDisabled:
             return "Background Web Refresh is off. No background task is scheduled."
+        case .backgroundSyncDisabled:
+            return "Background Web Refresh and Background Upload Retry are off. No background task is scheduled."
         case .paused:
             return "Background web refresh is paused on this iPhone."
         case .missingAccountIdentifier:
@@ -314,15 +352,56 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     }
 
     private static func safeDetail(for summary: WebCDLSyncSummary) -> String {
-        "Background refresh: pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), applied \(summary.accepted), pending \(summary.pulledChangesPendingApply), conflicts \(summary.conflicts), rejected \(summary.rejected)."
+        "Background task: pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), prepared \(summary.preparedLocalChanges) tracked upload\(summary.preparedLocalChanges == 1 ? "" : "s"), accepted \(summary.accepted), pending \(summary.pulledChangesPendingApply), conflicts \(summary.conflicts), rejected \(summary.rejected)."
     }
 
     private static func safeTriggerReason(_ reason: String) -> String {
         switch reason {
-        case "background_refresh", "background_refresh_enabled", "schedule", "test":
+        case "background_refresh", "background_refresh_enabled", "background_upload_retry_enabled", "schedule", "test":
             return reason
         default:
             return "custom"
+        }
+    }
+
+    private static func combinedSummary(
+        _ summaries: [WebCDLSyncSummary],
+        completedAt: Date
+    ) -> WebCDLSyncSummary {
+        guard let first = summaries.first else {
+            return WebCDLSyncSummary(
+                status: .synced,
+                pulledCases: 0,
+                pulledTombstones: 0,
+                pulledChangesPendingApply: 0,
+                preparedLocalChanges: 0,
+                accepted: 0,
+                conflicts: 0,
+                rejected: 0,
+                lastCursor: nil,
+                completedAt: completedAt
+            )
+        }
+        return summaries.dropFirst().reduce(first) { partial, next in
+            WebCDLSyncSummary(
+                status: .synced,
+                pulledCases: partial.pulledCases + next.pulledCases,
+                pulledTombstones: partial.pulledTombstones + next.pulledTombstones,
+                pulledChangesPendingApply: partial.pulledChangesPendingApply + next.pulledChangesPendingApply,
+                localCasesScanned: partial.localCasesScanned + next.localCasesScanned,
+                preparedLocalChanges: partial.preparedLocalChanges + next.preparedLocalChanges,
+                unchangedLocalCasesNotSent: partial.unchangedLocalCasesNotSent + next.unchangedLocalCasesNotSent,
+                accepted: partial.accepted + next.accepted,
+                conflicts: partial.conflicts + next.conflicts,
+                rejected: partial.rejected + next.rejected,
+                pendingSummary: partial.pendingSummary.adding(next.pendingSummary),
+                retriablePending: next.retriablePending,
+                nonRetriablePending: next.nonRetriablePending,
+                nextRetryAt: next.nextRetryAt ?? partial.nextRetryAt,
+                lastRetryReason: next.lastRetryReason ?? partial.lastRetryReason,
+                lastCursor: next.lastCursor ?? partial.lastCursor,
+                completedAt: next.completedAt ?? partial.completedAt ?? completedAt
+            )
         }
     }
 

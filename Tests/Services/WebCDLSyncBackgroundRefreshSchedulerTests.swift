@@ -32,7 +32,7 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
         )
     }
 
-    func testSchedulerSkipsAndCancelsWhenBackgroundRefreshSettingIsOff() {
+    func testSchedulerSkipsAndCancelsWhenBackgroundRefreshAndUploadSettingsAreOff() {
         var submittedRequests: [(String, Date)] = []
         var cancelledRequests: [String] = []
         let scheduler = WebCDLSyncBackgroundRefreshScheduler(
@@ -47,9 +47,30 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
 
         let result = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(backgroundPullRefreshEnabled: false))
 
-        XCTAssertEqual(result, .skipped(.backgroundPullRefreshDisabled))
+        XCTAssertEqual(result, .skipped(.backgroundSyncDisabled))
         XCTAssertTrue(submittedRequests.isEmpty)
         XCTAssertEqual(cancelledRequests, [WebCDLSyncBackgroundRefreshScheduler.taskIdentifier])
+    }
+
+    func testSchedulerCanRunUploadRetryWhenPullRefreshSettingIsOff() {
+        let expectedNow = makeBackgroundRefreshDate(100)
+        var submittedRequests: [(String, Date)] = []
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            now: { expectedNow },
+            submit: { identifier, date in
+                submittedRequests.append((identifier, date))
+            }
+        )
+
+        let result = scheduler.scheduleIfEligible(settings: makeBackgroundRefreshSettings(
+            backgroundPullRefreshEnabled: false,
+            backgroundUploadRetryEnabled: true
+        ))
+
+        let expectedDate = expectedNow.addingTimeInterval(WebCDLSyncBackgroundRefreshScheduler.earliestRefreshInterval)
+        XCTAssertEqual(result, .scheduled(expectedDate))
+        XCTAssertEqual(submittedRequests.first?.0, WebCDLSyncBackgroundRefreshScheduler.taskIdentifier)
     }
 
     func testSchedulerSkipsUnsafeConnectionStates() {
@@ -194,19 +215,57 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
         XCTAssertEqual(snapshot.attemptedAt, makeBackgroundRefreshDate(100))
         XCTAssertEqual(snapshot.succeededAt, makeBackgroundRefreshDate(100))
         XCTAssertEqual(snapshot.outcome, .refreshed)
-        XCTAssertEqual(snapshot.detail, "Background refresh: pulled 2 cases, 1 archive, applied 3, pending 0, conflicts 0, rejected 0.")
+        XCTAssertEqual(snapshot.detail, "Background task: pulled 2 cases, 1 archive, prepared 0 tracked uploads, accepted 3, pending 0, conflicts 0, rejected 0.")
         XCTAssertFalse(String(describing: snapshot).contains("synthetic-token-eyJ"))
     }
 
-    func testRunRefreshSkipsWhenBackgroundRefreshSettingIsOff() async throws {
+    func testRunRefreshRunsTrackedUploadRetryWithoutPullingWhenOnlyUploadSettingIsOn() async throws {
         let container = try makeBackgroundRefreshContainer()
         let context = ModelContext(container)
+        let summary = makeBackgroundRefreshSummary(accepted: 1, preparedLocalChanges: 1, scanned: 1)
         var refreshCallCount = 0
+        var uploadCallCount = 0
         let scheduler = WebCDLSyncBackgroundRefreshScheduler(
             isEnabled: true,
             runGate: WebCDLSyncRunGate(),
             refreshAction: { _, _ in
                 refreshCallCount += 1
+                return makeBackgroundRefreshSummary(pulledCases: 1)
+            },
+            uploadRetryAction: { _, _ in
+                uploadCallCount += 1
+                return summary
+            }
+        )
+
+        let result = await scheduler.runRefresh(
+            in: context,
+            settings: makeBackgroundRefreshSettings(
+                backgroundPullRefreshEnabled: false,
+                backgroundUploadRetryEnabled: true
+            ),
+            reason: "test"
+        )
+
+        XCTAssertEqual(result, .refreshed(summary))
+        XCTAssertEqual(refreshCallCount, 0)
+        XCTAssertEqual(uploadCallCount, 1)
+    }
+
+    func testRunRefreshSkipsWhenBackgroundSettingsAreOff() async throws {
+        let container = try makeBackgroundRefreshContainer()
+        let context = ModelContext(container)
+        var refreshCallCount = 0
+        var uploadCallCount = 0
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            runGate: WebCDLSyncRunGate(),
+            refreshAction: { _, _ in
+                refreshCallCount += 1
+                return makeBackgroundRefreshSummary()
+            },
+            uploadRetryAction: { _, _ in
+                uploadCallCount += 1
                 return makeBackgroundRefreshSummary()
             }
         )
@@ -217,8 +276,9 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
             reason: "test"
         )
 
-        XCTAssertEqual(result, .skipped(.backgroundPullRefreshDisabled))
+        XCTAssertEqual(result, .skipped(.backgroundSyncDisabled))
         XCTAssertEqual(refreshCallCount, 0)
+        XCTAssertEqual(uploadCallCount, 0)
     }
 
     func testRunRefreshSkipsWhileAnotherSyncIsActive() async throws {
@@ -311,6 +371,7 @@ private func makeBackgroundRefreshSettings(
     paused: Bool = false,
     foregroundAutoSyncEnabled: Bool = true,
     backgroundPullRefreshEnabled: Bool = true,
+    backgroundUploadRetryEnabled: Bool = false,
     completeSnapshotSyncApproved: Bool = true
 ) -> WebCDLSyncConnectionSettings {
     let suiteName = "WebCDLSyncBackgroundRefreshSchedulerTests-\(UUID().uuidString)"
@@ -326,6 +387,7 @@ private func makeBackgroundRefreshSettings(
     settings.isPaused = paused
     settings.foregroundAutoSyncEnabled = foregroundAutoSyncEnabled
     settings.backgroundPullRefreshEnabled = backgroundPullRefreshEnabled
+    settings.backgroundUploadRetryEnabled = backgroundUploadRetryEnabled
     settings.completeSnapshotSyncApproved = completeSnapshotSyncApproved
     return settings
 }
@@ -356,14 +418,17 @@ private func makeBackgroundRefreshContainer() throws -> ModelContainer {
 private func makeBackgroundRefreshSummary(
     pulledCases: Int = 0,
     pulledTombstones: Int = 0,
-    accepted: Int = 0
+    accepted: Int = 0,
+    preparedLocalChanges: Int = 0,
+    scanned: Int = 0
 ) -> WebCDLSyncSummary {
     WebCDLSyncSummary(
         status: .synced,
         pulledCases: pulledCases,
         pulledTombstones: pulledTombstones,
         pulledChangesPendingApply: 0,
-        preparedLocalChanges: 0,
+        localCasesScanned: scanned,
+        preparedLocalChanges: preparedLocalChanges,
         accepted: accepted,
         conflicts: 0,
         rejected: 0,

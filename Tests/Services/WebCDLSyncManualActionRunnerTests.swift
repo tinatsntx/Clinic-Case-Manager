@@ -439,6 +439,119 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(entry.nextRetryAfter, makeManualRunnerDate(45))
     }
 
+    func testRetryTrackedPendingChangesOnlyDoesNotScanOrPushFreshLocalRows() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let retryRow = makeManualRunnerCase(id: 1)
+        let freshRow = makeManualRunnerCase(id: 2)
+        context.insert(retryRow)
+        context.insert(freshRow)
+        try context.save()
+        let retryKey = retryRow.id.uuidString.lowercased()
+        let freshKey = freshRow.id.uuidString.lowercased()
+        let store = makeManualRunnerStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeManualRunnerDate(10),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [retryKey: 4],
+            changeLedger: [
+                retryKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: retryRow.id,
+                    dirtySince: makeManualRunnerDate(11),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    retryCount: 1,
+                    nextRetryAfter: makeManualRunnerDate(12),
+                    lastRetryReason: WebCDLSyncRetryCategory.serverUnavailable.rawValue,
+                    lastRetryCategory: .serverUnavailable
+                ),
+                freshKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: freshRow.id,
+                    dirtySince: makeManualRunnerDate(12),
+                    pendingOperation: .upsert
+                )
+            ]
+        ))
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "retry-pull-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(21),
+                nextCursor: "retry-follow-up",
+                hasMore: false,
+                cases: [
+                    WebCDLCaseSyncEnvelope(
+                        row: retryRow,
+                        sourceDeviceId: "iphone-device-under-test",
+                        syncVersion: 5,
+                        baseSyncVersion: 4
+                    )
+                ],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeManualRunnerDate(22),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: retryRow.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 5,
+                    caseRecord: WebCDLCaseSyncEnvelope(
+                        row: retryRow,
+                        sourceDeviceId: "iphone-device-under-test",
+                        syncVersion: 5,
+                        baseSyncVersion: 4
+                    ),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "retry-push-cursor"
+        )
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store
+        )
+
+        let summary = try await runner.retryTrackedPendingChangesOnly(in: context)
+
+        XCTAssertEqual(summary.localCasesScanned, 1)
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.map(\.stableId), [retryRow.id])
+        XCTAssertEqual(store.load().changeLedger[freshKey]?.pendingOperation, .upsert)
+        XCTAssertNil(store.load().changeLedger[retryKey]?.pendingOperation)
+    }
+
+    func testRetryTrackedPendingChangesOnlySkipsNoDueRetryWithoutTokenOrNetwork() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let store = makeManualRunnerStateStore()
+        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let tokenCounter = ManualRunnerTokenRequestCounter()
+        let runner = makeManualRunner(
+            clientFactory: factory,
+            stateStore: store,
+            authTokenProvider: tokenCounter.token
+        )
+
+        let summary = try await runner.retryTrackedPendingChangesOnly(in: context)
+
+        XCTAssertEqual(summary.preparedLocalChanges, 0)
+        XCTAssertEqual(summary.retriablePending, 0)
+        XCTAssertEqual(factory.makeClientCallCount, 0)
+        XCTAssertEqual(tokenCounter.callCount, 0)
+    }
+
     func testLeaveUnresolvedConflictDoesNotRequireTokenApprovalOrNetwork() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)

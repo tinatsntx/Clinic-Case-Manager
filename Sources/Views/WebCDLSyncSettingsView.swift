@@ -82,6 +82,17 @@ struct WebCDLSyncSettingsView: View {
         )
     }
 
+    private var backgroundUploadRetryBinding: Binding<Bool> {
+        Binding(
+            get: { settings.backgroundUploadRetryEnabled },
+            set: {
+                settings.setBackgroundUploadRetryEnabled($0)
+                refreshStoredPendingItems()
+                refreshSyncStatus()
+            }
+        )
+    }
+
     var body: some View {
         Form {
             Section("Web sync status") {
@@ -139,7 +150,7 @@ struct WebCDLSyncSettingsView: View {
                 ))
                     .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.canChangeCompleteSnapshotSyncApproval)
 
-                Text("Sync Now and Foreground Auto-Sync can scan this iPhone's CDL cases, upload only pending sync changes, and use the complete local set only to detect archives. Background Web Refresh is pull-only. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
+                Text("Sync Now and Foreground Auto-Sync can scan this iPhone's CDL cases, upload only pending sync changes, and use the complete local set only to detect archives. Background Web Refresh is pull-only; Background Upload Retry can only retry already tracked pending ledger changes. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 
@@ -219,6 +230,33 @@ struct WebCDLSyncSettingsView: View {
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {
                     Text("Background refresh: Off. No background task is scheduled and no background network call happens.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Background Upload Retry") {
+                Toggle("Background Upload Retry", isOn: backgroundUploadRetryBinding)
+                    .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.completeSnapshotSyncApproved)
+
+                Text("When iOS allows it, the app may retry already pending CDL upload changes that were recorded in the local sync ledger. It never performs first sync, never scans all CDL cases, and never infers archives from the complete local case list.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                Text("Use Sync Now or Foreground Auto-Sync for first sync and normal iPhone uploads. This setting is only for retrying changes that previously failed safely.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                if settings.backgroundUploadRetryEnabled {
+                    Text("Background upload retry: On.")
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusCompleted)
+
+                    Text("Retry still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, a due retriable ledger entry, and the backend sync API enabled.")
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                } else {
+                    Text("Background upload retry: Off. No local iPhone changes are uploaded in the background.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -397,7 +435,7 @@ struct WebCDLSyncSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Background refresh is pull-only and does not upload iPhone changes.")
+                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Background upload retry only sends already tracked retry changes; first sync and full local scans stay foreground/manual.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -1150,6 +1188,11 @@ struct WebCDLSyncSettingsView: View {
             messages.append("Background refresh: On. iOS controls exact timing.")
         } else {
             messages.append("Background refresh: Off. No background task is scheduled.")
+        }
+        if settings.backgroundUploadRetryEnabled {
+            messages.append("Background upload retry: On for due ledger retries only.")
+        } else {
+            messages.append("Background upload retry: Off.")
         }
         if let evaluatedAt = backgroundRefreshStatus.evaluatedAt {
             messages.append("Last background check: \(formattedForegroundDate(evaluatedAt)).")

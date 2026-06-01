@@ -633,6 +633,147 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertNil(completeSnapshotChanges.first?.caseRecord)
     }
 
+    func testTrackedPendingSyncPushesOnlyDueLedgerRetryWithoutFullSnapshotArchive() async throws {
+        let retryRow = makeSyntheticCase(id: 1)
+        let unsentFreshRow = makeSyntheticCase(id: 2)
+        let missingId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let retryKey = retryRow.id.uuidString.lowercased()
+        let freshKey = unsentFreshRow.id.uuidString.lowercased()
+        let missingKey = missingId.uuidString.lowercased()
+        let store = makeStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [retryKey: 4, missingKey: 6],
+            perCaseLastSyncedAt: [missingKey: makeDate(7)],
+            changeLedger: [
+                retryKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: retryRow.id,
+                    dirtySince: makeDate(9),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    retryCount: 1,
+                    nextRetryAfter: makeDate(10),
+                    lastRetryReason: WebCDLSyncRetryCategory.serverUnavailable.rawValue,
+                    lastRetryCategory: .serverUnavailable
+                ),
+                freshKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: unsentFreshRow.id,
+                    dirtySince: makeDate(9),
+                    pendingOperation: .upsert
+                )
+            ]
+        ))
+        let client = FakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeDate(12),
+                nextCursor: "tracked-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeDate(13),
+                nextCursor: "tracked-after-push",
+                hasMore: false,
+                cases: [WebCDLCaseSyncEnvelope(row: retryRow, sourceDeviceId: "iphone-device-id", syncVersion: 7, baseSyncVersion: 4)],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeDate(14),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: retryRow.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 7,
+                    caseRecord: WebCDLCaseSyncEnvelope(
+                        row: retryRow,
+                        sourceDeviceId: "iphone-device-id",
+                        syncVersion: 7,
+                        baseSyncVersion: 4
+                    ),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeDate(15) }
+        )
+
+        let summary = try await coordinator.syncTrackedPendingChanges(localCasesByStableId: [
+            retryKey: retryRow
+        ])
+
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.map(\.stableId), [retryRow.id])
+        let pushedStableIds = client.pushRequests.first?.changes.map(\.stableId) ?? []
+        XCTAssertFalse(pushedStableIds.contains(missingId))
+        XCTAssertEqual(store.load().changeLedger[freshKey]?.pendingOperation, .upsert)
+        XCTAssertNil(store.load().changeLedger[retryKey]?.pendingOperation)
+    }
+
+    func testTrackedPendingSyncDefersPushWhenServerWorkAppears() async throws {
+        let retryRow = makeSyntheticCase(id: 1)
+        let retryKey = retryRow.id.uuidString.lowercased()
+        let store = makeStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before",
+            lastSuccessfulSyncAt: makeDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [retryKey: 4],
+            changeLedger: [
+                retryKey: WebCDLSyncChangeLedgerEntry(
+                    stableId: retryRow.id,
+                    dirtySince: makeDate(9),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    retryCount: 1,
+                    nextRetryAfter: makeDate(10),
+                    lastRetryReason: WebCDLSyncRetryCategory.serverUnavailable.rawValue,
+                    lastRetryCategory: .serverUnavailable
+                )
+            ]
+        ))
+        let client = FakeWebCDLSyncClient()
+        client.pullResponse = WebCDLSyncPullResponse(
+            serverTime: makeDate(12),
+            nextCursor: "server-work",
+            hasMore: false,
+            cases: [WebCDLCaseSyncEnvelope(row: makeSyntheticCase(id: 2), sourceDeviceId: "web", syncVersion: 3, baseSyncVersion: 2)],
+            tombstones: []
+        )
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: store,
+            now: { makeDate(15) }
+        )
+
+        let summary = try await coordinator.syncTrackedPendingChanges(localCasesByStableId: [
+            retryKey: retryRow
+        ])
+
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(summary.pendingSummary.pulledChangesNeedingApply, 1)
+        XCTAssertEqual(store.load().pendingItems.first?.reason, "server_change_before_background_upload")
+        XCTAssertEqual(store.load().lastPullCursor, "before")
+    }
+
     func testAcceptedArchiveClearsLocalSidecarState() async throws {
         let deletedId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
         let client = FakeWebCDLSyncClient()

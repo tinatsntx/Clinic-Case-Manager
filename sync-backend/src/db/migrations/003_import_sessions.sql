@@ -30,5 +30,9 @@ ALTER TABLE audit_events
     'iphone_import_session_created',
     'iphone_import_session_dry_run',
     'iphone_import_session_committed',
-    'iphone_import_session_cancelled'
+    'iphone_import_session_cancelled',
+    'iphone_sync_pull',
+    'iphone_sync_push',
+    'iphone_sync_conflict',
+    'iphone_sync_archive'
   ));

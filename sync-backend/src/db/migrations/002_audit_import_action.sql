@@ -2,4 +2,19 @@ ALTER TABLE audit_events DROP CONSTRAINT IF EXISTS audit_events_action_check;
 
 ALTER TABLE audit_events
   ADD CONSTRAINT audit_events_action_check
-  CHECK (action IN ('create', 'update', 'soft_delete', 'batch_create', 'batch_update', 'iphone_backup_import'));
+  CHECK (action IN (
+    'create',
+    'update',
+    'soft_delete',
+    'batch_create',
+    'batch_update',
+    'iphone_backup_import',
+    'iphone_import_session_created',
+    'iphone_import_session_dry_run',
+    'iphone_import_session_committed',
+    'iphone_import_session_cancelled',
+    'iphone_sync_pull',
+    'iphone_sync_push',
+    'iphone_sync_conflict',
+    'iphone_sync_archive'
+  ));

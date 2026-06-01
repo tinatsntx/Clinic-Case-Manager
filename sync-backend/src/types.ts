@@ -16,6 +16,24 @@ export interface Actor {
   authMode: ActorAuthMode;
 }
 
+export const auditActions = [
+  "create",
+  "update",
+  "soft_delete",
+  "batch_create",
+  "batch_update",
+  "iphone_backup_import",
+  "iphone_import_session_created",
+  "iphone_import_session_dry_run",
+  "iphone_import_session_committed",
+  "iphone_import_session_cancelled",
+  "iphone_sync_pull",
+  "iphone_sync_push",
+  "iphone_sync_conflict",
+  "iphone_sync_archive"
+] as const;
+export type AuditAction = (typeof auditActions)[number];
+
 export type UpdateSource =
   | "iphone"
   | "web"
@@ -89,21 +107,7 @@ export interface AuditEvent {
   id: string;
   actorId: string;
   role: Role;
-  action:
-    | "create"
-    | "update"
-    | "soft_delete"
-    | "batch_create"
-    | "batch_update"
-    | "iphone_backup_import"
-    | "iphone_import_session_created"
-    | "iphone_import_session_dry_run"
-    | "iphone_import_session_committed"
-    | "iphone_import_session_cancelled"
-    | "iphone_sync_pull"
-    | "iphone_sync_push"
-    | "iphone_sync_conflict"
-    | "iphone_sync_archive";
+  action: AuditAction;
   recordId: string;
   sourceClient: string;
   timestamp: string;

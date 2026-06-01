@@ -292,6 +292,7 @@ struct CDLCaseDetailView: View {
                     CDLCaseQualityService.applyReviewFlag(to: row)
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                     guard persistContext("Failed to save case") else { return }
+                    WebCDLSyncChangeTracker.recordUpsert(row: row)
                     let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
                     if summary.isEmpty {
                         CDLCaseAuditService.log(action: "saved", row: row, details: "Saved case with no field changes")
@@ -309,9 +310,11 @@ struct CDLCaseDetailView: View {
         }
         .confirmationDialog("Delete this case?", isPresented: $showDeleteConfirm) {
             Button("Delete Case", role: .destructive) {
+                let stableId = row.id
                 CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from detail screen")
                 modelContext.delete(row)
                 if persistContext("Failed to delete case") {
+                    WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
                     dismiss()
                 }
             }

@@ -5,6 +5,7 @@ import SwiftData
 final class WebCDLSyncForegroundAutoRunner: ObservableObject {
     enum SkipReason: Equatable {
         case featureDisabled
+        case foregroundAutoSyncDisabled
         case paused
         case missingAccountIdentifier
         case missingAuthToken
@@ -86,6 +87,9 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
 
         guard isEnabled else {
             return skip(.featureDisabled, at: currentDate, trigger: reason)
+        }
+        guard settings.foregroundAutoSyncEnabled else {
+            return skip(.foregroundAutoSyncDisabled, at: currentDate, trigger: reason)
         }
         guard !settings.isPaused else {
             return skip(.paused, at: currentDate, trigger: reason)
@@ -249,6 +253,8 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         switch skipReason {
         case .featureDisabled:
             return "Automatic web sync is unavailable by configuration."
+        case .foregroundAutoSyncDisabled:
+            return "Foreground auto-sync is off."
         case .paused:
             return "Automatic web sync is paused on this iPhone."
         case .missingAccountIdentifier:
@@ -273,7 +279,7 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
 
     private static func safeTriggerReason(_ reason: String) -> String {
         switch reason {
-        case "app_launch", "app_unlock", "background_refresh", "scene_active", "test":
+        case "app_launch", "app_unlock", "background_refresh", "scene_active", "local_change", "test":
             return reason
         default:
             return "custom"

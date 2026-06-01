@@ -5,6 +5,7 @@ import SwiftData
 final class WebCDLSyncBackgroundRefreshScheduler {
     enum SkipReason: Equatable {
         case featureDisabled
+        case foregroundAutoSyncDisabled
         case paused
         case missingAccountIdentifier
         case missingAuthToken
@@ -52,6 +53,9 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     func scheduleIfEligible(settings: WebCDLSyncConnectionSettings = WebCDLSyncConnectionSettings()) -> ScheduleResult {
         guard isEnabled else {
             return .skipped(.featureDisabled)
+        }
+        guard settings.foregroundAutoSyncEnabled else {
+            return .skipped(.foregroundAutoSyncDisabled)
         }
         guard !settings.isPaused else {
             return .skipped(.paused)

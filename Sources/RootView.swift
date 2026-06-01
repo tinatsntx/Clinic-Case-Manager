@@ -30,6 +30,7 @@ struct RootView: View {
     @StateObject private var webSyncAutoRunner = WebCDLSyncForegroundAutoRunner()
     @State private var selectedTab: RootTab = .home
     @State private var autoPauseTask: Task<Void, Never>?
+    @State private var foregroundWebSyncTask: Task<Void, Never>?
 
     init(launchWarning: String? = nil) {
         self.launchWarning = launchWarning
@@ -130,6 +131,8 @@ struct RootView: View {
                 refreshAutomaticBenchPause()
                 runForegroundWebSyncIfNeeded(reason: "scene_active")
             } else if newValue == .background, launchWarning == nil {
+                foregroundWebSyncTask?.cancel()
+                foregroundWebSyncTask = nil
                 WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
             }
         }
@@ -144,6 +147,13 @@ struct RootView: View {
         }
         .onReceive(labSettings.$autoResumeMinutesAfterMidnight) { _ in
             refreshAutomaticBenchPause()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncLocalChangeRecorded)) { _ in
+            scheduleForegroundWebSyncAfterLocalChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncForegroundAutoSyncDisabled)) { _ in
+            foregroundWebSyncTask?.cancel()
+            foregroundWebSyncTask = nil
         }
         .fullScreenCover(isPresented: Binding(get: { lockIsActive }, set: { _ in })) {
             AppLockView(isUnlocked: $isUnlocked)
@@ -231,6 +241,21 @@ struct RootView: View {
                 settings: persistedSettings,
                 reason: reason
             )
+        }
+    }
+
+    private func scheduleForegroundWebSyncAfterLocalChange() {
+        guard launchWarning == nil, !lockIsActive else { return }
+        let persistedSettings = WebCDLSyncConnectionSettings()
+        guard persistedSettings.foregroundAutoSyncEnabled else { return }
+
+        foregroundWebSyncTask?.cancel()
+        foregroundWebSyncTask = Task {
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                runForegroundWebSyncIfNeeded(reason: "local_change")
+            }
         }
     }
 

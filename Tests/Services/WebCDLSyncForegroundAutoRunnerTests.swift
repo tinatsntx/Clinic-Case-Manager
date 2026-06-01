@@ -94,6 +94,11 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
             }
         )
 
+        let foregroundAutoDisabled = await runner.runIfDue(
+            in: context,
+            settings: makeAutoRunnerSettings(foregroundAutoSyncEnabled: false),
+            reason: "test"
+        )
         let paused = await runner.runIfDue(
             in: context,
             settings: makeAutoRunnerSettings(paused: true),
@@ -115,6 +120,7 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
             reason: "test"
         )
 
+        XCTAssertEqual(foregroundAutoDisabled, .skipped(.foregroundAutoSyncDisabled))
         XCTAssertEqual(paused, .skipped(.paused))
         XCTAssertEqual(missingAccount, .skipped(.missingAccountIdentifier))
         XCTAssertEqual(missingToken, .skipped(.missingAuthToken))
@@ -334,6 +340,7 @@ private func makeAutoRunnerSettings(
     account: String = "synthetic-account",
     token: String = "synthetic-local-token",
     paused: Bool = false,
+    foregroundAutoSyncEnabled: Bool = true,
     completeSnapshotSyncApproved: Bool = true
 ) -> WebCDLSyncConnectionSettings {
     let suiteName = "WebCDLSyncForegroundAutoRunnerTests-\(UUID().uuidString)"
@@ -347,6 +354,7 @@ private func makeAutoRunnerSettings(
     settings.accountIdentifier = account
     settings.bearerToken = token
     settings.isPaused = paused
+    settings.foregroundAutoSyncEnabled = foregroundAutoSyncEnabled
     settings.completeSnapshotSyncApproved = completeSnapshotSyncApproved
     return settings
 }

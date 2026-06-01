@@ -15,6 +15,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
 
         XCTAssertEqual(settings.backendURL, WebCDLSyncClient.defaultBackendURLString)
         XCTAssertTrue(settings.isPaused)
+        XCTAssertFalse(settings.foregroundAutoSyncEnabled)
         XCTAssertTrue(settings.syncFeatureEnabled)
         XCTAssertEqual(settings.statusTitle, "Paused")
         XCTAssertFalse(settings.hasStoredToken)
@@ -62,6 +63,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         settings.accountIdentifier = "  synthetic-admin  "
         settings.bearerToken = "  local-secret-token  "
         settings.isPaused = false
+        settings.foregroundAutoSyncEnabled = true
 
         try settings.saveSettings()
 
@@ -72,7 +74,38 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey), "https://api.cliniccasemanager.app")
         XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey), "synthetic-admin")
         XCTAssertEqual(defaults.bool(forKey: WebCDLSyncConnectionSettings.pausedDefaultsKey), false)
+        XCTAssertEqual(defaults.bool(forKey: WebCDLSyncConnectionSettings.foregroundAutoSyncEnabledDefaultsKey), true)
         XCTAssertNil(defaults.string(forKey: "web-cdl-sync-bearer-token"))
+    }
+
+    func testForegroundAutoSyncTogglePersistsAndPostsDisableNotification() throws {
+        let defaults = makeDefaults()
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore()
+        )
+        var disableNotificationCount = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: .webCDLSyncForegroundAutoSyncDisabled,
+            object: nil,
+            queue: nil
+        ) { _ in
+            disableNotificationCount += 1
+        }
+        defer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+
+        settings.setForegroundAutoSyncEnabled(true)
+        XCTAssertTrue(settings.foregroundAutoSyncEnabled)
+        XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.foregroundAutoSyncEnabledDefaultsKey))
+        XCTAssertEqual(disableNotificationCount, 0)
+
+        settings.setForegroundAutoSyncEnabled(false)
+
+        XCTAssertFalse(settings.foregroundAutoSyncEnabled)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.foregroundAutoSyncEnabledDefaultsKey))
+        XCTAssertEqual(disableNotificationCount, 1)
     }
 
     func testCompleteSnapshotApprovalPersistsAndResetsWhenScopeChanges() throws {
@@ -387,6 +420,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         settings.backendURL = "https://api.cliniccasemanager.app"
         settings.accountIdentifier = "synthetic-admin"
         settings.isPaused = false
+        settings.foregroundAutoSyncEnabled = true
         try settings.saveSettings()
 
         let stateStore = WebCDLSyncStateStore(
@@ -412,6 +446,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(tokenStore.token, "")
         XCTAssertNil(sessionStore.session)
         XCTAssertTrue(settings.isPaused)
+        XCTAssertFalse(settings.foregroundAutoSyncEnabled)
         XCTAssertEqual(stateStore.load(), .empty)
         XCTAssertEqual(WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).outcome, .none)
     }

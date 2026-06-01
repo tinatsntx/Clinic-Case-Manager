@@ -13,6 +13,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var isCompletingOIDCSignIn = false
     @State private var deviceCodeChallenge: WebCDLSyncOIDCDeviceCodeChallenge?
     @State private var storedPendingItems: [WebCDLSyncPendingItem] = []
+    @State private var storedPendingLocalChangeCount = 0
     @State private var foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
     private let syncRunGate = WebCDLSyncRunGate.shared
 
@@ -45,6 +46,17 @@ struct WebCDLSyncSettingsView: View {
                 } else {
                     settings.resume()
                 }
+            }
+        )
+    }
+
+    private var foregroundAutoSyncBinding: Binding<Bool> {
+        Binding(
+            get: { settings.foregroundAutoSyncEnabled },
+            set: {
+                settings.setForegroundAutoSyncEnabled($0)
+                refreshStoredPendingItems()
+                refreshForegroundAutoRunStatus()
             }
         )
     }
@@ -114,6 +126,29 @@ struct WebCDLSyncSettingsView: View {
                 Text("Save settings or complete Microsoft sign-in first so approval is tied to the saved backend/account scope.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Foreground Auto-Sync") {
+                Toggle("Foreground Auto-Sync", isOn: foregroundAutoSyncBinding)
+                    .disabled(!settings.syncFeatureEnabled || isRunningAnySync)
+
+                Text("When enabled, the app queues changed CDL cases for sync while the app is open. It does not create continuous background sync. Only changed cases are sent after the first approved sync.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                if settings.foregroundAutoSyncEnabled {
+                    Text("Pending local changes: \(storedPendingLocalChangeCount).")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    Text("Auto-sync still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, and the backend sync API enabled.")
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                } else {
+                    Text("Default is Off. Manual Sync Now remains available when the existing safety gates are satisfied.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Microsoft Entra sign-in") {
@@ -238,7 +273,7 @@ struct WebCDLSyncSettingsView: View {
             }
 
             Section("Safety") {
-                Text("Live two-way sync is available but paused by default. It runs only after Microsoft sign-in or a saved session token, backend identity verification, Resume Sync on this iPhone, and sync target approval.")
+                Text("Live two-way sync is available but paused by default. Manual and foreground auto-sync run only after Microsoft sign-in or a saved session token, backend identity verification, Resume Sync on this iPhone, and sync target approval.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 
@@ -646,12 +681,15 @@ struct WebCDLSyncSettingsView: View {
         let account = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !account.isEmpty else {
             storedPendingItems = []
+            storedPendingLocalChangeCount = 0
             return
         }
-        storedPendingItems = WebCDLSyncStateStore(
+        let state = WebCDLSyncStateStore(
             backendIdentifier: settings.backendURL,
             accountIdentifier: account
-        ).load().pendingItems
+        ).load()
+        storedPendingItems = state.pendingItems
+        storedPendingLocalChangeCount = state.changeLedger.values.filter { $0.pendingOperation != nil }.count
     }
 
     private var foregroundStatusTint: Color {

@@ -372,23 +372,30 @@ struct CDLCasesView: View {
     }
 
     private func delete(at offsets: IndexSet) {
+        var archivedStableIds: [UUID] = []
         for index in offsets {
             let row = filtered[index]
+            archivedStableIds.append(row.id)
             CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
             modelContext.delete(row)
         }
         do {
             try modelContext.save()
+            for stableId in archivedStableIds {
+                WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
+            }
         } catch {
             listAlertMessage = "Failed to delete case: \(error.localizedDescription)"
         }
     }
 
     private func delete(_ row: CDLCaseLog) {
+        let stableId = row.id
         CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
         modelContext.delete(row)
         do {
             try modelContext.save()
+            WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
         } catch {
             listAlertMessage = "Failed to delete case: \(error.localizedDescription)"
         }
@@ -604,6 +611,7 @@ struct CDLCasesView: View {
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         do {
             try modelContext.save()
+            WebCDLSyncChangeTracker.recordUpsert(row: row)
             let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
             CDLCaseAuditService.log(
                 action: "quick-received",
@@ -1062,6 +1070,7 @@ struct AddCDLCaseSheet: View {
             saveAlertMessage = "Failed to save case: \(error.localizedDescription)"
             return
         }
+        WebCDLSyncChangeTracker.recordUpsert(row: row)
 
         for filename in attachmentFilenames {
             CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
@@ -1630,6 +1639,7 @@ struct ImportPaperworkSheet: View {
                     }
                     return
                 }
+                WebCDLSyncChangeTracker.recordUpsert(row: existing)
                 if let savedCasePhoto {
                     CDLCaseAuditService.log(action: "attachment", row: existing, details: "Added receive photo \(savedCasePhoto)")
                 }
@@ -1722,6 +1732,7 @@ struct ImportPaperworkSheet: View {
             }
             return
         }
+        WebCDLSyncChangeTracker.recordUpsert(row: row)
         if let savedCasePhoto {
             let attachmentLabel = isOutgoing ? "Added send photo \(savedCasePhoto)" : "Added receive photo \(savedCasePhoto)"
             CDLCaseAuditService.log(action: "attachment", row: row, details: attachmentLabel)
@@ -2938,6 +2949,7 @@ struct ReceiveCDLCaseSheet: View {
             restoreScannerFocus()
             return
         }
+        WebCDLSyncChangeTracker.recordUpsert(row: row)
         let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
         CDLCaseAuditService.log(
             action: "received",

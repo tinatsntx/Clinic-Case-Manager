@@ -28,9 +28,11 @@ struct RootView: View {
     @StateObject private var agent = RuleBasedAgentService()
     @StateObject private var labSettings = LabSettingsService.shared
     @StateObject private var webSyncAutoRunner = WebCDLSyncForegroundAutoRunner()
+    @StateObject private var webSyncRefreshScheduler = WebCDLSyncForegroundRefreshScheduler()
     @State private var selectedTab: RootTab = .home
     @State private var autoPauseTask: Task<Void, Never>?
     @State private var foregroundWebSyncTask: Task<Void, Never>?
+    @State private var foregroundWebRefreshTask: Task<Void, Never>?
 
     init(launchWarning: String? = nil) {
         self.launchWarning = launchWarning
@@ -98,7 +100,7 @@ struct RootView: View {
                 _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
                 _ = OperationalAssetBootstrapService.ensureStarterRecordsIfNeeded(in: modelContext)
                 refreshAutomaticBenchPause()
-                runForegroundWebSyncIfNeeded(reason: "app_launch")
+                startForegroundWebRefreshLoop(reason: "app_launch")
             }
             FileProtection.apply()
             if appLockEnabled {
@@ -123,17 +125,18 @@ struct RootView: View {
         }
         .onChange(of: isUnlocked) { _, newValue in
             if newValue {
-                runForegroundWebSyncIfNeeded(reason: "app_unlock")
+                startForegroundWebRefreshLoop(reason: "app_unlock")
             }
         }
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .active {
                 refreshAutomaticBenchPause()
-                runForegroundWebSyncIfNeeded(reason: "scene_active")
-            } else if newValue == .background, launchWarning == nil {
-                foregroundWebSyncTask?.cancel()
-                foregroundWebSyncTask = nil
-                WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
+                startForegroundWebRefreshLoop(reason: "scene_active")
+            } else if launchWarning == nil {
+                cancelForegroundWebSyncTasks()
+                if newValue == .background {
+                    WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
+                }
             }
         }
         .onChange(of: selectedTab) { _, _ in
@@ -151,9 +154,11 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncLocalChangeRecorded)) { _ in
             scheduleForegroundWebSyncAfterLocalChange()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncForegroundAutoSyncEnabled)) { _ in
+            startForegroundWebRefreshLoop(reason: "foreground_auto_enabled")
+        }
         .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncForegroundAutoSyncDisabled)) { _ in
-            foregroundWebSyncTask?.cancel()
-            foregroundWebSyncTask = nil
+            cancelForegroundWebSyncTasks()
         }
         .fullScreenCover(isPresented: Binding(get: { lockIsActive }, set: { _ in })) {
             AppLockView(isUnlocked: $isUnlocked)
@@ -233,7 +238,7 @@ struct RootView: View {
     }
 
     private func runForegroundWebSyncIfNeeded(reason: String) {
-        guard launchWarning == nil, !lockIsActive else { return }
+        guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
         Task { @MainActor in
             let persistedSettings = WebCDLSyncConnectionSettings()
             _ = await webSyncAutoRunner.runIfDue(
@@ -242,6 +247,37 @@ struct RootView: View {
                 reason: reason
             )
         }
+    }
+
+    private func startForegroundWebRefreshLoop(reason: String) {
+        guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
+        let persistedSettings = WebCDLSyncConnectionSettings()
+        guard persistedSettings.foregroundAutoSyncEnabled else {
+            foregroundWebRefreshTask?.cancel()
+            foregroundWebRefreshTask = nil
+            return
+        }
+
+        foregroundWebRefreshTask?.cancel()
+        foregroundWebRefreshTask = Task {
+            await runForegroundWebRefreshIfDue(reason: reason)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                guard !Task.isCancelled else { return }
+                await runForegroundWebRefreshIfDue(reason: "foreground_refresh")
+            }
+        }
+    }
+
+    @MainActor
+    private func runForegroundWebRefreshIfDue(reason: String) async {
+        guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
+        let persistedSettings = WebCDLSyncConnectionSettings()
+        _ = await webSyncRefreshScheduler.runIfDue(
+            in: modelContext,
+            settings: persistedSettings,
+            reason: reason
+        )
     }
 
     private func scheduleForegroundWebSyncAfterLocalChange() {
@@ -257,6 +293,13 @@ struct RootView: View {
                 runForegroundWebSyncIfNeeded(reason: "local_change")
             }
         }
+    }
+
+    private func cancelForegroundWebSyncTasks() {
+        foregroundWebSyncTask?.cancel()
+        foregroundWebSyncTask = nil
+        foregroundWebRefreshTask?.cancel()
+        foregroundWebRefreshTask = nil
     }
 
     private func scheduleAutomaticBenchPause() {

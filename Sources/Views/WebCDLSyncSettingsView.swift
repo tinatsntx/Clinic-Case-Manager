@@ -15,6 +15,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var storedPendingItems: [WebCDLSyncPendingItem] = []
     @State private var storedPendingLocalChangeCount = 0
     @State private var foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
+    @State private var foregroundRefreshStatus = WebCDLSyncForegroundRefreshScheduler.statusSnapshot()
     private let syncRunGate = WebCDLSyncRunGate.shared
 
     init(settings: WebCDLSyncConnectionSettings = .shared) {
@@ -56,7 +57,7 @@ struct WebCDLSyncSettingsView: View {
             set: {
                 settings.setForegroundAutoSyncEnabled($0)
                 refreshStoredPendingItems()
-                refreshForegroundAutoRunStatus()
+                refreshForegroundStatus()
             }
         )
     }
@@ -132,7 +133,7 @@ struct WebCDLSyncSettingsView: View {
                 Toggle("Foreground Auto-Sync", isOn: foregroundAutoSyncBinding)
                     .disabled(!settings.syncFeatureEnabled || isRunningAnySync)
 
-                Text("When enabled, the app queues changed CDL cases for sync while the app is open. It does not create continuous background sync. Only changed cases are sent after the first approved sync.")
+                Text("When enabled, the app syncs changed CDL cases and checks for web changes while the app is open. It does not run in the background. Only changed cases are sent after the first approved sync.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
@@ -267,7 +268,24 @@ struct WebCDLSyncSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values.")
+                Divider()
+
+                Text(foregroundRefreshStatus.title)
+                    .font(.headline)
+
+                if let detail = foregroundRefreshStatus.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(foregroundRefreshTint)
+                }
+
+                ForEach(foregroundRefreshMetadata(), id: \.self) { message in
+                    Text(message)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Foreground refresh does not run in the background.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -286,7 +304,7 @@ struct WebCDLSyncSettingsView: View {
         .navigationTitle("Web Sync")
         .onAppear {
             refreshStoredPendingItems()
-            refreshForegroundAutoRunStatus()
+            refreshForegroundStatus()
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -312,6 +330,7 @@ struct WebCDLSyncSettingsView: View {
                 ? "Web sync connection settings saved."
                 : "Connection settings saved. Sync remains unavailable in this build."
             refreshStoredPendingItems()
+            refreshForegroundStatus()
             AppHaptics.success()
         } catch let error as WebCDLSyncConnectionError {
             statusIsError = true
@@ -334,6 +353,7 @@ struct WebCDLSyncSettingsView: View {
         }
         statusIsError = false
         refreshStoredPendingItems()
+        refreshForegroundStatus()
         AppHaptics.selection()
     }
 
@@ -383,7 +403,7 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = false
                 statusMessage = manualSummaryMessage(summary, previewOnly: previewOnly)
                 refreshStoredPendingItems()
-                refreshForegroundAutoRunStatus()
+                refreshForegroundStatus()
                 AppHaptics.success()
             } catch let error as WebCDLSyncRunGateError {
                 statusIsError = true
@@ -454,7 +474,7 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = !summary.passed
                 statusMessage = syntheticSmokeSummaryMessage(summary)
                 refreshStoredPendingItems()
-                refreshForegroundAutoRunStatus()
+                refreshForegroundStatus()
                 if summary.passed {
                     AppHaptics.success()
                 } else {
@@ -529,6 +549,7 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = false
                 statusMessage = "Microsoft Entra sign-in verified by the backend as \(actor.role). Resume sync when you are ready to run the pilot."
                 refreshStoredPendingItems()
+                refreshForegroundStatus()
                 AppHaptics.success()
             } catch let error as WebCDLSyncConnectionError {
                 statusIsError = true
@@ -557,6 +578,7 @@ struct WebCDLSyncSettingsView: View {
             statusIsError = false
             statusMessage = "Disconnected. Local sync token and cursor state were cleared."
             refreshStoredPendingItems()
+            refreshForegroundStatus()
             AppHaptics.success()
         } catch {
             statusIsError = true
@@ -705,8 +727,9 @@ struct WebCDLSyncSettingsView: View {
         }
     }
 
-    private func refreshForegroundAutoRunStatus() {
+    private func refreshForegroundStatus() {
         foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
+        foregroundRefreshStatus = WebCDLSyncForegroundRefreshScheduler.statusSnapshot()
     }
 
     private func foregroundStatusMetadata() -> [String] {
@@ -725,6 +748,39 @@ struct WebCDLSyncSettingsView: View {
         }
         if foregroundAutoRunStatus.failureCount > 0 {
             messages.append("Retry count: \(foregroundAutoRunStatus.failureCount).")
+        }
+        return messages
+    }
+
+    private var foregroundRefreshTint: Color {
+        switch foregroundRefreshStatus.outcome {
+        case .none:
+            return .secondary
+        case .skipped:
+            return ClinicVAColor.statusDueSoon
+        case .refreshed:
+            return ClinicVAColor.statusCompleted
+        case .failed:
+            return ClinicVAColor.statusLate
+        }
+    }
+
+    private func foregroundRefreshMetadata() -> [String] {
+        var messages: [String] = []
+        if let evaluatedAt = foregroundRefreshStatus.evaluatedAt {
+            messages.append("Last web refresh check: \(formattedForegroundDate(evaluatedAt)).")
+        }
+        if let attemptedAt = foregroundRefreshStatus.attemptedAt {
+            messages.append("Last web refresh network attempt: \(formattedForegroundDate(attemptedAt)).")
+        }
+        if let succeededAt = foregroundRefreshStatus.succeededAt {
+            messages.append("Last web refresh success: \(formattedForegroundDate(succeededAt)).")
+        }
+        if let trigger = foregroundRefreshStatus.trigger, !trigger.isEmpty {
+            messages.append("Last web refresh trigger: \(trigger.replacingOccurrences(of: "_", with: " ")).")
+        }
+        if foregroundRefreshStatus.failureCount > 0 {
+            messages.append("Web refresh retry count: \(foregroundRefreshStatus.failureCount).")
         }
         return messages
     }

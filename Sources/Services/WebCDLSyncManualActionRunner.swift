@@ -145,6 +145,20 @@ struct WebCDLSyncManualActionRunner {
         )
     }
 
+    func refreshFromServerOnly(in context: ModelContext) async throws -> WebCDLSyncSummary {
+        let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+        let client = try makeClient(token: config.token)
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: config.accountIdentifier,
+            client: client,
+            backendIdentifier: config.backendURLString,
+            stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
+            now: now
+        )
+        return try await workflow.applyPulledChanges(in: context)
+    }
+
     private func makeClient(token: String) throws -> WebCDLSyncClienting {
         try clientFactory.makeClient(baseURLString: backendURLString) {
             token

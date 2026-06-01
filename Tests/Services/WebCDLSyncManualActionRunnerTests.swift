@@ -217,6 +217,58 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertNil(store.load().changeLedger[key]?.pendingOperation)
     }
 
+    func testRefreshFromServerOnlyPullsWithoutPushingLocalRows() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        context.insert(makeManualRunnerCase(id: 1))
+        try context.save()
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "refresh-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        let store = makeManualRunnerStateStore()
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store
+        )
+
+        let summary = try await runner.refreshFromServerOnly(in: context)
+
+        XCTAssertEqual(summary.status, .synced)
+        XCTAssertEqual(summary.preparedLocalChanges, 0)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil])
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(store.load().lastPullCursor, "refresh-cursor")
+    }
+
+    func testRefreshFromServerOnlyRequiresApprovalBeforeNetwork() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let tokenCounter = ManualRunnerTokenRequestCounter()
+        let runner = makeManualRunner(
+            completeSnapshotSyncApproved: false,
+            clientFactory: factory,
+            authTokenProvider: tokenCounter.token
+        )
+
+        do {
+            _ = try await runner.refreshFromServerOnly(in: context)
+            XCTFail("Expected missing complete snapshot approval to throw.")
+        } catch let error as WebCDLSyncManualActionError {
+            XCTAssertEqual(error, .missingCompleteSnapshotApproval)
+        }
+
+        XCTAssertEqual(factory.makeClientCallCount, 0)
+        XCTAssertEqual(tokenCounter.callCount, 0)
+    }
+
     func testSyncNowTreatsLocalRowsAsCompleteSnapshotForArchives() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)

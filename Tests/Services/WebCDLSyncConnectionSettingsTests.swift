@@ -78,13 +78,21 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertNil(defaults.string(forKey: "web-cdl-sync-bearer-token"))
     }
 
-    func testForegroundAutoSyncTogglePersistsAndPostsDisableNotification() throws {
+    func testForegroundAutoSyncTogglePersistsAndPostsNotifications() throws {
         let defaults = makeDefaults()
         let settings = WebCDLSyncConnectionSettings(
             defaults: defaults,
             tokenStore: MemoryWebCDLSyncTokenStore()
         )
+        var enableNotificationCount = 0
         var disableNotificationCount = 0
+        let enableObserver = NotificationCenter.default.addObserver(
+            forName: .webCDLSyncForegroundAutoSyncEnabled,
+            object: nil,
+            queue: nil
+        ) { _ in
+            enableNotificationCount += 1
+        }
         let observer = NotificationCenter.default.addObserver(
             forName: .webCDLSyncForegroundAutoSyncDisabled,
             object: nil,
@@ -93,12 +101,14 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             disableNotificationCount += 1
         }
         defer {
+            NotificationCenter.default.removeObserver(enableObserver)
             NotificationCenter.default.removeObserver(observer)
         }
 
         settings.setForegroundAutoSyncEnabled(true)
         XCTAssertTrue(settings.foregroundAutoSyncEnabled)
         XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.foregroundAutoSyncEnabledDefaultsKey))
+        XCTAssertEqual(enableNotificationCount, 1)
         XCTAssertEqual(disableNotificationCount, 0)
 
         settings.setForegroundAutoSyncEnabled(false)

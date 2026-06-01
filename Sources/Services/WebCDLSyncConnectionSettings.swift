@@ -333,7 +333,9 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     func setForegroundAutoSyncEnabled(_ enabled: Bool) {
         foregroundAutoSyncEnabled = enabled
         defaults.set(enabled, forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
-        if !enabled {
+        if enabled {
+            NotificationCenter.default.post(name: .webCDLSyncForegroundAutoSyncEnabled, object: nil)
+        } else {
             NotificationCenter.default.post(name: .webCDLSyncForegroundAutoSyncDisabled, object: nil)
         }
     }
@@ -380,6 +382,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
         clearCompleteSnapshotApproval()
         WebCDLSyncForegroundAutoRunner.clearStatus(defaults: defaults)
+        WebCDLSyncForegroundRefreshScheduler.clearStatus(defaults: defaults)
         tokenStorageMessage = nil
     }
 

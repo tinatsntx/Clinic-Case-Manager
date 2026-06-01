@@ -426,6 +426,8 @@ struct WebCDLSyncSyntheticSmokeRunner {
                 return "Sign in with Microsoft Entra or save a valid session token."
             case .missingCompleteSnapshotApproval:
                 return "Approve this iPhone/backend target before running the synthetic smoke."
+            case .requiresManualSyncBaseline:
+                return "Run one approved manual or foreground sync before retrying background pending changes."
             }
         }
         if let error = error as? WebCDLSyncError {

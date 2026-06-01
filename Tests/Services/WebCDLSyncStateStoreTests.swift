@@ -36,7 +36,8 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
                     operation: .archive,
                     reason: "server_archive_waiting_for_local_review",
                     serverSyncVersion: 4,
-                    localBaseSyncVersion: 3
+                    localBaseSyncVersion: 3,
+                    fieldNamesChanged: ["status"]
                 )
             ]
         )
@@ -123,5 +124,22 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
 
         XCTAssertEqual(state.lastPullCursor, "cursor-1")
         XCTAssertTrue(state.pendingItems.isEmpty)
+    }
+
+    func testPendingItemDecodesLegacyItemWithoutFieldNames() throws {
+        let data = Data("""
+        {
+          "stableId": "00000000-0000-0000-0000-000000000001",
+          "operation": "upsert",
+          "reason": "local_changes_pending",
+          "serverSyncVersion": 5,
+          "localBaseSyncVersion": 4
+        }
+        """.utf8)
+
+        let item = try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncPendingItem.self, from: data)
+
+        XCTAssertEqual(item.reason, "local_changes_pending")
+        XCTAssertTrue(item.fieldNamesChanged.isEmpty)
     }
 }

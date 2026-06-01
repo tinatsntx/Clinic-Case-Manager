@@ -102,6 +102,7 @@ final class WebCDLSyncApplyPlannerTests: XCTestCase {
         XCTAssertEqual(plan.conflicts.count, 1)
         XCTAssertEqual(plan.conflicts.first?.reason, "local_changes_pending")
         XCTAssertEqual(plan.conflicts.first?.localBaseSyncVersion, 4)
+        XCTAssertEqual(plan.conflicts.first?.fieldNamesChanged, ["status"])
     }
 
     func testPlannerConflictsWhenTombstoneWouldArchiveLocalChanges() {
@@ -188,6 +189,7 @@ final class WebCDLSyncApplyPlannerTests: XCTestCase {
         XCTAssertTrue(plan.updates.isEmpty)
         XCTAssertEqual(plan.conflicts.count, 1)
         XCTAssertEqual(plan.conflicts.first?.reason, "local_record_not_tracked")
+        XCTAssertEqual(plan.conflicts.first?.fieldNamesChanged, ["status"])
     }
 
     func testPlannerNoopsTombstoneWhenLocalRecordAlreadyAbsent() {

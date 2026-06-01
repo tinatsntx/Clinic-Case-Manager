@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import type { CDLCaseSyncEnvelope, Session } from "../types";
@@ -215,6 +215,34 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
   };
 }
 
+function withCaseUpdate(item: CDLCaseSyncEnvelope, patch: Partial<CDLCaseSyncEnvelope["record"]>): CDLCaseSyncEnvelope {
+  return {
+    ...item,
+    record: {
+      ...item.record,
+      ...patch
+    },
+    sync: {
+      ...item.sync,
+      syncVersion: item.sync.syncVersion + 1,
+      updatedAt: "2026-05-26T14:00:00.000Z"
+    }
+  };
+}
+
+function setDocumentVisibility(value: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => value
+  });
+}
+
+async function flushReact() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
 function fileWithRelativePath(file: File, relativePath: string): File {
   Object.defineProperty(file, "webkitRelativePath", {
     configurable: true,
@@ -225,10 +253,18 @@ function fileWithRelativePath(file: File, relativePath: string): File {
 
 describe("Clinic Case Manager web app", () => {
   beforeEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState({}, "", "/");
+    setDocumentVisibility("visible");
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
   it("renders token-mode staging login", () => {
@@ -399,6 +435,101 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Total open")).toBeInTheDocument();
     expect(screen.getByText("Backend online")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
+    expect(screen.getByText(/Last refreshed:/i)).toBeInTheDocument();
+    expect(screen.getByText("Live refresh on")).toBeInTheDocument();
+  });
+
+  it("polls for live CDL case updates while the tab is visible", async () => {
+    vi.useFakeTimers();
+    const updatedCase = withCaseUpdate(cases[0], { providerName: "Synthetic Provider Live" });
+    const listCases = vi.fn().mockResolvedValueOnce(cases).mockResolvedValueOnce([updatedCase, cases[1]]);
+    render(<App apiClient={makeApi({ listCases })} initialSession={operatorSession} />);
+    await flushReact();
+    expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+    expect(screen.getByText("Synthetic Provider Alpha")).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    await flushReact();
+
+    expect(listCases).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Synthetic Provider Live")).toBeInTheDocument();
+  });
+
+  it("pauses live refresh while hidden and refreshes once when visible again", async () => {
+    vi.useFakeTimers();
+    setDocumentVisibility("hidden");
+    const updatedCase = withCaseUpdate(cases[0], { providerName: "Synthetic Provider Visible" });
+    const listCases = vi.fn().mockResolvedValueOnce(cases).mockResolvedValueOnce([updatedCase, cases[1]]);
+    render(<App apiClient={makeApi({ listCases })} initialSession={operatorSession} />);
+    await flushReact();
+    expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    await flushReact();
+    expect(listCases).toHaveBeenCalledTimes(1);
+
+    setDocumentVisibility("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flushReact();
+
+    expect(listCases).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Synthetic Provider Visible")).toBeInTheDocument();
+  });
+
+  it("does not overlap slow live refresh requests", async () => {
+    vi.useFakeTimers();
+    let releaseRefresh: (() => void) | null = null;
+    const slowCases = new Promise<CDLCaseSyncEnvelope[]>((resolve) => {
+      releaseRefresh = () => resolve(cases);
+    });
+    const listCases = vi.fn().mockResolvedValueOnce(cases).mockImplementationOnce(() => slowCases).mockResolvedValue(cases);
+    render(<App apiClient={makeApi({ listCases })} initialSession={operatorSession} />);
+    await flushReact();
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    await flushReact();
+    expect(listCases).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    await flushReact();
+    expect(listCases).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      releaseRefresh?.();
+      await slowCases;
+    });
+    await flushReact();
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    await flushReact();
+    expect(listCases).toHaveBeenCalledTimes(3);
+  });
+
+  it("allows manual live refresh without calling write endpoints", async () => {
+    const updatedCase = withCaseUpdate(cases[0], { providerName: "Synthetic Provider Manual" });
+    const api = makeApi({
+      listCases: vi.fn().mockResolvedValueOnce(cases).mockResolvedValueOnce([updatedCase, cases[1]])
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Refresh now/i }));
+
+    expect(await screen.findByText("Synthetic Provider Manual")).toBeInTheDocument();
+    expect(api.createCase).not.toHaveBeenCalled();
+    expect(api.updateCase).not.toHaveBeenCalled();
+    expect(api.deleteCase).not.toHaveBeenCalled();
   });
 
   it("renders case list, filters cases, and searches cases", async () => {
@@ -498,6 +629,33 @@ describe("Clinic Case Manager web app", () => {
     expect(payload.record.shipDate).toBe(new Date("2026-05-23T09:30").toISOString());
     expect(payload.record.estimatedArrivalAtCdl).toBe(new Date("2026-05-24T11:00").toISOString());
     expect(payload.record.nextWalkoverDate).toBe(new Date("2026-05-25T08:15").toISOString());
+  });
+
+  it("does not overwrite a dirty edit form when live updates arrive", async () => {
+    const user = userEvent.setup();
+    const updatedCase = withCaseUpdate(cases[0], { providerName: "Synthetic Provider Server" });
+    const api = makeApi({
+      listCases: vi.fn().mockResolvedValueOnce(cases).mockResolvedValueOnce([updatedCase, cases[1]]),
+      getCase: vi.fn().mockResolvedValue(cases[0])
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /CDL Cases/i }));
+    await user.click(screen.getByRole("button", { name: "All" }));
+    await user.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
+    await screen.findByText("Audit summary");
+    await user.click(screen.getByRole("button", { name: /Edit/i }));
+
+    const providerInput = screen.getByLabelText("Provider");
+    await user.clear(providerInput);
+    await user.type(providerInput, "Synthetic Provider Draft");
+    await user.click(screen.getByRole("button", { name: /Refresh now/i }));
+
+    expect((await screen.findAllByText("New updates available")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Finish or discard your changes before refreshing this form.")).toBeInTheDocument();
+    expect(providerInput).toHaveValue("Synthetic Provider Draft");
+    expect(api.updateCase).not.toHaveBeenCalled();
+    expect(api.deleteCase).not.toHaveBeenCalled();
   });
 
   it("marks an at-CDL case received and closed from detail", async () => {
@@ -759,6 +917,7 @@ describe("Clinic Case Manager web app", () => {
   it("handles backend unavailable state", async () => {
     render(<App apiClient={makeApi({ listCases: vi.fn().mockRejectedValue(new Error("offline")) })} initialSession={operatorSession} />);
     expect(await screen.findByText(/Backend unavailable/)).toBeInTheDocument();
+    expect(screen.getByText("Could not refresh. Showing last loaded data.")).toBeInTheDocument();
     expect(screen.getByText("Stale view")).toBeInTheDocument();
   });
 

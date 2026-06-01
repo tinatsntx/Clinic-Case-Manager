@@ -1,5 +1,5 @@
 import { AlertTriangle, Save } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse } from "../types";
 
@@ -52,15 +52,34 @@ export function CaseFormPage({
   existing,
   conflict,
   onSubmit,
-  onCancel
+  onCancel,
+  externalUpdateAvailable = false,
+  onDirtyChange
 }: {
   existing?: CDLCaseSyncEnvelope;
   conflict: ConflictResponse | null;
   onSubmit: (payload: CDLCaseSyncEnvelope) => Promise<void>;
   onCancel: () => void;
+  externalUpdateAvailable?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { session } = useAuth();
-  const [record, setRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
+  const [baselineRecord, setBaselineRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
+  const [record, setRecord] = useState<CDLCaseRecord>(() => baselineRecord);
+  const dirty = useMemo(() => JSON.stringify(record) !== JSON.stringify(baselineRecord), [baselineRecord, record]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!existing || dirty) {
+      return;
+    }
+    setBaselineRecord(existing.record);
+    setRecord(existing.record);
+  }, [dirty, existing]);
+
   const [saving, setSaving] = useState(false);
   const validation = useMemo(() => {
     if (!record.providerName.trim()) return "Provider is required.";
@@ -118,6 +137,16 @@ export function CaseFormPage({
           <p>{existing ? `Base version ${existing.sync.syncVersion}` : "Synthetic/local workflow ready"}</p>
         </div>
       </header>
+
+      {externalUpdateAvailable ? (
+        <section className="update-available-panel" role="status">
+          <AlertTriangle size={20} />
+          <div>
+            <strong>New updates available</strong>
+            <p>Finish or discard your changes before refreshing this form.</p>
+          </div>
+        </section>
+      ) : null}
 
       {conflict ? (
         <section className="conflict-panel" role="alert">

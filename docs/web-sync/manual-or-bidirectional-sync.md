@@ -15,6 +15,7 @@ The owner goal is real two-way sync and eventual web/iPhone feature parity. The 
 - iPhone pulled-change apply planner: a pure, non-mutating planner classifies pulled web changes as inserts, updates, soft-delete archives, no-ops, or conflicts before any SwiftData write path runs. For pulled case conflicts, it records safe field names such as `status` or `receivedFromCdlAt`, never field values.
 - iPhone pulled-case mapper and local apply service: pulled inserts/updates can be mapped and applied to SwiftData while preserving iPhone-only notes, attachments, raw OCR, labels, and handoff fields. Safe pull/apply runs now drain multiple server pages in one pilot sync cycle up to a bounded page cap, and any remaining page is surfaced as payload-free pending review instead of silently advancing past it. Server archives apply only when the local row is safe to remove; rows with iPhone-only payload values stay pending for future conflict/cleanup UX.
 - Web doctor queues, reports, and receive shortcut: the web app now has a Doctors view that groups synced CDL cases by provider, summarizes open/overdue/review work, and lets staff drill into each provider's case list. It also has a Reports view that drafts daily doctor CDL case status reports for copy/download from synced case data, plus detail-page receive actions for closing or reopening cases returned from CDL. These are CDL workflow parity slices, not full iPhone feature parity by themselves.
+- Web live CDL refresh: while a signed-in web session is visible, the web app polls the existing read-only health/list/detail endpoints about every 30 seconds by default, updates dashboard/list/detail views when safe, exposes `Last refreshed`, `Refresh now`, and failure status in the shell, pauses while the tab is hidden, and refreshes once when visible again. Dirty create/edit forms are not overwritten; they show `New updates available` until the operator saves, cancels, or discards. This is polling only, not WebSockets or push notifications, and it does not call backend write endpoints.
 - Expanded CDL field parity: the sync DTO, backend database/API, iPhone apply path, backup import, and web detail/create/edit screens now carry the safe scalar operational fields `digitalCase`, `deliveryMode`, `shipDate`, `estimatedArrivalAtCdl`, and `nextWalkoverDate`. These fields participate in conflict field names and audit changed-field metadata only; raw values are not logged.
 
 None of these means the iPhone is automatically syncing immediately after install. It becomes live only after the operator signs in, resumes sync on the phone, approves that specific iPhone/backend target, and the approved backend enables `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`.
@@ -53,7 +54,8 @@ Build parity incrementally:
 2. iPhone client connection, manual sync controls, payload-free change tracking, and off-by-default foreground/background refresh.
 3. Conflict and offline retry UX for routine two-way sync operations.
 4. CDL workflow parity in the web app, including doctor-centric queues, case lifecycle controls, audit visibility, reporting/export needs, and receive/check-in workflow shortcuts.
-5. Additional iPhone workflow parity only after field-level PHI/logging/audit requirements are reviewed.
+5. Web freshness/coordination polish such as live read-only refresh, safe dirty-form update notices, and eventually owner-approved push/WebSocket behavior if needed.
+6. Additional iPhone workflow parity only after field-level PHI/logging/audit requirements are reviewed.
 
 ## Safety Defaults
 

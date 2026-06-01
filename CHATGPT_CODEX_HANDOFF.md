@@ -48,6 +48,11 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## CI And Verification
 
+- Owner workflow override as of 2026-06-01:
+  - Work directly on `main` and push to `origin/main`.
+  - Do not create new feature branches or PRs unless GitHub branch protection or another hard repository rule blocks direct main pushes.
+  - If direct main push is blocked, report the exact blocker and use the smallest possible PR only as a fallback.
+  - Use targeted validation instead of reflexively running every expensive/repetitive check for every change. For docs-only changes, prefer `git diff --check` plus secret/PII scan. For backend/web runtime changes, run the affected package tests/build/audit and compose/security gates as relevant. For iOS/Swift changes, rely on GitHub iOS Tests for compile proof from this Windows host, and avoid rerunning unrelated web/backend suites unless the change touches them.
 - Web Sync CI: `.github/workflows/web-sync-ci.yml`
   - Jobs: `backend`, `web`, `compose-config`, `security-scan`, `artifact-guard`.
   - Runs backend/web tests, builds, `npm audit --audit-level=high`, Docker compose config, secret-pattern scanning, and generated artifact guards.

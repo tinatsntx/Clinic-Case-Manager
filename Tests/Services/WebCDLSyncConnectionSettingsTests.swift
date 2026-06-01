@@ -23,6 +23,53 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(settings.hasStoredToken)
     }
 
+    func testMigratesLegacyProdRehearsalBackendToCustomApiOnLoad() throws {
+        let defaults = makeDefaults()
+        defaults.set(
+            "https://clinic-case-manager-sync-backend-prod.onrender.com",
+            forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey
+        )
+        defaults.set(true, forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey)
+        defaults.set(
+            "https://clinic-case-manager-sync-backend-prod.onrender.com",
+            forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey
+        )
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalAccountDefaultsKey)
+        defaults.set(true, forKey: WebCDLSyncConnectionSettings.backgroundPullRefreshEnabledDefaultsKey)
+        defaults.set(true, forKey: WebCDLSyncConnectionSettings.backgroundUploadRetryEnabledDefaultsKey)
+
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore()
+        )
+
+        XCTAssertEqual(settings.backendURL, WebCDLSyncClient.defaultBackendURLString)
+        XCTAssertEqual(
+            defaults.string(forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey),
+            WebCDLSyncClient.defaultBackendURLString
+        )
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(settings.backgroundPullRefreshEnabled)
+        XCTAssertFalse(settings.backgroundUploadRetryEnabled)
+    }
+
+    func testPrepareOIDCSignInMigratesLegacyProdRehearsalBackend() throws {
+        let defaults = makeDefaults()
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore()
+        )
+        settings.backendURL = "https://clinic-case-manager-sync-backend-prod-rehearsal.onrender.com/"
+
+        try settings.prepareOIDCSignIn()
+
+        XCTAssertEqual(settings.backendURL, WebCDLSyncClient.defaultBackendURLString)
+        XCTAssertEqual(
+            defaults.string(forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey),
+            WebCDLSyncClient.defaultBackendURLString
+        )
+    }
+
     func testSaveRejectsUnapprovedBackendWithoutSavingToken() throws {
         let tokenStore = MemoryWebCDLSyncTokenStore()
         let settings = WebCDLSyncConnectionSettings(

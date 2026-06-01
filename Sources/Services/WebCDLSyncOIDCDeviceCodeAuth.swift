@@ -28,11 +28,18 @@ enum WebCDLSyncOIDCDeviceCodeAuthError: Error, Equatable {
             return "Microsoft sign-in needs to be renewed before sync can continue."
         case .networkUnavailable:
             return "Microsoft sign-in could not reach the identity provider."
-        case .serverRejected:
+        case .serverRejected(let code):
+            if Self.canDisplayProviderCode(code) {
+                return "Microsoft sign-in was rejected by the identity provider (\(code))."
+            }
             return "Microsoft sign-in was rejected by the identity provider."
         case .tokenStorageFailed:
             return "Secure sign-in storage failed. Sign in again before syncing."
         }
+    }
+
+    private static func canDisplayProviderCode(_ code: String) -> Bool {
+        code.hasPrefix("AADSTS") || code.hasPrefix("http_")
     }
 }
 
@@ -203,8 +210,8 @@ struct WebCDLSyncOIDCDeviceCodeAuthenticator: WebCDLSyncOIDCAuthenticating {
         )
 
         let response = try decode(DeviceCodeResponse.self, from: data)
-        guard let verificationURL = URL(string: response.verificationURI),
-              isApprovedVerificationURL(verificationURL),
+        let verificationURL = preferredVerificationURL(from: response)
+        guard let verificationURL,
               response.expiresIn > 0 else {
             throw WebCDLSyncOIDCDeviceCodeAuthError.invalidResponse
         }
@@ -317,7 +324,7 @@ struct WebCDLSyncOIDCDeviceCodeAuthenticator: WebCDLSyncOIDCAuthenticating {
     }
 
     private func mappedProviderError(_ response: ProviderErrorResponse) -> WebCDLSyncOIDCDeviceCodeAuthError {
-        let code = safeProviderCode(response.error)
+        let code = safeProviderCode(aadstsCode(in: response.errorDescription) ?? response.error)
         switch code {
         case "authorization_pending":
             return .authorizationPending
@@ -369,6 +376,18 @@ struct WebCDLSyncOIDCDeviceCodeAuthenticator: WebCDLSyncOIDCAuthenticating {
             host == "login.microsoftonline.com"
     }
 
+    private func preferredVerificationURL(from response: DeviceCodeResponse) -> URL? {
+        for candidate in [response.verificationURIComplete, response.verificationURI] {
+            guard let candidate,
+                  let url = URL(string: candidate),
+                  isApprovedVerificationURL(url) else {
+                continue
+            }
+            return url
+        }
+        return nil
+    }
+
     private func safeProviderCode(_ value: String) -> String {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
         var scalarView = String.UnicodeScalarView()
@@ -378,12 +397,23 @@ struct WebCDLSyncOIDCDeviceCodeAuthenticator: WebCDLSyncOIDCAuthenticating {
         let sanitized = String(scalarView)
         return sanitized.isEmpty ? "provider_rejected" : sanitized
     }
+
+    private func aadstsCode(in value: String?) -> String? {
+        guard let value else { return nil }
+        let pattern = #"AADSTS\d+"#
+        guard let range = value.range(of: pattern, options: .regularExpression) else {
+            return nil
+        }
+        return String(value[range])
+    }
+
 }
 
 private struct DeviceCodeResponse: Decodable {
     var userCode: String
     var deviceCode: String
     var verificationURI: String
+    var verificationURIComplete: String?
     var expiresIn: Int
     var interval: Int?
     var message: String?
@@ -392,6 +422,7 @@ private struct DeviceCodeResponse: Decodable {
         case userCode = "user_code"
         case deviceCode = "device_code"
         case verificationURI = "verification_uri"
+        case verificationURIComplete = "verification_uri_complete"
         case expiresIn = "expires_in"
         case interval
         case message
@@ -416,4 +447,10 @@ private struct TokenResponse: Decodable {
 
 private struct ProviderErrorResponse: Decodable {
     var error: String
+    var errorDescription: String?
+
+    enum CodingKeys: String, CodingKey {
+        case error
+        case errorDescription = "error_description"
+    }
 }

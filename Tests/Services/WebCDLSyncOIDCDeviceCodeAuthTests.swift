@@ -38,6 +38,26 @@ final class WebCDLSyncOIDCDeviceCodeAuthTests: XCTestCase {
         XCTAssertFalse(body.contains("client_secret"))
     }
 
+    func testDeviceCodeUsesCompleteVerificationURLWhenProviderReturnsIt() async throws {
+        let httpClient = FakeOIDCHTTPClient(responses: [
+            (200, """
+            {
+              "user_code": "ABCD-EFGH",
+              "device_code": "device-code-value",
+              "verification_uri": "https://microsoft.com/devicelogin",
+              "verification_uri_complete": "https://microsoft.com/devicelogin?otc=ABCD-EFGH",
+              "expires_in": 900,
+              "interval": 5
+            }
+            """)
+        ])
+        let auth = WebCDLSyncOIDCDeviceCodeAuthenticator(httpClient: httpClient)
+
+        let challenge = try await auth.requestDeviceCode()
+
+        XCTAssertEqual(challenge.verificationURL.absoluteString, "https://microsoft.com/devicelogin?otc=ABCD-EFGH")
+    }
+
     func testPollHandlesPendingThenTokenSuccess() async throws {
         var slept: [UInt64] = []
         let httpClient = FakeOIDCHTTPClient(responses: [
@@ -120,6 +140,29 @@ final class WebCDLSyncOIDCDeviceCodeAuthTests: XCTestCase {
             XCTAssertEqual(error, .serverRejected("baderroreyJtoken"))
             XCTAssertFalse(error.userMessage.contains("refresh-token-value"))
             XCTAssertFalse(error.userMessage.contains("eyJ"))
+        }
+    }
+
+    func testAADSTSErrorCodeIsSafeToShowWithoutDescription() async throws {
+        let httpClient = FakeOIDCHTTPClient(responses: [
+            (400, """
+            {
+              "error": "invalid_client",
+              "error_description": "AADSTS7000218: The request body must contain client_assertion or client_secret. Trace ID: trace-value"
+            }
+            """)
+        ])
+        let auth = WebCDLSyncOIDCDeviceCodeAuthenticator(httpClient: httpClient)
+
+        do {
+            _ = try await auth.refreshAccessToken(refreshToken: "refresh-token-value")
+            XCTFail("Expected provider rejection")
+        } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+            XCTAssertEqual(error, .serverRejected("AADSTS7000218"))
+            XCTAssertTrue(error.userMessage.contains("AADSTS7000218"))
+            XCTAssertFalse(error.userMessage.contains("client_secret"))
+            XCTAssertFalse(error.userMessage.contains("trace-value"))
+            XCTAssertFalse(error.userMessage.contains("refresh-token-value"))
         }
     }
 }

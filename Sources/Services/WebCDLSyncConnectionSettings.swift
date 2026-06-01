@@ -93,6 +93,10 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     static let completeSnapshotApprovalDefaultsKey = "WebCDLSyncCompleteSnapshotApproved"
     static let completeSnapshotApprovalBackendDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedBackendURL"
     static let completeSnapshotApprovalAccountDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedAccountIdentifier"
+    private static let legacyProdRehearsalBackendHosts: Set<String> = [
+        "clinic-case-manager-sync-backend-prod.onrender.com",
+        "clinic-case-manager-sync-backend-prod-rehearsal.onrender.com"
+    ]
 
     @Published var backendURL: String
     @Published var accountIdentifier: String
@@ -128,7 +132,17 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         self.syncHTTPClient = syncHTTPClient
         self.now = now
         self.syncFeatureEnabledOverride = syncFeatureEnabled
-        backendURL = defaults.string(forKey: Self.backendURLDefaultsKey) ?? WebCDLSyncClient.defaultBackendURLString
+        let savedBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey)
+        let initialBackendURL = Self.migratedBackendURLString(from: savedBackendURL)
+        backendURL = initialBackendURL
+        if let savedBackendURL, savedBackendURL != initialBackendURL {
+            defaults.set(initialBackendURL, forKey: Self.backendURLDefaultsKey)
+            defaults.set(false, forKey: Self.completeSnapshotApprovalDefaultsKey)
+            defaults.removeObject(forKey: Self.completeSnapshotApprovalBackendDefaultsKey)
+            defaults.removeObject(forKey: Self.completeSnapshotApprovalAccountDefaultsKey)
+            defaults.set(false, forKey: Self.backgroundPullRefreshEnabledDefaultsKey)
+            defaults.set(false, forKey: Self.backgroundUploadRetryEnabledDefaultsKey)
+        }
         accountIdentifier = defaults.string(forKey: Self.accountIdentifierDefaultsKey) ?? ""
         if defaults.object(forKey: Self.pausedDefaultsKey) == nil {
             isPaused = true
@@ -471,7 +485,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     private func normalizedBackendURL(from rawValue: String) throws -> String {
         let url: URL
         do {
-            url = try WebCDLSyncClient.validatedBaseURL(rawValue)
+            url = try WebCDLSyncClient.validatedBaseURL(Self.migratedBackendURLString(from: rawValue))
         } catch {
             throw WebCDLSyncConnectionError.invalidBackendURL
         }
@@ -487,6 +501,26 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             throw WebCDLSyncConnectionError.invalidBackendURL
         }
         return normalizedURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    private static func migratedBackendURLString(from rawValue: String?) -> String {
+        guard let rawValue else {
+            return WebCDLSyncClient.defaultBackendURLString
+        }
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              legacyProdRehearsalBackendHosts.contains(host) else {
+            return trimmed.isEmpty ? WebCDLSyncClient.defaultBackendURLString : trimmed
+        }
+
+        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard path.isEmpty else {
+            return trimmed
+        }
+        return WebCDLSyncClient.defaultBackendURLString
     }
 
     private func resetCompleteSnapshotApprovalIfScopeChanged(

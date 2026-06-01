@@ -8,6 +8,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var statusMessage: String?
     @State private var statusIsError = false
     @State private var isRunningManualSync = false
+    @State private var isRunningSyntheticSmoke = false
     @State private var isStartingOIDCSignIn = false
     @State private var isCompletingOIDCSignIn = false
     @State private var deviceCodeChallenge: WebCDLSyncOIDCDeviceCodeChallenge?
@@ -23,8 +24,16 @@ struct WebCDLSyncSettingsView: View {
         canPreviewManualSync && settings.completeSnapshotSyncApproved
     }
 
+    private var canRunSyntheticSmoke: Bool {
+        canRunManualSync
+    }
+
     private var canPreviewManualSync: Bool {
         settings.syncFeatureEnabled && !settings.isPaused && settings.hasStoredToken
+    }
+
+    private var isRunningAnySync: Bool {
+        isRunningManualSync || isRunningSyntheticSmoke
     }
 
     private var pauseBinding: Binding<Bool> {
@@ -92,7 +101,7 @@ struct WebCDLSyncSettingsView: View {
                     get: { settings.completeSnapshotSyncApproved },
                     set: { settings.setCompleteSnapshotSyncApproved($0) }
                 ))
-                    .disabled(!settings.syncFeatureEnabled || isRunningManualSync || !settings.canChangeCompleteSnapshotSyncApproval)
+                    .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.canChangeCompleteSnapshotSyncApproval)
 
                 Text("Sync Now and automatic refresh can upload this iPhone's complete CDL case snapshot to the selected backend. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
                     .font(.caption2)
@@ -111,7 +120,7 @@ struct WebCDLSyncSettingsView: View {
                 Button(isStartingOIDCSignIn ? "Starting Sign-In..." : "Start Microsoft Sign-In") {
                     startOIDCSignIn()
                 }
-                .disabled(!settings.syncFeatureEnabled || isRunningManualSync || isStartingOIDCSignIn || isCompletingOIDCSignIn)
+                .disabled(!settings.syncFeatureEnabled || isRunningAnySync || isStartingOIDCSignIn || isCompletingOIDCSignIn)
 
                 if let deviceCodeChallenge {
                     Text("Code: \(deviceCodeChallenge.userCode)")
@@ -143,31 +152,42 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
 
+            Section("Synthetic Sync Smoke") {
+                Text("Runs a synthetic test against the web sync API.\nDoes not upload your real iPhone cases.\nCreates and cleans up a temporary synthetic case.\nUse this before syncing real clinic data.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                Button(isRunningSyntheticSmoke ? "Running Synthetic Sync Smoke..." : "Run Synthetic Sync Smoke") {
+                    runSyntheticSmoke()
+                }
+                .disabled(!canRunSyntheticSmoke || isRunningAnySync)
+            }
+
             Section("Actions") {
                 Button("Save Connection Settings") {
                     saveSettings()
                 }
-                .disabled(isRunningManualSync)
+                .disabled(isRunningAnySync)
 
                 Button(settings.isPaused ? "Resume Manual Sync" : "Pause Manual Sync") {
                     togglePause()
                 }
-                .disabled(!settings.syncFeatureEnabled || isRunningManualSync)
+                .disabled(!settings.syncFeatureEnabled || isRunningAnySync)
 
                 Button(isRunningManualSync ? "Running..." : "Preview Sync") {
                     runManualAction(previewOnly: true)
                 }
-                .disabled(!canPreviewManualSync || isRunningManualSync)
+                .disabled(!canPreviewManualSync || isRunningAnySync)
 
                 Button(isRunningManualSync ? "Running..." : "Sync Now") {
                     runManualAction(previewOnly: false)
                 }
-                .disabled(!canRunManualSync || isRunningManualSync)
+                .disabled(!canRunManualSync || isRunningAnySync)
 
                 Button("Disconnect and Clear Local Sync State", role: .destructive) {
                     disconnect()
                 }
-                .disabled(isRunningManualSync)
+                .disabled(isRunningAnySync)
             }
 
             if let statusMessage {
@@ -355,6 +375,69 @@ struct WebCDLSyncSettingsView: View {
         }
     }
 
+    private func runSyntheticSmoke() {
+        guard !isRunningSyntheticSmoke else { return }
+        if !settings.completeSnapshotSyncApproved {
+            statusIsError = true
+            statusMessage = WebCDLSyncManualActionError.missingCompleteSnapshotApproval.userMessage
+            AppHaptics.error()
+            return
+        }
+        do {
+            try settings.saveSettings()
+        } catch let error as WebCDLSyncConnectionError {
+            statusIsError = true
+            statusMessage = error.userMessage
+            AppHaptics.error()
+            return
+        } catch {
+            statusIsError = true
+            statusMessage = "Could not save web sync settings: \(error.localizedDescription)"
+            AppHaptics.error()
+            return
+        }
+
+        isRunningSyntheticSmoke = true
+        statusIsError = false
+        statusMessage = "Synthetic sync smoke is running..."
+        Task { @MainActor in
+            do {
+                let runner = WebCDLSyncSyntheticSmokeRunner(
+                    isEnabled: settings.syncFeatureEnabled,
+                    backendURLString: settings.backendURL,
+                    accountIdentifier: settings.accountIdentifier,
+                    bearerToken: settings.bearerToken,
+                    authTokenProvider: {
+                        try await settings.validAccessTokenForSync()
+                    },
+                    isPaused: settings.isPaused,
+                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+                )
+                let summary = try await syncRunGate.run {
+                    await runner.run()
+                }
+                statusIsError = !summary.passed
+                statusMessage = syntheticSmokeSummaryMessage(summary)
+                refreshStoredPendingItems()
+                refreshForegroundAutoRunStatus()
+                if summary.passed {
+                    AppHaptics.success()
+                } else {
+                    AppHaptics.error()
+                }
+            } catch let error as WebCDLSyncRunGateError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch {
+                statusIsError = true
+                statusMessage = "Synthetic sync smoke failed."
+                AppHaptics.error()
+            }
+            isRunningSyntheticSmoke = false
+        }
+    }
+
     private func startOIDCSignIn() {
         guard !isStartingOIDCSignIn else { return }
         do {
@@ -455,6 +538,33 @@ struct WebCDLSyncSettingsView: View {
             message += "\nNeeds review: " + pendingLines.joined(separator: " ")
         }
         return message
+    }
+
+    private func syntheticSmokeSummaryMessage(_ summary: WebCDLSyncSyntheticSmokeSummary) -> String {
+        if summary.passed {
+            return """
+            Synthetic Sync Smoke Passed
+            Pushed: \(summary.pushed)
+            Pulled: \(summary.pulled)
+            Archived: \(summary.archived)
+            Conflicts: \(summary.conflicts)
+            Rejected: \(summary.rejected)
+            Cleanup: \(summary.cleanupComplete ? "complete" : "needs cleanup")
+            """
+        }
+
+        return """
+        Synthetic Sync Smoke Failed
+        Step: \(summary.failureStep ?? "unknown")
+        Reason: \(summary.failureReason ?? "The synthetic smoke could not be completed.")
+        Action: \(summary.recoveryAction ?? "Retry after checking the web sync backend.")
+        Pushed: \(summary.pushed)
+        Pulled: \(summary.pulled)
+        Archived: \(summary.archived)
+        Conflicts: \(summary.conflicts)
+        Rejected: \(summary.rejected)
+        Cleanup: \(summary.cleanupComplete ? "complete" : "needs cleanup")
+        """
     }
 
     private func manualPendingReasonMessages(_ pending: WebCDLSyncPendingSummary) -> [String] {

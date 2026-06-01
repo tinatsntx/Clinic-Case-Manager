@@ -171,11 +171,20 @@ struct WebCDLSyncPendingItem: Codable, Equatable {
 
 struct WebCDLCaseSyncEnvelope: Codable, Equatable {
     static let currentContractVersion = 1
+    static let syntheticSmokePatientIdentifier = "SYNTHETIC, S9701"
+    static let syntheticSmokeDoctorCaseId = "SYNC-SMOKE-S9701"
 
     var contractVersion: Int
     var recordType: String
     var record: Record
     var sync: SyncMetadata
+
+    init(record: Record, sync: SyncMetadata) {
+        contractVersion = Self.currentContractVersion
+        recordType = "cdlCaseLog"
+        self.record = record
+        self.sync = sync
+    }
 
     init(
         row: CDLCaseLog,
@@ -202,6 +211,52 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         )
     }
 
+    static func syntheticSmoke(
+        stableId: UUID,
+        sourceDeviceId: String?,
+        now: Date,
+        syncVersion: Int = 0,
+        baseSyncVersion: Int = 0,
+        patientIdentifier: String = Self.syntheticSmokePatientIdentifier,
+        doctorCaseId: String = Self.syntheticSmokeDoctorCaseId
+    ) -> WebCDLCaseSyncEnvelope {
+        WebCDLCaseSyncEnvelope(
+            record: Record(
+                id: stableId,
+                caseDate: now,
+                direction: "Outgoing",
+                status: "intake",
+                providerName: "Synthetic Sync Smoke",
+                patientIdentifier: patientIdentifier,
+                caseType: "sync-smoke",
+                priority: "routine",
+                labName: "Synthetic Web Sync Lab",
+                doctorCaseId: doctorCaseId,
+                product: nil,
+                tooth: nil,
+                shade: nil,
+                requestedReturnDate: nil,
+                sentToCdlAt: nil,
+                receivedFromCdlAt: nil,
+                completedAt: nil,
+                needsReview: false
+            ),
+            sync: SyncMetadata(
+                stableId: stableId,
+                syncVersion: syncVersion,
+                createdAt: now,
+                updatedAt: now,
+                deletedAt: nil,
+                lastSyncedAt: nil,
+                baseSyncVersion: baseSyncVersion,
+                updateSource: "iphone",
+                sourceDeviceId: sourceDeviceId,
+                updatedByUserId: nil,
+                conflict: nil
+            )
+        )
+    }
+
     struct Record: Codable, Equatable {
         var id: UUID
         var caseDate: Date
@@ -221,6 +276,46 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         var receivedFromCdlAt: Date?
         var completedAt: Date?
         var needsReview: Bool
+
+        init(
+            id: UUID,
+            caseDate: Date,
+            direction: String,
+            status: String,
+            providerName: String,
+            patientIdentifier: String,
+            caseType: String,
+            priority: String,
+            labName: String,
+            doctorCaseId: String?,
+            product: String?,
+            tooth: String?,
+            shade: String?,
+            requestedReturnDate: Date?,
+            sentToCdlAt: Date?,
+            receivedFromCdlAt: Date?,
+            completedAt: Date?,
+            needsReview: Bool
+        ) {
+            self.id = id
+            self.caseDate = caseDate
+            self.direction = direction
+            self.status = status
+            self.providerName = providerName
+            self.patientIdentifier = patientIdentifier
+            self.caseType = caseType
+            self.priority = priority
+            self.labName = labName
+            self.doctorCaseId = doctorCaseId
+            self.product = product
+            self.tooth = tooth
+            self.shade = shade
+            self.requestedReturnDate = requestedReturnDate
+            self.sentToCdlAt = sentToCdlAt
+            self.receivedFromCdlAt = receivedFromCdlAt
+            self.completedAt = completedAt
+            self.needsReview = needsReview
+        }
 
         init(row: CDLCaseLog) {
             id = row.id
@@ -299,6 +394,32 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         var sourceDeviceId: String?
         var updatedByUserId: String?
         var conflict: ConflictMetadata?
+
+        init(
+            stableId: UUID,
+            syncVersion: Int,
+            createdAt: Date,
+            updatedAt: Date,
+            deletedAt: Date?,
+            lastSyncedAt: Date?,
+            baseSyncVersion: Int?,
+            updateSource: String,
+            sourceDeviceId: String?,
+            updatedByUserId: String?,
+            conflict: ConflictMetadata?
+        ) {
+            self.stableId = stableId
+            self.syncVersion = syncVersion
+            self.createdAt = createdAt
+            self.updatedAt = updatedAt
+            self.deletedAt = deletedAt
+            self.lastSyncedAt = lastSyncedAt
+            self.baseSyncVersion = baseSyncVersion
+            self.updateSource = updateSource
+            self.sourceDeviceId = sourceDeviceId
+            self.updatedByUserId = updatedByUserId
+            self.conflict = conflict
+        }
 
         enum CodingKeys: String, CodingKey {
             case stableId

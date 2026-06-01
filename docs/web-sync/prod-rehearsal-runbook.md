@@ -397,6 +397,8 @@ This rehearsal is a go only if all items are true:
 
 The normal iPhone build now contains the Web Sync client, but `Sync Now`, foreground auto-sync, and background refresh require explicit approval for the current iPhone/backend target before they can upload the complete local CDL case snapshot. `Preview Sync` can run without that approval because it counts prepared local changes without pushing local payloads.
 
+Use Settings -> Web Sync -> `Run Synthetic Sync Smoke` as the first physical iPhone proof against this non-PHI environment. That action sends one generated synthetic case (`SYNTHETIC, S9701` / `SYNC-SMOKE-S9701`) through the same sync push/pull/archive API path, then cleans it up. It does not read or upload the phone's real local CDL case list. If cleanup fails, cleanup the named synthetic case through the web app or the existing gated synthetic cleanup helper; do not hard-delete records.
+
 Do not approve this non-PHI prod-rehearsal backend on any iPhone that contains real clinic data. A physical iPhone two-way smoke against prod rehearsal must use a synthetic-only phone data set, or the team must first cut over to separate clean PHI production resources and complete owner signoff. Keep `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` unless an approved, time-boxed non-PHI physical smoke window is actively running.
 
 Remaining PHI production blockers after this rehearsal:

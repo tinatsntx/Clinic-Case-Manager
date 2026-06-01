@@ -42,6 +42,9 @@ enum WebCDLSyncLocalApplyService {
         var updatesToApply: [PendingUpdate] = []
         var rowsToDelete: [CDLCaseLog] = []
         var pendingItems = plan.conflicts.map(WebCDLSyncPendingItem.applyConflict)
+        for conflict in plan.conflicts {
+            WebCDLSyncChangeLedger.markPulledConflict(conflict, in: &nextState)
+        }
 
         for change in plan.inserts {
             let key = key(for: change.stableId)
@@ -51,6 +54,16 @@ enum WebCDLSyncLocalApplyService {
                     change,
                     reason: "local_record_already_exists_before_apply"
                 ))
+                WebCDLSyncChangeLedger.markPulledConflict(
+                    WebCDLSyncApplyConflict(
+                        stableId: change.stableId,
+                        operation: .upsert,
+                        reason: "local_record_already_exists_before_apply",
+                        serverSyncVersion: change.serverSyncVersion,
+                        localBaseSyncVersion: nextState.perCaseServerSyncVersion[key]
+                    ),
+                    in: &nextState
+                )
                 continue
             }
             let row = try WebCDLSyncLocalCaseMapper.makeLocalCase(from: change)
@@ -68,6 +81,16 @@ enum WebCDLSyncLocalApplyService {
                     change,
                     reason: "local_record_missing_before_apply"
                 ))
+                WebCDLSyncChangeLedger.markPulledConflict(
+                    WebCDLSyncApplyConflict(
+                        stableId: change.stableId,
+                        operation: .upsert,
+                        reason: "local_record_missing_before_apply",
+                        serverSyncVersion: change.serverSyncVersion,
+                        localBaseSyncVersion: nextState.perCaseServerSyncVersion[key]
+                    ),
+                    in: &nextState
+                )
                 continue
             }
             guard !hasLocalChanges(existing, key: key, state: nextState) else {
@@ -76,6 +99,16 @@ enum WebCDLSyncLocalApplyService {
                     change,
                     reason: "local_changes_pending_before_apply"
                 ))
+                WebCDLSyncChangeLedger.markPulledConflict(
+                    WebCDLSyncApplyConflict(
+                        stableId: change.stableId,
+                        operation: .upsert,
+                        reason: "local_changes_pending_before_apply",
+                        serverSyncVersion: change.serverSyncVersion,
+                        localBaseSyncVersion: nextState.perCaseServerSyncVersion[key]
+                    ),
+                    in: &nextState
+                )
                 continue
             }
             try WebCDLSyncLocalCaseMapper.validateStableIds(change)
@@ -98,6 +131,16 @@ enum WebCDLSyncLocalApplyService {
                         change,
                         reason: "server_archive_waiting_for_local_review"
                     ))
+                    WebCDLSyncChangeLedger.markPulledConflict(
+                        WebCDLSyncApplyConflict(
+                            stableId: change.stableId,
+                            operation: .archive,
+                            reason: "server_archive_waiting_for_local_review",
+                            serverSyncVersion: change.serverSyncVersion,
+                            localBaseSyncVersion: nextState.perCaseServerSyncVersion[key]
+                        ),
+                        in: &nextState
+                    )
                     continue
                 }
                 rowsToDelete.append(existing)
@@ -173,6 +216,7 @@ enum WebCDLSyncLocalApplyService {
         state.perCaseLocalOnlyFingerprint[stableId] = WebCDLSyncLocalOnlyProjection.fingerprint(
             for: localRow
         )
+        WebCDLSyncChangeLedger.markPulledCaseClean(change, localRow: localRow, in: &state)
     }
 
     private static func updateTombstoneSidecar(
@@ -184,6 +228,7 @@ enum WebCDLSyncLocalApplyService {
         state.perCaseLastSyncedAt.removeValue(forKey: stableId)
         state.perCaseProjectionFingerprint.removeValue(forKey: stableId)
         state.perCaseLocalOnlyFingerprint.removeValue(forKey: stableId)
+        WebCDLSyncChangeLedger.markPulledTombstoneClean(change, in: &state)
     }
 
     private static func hasLocalChanges(

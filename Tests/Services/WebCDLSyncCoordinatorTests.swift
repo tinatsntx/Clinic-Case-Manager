@@ -68,7 +68,9 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(summary.status, .synced)
         XCTAssertEqual(summary.pulledCases, 0)
         XCTAssertEqual(summary.pulledTombstones, 0)
+        XCTAssertEqual(summary.localCasesScanned, 1)
         XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(summary.unchangedLocalCasesNotSent, 0)
         XCTAssertEqual(summary.accepted, 1)
         XCTAssertEqual(summary.lastCursor, "pull-cursor")
         XCTAssertEqual(client.pullRequests.first?.sinceCursor, nil)
@@ -79,6 +81,12 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseLastSyncedAt["00000000-0000-0000-0000-000000000001"], makeDate(4))
         XCTAssertNotNil(store.load().perCaseProjectionFingerprint["00000000-0000-0000-0000-000000000001"])
         XCTAssertNotNil(store.load().perCaseLocalOnlyFingerprint["00000000-0000-0000-0000-000000000001"])
+        XCTAssertNil(store.load().changeLedger["00000000-0000-0000-0000-000000000001"]?.dirtySince)
+        XCTAssertNil(store.load().changeLedger["00000000-0000-0000-0000-000000000001"]?.pendingOperation)
+        XCTAssertEqual(
+            store.load().changeLedger["00000000-0000-0000-0000-000000000001"]?.conflictState,
+            WebCDLSyncChangeLedgerEntry.ConflictState.none
+        )
     }
 
     func testSyncAdvancesCursorPastAcceptedOwnPushEchoes() async throws {
@@ -440,7 +448,11 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(summary.pulledCases, 1)
         XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.localCasesScanned, 1)
+        XCTAssertEqual(summary.preparedLocalChanges, 0)
+        XCTAssertEqual(summary.unchangedLocalCasesNotSent, 1)
         XCTAssertEqual(summary.lastCursor, "pull-cursor")
+        XCTAssertEqual(client.pushRequests.first?.changes.count, 0)
         XCTAssertEqual(store.load().lastPullCursor, "pull-cursor")
     }
 
@@ -537,6 +549,9 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(summary.conflicts, 1)
         XCTAssertNil(summary.lastCursor)
         XCTAssertNil(store.load().lastPullCursor)
+        XCTAssertEqual(store.load().changeLedger["00000000-0000-0000-0000-000000000001"]?.pendingOperation, .upsert)
+        XCTAssertEqual(store.load().changeLedger["00000000-0000-0000-0000-000000000001"]?.lastErrorReason, "backend_newer")
+        XCTAssertEqual(store.load().changeLedger["00000000-0000-0000-0000-000000000001"]?.conflictState, .conflicted)
     }
 
     func testCoordinatorSkipsAlreadySyncedRowsBeforeApplyingBatchLimit() async throws {
@@ -715,6 +730,8 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(summary.status, .previewed)
         XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(summary.localCasesScanned, 1)
+        XCTAssertEqual(summary.unchangedLocalCasesNotSent, 0)
         XCTAssertEqual(client.pullRequests.count, 1)
         XCTAssertEqual(client.pushRequests.count, 0)
         XCTAssertNil(summary.lastCursor)

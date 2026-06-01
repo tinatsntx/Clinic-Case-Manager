@@ -19,7 +19,7 @@ enum WebCDLSyncManualActionError: Error, Equatable {
         case .missingAuthToken:
             return "Enter and save a session token before running manual web sync."
         case .missingCompleteSnapshotApproval:
-            return "Approve this iPhone and backend target before running Sync Now. Sync Now can upload the complete local CDL case snapshot."
+            return "Approve this iPhone and backend target before running Sync Now. First sync can upload unsynced local CDL cases; later sync sends only pending changes."
         }
     }
 }

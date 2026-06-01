@@ -1,0 +1,300 @@
+import Foundation
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class WebCDLSyncChangeLedgerTests: XCTestCase {
+    func testFirstSyncMarksExistingSyncableRowsDirty() {
+        let row = makeLedgerCase(id: 1)
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [row],
+            state: .empty,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        let key = row.id.uuidString.lowercased()
+        XCTAssertEqual(plan.localCasesScanned, 1)
+        XCTAssertEqual(plan.unchangedLocalCasesNotSent, 0)
+        XCTAssertEqual(plan.changes.map(\.stableId), [row.id])
+        XCTAssertEqual(plan.changes.first?.operation, .upsert)
+        XCTAssertEqual(plan.changeLedger[key]?.pendingOperation, .upsert)
+        XCTAssertEqual(plan.changeLedger[key]?.dirtySince, row.updatedAt)
+        XCTAssertEqual(plan.changeLedger[key]?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
+    }
+
+    func testLedgerEncodingDoesNotStoreCasePayloadValues() throws {
+        let row = makeLedgerCase(id: 1)
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [row],
+            state: .empty,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        let data = try WebCDLSyncCoding.makeEncoder().encode(plan.changeLedger)
+        let json = String(data: data, encoding: .utf8) ?? ""
+
+        XCTAssertFalse(json.contains("SYNTHETIC"))
+        XCTAssertFalse(json.contains("Synthetic Provider"))
+        XCTAssertFalse(json.contains("Crown"))
+        XCTAssertFalse(json.contains("A2"))
+        XCTAssertFalse(json.contains("SYNC"))
+    }
+
+    func testCleanFingerprintSkipsUnchangedRow() {
+        let row = makeLedgerCase(id: 1)
+        let record = WebCDLCaseSyncEnvelope(
+            row: row,
+            sourceDeviceId: "iphone-device",
+            syncVersion: 4,
+            baseSyncVersion: 4,
+            lastSyncedAt: makeLedgerDate(4)
+        ).record
+        let key = row.id.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeLedgerDate(4),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            perCaseLastSyncedAt: [key: makeLedgerDate(4)],
+            perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: record)],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeLedgerDate(3),
+                    lastKnownLocalUpdatedAt: makeLedgerDate(3),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert
+                )
+            ]
+        )
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [row],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertTrue(plan.changes.isEmpty)
+        XCTAssertEqual(plan.localCasesScanned, 1)
+        XCTAssertEqual(plan.unchangedLocalCasesNotSent, 1)
+        XCTAssertNil(plan.changeLedger[key]?.dirtySince)
+        XCTAssertNil(plan.changeLedger[key]?.pendingOperation)
+        XCTAssertNil(plan.changeLedger[key]?.lastErrorReason)
+    }
+
+    func testChangedFingerprintMarksPreviouslyCleanRowDirty() {
+        let syncedRow = makeLedgerCase(id: 1)
+        let editedRow = makeLedgerCase(id: 1)
+        editedRow.status = "completed"
+        editedRow.updatedAt = makeLedgerDate(12)
+        let key = syncedRow.id.uuidString.lowercased()
+        let syncedRecord = WebCDLCaseSyncEnvelope(
+            row: syncedRow,
+            sourceDeviceId: "iphone-device",
+            syncVersion: 4,
+            baseSyncVersion: 4,
+            lastSyncedAt: makeLedgerDate(4)
+        ).record
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeLedgerDate(4),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            perCaseLastSyncedAt: [key: makeLedgerDate(4)],
+            perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: syncedRecord)]
+        )
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [editedRow],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(20) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertEqual(plan.changes.map(\.stableId), [editedRow.id])
+        XCTAssertEqual(plan.changes.first?.operation, .upsert)
+        XCTAssertEqual(plan.changes.first?.baseSyncVersion, 4)
+        XCTAssertEqual(plan.changeLedger[key]?.dirtySince, makeLedgerDate(12))
+        XCTAssertEqual(plan.changeLedger[key]?.pendingOperation, .upsert)
+    }
+
+    func testConflictEntryDoesNotPushAgainUntilCleared() {
+        let row = makeLedgerCase(id: 1)
+        let key = row.id.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeLedgerDate(4),
+                    lastKnownLocalUpdatedAt: makeLedgerDate(4),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeLedgerDate(5),
+                    lastErrorReason: "backend_newer",
+                    conflictState: .conflicted
+                )
+            ]
+        )
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [row],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertTrue(plan.changes.isEmpty)
+        XCTAssertEqual(plan.changeLedger[key]?.conflictState, .conflicted)
+        XCTAssertEqual(plan.changeLedger[key]?.lastErrorReason, "backend_newer")
+    }
+
+    func testRejectedEntryDoesNotPushAgainUntilCleared() {
+        let row = makeLedgerCase(id: 1)
+        let key = row.id.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeLedgerDate(4),
+                    lastKnownLocalUpdatedAt: makeLedgerDate(4),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeLedgerDate(5),
+                    lastErrorReason: "validation_failed",
+                    conflictState: .rejected
+                )
+            ]
+        )
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [row],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertTrue(plan.changes.isEmpty)
+        XCTAssertEqual(plan.changeLedger[key]?.conflictState, .rejected)
+        XCTAssertEqual(plan.changeLedger[key]?.lastErrorReason, "validation_failed")
+    }
+
+    func testArchiveChangeRequiresCompleteSnapshotAndRemovesLedgerAfterAcceptance() {
+        let archiveId = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+        let key = archiveId.uuidString.lowercased()
+        var state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeLedgerDate(4),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 6],
+            perCaseLastSyncedAt: [key: makeLedgerDate(4)]
+        )
+
+        let incompletePlan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+        let completePlan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: true,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertTrue(incompletePlan.changes.isEmpty)
+        XCTAssertEqual(completePlan.changes.map(\.operation), [.archive])
+        XCTAssertEqual(completePlan.changeLedger[key]?.pendingOperation, .archive)
+
+        state.changeLedger = completePlan.changeLedger
+        WebCDLSyncChangeLedger.markAccepted(
+            WebCDLSyncAcceptedChange(
+                stableId: archiveId,
+                operation: .archive,
+                status: "archived",
+                syncVersion: 7,
+                caseRecord: nil,
+                tombstone: WebCDLSyncTombstone(
+                    stableId: archiveId,
+                    syncVersion: 7,
+                    updatedAt: makeLedgerDate(11),
+                    deletedAt: makeLedgerDate(11)
+                )
+            ),
+            in: &state,
+            at: makeLedgerDate(12)
+        )
+
+        XCTAssertNil(state.changeLedger[key])
+    }
+}
+
+private func makeLedgerCase(id: Int) -> CDLCaseLog {
+    CDLCaseLog(
+        id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", id))")!,
+        date: makeLedgerDate(1),
+        direction: "Outgoing",
+        status: "at-CDL",
+        provider: "Synthetic Provider",
+        patientId: "SYNTHETIC, S\(String(format: "%04d", id))",
+        caseType: "Crown",
+        priority: "routine",
+        sentToCdlAt: makeLedgerDate(2),
+        labName: "CDL",
+        docCaseId: "SYN-\(id)",
+        product: "Crown",
+        tooth: "8",
+        shade: "A2",
+        requestedReturnDate: makeLedgerDate(6),
+        needsReview: false,
+        createdAt: makeLedgerDate(3),
+        updatedAt: makeLedgerDate(4)
+    )
+}
+
+private func makeLedgerDate(_ offset: TimeInterval) -> Date {
+    Date(timeIntervalSince1970: offset)
+}

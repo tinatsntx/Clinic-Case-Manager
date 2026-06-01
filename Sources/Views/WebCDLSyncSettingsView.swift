@@ -103,7 +103,7 @@ struct WebCDLSyncSettingsView: View {
                 ))
                     .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.canChangeCompleteSnapshotSyncApproval)
 
-                Text("Sync Now and automatic refresh can upload this iPhone's complete CDL case snapshot to the selected backend. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
+                Text("Sync Now and automatic refresh scan this iPhone's CDL cases, upload only pending sync changes, and use the complete local set only to detect archives. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 
@@ -532,7 +532,7 @@ struct WebCDLSyncSettingsView: View {
 
     private func manualSummaryMessage(_ summary: WebCDLSyncSummary, previewOnly: Bool) -> String {
         let action = previewOnly ? "Preview complete" : "Sync complete"
-        var message = "\(action): pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), pending \(summary.pulledChangesPendingApply), prepared \(summary.preparedLocalChanges), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
+        var message = "\(action): scanned \(summary.localCasesScanned) local case\(summary.localCasesScanned == 1 ? "" : "s"), prepared \(summary.preparedLocalChanges), unchanged not sent \(summary.unchangedLocalCasesNotSent), pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), pending \(summary.pulledChangesPendingApply), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
         let pendingLines = manualPendingReasonMessages(summary.pendingSummary)
         if !pendingLines.isEmpty {
             message += "\nNeeds review: " + pendingLines.joined(separator: " ")

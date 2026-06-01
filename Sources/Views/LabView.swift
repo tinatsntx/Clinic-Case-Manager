@@ -2003,7 +2003,7 @@ private func caseCardScanCanApplyValue(
     if existingValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return true
     }
-    return overwriteExisting && result.confidence >= 0.78
+    return overwriteExisting
 }
 
 private func caseCardScanDetailedMessage(
@@ -2012,9 +2012,6 @@ private func caseCardScanDetailedMessage(
     overwriteExisting: Bool
 ) -> String {
     var parts = [base]
-    if overwriteExisting, result.confidence < 0.78 {
-        parts.append("Existing values were not overwritten because the scan needs confirmation.")
-    }
     parts += result.warnings
     if let summary = LabCaseCardScanService.debugSummary(for: result) {
         parts.append(summary)

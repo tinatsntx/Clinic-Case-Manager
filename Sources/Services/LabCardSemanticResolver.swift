@@ -202,6 +202,10 @@ enum LabCardSemanticResolver {
             for match in regexMatches(pattern: #"\b[0-9]{4}(?![0-9\/\-])\b"#, in: rawText) {
                 append(match, score: 30)
             }
+        } else {
+            for match in regexMatches(pattern: #"\b[0-9]{4}(?![0-9\/\-])\b"#, in: rawText) where !isYearLikeIdentifier(match) {
+                append(match, score: 25)
+            }
         }
 
         return candidates
@@ -211,7 +215,12 @@ enum LabCardSemanticResolver {
         let candidates = ([rawText] + rawText.components(separatedBy: .newlines))
             .flatMap { line -> [String] in
                 let stripped = stripPatientNameLabels(line)
-                return [stripped, stopAtKnownField(stripped)]
+                let stopped = stopAtKnownField(stripped)
+                if !stopped.isEmpty,
+                   normalizedNameCandidate(stopped) != normalizedNameCandidate(stripped) {
+                    return [stopped]
+                }
+                return [stripped]
             }
 
         var output: [ParsedPatientName] = []
@@ -545,5 +554,18 @@ enum LabCardSemanticResolver {
             of: #"\b(?:SHIP\s+DATE|DATE|ESTIMATED|ARRIVE|ARRIVED|REQUESTED|RETURN|JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER|JAN|FEB|MAR|APR|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)\b"#,
             options: .regularExpression
         ) != nil
+    }
+
+    private static func isYearLikeIdentifier(_ value: String) -> Bool {
+        guard let number = Int(value) else { return false }
+        return (1900...2099).contains(number)
+    }
+
+    private static func normalizedNameCandidate(_ value: String) -> String {
+        value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

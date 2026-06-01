@@ -399,10 +399,13 @@ enum LabCaseCardScanService {
 
             let resolvedDoctorResolution: DoctorResolution?
             if let aiDoctor = normalizedAIValue(result.values[.doctor]) {
-                resolvedDoctorResolution =
-                    doctorResolution(from: aiDoctor, knownDoctors: knownDoctors)
-                    ?? rawDoctorResolution(from: aiDoctor)
-                    ?? localDoctorResolution
+                if let matched = doctorResolution(from: aiDoctor, knownDoctors: knownDoctors) {
+                    resolvedDoctorResolution = matched
+                } else if knownDoctors.isEmpty {
+                    resolvedDoctorResolution = rawDoctorResolution(from: aiDoctor) ?? localDoctorResolution
+                } else {
+                    resolvedDoctorResolution = localDoctorResolution
+                }
             } else {
                 resolvedDoctorResolution = localDoctorResolution
             }
@@ -516,8 +519,11 @@ enum LabCaseCardScanService {
         knownDoctors: [String]
     ) -> DoctorResolution? {
         guard let doctor = normalizedAIValue(parsed.doctor) else { return nil }
-        return doctorResolution(from: doctor, knownDoctors: knownDoctors)
-            ?? rawDoctorResolution(from: doctor)
+        if let matched = doctorResolution(from: doctor, knownDoctors: knownDoctors) {
+            return matched
+        }
+        guard knownDoctors.isEmpty else { return nil }
+        return rawDoctorResolution(from: doctor)
     }
 
     private static func preferredPatientResolution(
@@ -837,7 +843,7 @@ enum LabCaseCardScanService {
             let resolution: DoctorResolution?
             if let matchedDoctorName {
                 resolution = DoctorResolution(recognizedText: candidate, matchedDoctorName: matchedDoctorName)
-            } else if !normalizedCandidate.isEmpty {
+            } else if knownDoctors.isEmpty, !normalizedCandidate.isEmpty {
                 resolution = rawDoctorResolution(from: candidate)
             } else {
                 resolution = nil

@@ -10,7 +10,7 @@ enum WebCDLSyncManualActionError: Error, Equatable {
     var userMessage: String {
         switch self {
         case .disabled:
-            return "Manual web sync is disabled in this build."
+            return "Manual web sync is unavailable by configuration."
         case .paused:
             return "Manual web sync is paused on this iPhone."
         case .missingAccountIdentifier:

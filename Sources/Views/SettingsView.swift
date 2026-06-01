@@ -532,15 +532,15 @@ struct SettingsView: View {
                     WebCDLSyncSettingsView()
                 } label: {
                     HStack {
-                        Label("Open web sync controls", systemImage: "arrow.triangle.2.circlepath")
+                        Label("Open live two-way sync", systemImage: "arrow.triangle.2.circlepath")
                         Spacer()
-                        Text(WebCDLSyncFeature.isEnabled ? "Pilot" : "Off")
+                        Text(WebCDLSyncFeature.isEnabled ? "Ready" : "Off")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(WebCDLSyncFeature.isEnabled ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
                     }
                 }
 
-                Text("Future two-way sync controls live here. Normal builds keep sync disabled; owner-approved pilot builds can run manual, foreground, and best-effort background refresh.")
+                Text("Use this for real iPhone/web CDL case sync. It stays paused until you sign in, the backend verifies your role, and you resume sync on this iPhone.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -556,7 +556,7 @@ struct SettingsView: View {
                 }
                 .foregroundStyle(ClinicVAColor.statusDueSoon)
 
-                Button("Upload backup to web") {
+                Button("One-time upload backup to web") {
                     showWebUpload = true
                 }
 

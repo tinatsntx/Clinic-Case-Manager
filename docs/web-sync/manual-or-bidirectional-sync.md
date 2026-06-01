@@ -7,14 +7,14 @@ The owner goal is real two-way sync and eventual web/iPhone feature parity. The 
 - `.ccmbackup` import: admin-approved, one-time import from an iPhone backup package or `metadata.json` into the web backend.
 - One-time upload session: admin creates a short-lived session/code, and the iPhone can upload a metadata-only CDL case export during that approved window.
 - Bidirectional sync API foundation: backend-only `pull` and `push` endpoints for CDL cases, disabled by default through `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`.
-- iPhone sync client shell: disabled-by-default DTOs, API client, local state store, and coordinator that can preview/push CDL case sync payloads in tests, but returns `disabled` before making network calls while `WebCDLSyncFeature.isEnabled=false`. Pull/apply and two-way workflows exist for future pilot builds, and a best-effort background refresh bridge can reuse them only when the owner-approved pilot build gate is enabled.
-- iPhone sync connection controls: Settings now includes a Web Sync screen that validates the approved API origin, signs in through Microsoft Entra device-code flow in pilot builds, verifies the returned access token through backend `/v1/me`, stores access/refresh sessions in Keychain, fills the local sync account scope from the backend-verified actor ID, keeps manual local token entry as an advanced fallback, supports pause/disconnect, clears local cursor state, can show count-only pending reason messages after manual preview/sync in an owner-approved pilot build, reloads stored pending review categories on open, and shows the latest payload-free automatic sync status. A foreground auto-runner is also present for pilot builds so the same two-way workflow can run when the app launches or returns to the foreground, but it uses only the last saved Keychain/UserDefaults connection and skips when the normal build gate is off, the phone is paused, the saved account/token is missing, pending review items exist, or the retry/backoff window has not elapsed. When the saved connection came from Entra, manual and automatic sync can refresh access from the Keychain refresh session before calling the backend. The automatic status stores timing, safe skip/failure text, retry count, trigger class, and summary counts only; it does not store tokens, patient identifiers, notes, OCR, attachments, or case payload values. The sidecar stores payload-free pending items with stable UUID, operation, reason, and version numbers only, so a later conflict/review screen can locate local rows without storing patient identifiers or payload values in the sync summary. The screen is still gated off and cannot run live sync while `WebCDLSyncFeature.isEnabled=false`.
-- iOS best-effort background refresh now has a pilot-gated bridge. The app declares the background fetch mode and a permitted refresh task identifier, schedules only when the owner-approved pilot gate is enabled and saved sync setup is safe, and reuses the same foreground auto-runner/two-way workflow when iOS grants a refresh window. This is not continuous background service behavior; iOS decides when and whether refresh runs.
+- iPhone sync client: DTOs, approved-host API client, local state store, coordinator, pull/apply, and two-way workflow are now available in the normal iPhone build. Sync is still paused by default and will not call the backend until the operator signs in or saves a session token, the backend verifies identity through `/v1/me`, the phone is resumed, and the backend `IPHONE_BIDIRECTIONAL_SYNC_ENABLED` flag is enabled.
+- iPhone sync connection controls: Settings now includes a Web Sync screen that validates the approved API origin, signs in through Microsoft Entra device-code flow, verifies the returned access token through backend `/v1/me`, stores access/refresh sessions in Keychain, fills the local sync account scope from the backend-verified actor ID, keeps manual local token entry as an advanced fallback, supports pause/disconnect, clears local cursor state, can show count-only pending reason messages after manual preview/sync, reloads stored pending review categories on open, and shows the latest payload-free automatic sync status. A foreground auto-runner can run the same two-way workflow when the app launches or returns to the foreground, but it uses only the last saved Keychain/UserDefaults connection and skips when the phone is paused, the saved account/token is missing, pending review items exist, or the retry/backoff window has not elapsed. When the saved connection came from Entra, manual and automatic sync can refresh access from the Keychain refresh session before calling the backend. The automatic status stores timing, safe skip/failure text, retry count, trigger class, and summary counts only; it does not store tokens, patient identifiers, notes, OCR, attachments, or case payload values. The sidecar stores payload-free pending items with stable UUID, operation, reason, and version numbers only, so a later conflict/review screen can locate local rows without storing patient identifiers or payload values in the sync summary.
+- iOS best-effort background refresh now has a bridge. The app declares the background fetch mode and a permitted refresh task identifier, schedules only when saved sync setup is safe, and reuses the same foreground auto-runner/two-way workflow when iOS grants a refresh window. This is not continuous background service behavior; iOS decides when and whether refresh runs.
 - iPhone pulled-change apply planner: a pure, non-mutating planner classifies pulled web changes as inserts, updates, soft-delete archives, no-ops, or conflicts before any SwiftData write path runs.
 - iPhone pulled-case mapper and local apply service: pulled inserts/updates can be mapped and applied to SwiftData while preserving iPhone-only notes, attachments, raw OCR, labels, and handoff fields. Safe pull/apply runs now drain multiple server pages in one pilot sync cycle up to a bounded page cap, and any remaining page is surfaced as payload-free pending review instead of silently advancing past it. Server archives apply only when the local row is safe to remove; rows with iPhone-only payload values stay pending for future conflict/cleanup UX.
 - Web doctor queues, reports, and receive shortcut: the web app now has a Doctors view that groups synced CDL cases by provider, summarizes open/overdue/review work, and lets staff drill into each provider's case list. It also has a Reports view that drafts daily doctor CDL case status reports for copy/download from synced case data, plus detail-page receive actions for closing or reopening cases returned from CDL. These are CDL workflow parity slices, not full iPhone feature parity by themselves.
 
-None of these means the iPhone is automatically syncing yet.
+None of these means the iPhone is automatically syncing immediately after install. It becomes live only after the operator signs in, resumes sync on the phone, and the approved backend enables `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`.
 
 ## What The Backend Sync API Provides
 
@@ -30,7 +30,6 @@ The API excludes attachments, images, raw OCR, free-text notes, backup packages,
 
 ## What Still Has To Be Built For Real Two-Way Sync
 
-- Enabled preview/sync-now actions that call the coordinator only after the iOS and backend gates are explicitly approved.
 - Background sync policy that preserves local-first clinic use while the app is suspended.
 - Retry queue for offline edits.
 - Conflict screen that never silently overwrites local iPhone data.
@@ -46,8 +45,8 @@ The web app should eventually support the same clinic workflows as the iPhone ap
 Build parity incrementally:
 
 1. CDL case two-way sync foundation.
-2. iPhone client connection and disabled manual sync controls.
-3. Enabled manual sync with pulled-change apply, conflict, and offline safety.
+2. iPhone client connection, manual sync controls, and paused-by-default automatic foreground/background refresh.
+3. Conflict and offline retry UX for routine two-way sync operations.
 4. CDL workflow parity in the web app, including doctor-centric queues, case lifecycle controls, audit visibility, reporting/export needs, and receive/check-in workflow shortcuts.
 5. Additional iPhone workflow parity only after field-level PHI/logging/audit requirements are reviewed.
 
@@ -57,18 +56,17 @@ Keep these values unless a specific non-PHI sync test window is approved:
 
 ```text
 IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false
-WebCDLSyncFeature.isEnabled=false
 IPHONE_BACKUP_IMPORT_ENABLED=false
 IPHONE_IMPORT_SESSION_ENABLED=false
 IPHONE_SYNC_ENABLED=false
 ```
 
-The foreground auto-runner is subject to the same local gate. It does not make production builds automatically sync, and it does not run while unresolved pending review items exist.
+The iPhone client is available in normal builds but stays paused by default. The foreground auto-runner does not run while paused, missing setup, retry backoff is active, or unresolved pending review items exist.
 
 The Settings screen shows the last foreground or background-refresh check outcome so pilot operators can tell whether sync recently ran, skipped, or failed. That status is deliberately payload-free and is safe for local troubleshooting: it keeps dates, retry count, safe skip/failure text, trigger class, and count-style sync summaries only.
 
 For pilot sign-in, use `Settings -> Web Sync -> Start Microsoft Sign-In`. The iPhone requests a Microsoft device code for the Clinic Case Manager Entra app with `openid profile email offline_access` and `ClinicCaseManager.Access`, shows only the user code and Microsoft verification URL, stores returned access/refresh tokens only in Keychain, then calls backend `/v1/me` to require `authMode=oidc` before saving the backend actor ID as the local sync scope. Do not paste tokens into GitHub, ChatGPT, docs, screenshots, or support messages.
 
-To create an owner-approved device test build, run the `Build iOS IPA (unsigned)` workflow manually with `pilot_sync=true`. Push-triggered builds keep the normal gate off. The pilot artifact is named `unsigned-ipa-pilot-sync` and compiles with `WEB_CDL_SYNC_PILOT`, while the standard artifact remains `unsigned-ipa`.
+The standard unsigned IPA now contains the Web Sync screen and live client. The old pilot-only workflow flag has been removed; the phone still needs explicit sign-in/resume and the backend sync flag before any network sync can succeed.
 
 Do not enter PHI into non-PHI rehearsal or synthetic staging databases, and do not enable iPhone sync against any backend that has not passed the PHI production resource gate.

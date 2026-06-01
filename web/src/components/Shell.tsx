@@ -1,6 +1,7 @@
-import { Activity, ClipboardList, FileText, LogOut, Plus, RefreshCcw, Stethoscope, Upload } from "lucide-react";
+import { Activity, ClipboardList, FileText, LogOut, Plus, Stethoscope, Upload } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
+import { LiveRefreshStatus, type LiveRefreshState } from "./LiveRefreshStatus";
 
 export function Shell({
   children,
@@ -8,7 +9,11 @@ export function Shell({
   setRoute,
   onRefresh,
   canCreate,
-  canImport
+  canImport,
+  lastRefreshedAt,
+  refreshState,
+  pollingEnabled,
+  pendingUpdate
 }: {
   children: React.ReactNode;
   route: AppRoute;
@@ -16,6 +21,10 @@ export function Shell({
   onRefresh: () => void;
   canCreate: boolean;
   canImport: boolean;
+  lastRefreshedAt: string | null;
+  refreshState: LiveRefreshState;
+  pollingEnabled: boolean;
+  pendingUpdate: boolean;
 }) {
   const { session, logout } = useAuth();
   return (
@@ -52,9 +61,13 @@ export function Shell({
             <span>{session?.email ?? session?.userId}</span>
             <strong>{session?.role}</strong>
           </div>
-          <button title="Refresh data" onClick={onRefresh}>
-            <RefreshCcw size={18} /> Refresh
-          </button>
+          <LiveRefreshStatus
+            lastRefreshedAt={lastRefreshedAt}
+            state={refreshState}
+            pollingEnabled={pollingEnabled}
+            pendingUpdate={pendingUpdate}
+            onRefresh={onRefresh}
+          />
           {canCreate ? (
             <button title="Create case" onClick={() => setRoute({ name: "new" })}>
               <Plus size={18} /> New Case

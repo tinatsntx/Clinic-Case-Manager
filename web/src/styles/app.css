@@ -206,6 +206,22 @@ label {
   color: var(--ccm-card);
 }
 
+.live-refresh-panel {
+  display: grid;
+  gap: 7px;
+  padding: 12px 0;
+  color: rgba(255, 255, 255, 0.9);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.live-refresh-panel span {
+  font-weight: 750;
+}
+
+.live-refresh-panel small {
+  color: rgba(255, 255, 255, 0.72);
+}
+
 .auth-note {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
@@ -251,6 +267,7 @@ label {
 .content-band,
 .timeline-band,
 .conflict-panel,
+.update-available-panel,
 .error-banner,
 .empty-state {
   border: 1px solid var(--ccm-divider);
@@ -561,7 +578,8 @@ label {
 
 .error-banner,
 .form-error,
-.conflict-panel {
+.conflict-panel,
+.update-available-panel {
   color: var(--ccm-status-late);
   background: rgba(213, 67, 9, 0.1);
 }
@@ -569,6 +587,7 @@ label {
 .error-banner,
 .empty-state,
 .conflict-panel,
+.update-available-panel,
 .form-error {
   padding: 14px 16px;
 }
@@ -591,7 +610,13 @@ label {
   gap: 12px;
 }
 
-.conflict-panel p {
+.update-available-panel {
+  display: flex;
+  gap: 12px;
+}
+
+.conflict-panel p,
+.update-available-panel p {
   margin: 6px 0 0;
 }
 

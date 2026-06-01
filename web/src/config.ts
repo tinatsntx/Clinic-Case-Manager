@@ -4,6 +4,17 @@ function authModeFromEnv(value: unknown): WebAuthMode {
   return value === "oidc" ? "oidc" : "token";
 }
 
+function liveRefreshIntervalFromEnv(value: unknown): number {
+  if (value === false || value === "false" || value === "0") {
+    return 0;
+  }
+  if (typeof value !== "string" && typeof value !== "number") {
+    return 30_000;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 30_000;
+}
+
 const defaultRedirectUri =
   typeof window === "undefined" ? "/auth/callback" : `${window.location.origin}/auth/callback`;
 
@@ -11,6 +22,7 @@ export const webConfig = {
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL || "http://localhost:8788",
   devAuthEnabled: import.meta.env.VITE_DEV_AUTH_ENABLED !== "false",
   authMode: authModeFromEnv(import.meta.env.VITE_AUTH_MODE),
+  cdlLiveRefreshIntervalMs: liveRefreshIntervalFromEnv(import.meta.env.VITE_CDL_LIVE_REFRESH_INTERVAL_MS),
   oidc: {
     authority: import.meta.env.VITE_OIDC_AUTHORITY || "",
     clientId: import.meta.env.VITE_OIDC_CLIENT_ID || "",

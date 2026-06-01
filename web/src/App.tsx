@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
 import { Shell } from "./components/Shell";
 import { webConfig } from "./config";
+import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CaseListPage } from "./pages/CaseListPage";
@@ -41,6 +42,13 @@ function verifiedSession(session: Session, actor: AuthenticatedActor): Session {
   };
 }
 
+function caseListSignature(items: CDLCaseSyncEnvelope[]): string {
+  return items
+    .map((item) => `${item.record.id}:${item.sync.syncVersion}:${item.sync.deletedAt ?? ""}`)
+    .sort()
+    .join("|");
+}
+
 function AppContent({
   providedApiClient,
   authMode,
@@ -63,7 +71,15 @@ function AppContent({
   const [authError, setAuthError] = useState<string | null>(null);
   const [verifyingAuth, setVerifyingAuth] = useState(false);
   const [stale, setStale] = useState(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
+  const [refreshState, setRefreshState] = useState<"idle" | "refreshing" | "failed">("idle");
+  const [formDirty, setFormDirty] = useState(false);
+  const [pendingFormUpdate, setPendingFormUpdate] = useState(false);
   const [, setLocationVersion] = useState(0);
+  const casesRef = useRef(cases);
+  const routeRef = useRef(route);
+  const selectedCaseRef = useRef(selectedCase);
+  const formDirtyRef = useRef(formDirty);
 
   const clientFor = useCallback(
     (nextSession: Session | null) =>
@@ -78,6 +94,22 @@ function AppContent({
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+
+  useEffect(() => {
+    casesRef.current = cases;
+  }, [cases]);
+
+  useEffect(() => {
+    routeRef.current = route;
+  }, [route]);
+
+  useEffect(() => {
+    selectedCaseRef.current = selectedCase;
+  }, [selectedCase]);
+
+  useEffect(() => {
+    formDirtyRef.current = formDirty;
+  }, [formDirty]);
 
   async function verifySessionWithBackend(nextSession: Session): Promise<Session> {
     const actor = await clientFor(nextSession).me();
@@ -124,20 +156,66 @@ function AppContent({
     };
   }, [session, logout, updateSession]);
 
+  useEffect(() => {
+    setFormDirty(false);
+    setPendingFormUpdate(false);
+  }, [route]);
+
   const refresh = useCallback(async () => {
     if (!session || !session.backendVerified) return;
     setError(null);
+    setRefreshState("refreshing");
     try {
       const [healthResult, caseResult] = await Promise.all([apiClient.health(), apiClient.listCases()]);
+      const currentRoute = routeRef.current;
+      const currentSelectedCase = selectedCaseRef.current;
+      const isFormDirty = formDirtyRef.current;
+      const previousSignature = caseListSignature(casesRef.current);
+      const nextSignature = caseListSignature(caseResult);
       setHealth(healthResult);
       setCases(caseResult);
       setStale(false);
+      setLastRefreshedAt(new Date().toISOString());
+      setRefreshState("idle");
+
+      if (currentRoute.name === "detail") {
+        try {
+          const [item, audit] = await Promise.all([apiClient.getCase(currentRoute.id), apiClient.auditForCase(currentRoute.id)]);
+          setSelectedCase(item);
+          setAuditEvents(audit);
+        } catch {
+          setSelectedCase(null);
+          setAuditEvents([]);
+          setRoute({ name: "cases" });
+          setError("That case is no longer available. Showing the refreshed case list.");
+        }
+      } else if (currentRoute.name === "edit") {
+        const refreshedCase = caseResult.find((item) => item.record.id === currentRoute.id);
+        const selectedChanged = currentSelectedCase && refreshedCase && currentSelectedCase.sync.syncVersion !== refreshedCase.sync.syncVersion;
+        if (isFormDirty && (selectedChanged || previousSignature !== nextSignature)) {
+          setPendingFormUpdate(true);
+        } else if (!isFormDirty && refreshedCase) {
+          const [item, audit] = await Promise.all([apiClient.getCase(currentRoute.id), apiClient.auditForCase(currentRoute.id)]);
+          setSelectedCase(item);
+          setAuditEvents(audit);
+          setPendingFormUpdate(false);
+        }
+      } else if (currentRoute.name === "new" && isFormDirty && previousSignature !== nextSignature) {
+        setPendingFormUpdate(true);
+      }
     } catch {
       setHealth(null);
       setStale(true);
+      setRefreshState("failed");
       setError("Backend unavailable. Showing the last loaded view if one exists.");
     }
   }, [apiClient, session]);
+
+  const liveRefresh = useLiveCdlRefresh({
+    enabled: Boolean(session?.backendVerified),
+    intervalMs: webConfig.cdlLiveRefreshIntervalMs,
+    onRefresh: refresh
+  });
 
   useEffect(() => {
     void refresh();
@@ -267,10 +345,25 @@ function AppContent({
   } else if (route.name === "reports") {
     page = <ReportsPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
   } else if (route.name === "new") {
-    page = <CaseFormPage conflict={conflict} onSubmit={saveCase} onCancel={() => setRoute({ name: "cases" })} />;
+    page = (
+      <CaseFormPage
+        conflict={conflict}
+        onSubmit={saveCase}
+        onCancel={() => setRoute({ name: "cases" })}
+        externalUpdateAvailable={pendingFormUpdate}
+        onDirtyChange={setFormDirty}
+      />
+    );
   } else if (route.name === "edit") {
     page = selectedCase ? (
-      <CaseFormPage existing={selectedCase} conflict={conflict} onSubmit={saveCase} onCancel={() => setRoute({ name: "detail", id: selectedCase.record.id })} />
+      <CaseFormPage
+        existing={selectedCase}
+        conflict={conflict}
+        onSubmit={saveCase}
+        onCancel={() => setRoute({ name: "detail", id: selectedCase.record.id })}
+        externalUpdateAvailable={pendingFormUpdate}
+        onDirtyChange={setFormDirty}
+      />
     ) : (
       <div className="empty-state">Loading case...</div>
     );
@@ -295,7 +388,17 @@ function AppContent({
   }
 
   return (
-    <Shell route={route} setRoute={setRoute} onRefresh={refresh} canCreate={canEdit} canImport={canArchive}>
+    <Shell
+      route={route}
+      setRoute={setRoute}
+      onRefresh={liveRefresh.refreshNow}
+      canCreate={canEdit}
+      canImport={canArchive}
+      lastRefreshedAt={lastRefreshedAt}
+      refreshState={refreshState}
+      pollingEnabled={liveRefresh.pollingEnabled}
+      pendingUpdate={pendingFormUpdate}
+    >
       {error ? <div className="error-banner">{error}</div> : null}
       {page}
     </Shell>

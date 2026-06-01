@@ -345,6 +345,62 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
+    func testScanResultUsesVaPrescriptionPatientNameAndMaskedPatientNumber() {
+        let ocrText = """
+        CENTRAL DENTAL LABORATORY
+        Online - Rx Upload
+        Dental Laboratory Prescription Form
+        Doctor
+        PHU TRAN
+        Patient
+        ******7952
+        Ship Date
+        2026-05-01
+        Estimated Arrive at VA Central Dental Laboratory
+        May 04 2026
+        Requested Return
+        May 26 2026
+        Patient's Name (Last, First)
+        KENDALL,BRYAN MANNING
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "KENDALL, B7952")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "KENDALL B 7952")
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testScanResultDoesNotBuildPatientFromVaPrescriptionDateRows() {
+        let ocrText = """
+        CENTRAL DENTAL LABORATORY
+        Doctor
+        PHU TRAN
+        Patient
+        Ship Date
+        2026-05-01
+        Estimated Arrive at VA Central Dental Laboratory
+        May 04 2026
+        Requested Return
+        May 26 2026
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
     func testScanResultDoesNotBuildPatientFromNameLabelAndDodDigits() {
         let ocrText = """
         RX Workticket

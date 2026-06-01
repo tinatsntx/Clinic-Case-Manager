@@ -20,6 +20,11 @@ enum LabCardSemanticResolver {
         let ambiguous: Bool
     }
 
+    private struct IdentifierCandidate {
+        let last4: String
+        let score: Int
+    }
+
     private struct DoctorMatch {
         let name: String?
         let matchedKnownDoctor: Bool
@@ -136,18 +141,10 @@ enum LabCardSemanticResolver {
     private static func patientIdentifierLast4(
         from evidence: [LabCardFieldEvidence]
     ) -> IdentifierResolution {
-        var candidates: [(last4: String, score: Int)] = []
+        var candidates: [IdentifierCandidate] = []
 
         for item in evidence {
-            let text = item.rawText
-            for match in regexMatches(pattern: #"\b([0-9]{4})\b"#, in: text) {
-                candidates.append((match, 30))
-            }
-            for match in regexMatches(pattern: #"\b[0-9](?:[0-9\-\s]{6,}[0-9])\b"#, in: text) {
-                let digits = String(match.filter(\.isNumber))
-                guard digits.count >= 8, digits.count <= 12 else { continue }
-                candidates.append((String(digits.suffix(4)), 20))
-            }
+            candidates += patientIdentifierCandidates(from: item.rawText)
         }
 
         guard let bestScore = candidates.map(\.score).max() else {
@@ -158,6 +155,56 @@ enum LabCardSemanticResolver {
             return IdentifierResolution(last4: nil, ambiguous: true)
         }
         return IdentifierResolution(last4: best.first, ambiguous: false)
+    }
+
+    private static func patientIdentifierCandidates(from rawText: String) -> [IdentifierCandidate] {
+        var candidates: [IdentifierCandidate] = []
+        var seen: Set<String> = []
+        let dateLike = isDateLikeIdentifierContext(rawText)
+
+        func append(_ value: String, score: Int) {
+            let digits = String(value.filter(\.isNumber))
+            let last4 = String(digits.suffix(4))
+            guard last4.count == 4 else { return }
+            let key = "\(last4):\(score)"
+            guard seen.insert(key).inserted else { return }
+            candidates.append(IdentifierCandidate(last4: last4, score: score))
+        }
+
+        for group in firstCaptureMatches(
+            pattern: #"(?i)\b(?:PATIENT|SSN|DOD(?:\s+ID)?|DODID|LAST\s*4|LAST4)\b\s*[:#\-]?\s*(?:[\*\?]+\s*)?([0-9]{4})(?![0-9\/\-])\b"#,
+            in: rawText
+        ) {
+            append(group, score: 60)
+        }
+
+        for group in firstCaptureMatches(
+            pattern: #"(?i)\b(?:SSN|DOD(?:\s+ID)?|DODID|LAST\s*4|LAST4)\b\s*[:#\-]?\s*([0-9][0-9\-\s]{6,}[0-9])\b"#,
+            in: rawText
+        ) {
+            append(group, score: 55)
+        }
+
+        for group in firstCaptureMatches(
+            pattern: #"(?i)(?:[\*\?]{2,}\s*)+([0-9]{4})(?![0-9\/\-])\b"#,
+            in: rawText
+        ) {
+            append(group, score: 50)
+        }
+
+        if !dateLike {
+            for match in regexMatches(pattern: #"\b[0-9](?:[0-9\-\s]{6,}[0-9])\b"#, in: rawText) {
+                let digits = String(match.filter(\.isNumber))
+                guard digits.count >= 8, digits.count <= 12 else { continue }
+                append(digits, score: 40)
+            }
+
+            for match in regexMatches(pattern: #"\b[0-9]{4}(?![0-9\/\-])\b"#, in: rawText) {
+                append(match, score: 30)
+            }
+        }
+
+        return candidates
     }
 
     private static func parsedPatientNames(from rawText: String) -> [ParsedPatientName] {
@@ -208,7 +255,13 @@ enum LabCardSemanticResolver {
     private static func cleanedNameTokens(_ value: String) -> [String] {
         let blocked: Set<String> = [
             "MR", "MRS", "MS", "MISS", "PT", "PATIENT", "PATIENTS", "NAME", "FIRST", "LAST",
-            "SSN", "DOD", "ID", "LAST4", "DENTIST", "DOCTOR", "PROVIDER", "CATEGORY"
+            "SSN", "DOD", "ID", "LAST4", "DENTIST", "DOCTOR", "DR", "PROVIDER", "CATEGORY",
+            "DATE", "SHIP", "ESTIMATED", "ARRIVE", "ARRIVED", "REQUESTED", "RETURN",
+            "VA", "CENTRAL", "DENTAL", "LABORATORY", "LAB", "FORM", "PRESCRIPTION",
+            "ONLINE", "UPLOAD", "DEPARTMENT", "VETERANS", "AFFAIRS", "TOR", "CTOR",
+            "JAN", "JANUARY", "FEB", "FEBRUARY", "MAR", "MARCH", "APR", "APRIL",
+            "MAY", "JUN", "JUNE", "JUL", "JULY", "AUG", "AUGUST", "SEP", "SEPT",
+            "SEPTEMBER", "OCT", "OCTOBER", "NOV", "NOVEMBER", "DEC", "DECEMBER"
         ]
         return value
             .replacingOccurrences(of: #"[^A-Z\s]"#, with: " ", options: .regularExpression)
@@ -250,7 +303,19 @@ enum LabCardSemanticResolver {
     }
 
     private static func isSafePatientLastName(_ value: String) -> Bool {
-        value.count >= 3
+        value.count >= 3 && !blockedPatientLastNameTokens.contains(value)
+    }
+
+    private static var blockedPatientLastNameTokens: Set<String> {
+        [
+            "DATE", "SHIP", "ESTIMATED", "ARRIVE", "ARRIVED", "REQUESTED", "RETURN",
+            "VA", "CENTRAL", "DENTAL", "LABORATORY", "LAB", "FORM", "PRESCRIPTION",
+            "ONLINE", "UPLOAD", "DEPARTMENT", "VETERANS", "AFFAIRS", "DOCTOR", "DENTIST",
+            "PROVIDER", "PATIENT", "CATEGORY", "TOR", "CTOR",
+            "JAN", "JANUARY", "FEB", "FEBRUARY", "MAR", "MARCH", "APR", "APRIL",
+            "MAY", "JUN", "JUNE", "JUL", "JULY", "AUG", "AUGUST", "SEP", "SEPT",
+            "SEPTEMBER", "OCT", "OCTOBER", "NOV", "NOVEMBER", "DEC", "DECEMBER"
+        ]
     }
 
     private static func resolveDoctor(
@@ -449,5 +514,36 @@ enum LabCardSemanticResolver {
                 guard match.range.location != NSNotFound else { return nil }
                 return nsText.substring(with: match.range)
             }
+    }
+
+    private static func firstCaptureMatches(pattern: String, in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let nsText = text as NSString
+        return regex
+            .matches(in: text, options: [], range: NSRange(location: 0, length: nsText.length))
+            .compactMap { match in
+                guard match.numberOfRanges > 1 else { return nil }
+                let range = match.range(at: 1)
+                guard range.location != NSNotFound else { return nil }
+                return nsText.substring(with: range)
+            }
+    }
+
+    private static func isDateLikeIdentifierContext(_ value: String) -> Bool {
+        if value.range(
+            of: #"\b[0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}\b"#,
+            options: .regularExpression
+        ) != nil {
+            return true
+        }
+
+        let normalized = value
+            .uppercased()
+            .replacingOccurrences(of: #"[^A-Z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return normalized.range(
+            of: #"\b(?:SHIP\s+DATE|DATE|ESTIMATED|ARRIVE|ARRIVED|REQUESTED|RETURN|JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER|JAN|FEB|MAR|APR|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)\b"#,
+            options: .regularExpression
+        ) != nil
     }
 }

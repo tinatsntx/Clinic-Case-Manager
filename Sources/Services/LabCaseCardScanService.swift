@@ -76,6 +76,11 @@ enum LabCaseCardScanService {
         let priority: Int
     }
 
+    private struct PatientNameCandidate: Equatable {
+        let value: String
+        let priority: Int
+    }
+
     static func scanResult(
         from image: UIImage,
         patients: [Patient],
@@ -96,7 +101,7 @@ enum LabCaseCardScanService {
             knownDoctors: knownDoctors
         )
 
-        if structured.patientResolution != nil || structured.doctorName != nil {
+        if structured.patientResolution != nil, structured.doctorName != nil {
             return LabCaseCardScanResult(
                 patientResolution: structured.patientResolution,
                 doctorName: structured.doctorName,
@@ -118,23 +123,45 @@ enum LabCaseCardScanService {
             await publishProgress(.checkingAIHandwriting, progress: progress)
         }
 
-        if let aiEnhanced = await aiEnhancedScanResult(
+        let fallback = await aiEnhancedScanResult(
             ocrText: text,
             image: normalizedImage.cardImage,
             patients: patients,
             knownDoctors: knownDoctors,
             localPatientResolution: local.patientResolution,
             localDoctorResolution: local.doctorResolution
-        ) {
-            return makeScanResult(
-                patientResolution: aiEnhanced.patientResolution,
-                doctorResolution: aiEnhanced.doctorResolution
+        ) ?? local
+
+        if structured.patientResolution != nil || structured.doctorName != nil {
+            let mergedPatientResolution = structured.patientResolution ?? fallback.patientResolution
+            let mergedDoctorResolution =
+                structuredDoctorResolution(
+                    doctorName: structured.doctorName,
+                    matchedKnownDoctor: structured.matchedKnownDoctor
+                )
+                ?? fallback.doctorResolution
+            let usedFallback =
+                structured.patientResolution == nil && fallback.patientResolution != nil
+                    || structured.doctorName == nil && fallback.doctorResolution != nil
+
+            return LabCaseCardScanResult(
+                patientResolution: mergedPatientResolution,
+                doctorName: mergedDoctorResolution?.fieldValue,
+                matchedKnownDoctor: mergedDoctorResolution?.matchedKnownDoctor ?? false,
+                confidence: usedFallback ? min(structured.confidence, 0.65) : structured.confidence,
+                warnings: resolvedStructuredWarnings(
+                    structured.warnings,
+                    hasPatient: mergedPatientResolution != nil,
+                    hasDoctor: mergedDoctorResolution != nil
+                ),
+                debugEvidence: structured.debugEvidence,
+                usedStructuredScan: true
             )
         }
 
         return makeScanResult(
-            patientResolution: local.patientResolution,
-            doctorResolution: local.doctorResolution
+            patientResolution: fallback.patientResolution,
+            doctorResolution: fallback.doctorResolution
         )
     }
 
@@ -268,6 +295,37 @@ enum LabCaseCardScanService {
             doctorName: doctorResolution?.fieldValue,
             matchedKnownDoctor: doctorResolution?.matchedKnownDoctor ?? false
         )
+    }
+
+    private static func structuredDoctorResolution(
+        doctorName: String?,
+        matchedKnownDoctor: Bool
+    ) -> DoctorResolution? {
+        guard let doctorName else { return nil }
+        return DoctorResolution(
+            recognizedText: doctorName,
+            matchedDoctorName: matchedKnownDoctor ? doctorName : nil
+        )
+    }
+
+    private static func resolvedStructuredWarnings(
+        _ warnings: [String],
+        hasPatient: Bool,
+        hasDoctor: Bool
+    ) -> [String] {
+        var output: [String] = []
+        var seen: Set<String> = []
+        for warning in warnings {
+            if hasPatient, warning == "Patient needs confirmation." {
+                continue
+            }
+            if hasDoctor, warning.localizedCaseInsensitiveContains("Doctor") {
+                continue
+            }
+            guard seen.insert(warning).inserted else { continue }
+            output.append(warning)
+        }
+        return output
     }
 
     private static func aiEnhancedScanResult(
@@ -1188,7 +1246,7 @@ enum LabCaseCardScanService {
     private static func patientFieldCandidateInputs(from lines: [String]) -> [String] {
         var ordered: [String] = []
         var seen: Set<String> = []
-        var nameCandidates: [String] = []
+        var nameCandidates: [PatientNameCandidate] = []
         var last4Candidates: [PatientLast4Candidate] = []
 
         func append(_ value: String?) {
@@ -1198,12 +1256,16 @@ enum LabCaseCardScanService {
             ordered.append(normalized)
         }
 
-        func appendName(_ value: String?) {
-            guard let value else { return }
+        @discardableResult
+        func appendName(_ value: String?, priority: Int) -> Bool {
+            guard let value else { return false }
             let normalized = normalizedPatientNameField(value)
-            guard let normalized, !nameCandidates.contains(normalized) else { return }
-            nameCandidates.append(normalized)
+            guard let normalized else { return false }
+            let candidate = PatientNameCandidate(value: normalized, priority: priority)
+            guard !nameCandidates.contains(candidate) else { return false }
+            nameCandidates.append(candidate)
             append(normalized)
+            return true
         }
 
         func appendLast4(_ value: String?, priority: Int) {
@@ -1216,12 +1278,13 @@ enum LabCaseCardScanService {
 
         for index in lines.indices {
             let line = lines[index]
-            if let name = patientNameFromLabeledLine(line) {
-                appendName(name)
-            } else if isPatientNameLabel(line), index < lines.index(before: lines.endIndex) {
-                appendName(lines[index + 1])
-            } else if let name = genericPatientNameFromCaseCardLine(line) {
-                appendName(name)
+            let addedLabeledName = appendName(patientNameFromLabeledLine(line), priority: 40)
+            if !addedLabeledName {
+                if isPatientNameLabel(line), index < lines.index(before: lines.endIndex) {
+                    appendName(lines[index + 1], priority: 40)
+                } else if let name = genericPatientNameFromCaseCardLine(line) {
+                    appendName(name, priority: 10)
+                }
             }
 
             if let last4 = last4FromLabeledLine(line) {
@@ -1238,10 +1301,13 @@ enum LabCaseCardScanService {
         if let bestPriority = last4Candidates.map(\.priority).max() {
             last4Candidates = last4Candidates.filter { $0.priority == bestPriority }
         }
+        if let bestPriority = nameCandidates.map(\.priority).max() {
+            nameCandidates = nameCandidates.filter { $0.priority == bestPriority }
+        }
 
         for name in nameCandidates {
             for last4 in last4Candidates {
-                append("\(name) \(last4.value)")
+                append("\(name.value) \(last4.value)")
             }
         }
 
@@ -1342,16 +1408,19 @@ enum LabCaseCardScanService {
     }
 
     private static func patientNameFromLabeledLine(_ line: String) -> String? {
-        firstMatchGroups(
+        guard let value = firstMatchGroups(
             in: line,
             pattern: #"(?i)\b(?:Patient(?:'s)?\s+Name|Patient|Pt\.?\s*Name)\b\s*[:\-]?\s*(.+)$"#
-        )?.first
+        )?.first else {
+            return nil
+        }
+        return isLayoutOnlyPatientNameValue(value) ? nil : value
     }
 
     private static func last4FromLabeledLine(_ line: String) -> String? {
         firstMatchGroups(
             in: line,
-            pattern: #"(?i)\b(?:SSN|DoD(?:\s+ID)?|DODID|Last\s*4)\b\s*[:#\-]?\s*([0-9][0-9\s\-]{3,})\b"#
+            pattern: #"(?i)\b(?:SSN|DoD(?:\s+ID)?|DODID|Last\s*4|Last4|Patient(?:\s+ID)?)\b\s*[:#\-]?\s*(?:[\*\?]+\s*)?([0-9][0-9\s\-]{3,})\b"#
         )?.first
     }
 
@@ -1372,7 +1441,7 @@ enum LabCaseCardScanService {
                 && match.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil
             guard labelSuggestsPatientIdentifier || separatedIdentifier || continuousLongIdentifier else { return nil }
             guard match.range(
-                of: #"\b[0-9]{1,2}[\/\-][0-9]{1,2}[\/\-][0-9]{2,4}\b"#,
+                of: #"\b(?:[0-9]{4}[\/\-][0-9]{1,2}[\/\-][0-9]{1,2}|[0-9]{1,2}[\/\-][0-9]{1,2}[\/\-][0-9]{2,4})\b"#,
                 options: .regularExpression
             ) == nil else {
                 return nil
@@ -1393,19 +1462,30 @@ enum LabCaseCardScanService {
 
     private static func isPatientNameLabel(_ line: String) -> Bool {
         let normalized = normalizedPatientSearchText(line)
-        return ["PATIENT", "PATIENT NAME", "PATIENTS NAME", "PT NAME"].contains(normalized)
+        if ["PATIENT", "PATIENT NAME", "PATIENTS NAME", "PATIENT S NAME", "PT NAME"].contains(normalized) {
+            return true
+        }
+        for label in ["PATIENT NAME", "PATIENTS NAME", "PATIENT S NAME", "PT NAME"] where normalized.hasPrefix(label + " ") {
+            let suffix = String(normalized.dropFirst(label.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if isLayoutOnlyPatientNameValue(suffix) {
+                return true
+            }
+        }
+        return false
     }
 
     private static func isPatientIdentifierLabel(_ line: String) -> Bool {
         let normalized = normalizedPatientSearchText(line)
-        return ["SSN", "DOD", "DOD ID", "LAST 4", "LAST4"].contains(normalized)
+        return ["PATIENT", "SSN", "DOD", "DOD ID", "LAST 4", "LAST4"].contains(normalized)
     }
 
     private static func normalizedPatientNameField(_ value: String) -> String? {
-        let stopPattern = #"(?i)\b(?:SSN|DoD(?:\s+ID)?|DODID|Last\s*4|Dentist|Doctor|Provider|Date|Category|Color\s+Code|Shade)\b.*$"#
+        let stopPattern = #"(?i)\b(?:SSN|DoD(?:\s+ID)?|DODID|Last\s*4|Dentist|Doctor|Provider|Date|Ship|Estimated|Arrive|Requested|Return|Category|Color\s+Code|Shade)\b.*$"#
         let withoutTrailingFields = value
             .uppercased()
             .replacingOccurrences(of: stopPattern, with: "", options: .regularExpression)
+            .replacingOccurrences(of: ",", with: " ")
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -1468,8 +1548,21 @@ enum LabCaseCardScanService {
             "PROSTHODONTIC", "LAB", "PROCEDURES", "PROCEDURE", "DIAGNOSTIC", "CUSTOM", "TRAYS",
             "TRAY", "WORKING", "CASTS", "CAST", "ALTERED", "OCCLUSION", "RIMS", "RIM", "WAX",
             "ARTICULATION", "SET", "FINISHING", "POLISHING", "ACRYLIC", "SHADE", "MOLD", "COLOR",
-            "CODE", "DATE", "TIME", "TECH", "SSN", "DOD", "ID", "MR", "MRS", "MS", "MISS"
+            "CODE", "DATE", "TIME", "TECH", "SSN", "DOD", "ID", "MR", "MRS", "MS", "MISS",
+            "DENTIST", "DOCTOR", "DR", "PROVIDER", "SHIP", "ESTIMATED", "ARRIVE", "ARRIVED",
+            "REQUESTED", "RETURN", "VA", "CENTRAL", "FORM", "PRESCRIPTION", "ONLINE", "UPLOAD",
+            "DEPARTMENT", "VETERANS", "AFFAIRS", "TOR", "CTOR", "JAN", "JANUARY", "FEB",
+            "FEBRUARY", "MAR", "MARCH", "APR", "APRIL", "MAY", "JUN", "JUNE", "JUL", "JULY",
+            "AUG", "AUGUST", "SEP", "SEPT", "SEPTEMBER", "OCT", "OCTOBER", "NOV", "NOVEMBER",
+            "DEC", "DECEMBER"
         ]
+    }
+
+    private static func isLayoutOnlyPatientNameValue(_ value: String) -> Bool {
+        let tokens = normalizedPatientSearchText(value).split(separator: " ").map(String.init)
+        guard !tokens.isEmpty else { return true }
+        let layoutTokens: Set<String> = ["LAST", "FIRST", "MIDDLE", "MI"]
+        return tokens.allSatisfy { layoutTokens.contains($0) }
     }
 
     private static func isBlockedPatientResolution(_ resolution: LabPatientResolution) -> Bool {

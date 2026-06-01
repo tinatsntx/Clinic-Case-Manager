@@ -140,6 +140,40 @@ final class LabCardSemanticResolverTests: XCTestCase {
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
+    func testVaPrescriptionLayoutPrefersMaskedPatientNumberOverDateRows() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.dentist, "Doctor PHU TRAN"),
+                evidence(.patientIdentifier, "Patient ******7952 Ship Date 2026-05-01"),
+                evidence(.patientName, "Patient's Name (Last, First)\nKENDALL,BRYAN MANNING"),
+                evidence(.category, "2026-05-01 May 04 2026")
+            ],
+            patients: [],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "KENDALL, B7952")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "KENDALL B 7952")
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testVaPrescriptionDateRowsDoNotSynthesizePatientIdentity() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "Doctor Patient Ship Date Estimated Arrive at VA Central Dental Laboratory Requested Return"),
+                evidence(.patientIdentifier, "2026-05-01 May 04 2026"),
+                evidence(.dentist, "Doctor PHU TRAN")
+            ],
+            patients: [],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
     func testExtractorRecognizesVaPrescriptionPatientAnchors() {
         let evidence = LabCardFieldExtractor.extractEvidence(from: [
             line("Doctor", x: 0.08, y: 0.76),

@@ -247,6 +247,8 @@ The backend includes a disabled-by-default CDL case sync API foundation for iPho
 
 Settings -> Web Sync also includes `Run Synthetic Sync Smoke` for the first live iPhone/backend proof. It creates only `SYNTHETIC, S9701` / `SYNC-SMOKE-S9701`, pushes through the real sync API, pulls it back, archives it, and reports counts. It does not read the phone's local CDL case list and does not upload real local case payloads. Use this before any complete-snapshot `Sync Now` test. Hosted physical-device evidence is still required before PHI sync approval: enable `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` only for a time-boxed non-PHI smoke window, run the synthetic smoke, verify active cases return to `0`, review backend logs, and return the backend flag to `false`.
 
+As of 2026-06-01, that physical iPhone synthetic sync smoke is still pending owner/device execution. Verified baseline from main `60977a17380a8e396b07d939605902269d382ed5`: the custom web origin returned HTTP `200`, the custom API `/health` returned `ok: true`, and the latest main unsigned IPA workflow succeeded in run `26733168788`. Do not treat this as sync proof: the owner still needs to enable the backend sync flag for a short non-PHI window, tap `Run Synthetic Sync Smoke` on a physical iPhone with the latest build, verify cleanup, and restore `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`.
+
 Keep the backend and iPhone gates disabled in PHI production unless an owner-approved, non-destructive iPhone sync pilot is underway:
 
 ```text

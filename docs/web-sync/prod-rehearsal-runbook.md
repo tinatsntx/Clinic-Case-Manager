@@ -401,6 +401,8 @@ Use Settings -> Web Sync -> `Run Synthetic Sync Smoke` as the first physical iPh
 
 Do not approve this non-PHI prod-rehearsal backend on any iPhone that contains real clinic data. A physical iPhone two-way smoke against prod rehearsal must use a synthetic-only phone data set, or the team must first cut over to separate clean PHI production resources and complete owner signoff. Keep `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` unless an approved, time-boxed non-PHI physical smoke window is actively running.
 
+2026-06-01 physical iPhone synthetic sync smoke status: not run yet. Current baseline from main `60977a17380a8e396b07d939605902269d382ed5` is healthy: `https://www.cliniccasemanager.app` returned HTTP `200`, `https://api.cliniccasemanager.app/health` returned `ok: true`, and the latest main `Build iOS IPA (unsigned)` workflow completed successfully with run `26733168788`. The remaining blocker is owner-assisted execution: the owner must open a short non-PHI Render window with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`, use a physical iPhone with the latest build to run Settings -> Web Sync -> `Run Synthetic Sync Smoke`, then restore `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`. Automation could not safely toggle the Render flag because the Render MCP workspace was not selected, and the smoke cannot be claimed without the physical iPhone result. No PHI was used, no iPhone complete-snapshot `Sync Now` was run, and no synthetic smoke case was intentionally left active.
+
 Remaining PHI production blockers after this rehearsal:
 
 - BAA/HIPAA posture confirmation for hosting, database, logs, backups, auth, and any monitoring.

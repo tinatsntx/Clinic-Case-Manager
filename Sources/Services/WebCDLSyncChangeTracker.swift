@@ -4,6 +4,8 @@ extension Notification.Name {
     static let webCDLSyncLocalChangeRecorded = Notification.Name("WebCDLSyncLocalChangeRecorded")
     static let webCDLSyncForegroundAutoSyncEnabled = Notification.Name("WebCDLSyncForegroundAutoSyncEnabled")
     static let webCDLSyncForegroundAutoSyncDisabled = Notification.Name("WebCDLSyncForegroundAutoSyncDisabled")
+    static let webCDLSyncBackgroundPullRefreshEnabled = Notification.Name("WebCDLSyncBackgroundPullRefreshEnabled")
+    static let webCDLSyncBackgroundPullRefreshDisabled = Notification.Name("WebCDLSyncBackgroundPullRefreshDisabled")
 }
 
 enum WebCDLSyncChangeTracker {

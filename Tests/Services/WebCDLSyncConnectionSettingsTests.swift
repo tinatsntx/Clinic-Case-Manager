@@ -16,6 +16,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(settings.backendURL, WebCDLSyncClient.defaultBackendURLString)
         XCTAssertTrue(settings.isPaused)
         XCTAssertFalse(settings.foregroundAutoSyncEnabled)
+        XCTAssertFalse(settings.backgroundPullRefreshEnabled)
         XCTAssertTrue(settings.syncFeatureEnabled)
         XCTAssertEqual(settings.statusTitle, "Paused")
         XCTAssertFalse(settings.hasStoredToken)
@@ -53,6 +54,11 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
 
     func testSaveStoresTrimmedConnectionSettingsAndToken() throws {
         let defaults = makeDefaults()
+        defaults.set("https://api.cliniccasemanager.app", forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        defaults.set(true, forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey)
+        defaults.set("https://api.cliniccasemanager.app", forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey)
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalAccountDefaultsKey)
         let tokenStore = MemoryWebCDLSyncTokenStore()
         let settings = WebCDLSyncConnectionSettings(
             defaults: defaults,
@@ -64,6 +70,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         settings.bearerToken = "  local-secret-token  "
         settings.isPaused = false
         settings.foregroundAutoSyncEnabled = true
+        settings.backgroundPullRefreshEnabled = true
 
         try settings.saveSettings()
 
@@ -75,6 +82,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey), "synthetic-admin")
         XCTAssertEqual(defaults.bool(forKey: WebCDLSyncConnectionSettings.pausedDefaultsKey), false)
         XCTAssertEqual(defaults.bool(forKey: WebCDLSyncConnectionSettings.foregroundAutoSyncEnabledDefaultsKey), true)
+        XCTAssertEqual(defaults.bool(forKey: WebCDLSyncConnectionSettings.backgroundPullRefreshEnabledDefaultsKey), true)
         XCTAssertNil(defaults.string(forKey: "web-cdl-sync-bearer-token"))
     }
 
@@ -118,6 +126,60 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(disableNotificationCount, 1)
     }
 
+    func testBackgroundPullRefreshTogglePersistsAndPostsNotifications() throws {
+        let defaults = makeDefaults()
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore()
+        )
+        var enableNotificationCount = 0
+        var disableNotificationCount = 0
+        let enableObserver = NotificationCenter.default.addObserver(
+            forName: .webCDLSyncBackgroundPullRefreshEnabled,
+            object: nil,
+            queue: nil
+        ) { _ in
+            enableNotificationCount += 1
+        }
+        let disableObserver = NotificationCenter.default.addObserver(
+            forName: .webCDLSyncBackgroundPullRefreshDisabled,
+            object: nil,
+            queue: nil
+        ) { _ in
+            disableNotificationCount += 1
+        }
+        defer {
+            NotificationCenter.default.removeObserver(enableObserver)
+            NotificationCenter.default.removeObserver(disableObserver)
+        }
+
+        settings.setBackgroundPullRefreshEnabled(true)
+        XCTAssertTrue(settings.backgroundPullRefreshEnabled)
+        XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.backgroundPullRefreshEnabledDefaultsKey))
+        XCTAssertEqual(enableNotificationCount, 1)
+        XCTAssertEqual(disableNotificationCount, 0)
+
+        settings.setBackgroundPullRefreshEnabled(false)
+
+        XCTAssertFalse(settings.backgroundPullRefreshEnabled)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.backgroundPullRefreshEnabledDefaultsKey))
+        XCTAssertEqual(disableNotificationCount, 1)
+    }
+
+    func testBackgroundPullRefreshResetsWhenSavedTargetApprovalIsMissing() throws {
+        let defaults = makeDefaults()
+        defaults.set(true, forKey: WebCDLSyncConnectionSettings.backgroundPullRefreshEnabledDefaultsKey)
+
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore()
+        )
+
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(settings.backgroundPullRefreshEnabled)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.backgroundPullRefreshEnabledDefaultsKey))
+    }
+
     func testCompleteSnapshotApprovalPersistsAndResetsWhenScopeChanges() throws {
         let defaults = makeDefaults()
         let settings = WebCDLSyncConnectionSettings(
@@ -128,6 +190,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         settings.backendURL = "https://api.cliniccasemanager.app"
         settings.accountIdentifier = "synthetic-admin"
         settings.bearerToken = "local-secret-token"
+        settings.backgroundPullRefreshEnabled = true
 
         try settings.saveSettings()
 
@@ -143,7 +206,9 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         try settings.saveSettings()
 
         XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertFalse(settings.backgroundPullRefreshEnabled)
         XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.backgroundPullRefreshEnabledDefaultsKey))
     }
 
     func testCompleteSnapshotApprovalResetsOnFirstPersistedScope() throws {
@@ -348,7 +413,9 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey), "entra-subject")
         XCTAssertEqual(tokenStore.token, "entra-access-token")
         XCTAssertEqual(httpClient.requests.map { $0.url?.path }, ["/v1/me"])
-        XCTAssertEqual(httpClient.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer entra-access-token")
+        let authHeader = httpClient.requests.first?.value(forHTTPHeaderField: "Authorization")
+        XCTAssertTrue(authHeader?.hasPrefix("Bearer ") == true)
+        XCTAssertEqual(authHeader.map { String($0.dropFirst("Bearer ".count)) }, "entra-access-token")
     }
 
     func testVerifyOIDCSessionRejectsNonOIDCBackendIdentity() async throws {
@@ -431,6 +498,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         settings.accountIdentifier = "synthetic-admin"
         settings.isPaused = false
         settings.foregroundAutoSyncEnabled = true
+        settings.backgroundPullRefreshEnabled = true
         try settings.saveSettings()
 
         let stateStore = WebCDLSyncStateStore(
@@ -457,8 +525,10 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertNil(sessionStore.session)
         XCTAssertTrue(settings.isPaused)
         XCTAssertFalse(settings.foregroundAutoSyncEnabled)
+        XCTAssertFalse(settings.backgroundPullRefreshEnabled)
         XCTAssertEqual(stateStore.load(), .empty)
         XCTAssertEqual(WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).outcome, .none)
+        XCTAssertEqual(WebCDLSyncBackgroundRefreshScheduler.statusSnapshot(defaults: defaults).outcome, .none)
     }
 
     func testDisconnectClearsSavedStateWhenFieldsHaveUnsavedEdits() throws {

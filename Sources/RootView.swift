@@ -281,6 +281,16 @@ struct RootView: View {
     private func runForegroundWebRefreshIfDue(reason: String) async {
         guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
         let persistedSettings = WebCDLSyncConnectionSettings()
+        let retryResult = await webSyncRetryScheduler.runIfDue(
+            in: modelContext,
+            settings: persistedSettings
+        )
+        switch retryResult {
+        case .retried, .failed, .skipped(.syncAlreadyRunning):
+            return
+        case .skipped:
+            break
+        }
         _ = await webSyncRefreshScheduler.runIfDue(
             in: modelContext,
             settings: persistedSettings,

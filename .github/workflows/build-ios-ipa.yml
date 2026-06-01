@@ -2,12 +2,6 @@ name: Build iOS IPA (unsigned)
 
 on:
   workflow_dispatch:
-    inputs:
-      pilot_sync:
-        description: "Build with owner-approved WEB_CDL_SYNC_PILOT sync gate enabled"
-        required: false
-        default: false
-        type: boolean
   push:
     branches: [main]
     paths:
@@ -18,9 +12,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  PILOT_SYNC: ${{ github.event_name == 'workflow_dispatch' && inputs.pilot_sync == true && 'true' || 'false' }}
 
 jobs:
   build:
@@ -137,7 +128,7 @@ jobs:
           echo "Xcode version:"
           xcodebuild -version
           echo "Build number for this IPA: ${BUILD_NUMBER}"
-          echo "Pilot sync build: ${PILOT_SYNC}"
+          echo "Web Sync client controls are included in the standard build."
 
           rm -rf build
           mkdir -p build
@@ -223,10 +214,6 @@ jobs:
             DEVELOPMENT_TEAM=""
             PROVISIONING_PROFILE_SPECIFIER=""
           )
-          if [[ "${PILOT_SYNC}" == "true" ]]; then
-            XCODEBUILD_ARGS+=(OTHER_SWIFT_FLAGS="-D WEB_CDL_SYNC_PILOT")
-          fi
-
           set +e
           xcodebuild "${XCODEBUILD_ARGS[@]}" archive 2>&1 | tee build/xcodebuild_archive.log
           XCBUILD_EXIT=${PIPESTATUS[0]}
@@ -304,7 +291,7 @@ jobs:
 
           {
             echo "IPA diagnostics for build/unsigned.ipa"
-            echo "Pilot sync build: ${PILOT_SYNC}"
+            echo "Web Sync client controls are included in the standard build."
             echo "$loud_note"
             echo
 
@@ -503,7 +490,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.PILOT_SYNC == 'true' && 'unsigned-ipa-pilot-sync' || 'unsigned-ipa' }}
+          name: unsigned-ipa
           path: build/unsigned.ipa
           if-no-files-found: error
 

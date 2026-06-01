@@ -33,7 +33,7 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
                 attemptedAt: nil,
                 succeededAt: nil,
                 outcome: .skipped,
-                detail: "Automatic web sync is disabled in this build.",
+                detail: "Automatic web sync is unavailable by configuration.",
                 trigger: "test",
                 failureCount: 0
             )

@@ -58,7 +58,7 @@ struct WebImportSessionUploadView: View {
 
     var body: some View {
         Form {
-            Section("Upload backup to web") {
+            Section("One-time backup upload to web") {
                 TextField("Backend API URL", text: backendURLInput)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)

@@ -19,9 +19,9 @@ describe("bidirectional CDL sync docs", () => {
       expect(doc).toContain("POST /v1/sync/cdl-cases/push");
     }
 
-    expect(comparison).toContain("None of these means the iPhone is automatically syncing yet.");
+    expect(comparison).toContain("None of these means the iPhone is automatically syncing immediately after install.");
     expect(deployment).toContain("It is not live iPhone sync");
-    expect(readiness).toContain("No iPhone bidirectional sync client is enabled or connected");
+    expect(readiness).toContain("The iPhone bidirectional sync client is available but paused by default");
     expect(readiness).toContain("web/iPhone feature parity");
   });
 });

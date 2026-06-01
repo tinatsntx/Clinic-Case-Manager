@@ -43,7 +43,7 @@ struct WebCDLSyncSettingsView: View {
                     Text(settings.statusTitle)
                         .font(.headline)
                     Spacer()
-                    Text(settings.syncFeatureEnabled ? "Pilot gate on" : "Gate off")
+                    Text(settings.syncFeatureEnabled ? "Available" : "Unavailable")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
@@ -113,7 +113,7 @@ struct WebCDLSyncSettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusCompleted)
                 } else {
-                    Text("Pilot builds can sign in without a client secret by using Microsoft device-code flow. Normal builds keep iPhone sync disabled.")
+                    Text("Sign in without a client secret by using Microsoft device-code flow. Sync stays paused until this iPhone is resumed and the backend sync API is enabled.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -194,11 +194,11 @@ struct WebCDLSyncSettingsView: View {
             }
 
             Section("Safety") {
-                Text("Normal builds do not run iPhone sync. Manual, foreground, and best-effort background refresh can run only when the local feature gate is enabled for an owner-approved pilot.")
+                Text("Live two-way sync is available but paused by default. It runs only after Microsoft sign-in or a saved session token, backend identity verification, and Resume Sync on this iPhone.")
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
 
-                Text("Only use this with an owner-approved non-PHI sync pilot after backend gates, backup/restore, conflict handling, and log review are ready.")
+                Text("The backend must also have the iPhone sync API enabled. Keep using local iPhone data as the fallback if the network or backend is unavailable.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -231,7 +231,7 @@ struct WebCDLSyncSettingsView: View {
             statusIsError = false
             statusMessage = settings.syncFeatureEnabled
                 ? "Web sync connection settings saved."
-                : "Connection settings saved. Sync remains disabled in this build."
+                : "Connection settings saved. Sync remains unavailable in this build."
             refreshStoredPendingItems()
             AppHaptics.success()
         } catch let error as WebCDLSyncConnectionError {

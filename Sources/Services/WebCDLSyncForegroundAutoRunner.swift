@@ -243,7 +243,7 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
     private static func safeDetail(for skipReason: SkipReason) -> String {
         switch skipReason {
         case .featureDisabled:
-            return "Automatic web sync is disabled in this build."
+            return "Automatic web sync is unavailable by configuration."
         case .paused:
             return "Automatic web sync is paused on this iPhone."
         case .missingAccountIdentifier:

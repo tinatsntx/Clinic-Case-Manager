@@ -38,6 +38,8 @@ As of 2026-06-01 from main `6f51af1a629e66a9371ca46d2bb5eced8891530a`, the separ
 
 As of 2026-06-02, the historical Clinic synthetic staging backend/web/database, non-PHI prod-rehearsal backend/web/database, and isolated prod-rehearsal restore database were deleted from Render workspace `My Workspace` after retaining no-secret evidence. The public custom domains still route to the clean PHI production backend and web services above, and the deleted historical Render origins return HTTP `404`.
 
+As of 2026-06-02, the owner explicitly approved turning on production iPhone two-way sync for the clean PHI backend. Render env `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` was set on `clinic-case-manager-sync-backend-phi-production`, triggering backend deploy `dep-d8fe2tf40ujc738h81r0` from main `31620d4f225cfb49ed404a7d09f8ae8bc4883cc7`. The deploy went live, `https://api.cliniccasemanager.app/health` returned HTTP `200` with `ok: true`, `https://www.cliniccasemanager.app` returned HTTP `200`, and unauthenticated iPhone sync `pull`/`push` probes returned HTTP `401 authentication_required` instead of the disabled-route `404`. This enables the backend API gate only; each iPhone still requires Microsoft Entra sign-in, saved connection settings, the phone unpaused, explicit sync target approval, and operator action or enabled foreground/background settings before syncing.
+
 Completed evidence:
 
 - Backend deploy `dep-d8es4apkh4rs73ccgm70` is live.
@@ -49,7 +51,7 @@ Completed evidence:
 - `https://www.cliniccasemanager.app` returned HTTP `200`.
 - Live CSP `connect-src` is exactly `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`; it does not include the old Render backend origin.
 - Backend log review over 100 recent entries found no token, auth header, JWT-looking value, database URL, patient identifier, synthetic identifier, or raw case payload pattern hits.
-- Backend env remains safety-gated with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`.
+- Before the owner-approved iPhone sync go-live, backend env remained safety-gated with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`. As of 2026-06-02, production iPhone two-way sync is intentionally enabled with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`; seed data, automatic migrations, and OIDC diagnostics remain off.
 - Interactive Entra custom-domain smoke loaded the Microsoft Entra session on `https://www.cliniccasemanager.app`, loaded the dashboard, verified backend `/v1/me` as `admin`, showed backend status online, and showed `0` open/active cases.
 
 Remaining before PHI entry:

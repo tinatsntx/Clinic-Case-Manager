@@ -45,6 +45,8 @@ Live PHI web production does not require every historical Render resource to sta
 
 2026-06-02 Render cleanup: the historical Clinic synthetic staging services/database, non-PHI prod-rehearsal services/database, and isolated prod-rehearsal restore database were deleted from Render workspace `My Workspace`. The current Clinic web-sync footprint is the PHI backend, PHI web/static site, PHI database, and optional AI proxy. Public checks after cleanup confirmed `https://api.cliniccasemanager.app/health` returned `ok: true`, `https://www.cliniccasemanager.app` returned HTTP `200`, and the old deleted Render origins returned HTTP `404`.
 
+2026-06-02 owner-approved iPhone sync go-live: production backend env `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` was set on `clinic-case-manager-sync-backend-phi-production`. Render deploy `dep-d8fe2tf40ujc738h81r0` went live from main `31620d4f225cfb49ed404a7d09f8ae8bc4883cc7`; API health and web root stayed green; unauthenticated iPhone sync `pull` and `push` returned HTTP `401 authentication_required`, confirming the routes are exposed but still require verified auth. `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`, and `CORS_ORIGIN=https://www.cliniccasemanager.app` remained in place.
+
 ## Render Path
 
 Template: `deploy/render/web-sync-render.yaml`
@@ -288,7 +290,9 @@ Settings -> Web Sync also includes `Run Synthetic Sync Smoke` for the first live
 
 As of 2026-06-01, the first physical iPhone synthetic sync smoke passed against the non-PHI prod-rehearsal backend. The owner signed in with Microsoft Entra, the backend `IPHONE_BIDIRECTIONAL_SYNC_ENABLED` gate was opened only for the smoke window, and Settings -> Web Sync -> `Run Synthetic Sync Smoke` reported `pushed=1`, `pulled=1`, `archived=1`, `conflicts=0`, `rejected=0`, and `cleanup=complete`. Follow-up verification confirmed `0` active cases, metadata-only `iphone_sync_*` audit activity, no token/PHI/payload log-pattern hits, and the backend was returned to `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`, `RUN_MIGRATIONS_ON_START=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`. This proves the non-PHI iPhone/backend synthetic path only; do not use the non-PHI prod-rehearsal backend for real clinic phone data.
 
-Keep the backend and iPhone gates disabled in PHI production unless an owner-approved, non-destructive iPhone sync pilot is underway:
+As of 2026-06-02, the owner approved production iPhone two-way sync on the clean PHI backend, and `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` is live there. The phone still does not sync automatically merely because the backend gate is on: each iPhone must be signed in, saved, resumed, and explicitly approved for the current backend/account; foreground auto-sync, background web refresh, and background upload retry remain device-side toggles controlled from Settings.
+
+Use these default/rollback values whenever an owner-approved iPhone sync window is not active. The current 2026-06-02 clean PHI production state intentionally differs for the backend API gate because the owner approved `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`:
 
 ```text
 IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false

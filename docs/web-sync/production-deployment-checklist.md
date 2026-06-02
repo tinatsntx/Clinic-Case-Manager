@@ -29,6 +29,20 @@ Use `docs/web-sync/phi-production-runbook.md` and `deploy/render/web-sync-phi-pr
 
 These endpoints now route to the separate clean PHI production services, not the synthetic staging or non-PHI prod-rehearsal stack. PHI entry is still blocked until owner GO and the final PHI pilot gates pass.
 
+## Render Footprint
+
+Live PHI web production does not require every historical Render resource to stay active. Keep only the resources needed for the approved operating scope, and preserve no-secret evidence before pausing or deleting rehearsal resources.
+
+| Resource | Current purpose | Keep for live PHI web? | Notes |
+| --- | --- | --- | --- |
+| `clinic-case-manager-sync-backend-phi-production` | Clean PHI API backend for `https://api.cliniccasemanager.app` | Yes | Required for web sync production. |
+| `clinic-case-manager-web-phi-production` | Clean PHI web/static app for `https://www.cliniccasemanager.app` | Yes | Required for web sync production. |
+| `clinic-case-manager-sync-phi-production-db` | Clean PHI production Postgres database | Yes | Required for web sync production; do not merge with rehearsal/staging databases. |
+| `clinic-case-manager-ai-proxy` | Optional iOS AI import fallback proxy | Only if AI fallback is in scope | Separate from web sync; keep disabled/unconfigured unless API-key and bearer-token posture are approved. |
+| synthetic staging backend/web/database | Historical synthetic staging and token/OIDC smoke proof | No | Pause or delete after retaining deploy IDs, smoke results, and log-review evidence if no longer needed. |
+| prod-rehearsal backend/web/database | Historical non-PHI production rehearsal proof | No | Must not receive PHI or be reused as PHI production. Pause or delete after retaining evidence. |
+| `clinic-case-manager-sync-prod-rehearsal-restore-db` | Historical isolated restore-drill target | No | Delete after owner reviews retained restore evidence; do not treat it as a backup. |
+
 ## Render Path
 
 Template: `deploy/render/web-sync-render.yaml`

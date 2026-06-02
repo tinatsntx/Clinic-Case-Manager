@@ -48,6 +48,32 @@ struct WebCDLSyncSettingsView: View {
         canRunManualSync && storedRetrySnapshot.retriablePending > 0 && !isRunningAnySync
     }
 
+    private var liveReadinessHint: String {
+        if !settings.syncFeatureEnabled {
+            return "Web sync is disabled in this build."
+        }
+        if !settings.hasStoredToken {
+            return "Next: sign in with Microsoft Entra or save a valid session token."
+        }
+        if settings.isPaused {
+            return "Next: resume sync on this iPhone."
+        }
+        if !settings.completeSnapshotSyncApproved {
+            return "Next: approve this saved backend/account target before Sync Now or Retry can upload local CDL changes."
+        }
+        return "Local gates are ready. The backend iPhone sync API gate is checked when a sync starts."
+    }
+
+    private var syncTargetApprovalHint: String {
+        if settings.completeSnapshotSyncApproved {
+            return "This saved backend/account target is approved. Sync Now is available when this iPhone is resumed; Retry appears only when retriable pending changes exist."
+        }
+        if settings.canChangeCompleteSnapshotSyncApproval {
+            return "Sign-in/settings are saved for this backend/account. Turn on approval only for a synthetic rehearsal phone or a separately signed-off PHI production backend."
+        }
+        return "Save settings or complete Microsoft sign-in first so approval is tied to the saved backend/account scope."
+    }
+
     private var pauseBinding: Binding<Bool> {
         Binding(
             get: { settings.isPaused },
@@ -117,6 +143,10 @@ struct WebCDLSyncSettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
+                Text(liveReadinessHint)
+                    .font(.caption2)
+                    .foregroundStyle(settings.completeSnapshotSyncApproved && !settings.isPaused ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
+
                 if let tokenStorageMessage = settings.tokenStorageMessage {
                     Text(tokenStorageMessage)
                         .font(.caption2)
@@ -163,9 +193,9 @@ struct WebCDLSyncSettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
-                Text("Save settings or complete Microsoft sign-in first so approval is tied to the saved backend/account scope.")
+                Text(syncTargetApprovalHint)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(settings.completeSnapshotSyncApproved ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
             }
 
             Section("Foreground Auto-Sync") {
@@ -456,6 +486,10 @@ struct WebCDLSyncSettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+
+                Text("These are last-run status snapshots. If you just signed in, changed approval, or resumed sync, the next Preview Sync, Sync Now, or automatic check records a fresh skip/pass reason.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
 
                 Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Background Upload Pending Changes only sends already tracked due retry changes after a prior baseline; first sync and full local scans stay foreground/manual.")
                     .font(.caption2)
@@ -898,7 +932,7 @@ struct WebCDLSyncSettingsView: View {
                 let actor = try await settings.verifyOIDCSessionWithBackend()
                 self.deviceCodeChallenge = nil
                 statusIsError = false
-                statusMessage = "Microsoft Entra sign-in verified by the backend as \(actor.role). Resume sync when you are ready to run the pilot."
+                statusMessage = "Microsoft Entra sign-in verified by the backend as \(actor.role). Next: resume sync and approve this backend/account only when the pilot target is cleared."
                 refreshStoredPendingItems()
                 refreshSyncStatus()
                 AppHaptics.success()

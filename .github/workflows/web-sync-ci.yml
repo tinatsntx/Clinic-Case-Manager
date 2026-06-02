@@ -34,6 +34,10 @@ on:
       - "docs/web-sync/**"
       - ".github/workflows/web-sync-ci.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

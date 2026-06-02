@@ -3,6 +3,8 @@ import SwiftUI
 struct WebCDLSyncConflictReviewView: View {
     let items: [WebCDLSyncConflictReviewItem]
     let isResolving: Bool
+    let resolvingStableId: UUID?
+    let resolvingChoice: WebCDLSyncConflictResolutionChoice?
     let resolve: (WebCDLSyncConflictReviewItem, WebCDLSyncConflictResolutionChoice) -> Void
 
     var body: some View {
@@ -27,7 +29,7 @@ struct WebCDLSyncConflictReviewView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(item.availableActions, id: \.rawValue) { action in
-                        Button(action.actionTitle, role: action == .leaveUnresolved ? .cancel : nil) {
+                        Button(actionTitle(for: action, item: item), role: action == .leaveUnresolved ? .cancel : nil) {
                             resolve(item, action)
                         }
                         .buttonStyle(.bordered)
@@ -37,6 +39,26 @@ struct WebCDLSyncConflictReviewView: View {
                 .font(.caption)
             }
             .padding(.vertical, 6)
+        }
+    }
+
+    private func actionTitle(
+        for action: WebCDLSyncConflictResolutionChoice,
+        item: WebCDLSyncConflictReviewItem
+    ) -> String {
+        guard isResolving,
+              resolvingStableId == item.stableId,
+              resolvingChoice == action
+        else {
+            return action.actionTitle
+        }
+        switch action {
+        case .useIPhoneVersion:
+            return "Using iPhone Version..."
+        case .useWebVersion:
+            return "Using Web Version..."
+        case .leaveUnresolved:
+            return "Leaving Unresolved..."
         }
     }
 }

@@ -22,6 +22,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var backgroundRefreshStatus = WebCDLSyncBackgroundRefreshScheduler.statusSnapshot()
     @State private var backgroundUploadStatus = WebCDLSyncBackgroundRefreshScheduler.backgroundUploadStatusSnapshot()
     @State private var pendingConflictResolution: PendingConflictResolution?
+    @State private var resolvingConflictResolution: PendingConflictResolution?
     private let syncRunGate = WebCDLSyncRunGate.shared
 
     init(settings: WebCDLSyncConnectionSettings = .shared) {
@@ -400,6 +401,8 @@ struct WebCDLSyncSettingsView: View {
                         WebCDLSyncConflictReviewView(
                             items: storedConflictReviewItems,
                             isResolving: isResolvingSyncConflict,
+                            resolvingStableId: resolvingConflictResolution?.item.stableId,
+                            resolvingChoice: resolvingConflictResolution?.choice,
                             resolve: requestConflictResolution
                         )
                     }
@@ -826,8 +829,9 @@ struct WebCDLSyncSettingsView: View {
         }
 
         isResolvingSyncConflict = true
+        resolvingConflictResolution = pending
         statusIsError = false
-        statusMessage = "Resolving sync conflict..."
+        statusMessage = "\(pending.choice.actionTitle) is being applied..."
         Task { @MainActor in
             do {
                 let runner = WebCDLSyncManualActionRunner(
@@ -875,6 +879,7 @@ struct WebCDLSyncSettingsView: View {
                 AppHaptics.error()
             }
             isResolvingSyncConflict = false
+            resolvingConflictResolution = nil
         }
     }
 

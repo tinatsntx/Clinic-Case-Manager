@@ -2,6 +2,15 @@
 ai-proxy/node_modules/
 ai-proxy/.env
 
+# iOS/local build artifacts
+build/
+*.zip
+*.ipa
+*.xcarchive/
+*.xcresult/
+*.ccmbackup
+*.log
+
 # Web sync local artifacts
 .env
 .env.local

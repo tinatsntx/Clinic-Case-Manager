@@ -1,0 +1,61 @@
+name: Repository Hygiene
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".gitignore"
+      - ".github/workflows/repo-hygiene.yml"
+      - "build/**"
+      - "**/*.zip"
+      - "**/*.ipa"
+      - "**/*.xcarchive/**"
+      - "**/*.xcresult/**"
+      - "**/*.ccmbackup"
+      - "**/*.log"
+  push:
+    branches: [main]
+    paths:
+      - ".gitignore"
+      - ".github/workflows/repo-hygiene.yml"
+      - "build/**"
+      - "**/*.zip"
+      - "**/*.ipa"
+      - "**/*.xcarchive/**"
+      - "**/*.xcresult/**"
+      - "**/*.ccmbackup"
+      - "**/*.log"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  artifact-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Block committed generated artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mapfile -t blocked < <(
+            git ls-files | grep -E '(^build/|\.zip$|\.ipa$|\.xcarchive/|\.xcresult/|\.ccmbackup$|\.log$)' || true
+          )
+
+          if (( ${#blocked[@]} > 0 )); then
+            {
+              echo "Generated artifacts must not be committed:"
+              printf ' - %s\n' "${blocked[@]}"
+              echo "Keep archives, logs, backups, and local build output outside git."
+            } >&2
+            exit 1
+          fi
+
+          echo "No committed generated artifacts found."

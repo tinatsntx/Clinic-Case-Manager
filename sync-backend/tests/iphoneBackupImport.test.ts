@@ -434,6 +434,7 @@ describe("iPhone backup import", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ updates: 1, conflicts: 1, committed: true });
+    expect(response.json().skippedBreakdown).toMatchObject({ backendNewerOrArchived: 1 });
     expect(response.json().warnings).toContain("Some records were skipped because the backend record is newer or already archived.");
     expect(updated.json().record.status).toBe("completed");
     expect(updated.json().sync.syncVersion).toBe(2);
@@ -456,6 +457,11 @@ describe("iPhone backup import", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ recordsFound: 4, newCases: 1, skipped: 3 });
+    expect(response.json().skippedBreakdown).toMatchObject({
+      duplicates: 1,
+      invalid: 2,
+      missingPatientIdentifier: 1
+    });
     expect(response.json().warnings).toContain("Duplicate case IDs were skipped.");
     expect(response.json().warnings).toContain("Some records were skipped because patient identifiers were missing or invalid.");
     expect(JSON.stringify(response.json())).not.toContain("SYN-DUPLICATE-SECRET");

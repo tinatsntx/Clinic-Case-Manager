@@ -431,8 +431,11 @@ describe("Clinic Case Manager web app", () => {
 
   it("renders the dashboard from backend data", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
-    expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
-    expect(screen.getByText("Total open")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    expect(screen.getByText("Cases Open")).toBeInTheDocument();
+    expect(screen.getByText("Patients")).toBeInTheDocument();
+    expect(screen.getByText("iPhone-only until patient sync API")).toBeInTheDocument();
+    expect(screen.getByText("Synced CDL records")).toBeInTheDocument();
     expect(screen.getByText("Backend online")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
     expect(screen.getByText(/Last refreshed:/i)).toBeInTheDocument();
@@ -445,7 +448,7 @@ describe("Clinic Case Manager web app", () => {
     const listCases = vi.fn().mockResolvedValueOnce(cases).mockResolvedValueOnce([updatedCase, cases[1]]);
     render(<App apiClient={makeApi({ listCases })} initialSession={operatorSession} />);
     await flushReact();
-    expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
     expect(screen.getByText("Synthetic Provider Alpha")).toBeInTheDocument();
 
     await act(async () => {

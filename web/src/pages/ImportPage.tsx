@@ -87,6 +87,14 @@ function iPhoneSetupText(session: IPhoneImportSession, uploadCode: string): stri
 }
 
 function SummaryBlock({ title, summary }: { title: string; summary: IPhoneBackupImportSummary }) {
+  const skippedBreakdown = summary.skippedBreakdown ?? {
+    duplicates: 0,
+    invalid: 0,
+    missingPatientIdentifier: 0,
+    backendNewerOrArchived: 0,
+    sameTimestampConflict: 0
+  };
+  const hasSkippedBreakdown = Object.values(skippedBreakdown).some((count) => count > 0);
   return (
     <section className="content-band import-summary" aria-label={title}>
       <div className="section-heading">
@@ -115,6 +123,33 @@ function SummaryBlock({ title, summary }: { title: string; summary: IPhoneBackup
         </div>
       </div>
       {summary.unchanged ? <p className="muted-note">{summary.unchanged} unchanged records were already current.</p> : null}
+      {hasSkippedBreakdown ? (
+        <div className="import-breakdown" aria-label="Skipped import breakdown">
+          <strong>Skipped breakdown</strong>
+          <dl>
+            <div>
+              <dt>Backend newer or archived</dt>
+              <dd>{skippedBreakdown.backendNewerOrArchived}</dd>
+            </div>
+            <div>
+              <dt>Missing patient identifier</dt>
+              <dd>{skippedBreakdown.missingPatientIdentifier}</dd>
+            </div>
+            <div>
+              <dt>Invalid required fields</dt>
+              <dd>{skippedBreakdown.invalid}</dd>
+            </div>
+            <div>
+              <dt>Duplicate IDs</dt>
+              <dd>{skippedBreakdown.duplicates}</dd>
+            </div>
+            <div>
+              <dt>Same timestamp conflicts</dt>
+              <dd>{skippedBreakdown.sameTimestampConflict}</dd>
+            </div>
+          </dl>
+        </div>
+      ) : null}
       {summary.warnings.length ? (
         <div className="warning-list">
           <AlertTriangle aria-hidden="true" />

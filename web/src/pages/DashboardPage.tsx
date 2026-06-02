@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock3, DatabaseZap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock3, DatabaseZap, FileText, History, Package, Stethoscope, Users } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
 import type { CDLCaseSyncEnvelope, HealthResponse } from "../types";
 
@@ -29,6 +29,7 @@ export function DashboardPage({
   onOpenCase: (id: string) => void;
 }) {
   const openCases = cases.filter(isOpen);
+  const completedOrArchived = cases.filter((item) => item.record.status === "completed" || item.sync.deletedAt);
   const atCdl = openCases.filter((item) => item.record.status === "at-CDL");
   const overdue = openCases.filter(isOverdue);
   const needsReview = openCases.filter((item) => item.record.needsReview);
@@ -39,8 +40,9 @@ export function DashboardPage({
     <div className="page-stack">
       <header className="page-header">
         <div>
-          <h1>CDL Dashboard</h1>
-          <p>Operational case visibility for the Chrome web workflow.</p>
+          <h1>Clinic Case Manager</h1>
+          <span className="eyebrow-label">CDL Dashboard</span>
+          <p>Web dashboard for synced CDL case work. iPhone-only areas are labeled until their APIs are added.</p>
         </div>
         <div className="status-cluster">
           <StatusPill tone={health?.ok ? "good" : "danger"}>{health?.ok ? "Backend online" : "Backend unavailable"}</StatusPill>
@@ -48,11 +50,62 @@ export function DashboardPage({
         </div>
       </header>
 
-      <section className="metric-grid" aria-label="CDL metrics">
+      <section className="metric-grid" aria-label="Operations snapshot">
+        <article className="metric-card metric-card-disabled">
+          <Users size={22} />
+          <span>Patients</span>
+          <strong>--</strong>
+          <small>iPhone-only until patient sync API</small>
+        </article>
+        <article className="metric-card metric-card-disabled">
+          <CheckCircle2 size={22} />
+          <span>Open Tasks</span>
+          <strong>--</strong>
+          <small>iPhone-only until task sync API</small>
+        </article>
         <article className="metric-card">
-          <DatabaseZap size={22} />
-          <span>Total open</span>
+          <Package size={22} />
+          <span>Cases Open</span>
           <strong>{openCases.length}</strong>
+          <small>{overdue.length} overdue</small>
+        </article>
+        <article className="metric-card">
+          <CheckCircle2 size={22} />
+          <span>Review Queue</span>
+          <strong>{needsReview.length}</strong>
+          <small>Needs quality check</small>
+        </article>
+        <article className="metric-card metric-card-disabled">
+          <Stethoscope size={22} />
+          <span>In-House Lab</span>
+          <strong>--</strong>
+          <small>iPhone-only until lab sync API</small>
+        </article>
+        <article className="metric-card">
+          <FileText size={22} />
+          <span>Reports</span>
+          <strong>{overdue.length}</strong>
+          <small>Open reporting + risk view</small>
+        </article>
+        <article className="metric-card metric-card-disabled">
+          <AlertTriangle size={22} />
+          <span>Equipment Due</span>
+          <strong>--</strong>
+          <small>iPhone-only until asset sync API</small>
+        </article>
+        <article className="metric-card metric-card-disabled">
+          <DatabaseZap size={22} />
+          <span>Asset Data</span>
+          <strong>--</strong>
+          <small>iPhone-only until asset sync API</small>
+        </article>
+      </section>
+
+      <section className="metric-grid compact-metrics" aria-label="CDL sync reconciliation">
+        <article className="metric-card">
+          <History size={22} />
+          <span>Synced CDL records</span>
+          <strong>{cases.length}</strong>
         </article>
         <article className="metric-card">
           <Clock3 size={22} />
@@ -60,14 +113,9 @@ export function DashboardPage({
           <strong>{atCdl.length}</strong>
         </article>
         <article className="metric-card">
-          <AlertTriangle size={22} />
-          <span>Overdue</span>
-          <strong>{overdue.length}</strong>
-        </article>
-        <article className="metric-card">
           <CheckCircle2 size={22} />
-          <span>Needs review</span>
-          <strong>{needsReview.length}</strong>
+          <span>Completed/history</span>
+          <strong>{completedOrArchived.length}</strong>
         </article>
       </section>
 

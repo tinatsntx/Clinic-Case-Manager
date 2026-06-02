@@ -23,6 +23,13 @@ export interface IPhoneBackupImportSummary {
   unchanged: number;
   conflicts: number;
   skipped: number;
+  skippedBreakdown: {
+    duplicates: number;
+    invalid: number;
+    missingPatientIdentifier: number;
+    backendNewerOrArchived: number;
+    sameTimestampConflict: number;
+  };
   warnings: string[];
   committed: boolean;
 }
@@ -505,6 +512,13 @@ function summarize(
     unchanged: 0,
     conflicts: 0,
     skipped: 0,
+    skippedBreakdown: {
+      duplicates: 0,
+      invalid: 0,
+      missingPatientIdentifier: 0,
+      backendNewerOrArchived: 0,
+      sameTimestampConflict: 0
+    },
     warnings: [],
     committed
   };
@@ -520,6 +534,11 @@ function summarize(
     if (decision.kind === "unchanged") summary.unchanged += 1;
     if (decision.kind === "conflict") summary.conflicts += 1;
     if (decision.kind === "skipped") summary.skipped += 1;
+    if (decision.warningKeys?.has("duplicate_ids")) summary.skippedBreakdown.duplicates += 1;
+    if (decision.warningKeys?.has("invalid_records")) summary.skippedBreakdown.invalid += 1;
+    if (decision.warningKeys?.has("missing_patient_identifier")) summary.skippedBreakdown.missingPatientIdentifier += 1;
+    if (decision.warningKeys?.has("newer_backend_record")) summary.skippedBreakdown.backendNewerOrArchived += 1;
+    if (decision.warningKeys?.has("same_timestamp_conflict")) summary.skippedBreakdown.sameTimestampConflict += 1;
   }
   summary.warnings = warningList(warningKeys);
   return summary;

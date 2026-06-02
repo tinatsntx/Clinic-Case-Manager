@@ -122,6 +122,13 @@ export interface IPhoneBackupImportSummary {
   unchanged: number;
   conflicts: number;
   skipped: number;
+  skippedBreakdown?: {
+    duplicates: number;
+    invalid: number;
+    missingPatientIdentifier: number;
+    backendNewerOrArchived: number;
+    sameTimestampConflict: number;
+  };
   warnings: string[];
   committed: boolean;
 }

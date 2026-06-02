@@ -488,6 +488,59 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     await app.close();
   });
 
+  it("accepts legacy iPhone rows with blank provider and case type", async () => {
+    const app = appWithStore();
+    const legacy = envelope(1, {
+      record: {
+        ...envelope(1).record,
+        providerName: "",
+        caseType: ""
+      }
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(legacy, 0))
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().rejected).toEqual([]);
+    expect(response.json().accepted).toHaveLength(1);
+    expect(response.json().accepted[0].case.record.providerName).toBe("");
+    expect(response.json().accepted[0].case.record.caseType).toBe("");
+    await app.close();
+  });
+
+  it("returns a field-safe invalid case code without raw payload values", async () => {
+    const app = appWithStore();
+    const oversizedProduct = "synthetic-product-value-that-should-not-be-echoed".repeat(8);
+    const invalid = envelope(1, {
+      record: {
+        ...envelope(1).record,
+        product: oversizedProduct
+      }
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(invalid, 0))
+    });
+
+    const bodyText = response.body;
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().accepted).toHaveLength(0);
+    expect(response.json().rejected).toEqual([
+      { stableId: uuid(1), operation: "upsert", error: "invalid_case_record_product" }
+    ]);
+    expect(bodyText).not.toContain(oversizedProduct);
+    await app.close();
+  });
+
   it("pull after push returns accepted changes and sync audit is metadata only", async () => {
     const store = new MemoryCaseStore();
     const app = appWithStore(store);

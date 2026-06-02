@@ -124,6 +124,19 @@ function safeOperation(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
+function invalidCaseErrorCode(error: z.ZodError): string {
+  const issue = error.issues.find((candidate) => candidate.path.length > 0);
+  if (!issue) {
+    return "invalid_case";
+  }
+  const path = issue.path
+    .map((part) => String(part))
+    .join("_")
+    .replace(/[^A-Za-z0-9_]/gu, "_")
+    .slice(0, 120);
+  return path ? `invalid_case_${path}` : "invalid_case";
+}
+
 function changeTime(envelope: CDLCaseSyncEnvelope): string {
   const updatedAt = Date.parse(envelope.sync.updatedAt);
   const deletedAt = envelope.sync.deletedAt ? Date.parse(envelope.sync.deletedAt) : 0;
@@ -396,7 +409,7 @@ export class CDLCaseSyncService {
     const record = rawChange as Record<string, unknown>;
     const parsedEnvelope = cdlCaseEnvelopeSchema.safeParse(record.case);
     if (!parsedEnvelope.success) {
-      return { rejected: { stableId: change.stableId, operation: change.operation, error: "invalid_case" } };
+      return { rejected: { stableId: change.stableId, operation: change.operation, error: invalidCaseErrorCode(parsedEnvelope.error) } };
     }
     if (parsedEnvelope.data.sync.stableId !== change.stableId || parsedEnvelope.data.record.id !== change.stableId) {
       return { rejected: { stableId: change.stableId, operation: change.operation, error: "stable_id_mismatch" } };

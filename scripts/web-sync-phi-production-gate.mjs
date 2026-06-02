@@ -272,6 +272,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
     validateTrueFlag(env, failures, name, action);
   }
   validateFalseFlag(env, failures, "IPHONE_SYNC_ENABLED", "Set IPHONE_SYNC_ENABLED=false; iPhone sync is not approved for this gate.");
+  validateFalseFlag(
+    env,
+    failures,
+    "IPHONE_BIDIRECTIONAL_SYNC_ENABLED",
+    "Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false; the backend iPhone sync API is not approved for this gate."
+  );
 
   for (const name of REQUIRED_RESOURCE_NAMES) {
     const value = validateResourceValue(env, failures, name);

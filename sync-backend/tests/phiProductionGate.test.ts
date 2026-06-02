@@ -21,6 +21,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS: "true",
     PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND: "true",
     IPHONE_SYNC_ENABLED: "false",
+    IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
     PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-db",
@@ -106,6 +107,20 @@ describe("PHI production resource gate", () => {
 
     expect(result.ok).toBe(false);
     expect(failureNames(result)).toContain("IPHONE_SYNC_ENABLED");
+  });
+
+  it("fails if the backend iPhone bidirectional sync API is enabled", async () => {
+    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+  });
+
+  it("requires the backend iPhone bidirectional sync API to be explicitly disabled", async () => {
+    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: undefined });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
   });
 
   it("fails if OIDC diagnostics are enabled", async () => {

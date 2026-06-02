@@ -53,6 +53,7 @@ The local env file must include explicit confirmations for:
 - Clean database start with no synthetic rehearsal rows or rehearsal audit rows.
 - `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` after the API domain is cut over to the separate clean PHI backend.
 - `IPHONE_SYNC_ENABLED=false`.
+- `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`.
 
 The gate also checks OIDC production settings, diagnostics disabled, synthetic IdP disabled, synthetic seeding disabled, migration auto-run disabled unless explicitly approved for that deploy, no localhost/loopback PHI origins, CORS/web-origin alignment, and an exact Entra callback path of `/auth/callback`. It prints only safe service names, safe hostnames, variable names, and remediation text; it must not print tokens, JWTs, database URLs, client secrets, authorization headers, or connection strings.
 
@@ -69,6 +70,7 @@ The owner cannot approve real clinic backup import until:
 - A fresh iPhone `.ccmbackup` is preserved outside git.
 - The import window and import operator are approved.
 - `IPHONE_SYNC_ENABLED=false`.
+- `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`.
 - `IPHONE_BACKUP_IMPORT_ENABLED=true` is enabled only for the approved import window.
 - Dry-run count-only summary is reviewed before commit.
 - Import audit metadata is verified after commit.
@@ -251,6 +253,7 @@ The PHI pilot may start only if all are true:
 - Logs and audit access are restricted to approved owners.
 - Web custom-domain smoke is clean.
 - iPhone sync remains off.
+- Backend iPhone bidirectional sync API remains off.
 - Any iPhone backup import is owner-approved, dry-run reviewed, audit-verified, and disabled again after the import window.
 
 ## No-Go Criteria

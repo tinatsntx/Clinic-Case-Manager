@@ -137,6 +137,7 @@ PHI_DATABASE_HAS_NO_SYNTHETIC_REHEARSAL_ROWS=true
 PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS=true
 PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true
 IPHONE_SYNC_ENABLED=false
+IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false
 PHI_BACKEND_SERVICE_NAME=clinic-case-manager-sync-backend-phi-production
 PHI_WEB_SERVICE_NAME=clinic-case-manager-web-phi-production
 PHI_DATABASE_NAME=clinic-case-manager-sync-phi-production-db
@@ -199,7 +200,7 @@ Owner should not authorize the final gate run until:
 - Log review passes.
 - Pilot scope is written down.
 - Rollback owner is named.
-- iPhone sync remains disabled unless a separate iOS sync PR and owner approval exist.
+- iPhone sync remains disabled with `IPHONE_SYNC_ENABLED=false` and `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` unless a separate iOS sync PR and owner approval exist.
 
 After those items are true, set `PHI_OWNER_GO_NO_GO_CONFIRMED=true` in the untracked gate env file and run `npm run preflight:phi-production`. A `Status: PASS` result is the final no-secret GO record. Owner cannot allow PHI entry before that pass is recorded.
 

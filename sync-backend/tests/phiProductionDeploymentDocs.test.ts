@@ -34,6 +34,7 @@ describe("PHI production deployment package docs", () => {
     expect(runbook).toContain("PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true");
     expect(runbook).toContain("OIDC_AUTH_DIAGNOSTICS_ENABLED=false");
     expect(runbook).toContain("IPHONE_SYNC_ENABLED=false");
+    expect(runbook).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false");
     expect(runbook).toContain("BAA/HIPAA/vendor posture");
     expect(runbook).toContain("Owner should not authorize the final gate run");
     expect(runbook).toContain("Owner cannot allow PHI entry before that pass is recorded.");
@@ -83,6 +84,7 @@ describe("PHI production deployment package docs", () => {
 
     for (const doc of [runbook, goNoGo, readiness]) {
       expect(doc).toContain("IPHONE_SYNC_ENABLED=false");
+      expect(doc).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false");
     }
   });
 });

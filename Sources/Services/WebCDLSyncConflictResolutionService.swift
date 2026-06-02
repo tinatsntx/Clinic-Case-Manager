@@ -282,6 +282,7 @@ struct WebCDLSyncConflictResolutionService {
 
         markAcceptedIPhoneResolution(accepted, change: change, localRows: localRows, state: &state, at: attemptedAt)
         state.pendingItems = removingPendingItem(for: stableId, from: state.pendingItems)
+        advanceCursorIfSafe(to: response.nextCursor, state: &state)
         state.lastSyncSummary = makeResolutionSummary(
             state: state,
             accepted: response.accepted.count,
@@ -338,6 +339,7 @@ struct WebCDLSyncConflictResolutionService {
             }
             markWebCaseResolved(change, localRow: resolvedRow, state: &state)
             state.pendingItems = removingPendingItem(for: stableId, from: state.pendingItems)
+            advanceCursorIfSafe(to: response.hasMore ? nil : response.nextCursor, state: &state)
             state.lastSyncSummary = makeResolutionSummary(
                 state: state,
                 accepted: 1,
@@ -364,6 +366,7 @@ struct WebCDLSyncConflictResolutionService {
             }
             removeSidecar(for: stableId, state: &state)
             state.pendingItems = removingPendingItem(for: stableId, from: state.pendingItems)
+            advanceCursorIfSafe(to: response.hasMore ? nil : response.nextCursor, state: &state)
             state.lastSyncSummary = makeResolutionSummary(
                 state: state,
                 accepted: 1,
@@ -481,6 +484,11 @@ struct WebCDLSyncConflictResolutionService {
             lastCursor: state.lastPullCursor,
             completedAt: now()
         )
+    }
+
+    private func advanceCursorIfSafe(to nextCursor: String?, state: inout WebCDLSyncState) {
+        guard state.pendingItems.isEmpty, let nextCursor else { return }
+        state.lastPullCursor = nextCursor
     }
 
     private func missingConflictResult(state: WebCDLSyncState) -> WebCDLSyncConflictResolutionResult {

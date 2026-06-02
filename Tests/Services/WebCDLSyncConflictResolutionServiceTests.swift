@@ -83,6 +83,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertTrue(client.pullRequests.isEmpty)
         let state = store.load()
         XCTAssertTrue(state.pendingItems.isEmpty)
+        XCTAssertEqual(state.lastPullCursor, "after-resolution")
         XCTAssertEqual(state.perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
         XCTAssertEqual(
             state.changeLedger[local.id.uuidString.lowercased()]?.conflictState,
@@ -127,7 +128,64 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.outcome, .newConflict("backend_newer"))
         XCTAssertEqual(store.load().pendingItems.count, 1)
         XCTAssertEqual(store.load().pendingItems.first?.reason, "backend_newer")
+        XCTAssertEqual(store.load().lastPullCursor, "before-conflict")
         XCTAssertEqual(store.load().changeLedger[local.id.uuidString.lowercased()]?.conflictState, .conflicted)
+    }
+
+    func testUseIPhoneVersionDoesNotAdvanceCursorWhenOtherReviewItemsRemain() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        let other = makeConflictResolutionCase(id: 2, status: "at-CDL")
+        context.insert(local)
+        context.insert(other)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var state = conflictState(for: local)
+        state.pendingItems.append(WebCDLSyncPendingItem(
+            stableId: other.id,
+            operation: .upsert,
+            reason: "local_changes_pending",
+            serverSyncVersion: 8,
+            localBaseSyncVersion: 7,
+            fieldNamesChanged: ["status"]
+        ))
+        state.changeLedger[other.id.uuidString.lowercased()] = WebCDLSyncChangeLedgerEntry(
+            stableId: other.id,
+            dirtySince: makeConflictResolutionDate(11),
+            lastKnownLocalUpdatedAt: other.updatedAt,
+            lastKnownServerSyncVersion: 8,
+            pendingOperation: .upsert,
+            lastAttemptedAt: makeConflictResolutionDate(12),
+            lastErrorReason: "local_changes_pending",
+            conflictState: .conflicted
+        )
+        try store.save(state)
+        let client = ConflictResolutionFakeClient()
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(20),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: local.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 6,
+                    caseRecord: envelope(for: local, syncVersion: 6, baseSyncVersion: 5),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "after-resolution"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useIPhoneVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .resolvedUsingIPhone)
+        let savedState = store.load()
+        XCTAssertEqual(savedState.pendingItems.map(\.stableId), [other.id])
+        XCTAssertEqual(savedState.lastPullCursor, "before-conflict")
     }
 
     func testUseWebVersionAppliesFreshPulledServerCaseAndClearsConflict() async throws {
@@ -161,6 +219,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(rows.first?.notes, "Keep iPhone-only note.")
         let state = store.load()
         XCTAssertTrue(state.pendingItems.isEmpty)
+        XCTAssertEqual(state.lastPullCursor, "after-pull")
         XCTAssertEqual(state.perCaseServerSyncVersion[local.id.uuidString.lowercased()], 5)
         XCTAssertEqual(
             state.changeLedger[local.id.uuidString.lowercased()]?.conflictState,
@@ -193,6 +252,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
 
         XCTAssertEqual(result.outcome, .needsFreshPull)
         XCTAssertEqual(store.load().pendingItems.count, 1)
+        XCTAssertEqual(store.load().lastPullCursor, "before-conflict")
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "rework")
     }
 
@@ -238,6 +298,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.outcome, .resolvedUsingWeb)
         XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
         XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
         XCTAssertNil(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()])
         XCTAssertTrue(client.pushRequests.isEmpty)
     }

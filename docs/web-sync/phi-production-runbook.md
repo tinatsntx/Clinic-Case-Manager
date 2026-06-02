@@ -36,6 +36,8 @@ As of 2026-06-01 from main `6f51af1a629e66a9371ca46d2bb5eced8891530a`, the separ
 - Apex redirect domain: `https://cliniccasemanager.app`
 - Database: `clinic-case-manager-sync-phi-production-db` (`dpg-d8es3142m8qs7399cav0-a`)
 
+As of 2026-06-02, the historical Clinic synthetic staging backend/web/database, non-PHI prod-rehearsal backend/web/database, and isolated prod-rehearsal restore database were deleted from Render workspace `My Workspace` after retaining no-secret evidence. The public custom domains still route to the clean PHI production backend and web services above, and the deleted historical Render origins return HTTP `404`.
+
 Completed evidence:
 
 - Backend deploy `dep-d8es4apkh4rs73ccgm70` is live.

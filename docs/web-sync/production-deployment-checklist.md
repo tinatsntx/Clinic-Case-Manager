@@ -39,9 +39,11 @@ Live PHI web production does not require every historical Render resource to sta
 | `clinic-case-manager-web-phi-production` | Clean PHI web/static app for `https://www.cliniccasemanager.app` | Yes | Required for web sync production. |
 | `clinic-case-manager-sync-phi-production-db` | Clean PHI production Postgres database | Yes | Required for web sync production; do not merge with rehearsal/staging databases. |
 | `clinic-case-manager-ai-proxy` | Optional iOS AI import fallback proxy | Only if AI fallback is in scope | Separate from web sync; keep disabled/unconfigured unless API-key and bearer-token posture are approved. |
-| synthetic staging backend/web/database | Historical synthetic staging and token/OIDC smoke proof | No | Pause or delete after retaining deploy IDs, smoke results, and log-review evidence if no longer needed. |
-| prod-rehearsal backend/web/database | Historical non-PHI production rehearsal proof | No | Must not receive PHI or be reused as PHI production. Pause or delete after retaining evidence. |
-| `clinic-case-manager-sync-prod-rehearsal-restore-db` | Historical isolated restore-drill target | No | Delete after owner reviews retained restore evidence; do not treat it as a backup. |
+| synthetic staging backend/web/database | Historical synthetic staging and token/OIDC smoke proof | No | Deleted on 2026-06-02 after retaining deploy IDs, smoke results, and log-review evidence. |
+| prod-rehearsal backend/web/database | Historical non-PHI production rehearsal proof | No | Deleted on 2026-06-02 after retaining evidence. Must not receive PHI or be reused as PHI production. |
+| `clinic-case-manager-sync-prod-rehearsal-restore-db` | Historical isolated restore-drill target | No | Deleted on 2026-06-02 after retaining restore evidence; it was never a backup. |
+
+2026-06-02 Render cleanup: the historical Clinic synthetic staging services/database, non-PHI prod-rehearsal services/database, and isolated prod-rehearsal restore database were deleted from Render workspace `My Workspace`. The current Clinic web-sync footprint is the PHI backend, PHI web/static site, PHI database, and optional AI proxy. Public checks after cleanup confirmed `https://api.cliniccasemanager.app/health` returned `ok: true`, `https://www.cliniccasemanager.app` returned HTTP `200`, and the old deleted Render origins returned HTTP `404`.
 
 ## Render Path
 
@@ -71,9 +73,9 @@ Before any PHI pilot, run the production-like non-PHI rehearsal with separate Re
 
 Do not reuse the synthetic staging database or services for this rehearsal. The rehearsal must use OIDC mode with `SYNTHETIC_OIDC_IDP_ENABLED=false`, non-PHI synthetic records only, the production preflight script, backup/restore drill evidence, deployed smoke runner evidence, and log review.
 
-Current non-PHI prod-rehearsal status, recorded 2026-05-27:
+Historical non-PHI prod-rehearsal status, recorded from 2026-05-27 through cleanup on 2026-06-02:
 
-- Separate Render resources exist under the `Clinic Case Manager` project.
+- Separate Render resources were provisioned under the `Clinic Case Manager` project, then deleted on 2026-06-02 after the custom domains were cut over to clean PHI production resources and evidence was retained.
 - Backend service: `clinic-case-manager-sync-backend-prod-rehearsal` (`srv-d8bjeo6l51nc73db8i3g`), current origin `https://clinic-case-manager-sync-backend-prod.onrender.com`.
 - Web service: `clinic-case-manager-web-prod-rehearsal` (`srv-d8bjeot7vvec739tppsg`), origin `https://clinic-case-manager-web-prod-rehearsal.onrender.com`.
 - Database: `clinic-case-manager-sync-prod-rehearsal-db` (`dpg-d8bjdoi8qa3s73cmr8kg-a`).
@@ -95,6 +97,7 @@ Current non-PHI prod-rehearsal status, recorded 2026-05-27:
 - Follow-up from main `7faec3493dd3cc69e58fa20864dd3bd7982f306c`: PR #61 was merged and the prod-rehearsal web service was redeployed from that merge commit. Live custom-domain smoke passed at `https://www.cliniccasemanager.app` with Microsoft Entra login, backend-confirmed `admin` role through `/v1/me`, backend online, and `0` active cases. `https://api.cliniccasemanager.app/health` returned `ok: true`. Browser console review found no CSP or CORS warnings/errors. Live CSP `connect-src` is now exactly `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com` and no longer includes the old Render backend service origin.
 - Follow-up from main `8cc58b83699cde7128909dfffa14b577159fb014`: PR #65 was merged and deployed to prod rehearsal for the disabled-by-default iPhone backup import bridge. Backend deploy `dep-d8cbh6v7f7vs73d2qkpg`, web deploy `dep-d8cbh76l51nc739o2b70`, and migration job `job-d8cbhqek1jcs738ppbv0` completed. Hosted import API smoke used a temporary token-mode admin window with a fresh uncommitted token and an in-memory synthetic two-record backup fixture: dry-run reported two new cases and committed nothing, commit imported two cases and produced metadata-only import audit events, repeated import reported both records unchanged with no duplicates, and admin cleanup soft-deleted both imported cases. Active cases returned to `0`. The backend was restored to OIDC mode with `IPHONE_BACKUP_IMPORT_ENABLED=false` and no `SYNC_API_TOKEN`; restore deploy `dep-d8cbqbkua31s73at1of0` went live, invalid-token `/v1/me` returned HTTP `401`, and a 100-line backend log review passed with no token/PHI/payload pattern hits. Browser file-picker import smoke remains blocked by Codex Chrome Extension file-upload permissions, so this is backend API proof only.
 - Follow-up from main `bf92b653b17215e3f918e188aa36dffb97a58da6`: repeatable hosted import proof now uses `npm run smoke:iphone-import` with an untracked env file and synthetic `.ccmbackup` fixture. Temporary token-mode admin import deploy `dep-d8cdc16gvqtc7383vgo0` went live, the runner was patched to avoid sending JSON content type on empty cleanup `DELETE` requests, and a fresh synthetic two-record fixture passed health, dry-run, commit, case-list verification, idempotent re-import, metadata-only audit lookup, cleanup archive, and final active case count `0`. Restore deploy `dep-d8cdeh68bjmc73c24rr0` returned the backend to OIDC/import-disabled state, `SYNC_API_TOKEN` was removed from Render, backend health stayed green, local token/env/fixture files were deleted, and a 100-entry backend log review passed with no token/PHI/payload pattern hits.
+- Follow-up from 2026-06-02: historical synthetic staging, prod-rehearsal, and restore-drill Render resources were deleted. Retain the evidence above for audit purposes only; do not attempt to route PHI or future smoke tests through those deleted resource names.
 
 ## Required Production Inputs
 

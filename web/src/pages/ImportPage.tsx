@@ -162,7 +162,7 @@ export function ImportPage({
     }
     const lowerName = file.name.toLowerCase();
     if (!lowerName.endsWith(".json") && !lowerName.endsWith(".ccmbackup")) {
-      setError("Choose metadata.json from a .ccmbackup package or a legacy JSON backup file.");
+      setError("Choose metadata.json from inside the iPhone backup folder, or choose a legacy JSON backup file.");
       return;
     }
     if (file.size === 0) {
@@ -200,7 +200,7 @@ export function ImportPage({
     }
     const metadataFiles = fileList.filter((file) => file.name.toLowerCase() === "metadata.json");
     if (metadataFiles.length === 0) {
-      setError("No metadata.json was found in this .ccmbackup file.");
+      setError("No metadata.json was found. Choose the exported backup folder that contains metadata.json, or select metadata.json directly.");
       return;
     }
     if (metadataFiles.length > 1) {
@@ -212,7 +212,7 @@ export function ImportPage({
 
   async function runDryRun() {
     if (!backupPayload) {
-      setError("Choose an iPhone .ccmbackup package or backup metadata JSON file first.");
+      setError("Choose metadata.json from the iPhone backup folder first.");
       return;
     }
     setLoading("dry-run");
@@ -322,11 +322,12 @@ export function ImportPage({
           <span>3. Import cases</span>
         </div>
         <p className="muted-note">
-          Upload your iPhone <strong>.ccmbackup</strong> package, or upload the <strong>metadata.json</strong> file from
-          inside the backup. Do not import real clinic data unless the PHI production gate and owner signoff are complete.
+          If the iPhone created a backup folder, open that folder and choose <strong>metadata.json</strong>. This web
+          import reads CDL case metadata only; the <strong>images</strong> folder is not uploaded or imported here. Do
+          not import real clinic data unless the PHI production gate and owner signoff are complete.
         </p>
         <label>
-          iPhone backup file
+          iPhone metadata JSON file
           <input
             type="file"
             accept=".json,.ccmbackup,application/json,application/zip,application/octet-stream"
@@ -334,7 +335,7 @@ export function ImportPage({
           />
         </label>
         <label>
-          iPhone .ccmbackup package folder
+          Full backup folder, if needed
           <input
             type="file"
             multiple

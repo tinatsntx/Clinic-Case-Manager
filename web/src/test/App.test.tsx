@@ -778,7 +778,7 @@ describe("Clinic Case Manager web app", () => {
       "metadata.json",
       { type: "application/json" }
     );
-    await user.upload(screen.getByLabelText(/iPhone backup file/i), file);
+    await user.upload(screen.getByLabelText(/iPhone metadata JSON file/i), file);
     const previewButton = screen.getByRole("button", { name: /Preview import/i });
     await waitFor(() => expect(previewButton).toBeEnabled());
     await user.click(previewButton);
@@ -791,6 +791,18 @@ describe("Clinic Case Manager web app", () => {
     expect(api.dryRunIphoneBackup).toHaveBeenCalledTimes(1);
     expect(api.commitIphoneBackup).toHaveBeenCalledTimes(1);
     expect(api.listCases).toHaveBeenCalledTimes(2);
+  });
+
+  it("guides admins to choose metadata.json from an iPhone backup folder", async () => {
+    render(<App apiClient={makeApi()} initialSession={adminSession} />);
+    await screen.findByText("CDL Dashboard");
+
+    await userEvent.click(screen.getByRole("button", { name: /Import Backup/i }));
+
+    expect(screen.getByText(/open that folder and choose/i)).toBeInTheDocument();
+    expect(screen.getByText(/images/i)).toBeInTheDocument();
+    expect(screen.getByText(/is not uploaded or imported/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/iPhone metadata JSON file/i)).toBeInTheDocument();
   });
 
   it("lets admins choose a .ccmbackup package folder and sends the package files", async () => {
@@ -825,7 +837,7 @@ describe("Clinic Case Manager web app", () => {
       "ClinicCaseManager-backup-20260528.ccmbackup/images/synthetic-photo.jpg"
     );
 
-    await user.upload(screen.getByLabelText(/iPhone \.ccmbackup package folder/i), [metadata, image]);
+    await user.upload(screen.getByLabelText(/Full backup folder/i), [metadata, image]);
     const previewButton = screen.getByRole("button", { name: /Preview import/i });
     await waitFor(() => expect(previewButton).toBeEnabled());
     await user.click(previewButton);
@@ -906,7 +918,7 @@ describe("Clinic Case Manager web app", () => {
     await user.click(screen.getByRole("button", { name: /Import Backup/i }));
     const file = new File(["not-json"], "metadata.json", { type: "application/json" });
 
-    await user.upload(screen.getByLabelText(/iPhone backup file/i), file);
+    await user.upload(screen.getByLabelText(/iPhone metadata JSON file/i), file);
 
     expect(await screen.findByText("The selected backup file is not valid JSON.")).toBeInTheDocument();
     expect(api.dryRunIphoneBackup).not.toHaveBeenCalled();
@@ -924,7 +936,7 @@ describe("Clinic Case Manager web app", () => {
       type: "application/json"
     });
 
-    await user.upload(screen.getByLabelText(/iPhone backup file/i), file);
+    await user.upload(screen.getByLabelText(/iPhone metadata JSON file/i), file);
     const previewButton = screen.getByRole("button", { name: /Preview import/i });
     await waitFor(() => expect(previewButton).toBeEnabled());
     await user.click(previewButton);

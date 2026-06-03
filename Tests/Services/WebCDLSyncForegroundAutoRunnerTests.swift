@@ -234,6 +234,80 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
         XCTAssertEqual(syncCallCount, 0)
     }
 
+    func testForcedRunBypassesRecentSuccessInterval() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        let defaults = makeAutoRunnerDefaults()
+        defaults.set(makeAutoRunnerDate(100), forKey: WebCDLSyncForegroundAutoRunner.lastSuccessDefaultsKey)
+        let summary = makeAutoRunnerSummary(accepted: 1)
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true,
+            configuration: WebCDLSyncForegroundAutoRunner.Configuration(
+                minimumSuccessInterval: 300,
+                initialFailureBackoff: 60,
+                maximumFailureBackoff: 600
+            ),
+            defaults: defaults,
+            now: { makeAutoRunnerDate(200) },
+            runGate: WebCDLSyncRunGate(),
+            syncAction: { _, _ in
+                syncCallCount += 1
+                return summary
+            }
+        )
+
+        let result = await runner.runIfDue(
+            in: context,
+            settings: settings,
+            reason: "sync_readiness_changed",
+            force: true
+        )
+
+        XCTAssertEqual(result, .synced(summary))
+        XCTAssertEqual(syncCallCount, 1)
+        XCTAssertEqual(
+            WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).trigger,
+            "sync_readiness_changed"
+        )
+    }
+
+    func testForcedRunStillHonorsFailureBackoff() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let settings = makeAutoRunnerSettings()
+        let defaults = makeAutoRunnerDefaults()
+        defaults.set(makeAutoRunnerDate(100), forKey: WebCDLSyncForegroundAutoRunner.lastAttemptDefaultsKey)
+        defaults.set(1, forKey: WebCDLSyncForegroundAutoRunner.failureCountDefaultsKey)
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true,
+            configuration: WebCDLSyncForegroundAutoRunner.Configuration(
+                minimumSuccessInterval: 300,
+                initialFailureBackoff: 60,
+                maximumFailureBackoff: 600
+            ),
+            defaults: defaults,
+            now: { makeAutoRunnerDate(120) },
+            runGate: WebCDLSyncRunGate(),
+            syncAction: { _, _ in
+                syncCallCount += 1
+                return makeAutoRunnerSummary()
+            }
+        )
+
+        let result = await runner.runIfDue(
+            in: context,
+            settings: settings,
+            reason: "local_change",
+            force: true
+        )
+
+        XCTAssertEqual(result, .skipped(.backoffActive))
+        XCTAssertEqual(syncCallCount, 0)
+    }
+
     func testSharedRunGateSkipsAutoRunWhileAnotherSyncIsActive() async throws {
         let container = try makeAutoRunnerContainer()
         let context = ModelContext(container)

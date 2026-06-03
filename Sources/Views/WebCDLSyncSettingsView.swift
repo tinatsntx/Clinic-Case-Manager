@@ -203,7 +203,7 @@ struct WebCDLSyncSettingsView: View {
                 Toggle("Foreground Auto-Sync", isOn: foregroundAutoSyncBinding)
                     .disabled(!settings.syncFeatureEnabled || isRunningAnySync)
 
-                Text("When enabled, the app syncs changed CDL cases and checks for web changes while the app is open. It does not run in the background. Only changed cases are sent after the first approved sync.")
+                Text("When enabled, the app keeps syncing while it is open: it uploads changed CDL cases in batches and checks for web changes every minute after the first approved sync.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
@@ -234,11 +234,11 @@ struct WebCDLSyncSettingsView: View {
                             .foregroundStyle(ClinicVAColor.statusDueSoon)
                     }
 
-                    Text("Auto-sync still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, and the backend sync API enabled.")
+                    Text("Auto-sync still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, and the backend sync API enabled. It starts automatically when those gates become ready.")
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {
-                    Text("Default is Off. Manual Sync Now remains available when the existing safety gates are satisfied.")
+                    Text("Off. Manual Sync Now remains available when the existing safety gates are satisfied.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

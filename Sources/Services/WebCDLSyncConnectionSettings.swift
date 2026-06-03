@@ -281,6 +281,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             clearCompleteSnapshotApproval()
         }
         tokenStorageMessage = nil
+        postReadinessChangedIfForegroundAutoSyncEnabled()
     }
 
     func prepareOIDCSignIn() throws {
@@ -361,6 +362,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     func resume() {
         isPaused = false
         defaults.set(false, forKey: Self.pausedDefaultsKey)
+        postReadinessChangedIfForegroundAutoSyncEnabled()
     }
 
     func setForegroundAutoSyncEnabled(_ enabled: Bool) {
@@ -413,6 +415,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             backendURL: savedBackendURL,
             accountIdentifier: savedAccount
         )
+        postReadinessChangedIfForegroundAutoSyncEnabled()
     }
 
     func disconnectAndClearLocalState() throws {
@@ -463,6 +466,11 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         try tokenStore.saveToken(normalizedToken)
         bearerToken = normalizedToken
         tokenStorageMessage = nil
+    }
+
+    private func postReadinessChangedIfForegroundAutoSyncEnabled() {
+        guard foregroundAutoSyncEnabled else { return }
+        NotificationCenter.default.post(name: .webCDLSyncReadinessChanged, object: nil)
     }
 
     private func stateScopesForDisconnect() -> [WebCDLSyncStateScope] {

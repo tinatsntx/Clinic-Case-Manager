@@ -176,6 +176,61 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(disableNotificationCount, 1)
     }
 
+    func testResumePostsReadinessChangedWhenForegroundAutoSyncIsOn() throws {
+        let defaults = makeDefaults()
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore()
+        )
+        settings.setForegroundAutoSyncEnabled(true)
+        settings.pause()
+        var readinessNotificationCount = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: .webCDLSyncReadinessChanged,
+            object: nil,
+            queue: nil
+        ) { _ in
+            readinessNotificationCount += 1
+        }
+        defer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+
+        settings.resume()
+
+        XCTAssertFalse(settings.isPaused)
+        XCTAssertEqual(readinessNotificationCount, 1)
+    }
+
+    func testApprovalPostsReadinessChangedWhenForegroundAutoSyncIsOn() throws {
+        let defaults = makeDefaults()
+        defaults.set("https://api.cliniccasemanager.app", forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+        defaults.set("verified-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore()
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app"
+        settings.accountIdentifier = "verified-admin"
+        settings.setForegroundAutoSyncEnabled(true)
+        var readinessNotificationCount = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: .webCDLSyncReadinessChanged,
+            object: nil,
+            queue: nil
+        ) { _ in
+            readinessNotificationCount += 1
+        }
+        defer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+
+        settings.setCompleteSnapshotSyncApproved(true)
+
+        XCTAssertTrue(settings.completeSnapshotSyncApproved)
+        XCTAssertEqual(readinessNotificationCount, 1)
+    }
+
     func testBackgroundPullRefreshTogglePersistsAndPostsNotifications() throws {
         let defaults = makeDefaults()
         let settings = WebCDLSyncConnectionSettings(

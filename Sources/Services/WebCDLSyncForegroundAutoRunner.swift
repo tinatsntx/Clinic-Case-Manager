@@ -27,7 +27,7 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         var maximumFailureBackoff: TimeInterval
 
         static let `default` = Configuration(
-            minimumSuccessInterval: 5 * 60,
+            minimumSuccessInterval: 60,
             initialFailureBackoff: 60,
             maximumFailureBackoff: 30 * 60
         )
@@ -81,7 +81,8 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
     func runIfDue(
         in context: ModelContext,
         settings: WebCDLSyncConnectionSettings = .shared,
-        reason: String
+        reason: String,
+        force: Bool = false
     ) async -> Result {
         let currentDate = now()
 
@@ -109,7 +110,7 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             return skip(.pendingReviewItems(pendingItems.count), at: currentDate, trigger: reason)
         }
 
-        guard isDue(at: currentDate) else {
+        guard isDue(at: currentDate, force: force) else {
             return skip(.backoffActive, at: currentDate, trigger: reason)
         }
 
@@ -177,11 +178,14 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         return .skipped(reason)
     }
 
-    private func isDue(at date: Date) -> Bool {
+    private func isDue(at date: Date, force: Bool) -> Bool {
         let failureCount = defaults.integer(forKey: Self.failureCountDefaultsKey)
         if failureCount > 0,
            let lastAttempt = defaults.object(forKey: Self.lastAttemptDefaultsKey) as? Date {
             return date.timeIntervalSince(lastAttempt) >= failureBackoffInterval(for: failureCount)
+        }
+        if force {
+            return true
         }
         if let lastSuccess = defaults.object(forKey: Self.lastSuccessDefaultsKey) as? Date {
             return date.timeIntervalSince(lastSuccess) >= configuration.minimumSuccessInterval
@@ -280,7 +284,15 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
 
     private static func safeTriggerReason(_ reason: String) -> String {
         switch reason {
-        case "app_launch", "app_unlock", "background_refresh", "scene_active", "local_change", "test":
+        case "app_launch",
+            "app_unlock",
+            "background_refresh",
+            "foreground_auto_enabled",
+            "foreground_auto_interval",
+            "scene_active",
+            "sync_readiness_changed",
+            "local_change",
+            "test":
             return reason
         default:
             return "custom"

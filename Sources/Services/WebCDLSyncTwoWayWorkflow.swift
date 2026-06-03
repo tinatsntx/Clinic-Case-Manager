@@ -21,7 +21,7 @@ struct WebCDLSyncTwoWayWorkflow {
         backendIdentifier: String = WebCDLSyncClient.defaultBackendURLString,
         stateStore: WebCDLSyncStateStore? = nil,
         now: @escaping () -> Date = Date.init,
-        maxPushChangesPerRequest: Int = 100,
+        maxPushChangesPerRequest: Int = 250,
         honorRetryBackoff: Bool = false
     ) {
         self.isEnabled = isEnabled

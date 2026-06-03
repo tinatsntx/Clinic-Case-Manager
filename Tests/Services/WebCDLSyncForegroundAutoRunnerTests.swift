@@ -218,7 +218,7 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
         XCTAssertEqual(result, .synced(makeAutoRunnerSummary(accepted: 1)))
         XCTAssertEqual(syncCallCount, 1)
         XCTAssertTrue(recoveredState.pendingItems.isEmpty)
-        XCTAssertEqual(recoveredState.changeLedger[key]?.conflictState, .none)
+        XCTAssertEqual(recoveredState.changeLedger[key]?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
         XCTAssertEqual(recoveredState.changeLedger[key]?.retryCount, 1)
         XCTAssertNil(recoveredState.changeLedger[key]?.lastErrorReason)
     }

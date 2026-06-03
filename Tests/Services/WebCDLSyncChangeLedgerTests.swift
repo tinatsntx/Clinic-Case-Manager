@@ -262,7 +262,7 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
 
         XCTAssertEqual(plan.changes.map(\.stableId), [row.id])
         XCTAssertEqual(plan.changes.first?.baseSyncVersion, 4)
-        XCTAssertEqual(plan.changeLedger[key]?.conflictState, .none)
+        XCTAssertEqual(plan.changeLedger[key]?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
         XCTAssertEqual(plan.changeLedger[key]?.retryCount, 1)
         XCTAssertNil(plan.changeLedger[key]?.lastErrorReason)
         XCTAssertTrue(recoveredState.pendingItems.isEmpty)

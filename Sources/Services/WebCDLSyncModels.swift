@@ -4,6 +4,53 @@ enum WebCDLSyncFeature {
     static let isEnabled = true
 }
 
+enum WebCDLSyncCanonicalCaseValues {
+    static func direction(_ value: String) -> String? {
+        switch normalized(value) {
+        case "incoming":
+            return "Incoming"
+        case "outgoing":
+            return "Outgoing"
+        default:
+            return nil
+        }
+    }
+
+    static func status(_ value: String) -> String? {
+        switch normalized(value) {
+        case "intake":
+            return "intake"
+        case "at-cdl", "at cdl", "atcdl":
+            return "at-CDL"
+        case "completed":
+            return "completed"
+        case "rework":
+            return "rework"
+        default:
+            return nil
+        }
+    }
+
+    static func priority(_ value: String) -> String? {
+        switch normalized(value) {
+        case "routine", "urgent", "rush":
+            return normalized(value)
+        default:
+            return nil
+        }
+    }
+
+    static func patientIdentifierIsValid(_ value: String) -> Bool {
+        let patientPattern = #"^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$"#
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .range(of: patientPattern, options: .regularExpression) != nil
+    }
+
+    private static func normalized(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+}
+
 enum WebCDLSyncOperation: String, Codable, Equatable {
     case upsert
     case archive
@@ -378,12 +425,12 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         init(row: CDLCaseLog) {
             id = row.id
             caseDate = row.date
-            direction = row.direction
-            status = row.status
+            direction = WebCDLSyncCanonicalCaseValues.direction(row.direction) ?? row.direction
+            status = WebCDLSyncCanonicalCaseValues.status(row.status) ?? row.status
             providerName = row.provider
-            patientIdentifier = row.patientId
+            patientIdentifier = row.patientId.trimmingCharacters(in: .whitespacesAndNewlines)
             caseType = row.caseType
-            priority = row.priority
+            priority = WebCDLSyncCanonicalCaseValues.priority(row.priority) ?? row.priority
             labName = row.resolvedLabName
             doctorCaseId = row.docCaseId
             digitalCase = row.digitalCase

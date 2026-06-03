@@ -849,6 +849,41 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(changes.map { $0.stableId }, [valid.id])
     }
 
+    func testCoordinatorCanonicalizesLegacyCaseValuesBeforePushing() async throws {
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: FakeWebCDLSyncClient()
+        )
+        let legacy = makeSyntheticCase(
+            id: 1,
+            patientId: " SYNTHETIC, S0001 ",
+            direction: " outgoing ",
+            status: "AT CDL",
+            priority: "Routine"
+        )
+
+        let change = try XCTUnwrap(coordinator.makePushChanges(localCases: [legacy], state: .empty).first)
+
+        XCTAssertEqual(change.caseRecord?.record.direction, "Outgoing")
+        XCTAssertEqual(change.caseRecord?.record.status, "at-CDL")
+        XCTAssertEqual(change.caseRecord?.record.patientIdentifier, "SYNTHETIC, S0001")
+        XCTAssertEqual(change.caseRecord?.record.priority, "routine")
+    }
+
+    func testCoordinatorStillSkipsUnsupportedLocalContractValues() async throws {
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: FakeWebCDLSyncClient()
+        )
+        let unsupported = makeSyntheticCase(id: 1, status: "received")
+
+        let changes = coordinator.makePushChanges(localCases: [unsupported], state: .empty)
+
+        XCTAssertTrue(changes.isEmpty)
+    }
+
     func testPreviewPullsAndPreparesLocalChangesWithoutPush() async throws {
         let client = FakeWebCDLSyncClient()
         client.pullResponse = WebCDLSyncPullResponse(
@@ -967,6 +1002,9 @@ private final class FakeWebCDLSyncClient: WebCDLSyncClienting {
 private func makeSyntheticCase(
     id: Int = 1,
     patientId: String = "SYNTHETIC, S0001",
+    direction: String = "Outgoing",
+    status: String = "at-CDL",
+    priority: String = "routine",
     notes: String? = nil,
     rxInstructionsRaw: String? = nil,
     chartingNotesRaw: String? = nil,
@@ -977,12 +1015,12 @@ private func makeSyntheticCase(
     CDLCaseLog(
         id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", id))")!,
         date: makeDate(1),
-        direction: "Outgoing",
-        status: "at-CDL",
+        direction: direction,
+        status: status,
         provider: "Synthetic Provider",
         patientId: patientId,
         caseType: "Crown",
-        priority: "routine",
+        priority: priority,
         sentToCdlAt: makeDate(2),
         receivedFromCdlAt: nil,
         completedAt: nil,

@@ -552,10 +552,9 @@ struct WebCDLSyncCoordinator {
     }
 
     private func isSyncable(_ row: CDLCaseLog) -> Bool {
-        let patientPattern = #"^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$"#
-        return ["Incoming", "Outgoing"].contains(row.direction)
-            && ["intake", "at-CDL", "completed", "rework"].contains(row.status)
-            && ["routine", "urgent", "rush"].contains(row.priority)
-            && row.patientId.range(of: patientPattern, options: .regularExpression) != nil
+        WebCDLSyncCanonicalCaseValues.direction(row.direction) != nil
+            && WebCDLSyncCanonicalCaseValues.status(row.status) != nil
+            && WebCDLSyncCanonicalCaseValues.priority(row.priority) != nil
+            && WebCDLSyncCanonicalCaseValues.patientIdentifierIsValid(row.patientId)
     }
 }

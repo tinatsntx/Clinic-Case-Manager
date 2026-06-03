@@ -266,6 +266,13 @@ label {
   align-items: center;
 }
 
+.section-heading-meta {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+  text-align: right;
+}
+
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -833,6 +840,11 @@ label {
   .page-header,
   .section-heading {
     display: grid;
+  }
+
+  .section-heading-meta {
+    justify-items: start;
+    text-align: left;
   }
 
   .toolbar,

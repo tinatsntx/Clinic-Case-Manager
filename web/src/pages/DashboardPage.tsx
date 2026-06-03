@@ -20,11 +20,13 @@ function formatDate(value: string | null | undefined): string {
 export function DashboardPage({
   cases,
   health,
+  lastRefreshedAt,
   stale,
   onOpenCase
 }: {
   cases: CDLCaseSyncEnvelope[];
   health: HealthResponse | null;
+  lastRefreshedAt: string | null;
   stale: boolean;
   onOpenCase: (id: string) => void;
 }) {
@@ -34,7 +36,7 @@ export function DashboardPage({
   const overdue = openCases.filter(isOverdue);
   const needsReview = openCases.filter((item) => item.record.needsReview);
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
-  const lastUpdated = recent[0]?.sync.updatedAt ?? null;
+  const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
 
   return (
     <div className="page-stack">
@@ -122,7 +124,10 @@ export function DashboardPage({
       <section className="content-band">
         <div className="section-heading">
           <h2>Recently updated</h2>
-          <span>Last updated {formatDate(lastUpdated)}</span>
+          <div className="section-heading-meta">
+            <span>Last refreshed {formatDate(lastRefreshedAt)}</span>
+            <span>Newest case update {formatDate(newestCaseUpdate)}</span>
+          </div>
         </div>
         <div className="recent-list">
           {recent.length ? (

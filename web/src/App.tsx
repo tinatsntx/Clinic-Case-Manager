@@ -367,7 +367,15 @@ function AppContent({
 
   let page: React.ReactNode;
   if (route.name === "dashboard") {
-    page = <DashboardPage cases={cases} health={health} stale={stale} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
+    page = (
+      <DashboardPage
+        cases={cases}
+        health={health}
+        lastRefreshedAt={lastRefreshedAt}
+        stale={stale}
+        onOpenCase={(id) => setRoute({ name: "detail", id })}
+      />
+    );
   } else if (route.name === "cases") {
     page = <CaseListPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
   } else if (route.name === "doctors") {

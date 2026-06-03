@@ -15,6 +15,17 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertEqual(normalized, "CN870254-1")
     }
 
+    func testNormalizerExtractsCNCaseNumberFromLabeledText() {
+        XCTAssertEqual(
+            ReceiveBarcodeNormalizer.normalizedScannedInput("Case #: CN870254-1"),
+            "CN870254-1"
+        )
+        XCTAssertEqual(
+            ReceiveBarcodeNormalizer.normalizedScannedInput("CN 870254 - 1"),
+            "CN870254-1"
+        )
+    }
+
     func testNormalizerPreservesLeadingZeroes() {
         XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput(" cn 001234 - 01 "), "CN001234-01")
         XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("000123456"), "000123456")
@@ -120,6 +131,13 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
     func testCameraSelectorKeepsNumericFallbackValuesForManualSelection() {
         let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890", "CN870254-1"])
         XCTAssertEqual(ranked.map(\.value), ["CN870254-1", "1234567890"])
+    }
+
+    func testCameraSelectorPrefersVisibleCNTextOverNumericBarcodePayload() {
+        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890", "Case #: CN870254-1"])
+
+        XCTAssertEqual(ranked.map(\.value), ["CN870254-1", "1234567890"])
+        XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "CN870254-1")
     }
 
     func testCameraSelectorAutoSelectsSingleNumericCandidate() {

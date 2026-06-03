@@ -2562,12 +2562,12 @@ struct ReceiveCDLCaseSheet: View {
             Button {
                 presentBarcodeScanner()
             } label: {
-                Label("Scan case barcode", systemImage: "barcode.viewfinder")
+                Label("Scan case number", systemImage: "barcode.viewfinder")
             }
-            Text("Workflow: take photo, scan top barcode, then mark received.")
+            Text("Workflow: take photo, scan the top barcode or CN case number, then mark received.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-            Text(isProcessingScanQueue || !pendingRecognizedScans.isEmpty ? "Processing barcode scan..." : "Ready for scanner input.")
+            Text(isProcessingScanQueue || !pendingRecognizedScans.isEmpty ? "Processing case scan..." : "Ready for scanner input.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             if receivedCountInSession > 0 {
@@ -2819,7 +2819,7 @@ struct ReceiveCDLCaseSheet: View {
         case let .unknownBarcode(diagnostics):
             logScanDiagnostics("unknown-barcode", diagnostics: diagnostics)
             caseNumber = ""
-            receiveAlertMessage = "Unknown barcode. Scan again or type the case number manually."
+            receiveAlertMessage = "Unknown case scan. Scan again or type the case number manually."
             restoreScannerFocus()
         }
     }
@@ -2838,7 +2838,7 @@ struct ReceiveCDLCaseSheet: View {
         let normalized = normalizedScannedCaseInput(value, allowNumericFallback: true)
         guard !normalized.isEmpty else {
             caseNumber = ""
-            receiveAlertMessage = "Unknown barcode. Scan again or type the case number manually."
+            receiveAlertMessage = "Unknown case scan. Scan again or type the case number manually."
             restoreScannerFocus()
             return
         }
@@ -2874,7 +2874,7 @@ struct ReceiveCDLCaseSheet: View {
         keyboardScanCapture.reset()
         let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: allowNumericFallback)
         guard !normalized.isEmpty else {
-            receiveAlertMessage = "Unknown barcode. Scan again or type the case number manually."
+            receiveAlertMessage = "Unknown case scan. Scan again or type the case number manually."
             restoreScannerFocus()
             return false
         }
@@ -2885,7 +2885,7 @@ struct ReceiveCDLCaseSheet: View {
             if !receivedExactMatches(for: normalized).isEmpty {
                 receiveAlertMessage = "Case already received."
             } else {
-                receiveAlertMessage = "Unknown barcode. No open case found for \(normalized)."
+                receiveAlertMessage = "No open case found for \(normalized)."
             }
             return false
         }
@@ -3237,7 +3237,7 @@ private struct CaseBarcodeScannerSheet: View {
                     }
                 )
                 VStack(spacing: 14) {
-                    Text("Aim the top case-number barcode in the frame. It auto-selects quickly when unambiguous, or tap below.")
+                    Text("Aim the top barcode or CN case number in the frame. It auto-selects quickly when unambiguous, or tap below.")
                         .font(.caption.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 12)
@@ -3252,7 +3252,7 @@ private struct CaseBarcodeScannerSheet: View {
                         .frame(height: 120)
                         .padding(.horizontal, 22)
 
-                    Text("Place top barcode here")
+                    Text("Place top barcode or CN here")
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -3267,7 +3267,7 @@ private struct CaseBarcodeScannerSheet: View {
                     VStack {
                         Spacer()
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Detected barcodes")
+                            Text("Detected case numbers")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -3291,7 +3291,7 @@ private struct CaseBarcodeScannerSheet: View {
                 }
             }
             .ignoresSafeArea()
-            .navigationTitle("Scan Case Barcode")
+            .navigationTitle("Scan Case Number")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -3321,7 +3321,8 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let recognizedTypes: Set<DataScannerViewController.RecognizedDataType> = [
-            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .upce, .ean8, .ean13, .pdf417, .qr])
+            .barcode(symbologies: [.code128, .code39, .code39Checksum, .code93, .upce, .ean8, .ean13, .pdf417, .qr]),
+            .text(languages: ["en-US"], textContentType: nil)
         ]
         let controller = DataScannerViewController(
             recognizedDataTypes: recognizedTypes,
@@ -3438,8 +3439,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             case .barcode(let barcode):
                 return barcode.payloadStringValue
             case .text(let text):
-                _ = text
-                return nil
+                return text.transcript
             @unknown default:
                 return nil
             }

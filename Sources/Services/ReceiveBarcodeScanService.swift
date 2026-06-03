@@ -61,12 +61,12 @@ enum ReceiveBarcodeNormalizer {
     static func candidate(from raw: String, allowNumericFallback: Bool = true) -> ReceiveBarcodeCandidate? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let upper = compactCaseCode(strippingAIMPrefix(from: trimmed).uppercased())
+        let upper = strippingAIMPrefix(from: trimmed).uppercased()
 
         let prioritizedPatterns: [(pattern: String, priority: Int)] = [
-            (#"(?i)\b(CN\d{4,}(?:-[A-Z0-9]{1,8})?)\b"#, 400),
-            (#"(?i)\b(DOC[A-Z0-9]{4,}(?:-[A-Z0-9]{1,8})?)\b"#, 350),
-            (#"(?i)\b([A-Z]{1,4}\d{4,}(?:-[A-Z0-9]{1,8})?)\b"#, 250)
+            (#"(?i)\b(CN\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 400),
+            (#"(?i)\b(DOC\s*[A-Z0-9]{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 350),
+            (#"(?i)\b([A-Z]{1,4}\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 250)
         ]
 
         for entry in prioritizedPatterns {

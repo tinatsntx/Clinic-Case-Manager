@@ -5,6 +5,13 @@ enum WebCDLSyncFeature {
 }
 
 enum WebCDLSyncCanonicalCaseValues {
+    static func caseIsSyncable(_ row: CDLCaseLog) -> Bool {
+        direction(row.direction) != nil
+            && status(row.status) != nil
+            && priority(row.priority) != nil
+            && patientIdentifierIsValid(row.patientId)
+    }
+
     static func direction(_ value: String) -> String? {
         switch normalized(value) {
         case "incoming":

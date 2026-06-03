@@ -105,6 +105,7 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             return skip(.syncTargetNotApproved, at: currentDate, trigger: reason)
         }
 
+        Self.recoverLegacyValidationRejectedPendingItems(in: context, settings: settings)
         let pendingItems = pendingItemsProvider(settings)
         guard pendingItems.isEmpty else {
             return skip(.pendingReviewItems(pendingItems.count), at: currentDate, trigger: reason)
@@ -166,6 +167,37 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         ] {
             defaults.removeObject(forKey: key)
         }
+    }
+
+    @MainActor
+    private static func recoverLegacyValidationRejectedPendingItems(
+        in context: ModelContext,
+        settings: WebCDLSyncConnectionSettings
+    ) {
+        let accountIdentifier = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !accountIdentifier.isEmpty else { return }
+
+        let stateStore = WebCDLSyncStateStore(
+            backendIdentifier: settings.backendURL,
+            accountIdentifier: accountIdentifier
+        )
+        let state = stateStore.load()
+        guard state.changeLedger.values.contains(where: { entry in
+            entry.conflictState == .rejected && entry.pendingOperation == .upsert
+        }) else {
+            return
+        }
+
+        guard let localCases = try? context.fetch(FetchDescriptor<CDLCaseLog>()) else {
+            return
+        }
+        let nextState = WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            localCases: localCases,
+            in: state,
+            isSyncable: WebCDLSyncCanonicalCaseValues.caseIsSyncable
+        )
+        guard nextState != state else { return }
+        try? stateStore.save(nextState)
     }
 
     private func skip(_ reason: SkipReason, at date: Date, trigger triggerReason: String) -> Result {

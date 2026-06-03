@@ -25,7 +25,7 @@ struct WebCDLSyncCoordinator {
         backendIdentifier: String = WebCDLSyncClient.defaultBackendURLString,
         stateStore: WebCDLSyncStateStore? = nil,
         now: @escaping () -> Date = Date.init,
-        maxPushChangesPerRequest: Int = 250,
+        maxPushChangesPerRequest: Int = 100,
         honorRetryBackoff: Bool = false
     ) {
         self.isEnabled = isEnabled
@@ -552,9 +552,6 @@ struct WebCDLSyncCoordinator {
     }
 
     private func isSyncable(_ row: CDLCaseLog) -> Bool {
-        WebCDLSyncCanonicalCaseValues.direction(row.direction) != nil
-            && WebCDLSyncCanonicalCaseValues.status(row.status) != nil
-            && WebCDLSyncCanonicalCaseValues.priority(row.priority) != nil
-            && WebCDLSyncCanonicalCaseValues.patientIdentifierIsValid(row.patientId)
+        WebCDLSyncCanonicalCaseValues.caseIsSyncable(row)
     }
 }

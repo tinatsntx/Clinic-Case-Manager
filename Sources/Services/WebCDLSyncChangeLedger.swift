@@ -101,7 +101,12 @@ enum WebCDLSyncChangeLedger {
         honorRetryBackoff: Bool = false,
         isSyncable: (CDLCaseLog) -> Bool
     ) -> WebCDLSyncChangeLedgerPlan {
-        var ledger = state.changeLedger
+        let recoveredState = recoverLegacyValidationRejectedEntries(
+            localCases: localCases,
+            in: state,
+            isSyncable: isSyncable
+        )
+        var ledger = recoveredState.changeLedger
         var changes: [WebCDLSyncPushChange] = []
         var projectionFingerprints: [String: String] = [:]
         var localOnlyFingerprints: [String: String] = [:]
@@ -224,6 +229,45 @@ enum WebCDLSyncChangeLedger {
             localOnlyFingerprintsByStableId: localOnlyFingerprints,
             changeLedger: ledger
         )
+    }
+
+    static func recoverLegacyValidationRejectedEntries(
+        localCases: [CDLCaseLog],
+        in state: WebCDLSyncState,
+        isSyncable: (CDLCaseLog) -> Bool
+    ) -> WebCDLSyncState {
+        var nextState = state
+        var recoveredStableIds = Set<String>()
+
+        for row in localCases {
+            let stableId = key(for: row.id)
+            guard var entry = nextState.changeLedger[stableId],
+                  entry.pendingOperation == .upsert,
+                  entry.conflictState == .rejected,
+                  canRecoverLegacyValidationRejectedEntry(entry),
+                  isSyncable(row) else {
+                continue
+            }
+
+            entry.conflictState = .none
+            entry.retryCount += 1
+            entry.lastErrorReason = nil
+            entry.nextRetryAfter = nil
+            entry.lastRetryReason = nil
+            entry.lastRetryCategory = nil
+            nextState.changeLedger[stableId] = entry
+            recoveredStableIds.insert(stableId)
+        }
+
+        if !recoveredStableIds.isEmpty {
+            nextState.pendingItems.removeAll { item in
+                guard let itemStableId = item.stableId else { return false }
+                return recoveredStableIds.contains(key(for: itemStableId))
+                    && isLegacyValidationRejectedReason(item.reason)
+            }
+        }
+
+        return nextState
     }
 
     static func pendingRetryUpsertStableIds(
@@ -510,6 +554,18 @@ enum WebCDLSyncChangeLedger {
 
     private static func key(for stableId: UUID) -> String {
         stableId.uuidString.lowercased()
+    }
+
+    private static func canRecoverLegacyValidationRejectedEntry(_ entry: WebCDLSyncChangeLedgerEntry) -> Bool {
+        guard entry.retryCount == 0,
+              let reason = entry.lastErrorReason else {
+            return false
+        }
+        return isLegacyValidationRejectedReason(reason)
+    }
+
+    private static func isLegacyValidationRejectedReason(_ reason: String) -> Bool {
+        reason.hasPrefix("invalid_case")
     }
 
     private static func shouldDeferForRetryBackoff(

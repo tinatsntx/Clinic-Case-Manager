@@ -157,6 +157,72 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
         XCTAssertEqual(syncCallCount, 0)
     }
 
+    func testRunnerRecoversLegacyValidationRejectedPendingItemsBeforeSkipping() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let row = makeAutoRunnerCase(id: 1)
+        context.insert(row)
+        try context.save()
+
+        let account = "synthetic-account-\(UUID().uuidString)"
+        let settings = makeAutoRunnerSettings(account: account)
+        settings.backendURL = "https://sync.example.test/\(UUID().uuidString)"
+        let key = row.id.uuidString.lowercased()
+        let stateStore = WebCDLSyncStateStore(
+            backendIdentifier: settings.backendURL,
+            accountIdentifier: settings.accountIdentifier
+        )
+        try stateStore.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeAutoRunnerDate(4),
+                    lastKnownLocalUpdatedAt: makeAutoRunnerDate(4),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeAutoRunnerDate(5),
+                    lastErrorReason: "invalid_case_status",
+                    conflictState: .rejected
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: row.id,
+                    operation: .upsert,
+                    reason: "invalid_case_status",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        ))
+
+        var syncCallCount = 0
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true,
+            defaults: makeAutoRunnerDefaults(),
+            now: { makeAutoRunnerDate(100) },
+            runGate: WebCDLSyncRunGate(),
+            syncAction: { _, _ in
+                syncCallCount += 1
+                return makeAutoRunnerSummary(accepted: 1)
+            }
+        )
+
+        let result = await runner.runIfDue(in: context, settings: settings, reason: "test")
+        let recoveredState = stateStore.load()
+
+        XCTAssertEqual(result, .synced(makeAutoRunnerSummary(accepted: 1)))
+        XCTAssertEqual(syncCallCount, 1)
+        XCTAssertTrue(recoveredState.pendingItems.isEmpty)
+        XCTAssertEqual(recoveredState.changeLedger[key]?.conflictState, .none)
+        XCTAssertEqual(recoveredState.changeLedger[key]?.retryCount, 1)
+        XCTAssertNil(recoveredState.changeLedger[key]?.lastErrorReason)
+    }
+
     func testFailureBackoffPreventsImmediateRetry() async throws {
         let container = try makeAutoRunnerContainer()
         let context = ModelContext(container)
@@ -468,6 +534,31 @@ private func makeAutoRunnerSummary(accepted: Int = 0) -> WebCDLSyncSummary {
         rejected: 0,
         lastCursor: "auto-cursor",
         completedAt: makeAutoRunnerDate(100)
+    )
+}
+
+private func makeAutoRunnerCase(id: Int) -> CDLCaseLog {
+    CDLCaseLog(
+        id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", id))")!,
+        date: makeAutoRunnerDate(1),
+        direction: "Outgoing",
+        status: "at-CDL",
+        provider: "Synthetic Provider",
+        patientId: "SYNTHETIC, S\(String(format: "%04d", id))",
+        caseType: "Crown",
+        priority: "routine",
+        sentToCdlAt: makeAutoRunnerDate(2),
+        receivedFromCdlAt: nil,
+        completedAt: nil,
+        notes: nil,
+        labName: "CDL",
+        docCaseId: "SYN-\(id)",
+        product: "Crown",
+        tooth: "8",
+        shade: "A2",
+        requestedReturnDate: makeAutoRunnerDate(6),
+        createdAt: makeAutoRunnerDate(3),
+        updatedAt: makeAutoRunnerDate(4)
     )
 }
 

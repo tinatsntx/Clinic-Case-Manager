@@ -213,6 +213,101 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         XCTAssertEqual(plan.changeLedger[key]?.lastErrorReason, "validation_failed")
     }
 
+    func testLegacyValidationRejectedEntryIsRecheckedOnceAfterNormalization() {
+        let row = makeLedgerCase(id: 1)
+        let key = row.id.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeLedgerDate(4),
+                    lastKnownLocalUpdatedAt: makeLedgerDate(4),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeLedgerDate(5),
+                    lastErrorReason: "invalid_case_status",
+                    conflictState: .rejected
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: row.id,
+                    operation: .upsert,
+                    reason: "invalid_case_status",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        )
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [row],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+        let recoveredState = WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            localCases: [row],
+            in: state,
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertEqual(plan.changes.map(\.stableId), [row.id])
+        XCTAssertEqual(plan.changes.first?.baseSyncVersion, 4)
+        XCTAssertEqual(plan.changeLedger[key]?.conflictState, .none)
+        XCTAssertEqual(plan.changeLedger[key]?.retryCount, 1)
+        XCTAssertNil(plan.changeLedger[key]?.lastErrorReason)
+        XCTAssertTrue(recoveredState.pendingItems.isEmpty)
+    }
+
+    func testLegacyValidationRejectedEntryDoesNotLoopAfterRecoveryFailsAgain() {
+        let row = makeLedgerCase(id: 1)
+        let key = row.id.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeLedgerDate(4),
+                    lastKnownLocalUpdatedAt: makeLedgerDate(4),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeLedgerDate(5),
+                    lastErrorReason: "invalid_case_status",
+                    conflictState: .rejected,
+                    retryCount: 1
+                )
+            ]
+        )
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [row],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertTrue(plan.changes.isEmpty)
+        XCTAssertEqual(plan.changeLedger[key]?.conflictState, .rejected)
+        XCTAssertEqual(plan.changeLedger[key]?.retryCount, 1)
+        XCTAssertEqual(plan.changeLedger[key]?.lastErrorReason, "invalid_case_status")
+    }
+
     func testRetryableFailureKeepsPendingAndSchedulesNextRetry() {
         let row = makeLedgerCase(id: 1)
         let key = row.id.uuidString.lowercased()

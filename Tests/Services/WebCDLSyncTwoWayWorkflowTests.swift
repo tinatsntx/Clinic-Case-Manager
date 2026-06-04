@@ -258,7 +258,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: originalEnvelope.record)],
             perCaseLocalOnlyFingerprint: [localKey: WebCDLSyncLocalOnlyProjection.fingerprint(for: local)]
         ))
-        local.status = "ready-for-delivery"
+        local.status = "rework"
         local.updatedAt = makeTwoWayDate(30)
         try context.save()
         let server = makeTwoWayCase(id: 9, status: "web-review")
@@ -359,8 +359,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(client.pushRequests.count, 2)
         XCTAssertEqual(client.pushRequests[0].changes.map(\.stableId), [local.id])
         XCTAssertEqual(client.pushRequests[1].changes.map(\.stableId), [local.id])
-        XCTAssertEqual(client.pushRequests[1].changes.first?.caseRecord?.record.status, "ready-for-delivery")
-        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "ready-for-delivery")
+        XCTAssertEqual(client.pushRequests[1].changes.first?.caseRecord?.record.status, "rework")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "rework")
         XCTAssertEqual(summary.pulledChangesPendingApply, 0)
         XCTAssertEqual(summary.conflicts, 1)
         XCTAssertEqual(summary.conflictsResolved, 1)
@@ -394,7 +394,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: originalEnvelope.record)],
             perCaseLocalOnlyFingerprint: [localKey: WebCDLSyncLocalOnlyProjection.fingerprint(for: local)]
         ))
-        local.status = "ready-for-delivery"
+        local.status = "rework"
         local.updatedAt = makeTwoWayDate(30)
         try context.save()
         let server = makeTwoWayCase(id: 9, status: "web-review")

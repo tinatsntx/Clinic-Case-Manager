@@ -112,7 +112,7 @@ struct WebCDLSyncTwoWayWorkflow {
             skipped: 0,
             pendingItemsRemaining: stateStore.load().pendingItems.count
         )
-        if !stateStore.load().pendingItems.isEmpty {
+        if pushSummary.pendingSummary.pushConflicts > 0 {
             let resolver = WebCDLSyncConflictResolutionService(
                 clientId: clientId,
                 sourceDeviceId: sourceDeviceId,

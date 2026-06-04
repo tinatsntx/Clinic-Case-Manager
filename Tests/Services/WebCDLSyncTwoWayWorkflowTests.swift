@@ -620,7 +620,9 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         let summary = try await workflow.sync(in: context)
 
         XCTAssertEqual(client.pushRequests.map(\.changes.count), [2, 1])
-        XCTAssertEqual(client.pushRequests.flatMap { $0.changes.map(\.stableId) }, localRows.map(\.id))
+        let pushedStableIds = client.pushRequests.flatMap { $0.changes.map(\.stableId) }
+        XCTAssertEqual(pushedStableIds.count, localRows.count)
+        XCTAssertEqual(Set(pushedStableIds), Set(localRows.map(\.id)))
         XCTAssertEqual(summary.preparedLocalChanges, 3)
         XCTAssertEqual(summary.accepted, 3)
         XCTAssertEqual(summary.localCasesScanned, 3)

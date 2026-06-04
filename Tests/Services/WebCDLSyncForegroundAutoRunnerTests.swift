@@ -74,7 +74,7 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
                 attemptedAt: makeAutoRunnerDate(100),
                 succeededAt: makeAutoRunnerDate(100),
                 outcome: .synced,
-                detail: "Synced: scanned 0 local cases, prepared 0, unchanged not sent 0, pulled 0 cases, 0 archives, pending 0, accepted 2, conflicts 0, rejected 0.",
+                detail: "Synced: scanned 0 local cases, prepared 0, not eligible 0, unchanged not sent 0, pulled 0 cases, 0 archives, pending 0, accepted 2, conflicts 0, rejected 0.",
                 trigger: "test",
                 failureCount: 0
             )

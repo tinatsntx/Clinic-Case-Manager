@@ -128,6 +128,7 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
 
         XCTAssertEqual(summary.pulledChangesPendingApply, 2)
         XCTAssertEqual(summary.pendingSummary, .empty)
+        XCTAssertEqual(summary.unsyncableLocalCasesNotSent, 0)
         XCTAssertEqual(summary.conflictsResolved, 0)
         XCTAssertEqual(summary.resolvedUsingIPhone, 0)
         XCTAssertEqual(summary.resolvedUsingWeb, 0)

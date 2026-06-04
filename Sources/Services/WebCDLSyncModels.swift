@@ -724,6 +724,7 @@ struct WebCDLSyncSummary: Codable, Equatable {
     var pulledChangesPendingApply: Int
     var localCasesScanned: Int
     var preparedLocalChanges: Int
+    var unsyncableLocalCasesNotSent: Int
     var unchangedLocalCasesNotSent: Int
     var accepted: Int
     var conflicts: Int
@@ -746,6 +747,7 @@ struct WebCDLSyncSummary: Codable, Equatable {
         pulledChangesPendingApply: Int,
         localCasesScanned: Int = 0,
         preparedLocalChanges: Int,
+        unsyncableLocalCasesNotSent: Int = 0,
         unchangedLocalCasesNotSent: Int = 0,
         accepted: Int,
         conflicts: Int,
@@ -767,6 +769,7 @@ struct WebCDLSyncSummary: Codable, Equatable {
         self.pulledChangesPendingApply = pulledChangesPendingApply
         self.localCasesScanned = localCasesScanned
         self.preparedLocalChanges = preparedLocalChanges
+        self.unsyncableLocalCasesNotSent = unsyncableLocalCasesNotSent
         self.unchangedLocalCasesNotSent = unchangedLocalCasesNotSent
         self.accepted = accepted
         self.conflicts = conflicts
@@ -791,6 +794,7 @@ struct WebCDLSyncSummary: Codable, Equatable {
             pulledChangesPendingApply: 0,
             localCasesScanned: 0,
             preparedLocalChanges: 0,
+            unsyncableLocalCasesNotSent: 0,
             unchangedLocalCasesNotSent: 0,
             accepted: 0,
             conflicts: 0,
@@ -815,6 +819,7 @@ struct WebCDLSyncSummary: Codable, Equatable {
         case pulledChangesPendingApply
         case localCasesScanned
         case preparedLocalChanges
+        case unsyncableLocalCasesNotSent
         case unchangedLocalCasesNotSent
         case accepted
         case conflicts
@@ -839,6 +844,10 @@ struct WebCDLSyncSummary: Codable, Equatable {
         pulledChangesPendingApply = try container.decode(Int.self, forKey: .pulledChangesPendingApply)
         localCasesScanned = try container.decodeIfPresent(Int.self, forKey: .localCasesScanned) ?? 0
         preparedLocalChanges = try container.decode(Int.self, forKey: .preparedLocalChanges)
+        unsyncableLocalCasesNotSent = try container.decodeIfPresent(
+            Int.self,
+            forKey: .unsyncableLocalCasesNotSent
+        ) ?? 0
         unchangedLocalCasesNotSent = try container.decodeIfPresent(
             Int.self,
             forKey: .unchangedLocalCasesNotSent

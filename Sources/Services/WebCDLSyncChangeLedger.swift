@@ -83,6 +83,7 @@ struct WebCDLSyncChangeLedgerEntry: Codable, Equatable {
 struct WebCDLSyncChangeLedgerPlan: Equatable {
     var changes: [WebCDLSyncPushChange]
     var localCasesScanned: Int
+    var unsyncableLocalCasesNotSent: Int
     var unchangedLocalCasesNotSent: Int
     var projectionFingerprintsByStableId: [String: String]
     var localOnlyFingerprintsByStableId: [String: String]
@@ -110,6 +111,7 @@ enum WebCDLSyncChangeLedger {
         var changes: [WebCDLSyncPushChange] = []
         var projectionFingerprints: [String: String] = [:]
         var localOnlyFingerprints: [String: String] = [:]
+        var unsyncableNotSent = 0
         var unchangedNotSent = 0
         var localCasesByStableId: [String: CDLCaseLog] = [:]
         let referenceDate = now()
@@ -122,6 +124,7 @@ enum WebCDLSyncChangeLedger {
             entry.lastKnownServerSyncVersion = state.perCaseServerSyncVersion[stableId]
 
             guard isSyncable(row) else {
+                unsyncableNotSent += 1
                 ledger[stableId] = entry
                 continue
             }
@@ -224,6 +227,7 @@ enum WebCDLSyncChangeLedger {
         return WebCDLSyncChangeLedgerPlan(
             changes: changes,
             localCasesScanned: localCases.count,
+            unsyncableLocalCasesNotSent: unsyncableNotSent,
             unchangedLocalCasesNotSent: unchangedNotSent,
             projectionFingerprintsByStableId: projectionFingerprints,
             localOnlyFingerprintsByStableId: localOnlyFingerprints,
@@ -413,6 +417,7 @@ enum WebCDLSyncChangeLedger {
         return WebCDLSyncChangeLedgerPlan(
             changes: changes,
             localCasesScanned: localCasesByStableId.count,
+            unsyncableLocalCasesNotSent: 0,
             unchangedLocalCasesNotSent: unchangedNotSent,
             projectionFingerprintsByStableId: projectionFingerprints,
             localOnlyFingerprintsByStableId: localOnlyFingerprints,

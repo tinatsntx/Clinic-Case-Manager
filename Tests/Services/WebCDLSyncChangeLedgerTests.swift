@@ -50,6 +50,30 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         XCTAssertFalse(json.contains("SYNC"))
     }
 
+    func testUnsyncableRowsAreCountedWithoutPreparingPayloads() {
+        let row = makeLedgerCase(id: 1)
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [row],
+            state: .empty,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in false }
+        )
+
+        let key = row.id.uuidString.lowercased()
+        XCTAssertEqual(plan.localCasesScanned, 1)
+        XCTAssertEqual(plan.unsyncableLocalCasesNotSent, 1)
+        XCTAssertEqual(plan.unchangedLocalCasesNotSent, 0)
+        XCTAssertTrue(plan.changes.isEmpty)
+        XCTAssertEqual(plan.changeLedger[key]?.lastKnownLocalUpdatedAt, row.updatedAt)
+        XCTAssertNil(plan.changeLedger[key]?.dirtySince)
+        XCTAssertNil(plan.changeLedger[key]?.pendingOperation)
+    }
+
     func testCleanFingerprintSkipsUnchangedRow() {
         let row = makeLedgerCase(id: 1)
         let record = WebCDLCaseSyncEnvelope(

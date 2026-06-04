@@ -520,7 +520,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     }
 
     private static func safeDetail(for summary: WebCDLSyncSummary) -> String {
-        "Background task: pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), prepared \(summary.preparedLocalChanges) tracked upload\(summary.preparedLocalChanges == 1 ? "" : "s"), accepted \(summary.accepted), pending \(summary.pulledChangesPendingApply), conflicts \(summary.conflicts), rejected \(summary.rejected)."
+        "Background task: pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), prepared \(summary.preparedLocalChanges) tracked upload\(summary.preparedLocalChanges == 1 ? "" : "s"), not eligible \(summary.unsyncableLocalCasesNotSent), accepted \(summary.accepted), pending \(summary.pulledChangesPendingApply), conflicts \(summary.conflicts), rejected \(summary.rejected)."
     }
 
     private static func safeTriggerReason(_ reason: String) -> String {
@@ -558,6 +558,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
                 pulledChangesPendingApply: partial.pulledChangesPendingApply + next.pulledChangesPendingApply,
                 localCasesScanned: partial.localCasesScanned + next.localCasesScanned,
                 preparedLocalChanges: partial.preparedLocalChanges + next.preparedLocalChanges,
+                unsyncableLocalCasesNotSent: partial.unsyncableLocalCasesNotSent + next.unsyncableLocalCasesNotSent,
                 unchangedLocalCasesNotSent: partial.unchangedLocalCasesNotSent + next.unchangedLocalCasesNotSent,
                 accepted: partial.accepted + next.accepted,
                 conflicts: partial.conflicts + next.conflicts,

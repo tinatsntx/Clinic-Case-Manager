@@ -979,7 +979,7 @@ struct WebCDLSyncSettingsView: View {
 
     private func manualSummaryMessage(_ summary: WebCDLSyncSummary, previewOnly: Bool) -> String {
         let action = previewOnly ? "Preview complete" : "Sync complete"
-        var message = "\(action): scanned \(summary.localCasesScanned) local case\(summary.localCasesScanned == 1 ? "" : "s"), prepared \(summary.preparedLocalChanges), unchanged not sent \(summary.unchangedLocalCasesNotSent), pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), pending \(summary.pulledChangesPendingApply), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
+        var message = "\(action): scanned \(summary.localCasesScanned) local case\(summary.localCasesScanned == 1 ? "" : "s"), prepared \(summary.preparedLocalChanges), not eligible \(summary.unsyncableLocalCasesNotSent), unchanged not sent \(summary.unchangedLocalCasesNotSent), pulled \(summary.pulledCases) case\(summary.pulledCases == 1 ? "" : "s"), \(summary.pulledTombstones) archive\(summary.pulledTombstones == 1 ? "" : "s"), pending \(summary.pulledChangesPendingApply), accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected)."
         if summary.conflictsResolved > 0 {
             message += " Resolved \(summary.conflictsResolved) conflict\(summary.conflictsResolved == 1 ? "" : "s") (\(summary.resolvedUsingIPhone) using iPhone, \(summary.resolvedUsingWeb) using web)."
         }

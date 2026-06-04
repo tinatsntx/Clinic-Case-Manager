@@ -249,7 +249,7 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
         XCTAssertEqual(snapshot.attemptedAt, makeBackgroundRefreshDate(100))
         XCTAssertEqual(snapshot.succeededAt, makeBackgroundRefreshDate(100))
         XCTAssertEqual(snapshot.outcome, .refreshed)
-        XCTAssertEqual(snapshot.detail, "Background task: pulled 2 cases, 1 archive, prepared 0 tracked uploads, accepted 3, pending 0, conflicts 0, rejected 0.")
+        XCTAssertEqual(snapshot.detail, "Background task: pulled 2 cases, 1 archive, prepared 0 tracked uploads, not eligible 0, accepted 3, pending 0, conflicts 0, rejected 0.")
         XCTAssertFalse(String(describing: snapshot).contains("synthetic-token-eyJ"))
     }
 

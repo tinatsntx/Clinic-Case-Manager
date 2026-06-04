@@ -461,6 +461,10 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Waiting for iPhone operations snapshot")).toBeInTheDocument();
     expect(screen.getByText("iPhone-only until snapshot uploads")).toBeInTheDocument();
     expect(screen.getByText("Synced CDL records")).toBeInTheDocument();
+    expect(screen.getByText("CDL Workboard")).toBeInTheDocument();
+    expect(screen.getByText("Active cases")).toBeInTheDocument();
+    expect(screen.getByText("Report-ready")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Synced CDL records queue" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open overdue queue" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open due today queue" })).toBeInTheDocument();
     expect(screen.getByText("Backend online")).toBeInTheDocument();
@@ -490,7 +494,9 @@ describe("Clinic Case Manager web app", () => {
     expect(within(casesOpenCard).getByText("1 overdue - synced CDL rows")).toBeInTheDocument();
     const reviewCard = screen.getByRole("button", { name: "Open Review Queue queue" });
     expect(within(reviewCard).getByText("1")).toBeInTheDocument();
-    expect(screen.getByText("CDL case counts use web rows")).toBeInTheDocument();
+    expect(screen.getByText("iPhone and web CDL counts are not fully caught up")).toBeInTheDocument();
+    expect(screen.getByText(/iPhone has 66 more open case rows/)).toBeInTheDocument();
+    expect(screen.getByText(/Run Sync Now or Retry Pending Changes on the iPhone/)).toBeInTheDocument();
     expect(screen.getByText("Missing fields")).toBeInTheDocument();
     expect(screen.getAllByText(/iPhone snapshot/i).length).toBeGreaterThan(0);
     expect(screen.getByText("Synced CDL records")).toBeInTheDocument();
@@ -519,7 +525,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
 
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open overdue queue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Open Reports queue" }));
 
     expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Overdue" })).toHaveClass("active");
@@ -626,18 +632,29 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
     const attentionFilter = screen.getByRole("button", { name: "Attention" });
     const allFilter = screen.getByRole("button", { name: "All" });
+    const activeSummary = screen.getByRole("button", { name: "Show active cases" });
+    const reportSummary = screen.getByRole("button", { name: "Show report-ready cases" });
     expect(attentionFilter).toHaveClass("active");
     expect(within(attentionFilter).getByText("1")).toHaveClass("segment-count");
     expect(within(allFilter).getByText("2")).toHaveClass("segment-count");
+    expect(within(activeSummary).getByText("1")).toBeInTheDocument();
+    expect(within(activeSummary).getByText("1 at CDL")).toBeInTheDocument();
+    expect(within(reportSummary).getByText("Late rows for daily report")).toBeInTheDocument();
     expect(screen.getByText("Attention queue - 1 cases in view")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 of 2 synced rows")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
     expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
+
+    await userEvent.click(reportSummary);
+    expect(screen.getByRole("button", { name: "Overdue" })).toHaveClass("active");
+    expect(screen.getByText("Overdue queue - 1 cases in view")).toBeInTheDocument();
 
     await userEvent.click(allFilter);
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
     await userEvent.type(screen.getByPlaceholderText("Search cases"), "Bridge");
     expect(within(screen.getByRole("button", { name: "Attention" })).getByText("0")).toHaveClass("segment-count");
     expect(within(screen.getByRole("button", { name: "All" })).getByText("1")).toHaveClass("segment-count");
+    expect(screen.getByText("Showing 1 of 1 matching rows")).toBeInTheDocument();
     expect(screen.queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
   });

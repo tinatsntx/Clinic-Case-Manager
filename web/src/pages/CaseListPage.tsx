@@ -1,6 +1,7 @@
-import { Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock3, FileText, Package, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
+import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
 import type { CaseRouteFilter } from "../routes/routes";
 import type { CDLCaseSyncEnvelope } from "../types";
@@ -57,6 +58,12 @@ function matchesSearch(item: CDLCaseSyncEnvelope, loweredQuery: string): boolean
     .includes(loweredQuery);
 }
 
+function filterTone(count: number, filter: QuickFilter): "neutral" | "good" | "warn" | "danger" {
+  if (filter === "overdue" || filter === "review") return count > 0 ? "danger" : "good";
+  if (filter === "due-today" || filter === "at-cdl") return count > 0 ? "warn" : "neutral";
+  return count > 0 ? "neutral" : "good";
+}
+
 export function CaseListPage({
   cases,
   initialQuickFilter,
@@ -109,6 +116,44 @@ export function CaseListPage({
         return b.sync.updatedAt.localeCompare(a.sync.updatedAt);
       });
   }, [quickFilter, refinedCases, sortMode]);
+  const queueSummaryCards = [
+    {
+      label: "Active",
+      ariaLabel: "Show active cases",
+      filter: "open" as QuickFilter,
+      count: queueCounts.open,
+      note: `${queueCounts["at-cdl"]} at CDL`,
+      icon: <Package size={18} />
+    },
+    {
+      label: "Overdue",
+      ariaLabel: "Show overdue cases",
+      filter: "overdue" as QuickFilter,
+      count: queueCounts.overdue,
+      note: "Past requested return",
+      icon: <AlertTriangle size={18} />
+    },
+    {
+      label: "Reports",
+      ariaLabel: "Show report-ready cases",
+      filter: "overdue" as QuickFilter,
+      count: queueCounts.overdue,
+      note: "Late rows for daily report",
+      icon: <FileText size={18} />
+    },
+    {
+      label: "Review",
+      ariaLabel: "Show review cases",
+      filter: "review" as QuickFilter,
+      count: queueCounts.review,
+      note: "Quality checks",
+      icon: <CheckCircle2 size={18} />
+    }
+  ];
+  const resultSummary =
+    refinedCases.length === cases.length
+      ? `Showing ${filteredCases.length} of ${cases.length} synced rows`
+      : `Showing ${filteredCases.length} of ${refinedCases.length} matching rows`;
 
   return (
     <div className="page-stack">
@@ -119,7 +164,28 @@ export function CaseListPage({
             {quickFilterLabel(quickFilter)} queue - {filteredCases.length} cases in view
           </p>
         </div>
+        <div className="status-cluster">
+          <StatusPill tone={filterTone(queueCounts.overdue, "overdue")}>{`${queueCounts.overdue} overdue`}</StatusPill>
+          <StatusPill tone={filterTone(queueCounts.review, "review")}>{`${queueCounts.review} review`}</StatusPill>
+          <StatusPill tone={filterTone(queueCounts.open, "open")}>{`${queueCounts.open} active`}</StatusPill>
+        </div>
       </header>
+      <section className="case-list-summary" aria-label="Case queue summary">
+        {queueSummaryCards.map((card) => (
+          <button
+            key={card.label}
+            type="button"
+            className={`case-summary-card${quickFilter === card.filter && card.label !== "Reports" ? " active" : ""}`}
+            onClick={() => setQuickFilter(card.filter)}
+            aria-label={card.ariaLabel}
+          >
+            <span className="queue-shortcut-icon">{card.icon}</span>
+            <strong>{card.count}</strong>
+            <span>{card.label}</span>
+            <small>{card.note}</small>
+          </button>
+        ))}
+      </section>
       <section className="toolbar">
         <label className="search-box">
           <Search size={18} />
@@ -161,7 +227,18 @@ export function CaseListPage({
           <option value="due">Sort by due date</option>
         </select>
       </section>
-      {filteredCases.length ? <CaseTable cases={filteredCases} onOpen={onOpenCase} /> : <div className="empty-state">No cases match this view.</div>}
+      <section className="case-list-results" aria-label="Case results">
+        <div className="case-list-result-bar">
+          <span>
+            <Clock3 size={16} />
+            {resultSummary}
+          </span>
+          <small>
+            {quickFilterLabel(quickFilter)} queue, {sortMode === "due" ? "due date first" : "newest update first"}
+          </small>
+        </div>
+        {filteredCases.length ? <CaseTable cases={filteredCases} onOpen={onOpenCase} /> : <div className="empty-state">No cases match this view.</div>}
+      </section>
     </div>
   );
 }

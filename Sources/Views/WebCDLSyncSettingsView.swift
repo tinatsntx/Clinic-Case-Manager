@@ -46,7 +46,7 @@ struct WebCDLSyncSettingsView: View {
     }
 
     private var canRetryPendingChanges: Bool {
-        canRunManualSync && storedRetrySnapshot.retriablePending > 0 && !isRunningAnySync
+        canRunManualSync && (storedRetrySnapshot.retriablePending > 0 || !storedPendingItems.isEmpty) && !isRunningAnySync
     }
 
     private var liveReadinessHint: String {
@@ -62,12 +62,15 @@ struct WebCDLSyncSettingsView: View {
         if !settings.completeSnapshotSyncApproved {
             return "Next: approve this saved backend/account target before Sync Now or Retry can upload local CDL changes."
         }
+        if !storedPendingItems.isEmpty {
+            return "Local gates are ready. Retry Pending Changes can resolve safe pending reviews automatically and leaves only tied changes for manual review."
+        }
         return "Local gates are ready. The backend iPhone sync API gate is checked when a sync starts."
     }
 
     private var syncTargetApprovalHint: String {
         if settings.completeSnapshotSyncApproved {
-            return "This saved backend/account target is approved. Sync Now is available when this iPhone is resumed; Retry appears only when retriable pending changes exist."
+            return "This saved backend/account target is approved. Sync Now is available when this iPhone is resumed; Retry appears when retriable or pending-review changes exist."
         }
         if settings.canChangeCompleteSnapshotSyncApproval {
             return "Sign-in/settings are saved for this backend/account. Turn on approval only for a synthetic rehearsal phone or a separately signed-off PHI production backend."
@@ -669,7 +672,8 @@ struct WebCDLSyncSettingsView: View {
     private func runRetryPendingChanges() {
         guard !isRunningManualSync else { return }
         refreshStoredPendingItems()
-        guard storedRetrySnapshot.retriablePending > 0 else {
+        let hasPendingReviews = !storedPendingItems.isEmpty
+        guard storedRetrySnapshot.retriablePending > 0 || hasPendingReviews else {
             statusIsError = false
             statusMessage = "No retriable pending changes."
             AppHaptics.selection()
@@ -697,7 +701,9 @@ struct WebCDLSyncSettingsView: View {
 
         isRunningManualSync = true
         statusIsError = false
-        statusMessage = "Retrying pending sync changes..."
+        statusMessage = hasPendingReviews
+            ? "Retrying pending sync changes and resolving safe review items..."
+            : "Retrying pending sync changes..."
         Task { @MainActor in
             do {
                 let runner = WebCDLSyncManualActionRunner(

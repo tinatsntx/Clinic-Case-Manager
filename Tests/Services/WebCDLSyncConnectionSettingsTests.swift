@@ -676,6 +676,51 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(httpClient.requests.map { $0.url?.path }, ["/v1/me"])
     }
 
+    func testRecoverOIDCSyncScopeUsesUsableAccessTokenWhenRefreshTokenIsMissing() async throws {
+        let defaults = makeDefaults()
+        let tokenStore = MemoryWebCDLSyncTokenStore()
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
+            accessToken: "entra-access-token",
+            refreshToken: nil,
+            expiresAt: Date(timeIntervalSince1970: 10_000),
+            tokenType: "Bearer",
+            scope: "ClinicCaseManager.Access"
+        ))
+        let httpClient = MemoryWebCDLSyncHTTPClient(statusCode: 200, body: """
+        {
+          "id": "verified-access-token-subject",
+          "role": "admin",
+          "email": "admin@example.invalid",
+          "authMode": "oidc"
+        }
+        """)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore,
+            syncHTTPClient: httpClient,
+            now: { Date(timeIntervalSince1970: 1_000) },
+            syncFeatureEnabled: true
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app/"
+        settings.accountIdentifier = ""
+        settings.completeSnapshotSyncApproved = false
+        XCTAssertFalse(settings.hasRefreshableOIDCSession)
+
+        let recovered = await settings.recoverOIDCSyncScopeIfPossible()
+
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(settings.accountIdentifier, "verified-access-token-subject")
+        XCTAssertEqual(
+            defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey),
+            "verified-access-token-subject"
+        )
+        XCTAssertEqual(tokenStore.token, "entra-access-token")
+        XCTAssertFalse(settings.isPaused)
+        XCTAssertTrue(settings.completeSnapshotSyncApproved)
+        XCTAssertEqual(httpClient.requests.map { $0.url?.path }, ["/v1/me"])
+    }
+
     func testRecoverOIDCSyncScopeDoesNotTreatManualTokenAsBackendVerifiedIdentity() async throws {
         let httpClient = MemoryWebCDLSyncHTTPClient(statusCode: 200, body: """
         {

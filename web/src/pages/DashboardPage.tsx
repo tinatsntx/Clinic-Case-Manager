@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
+  ClipboardList,
   DatabaseZap,
   FileText,
   History,
@@ -37,6 +38,18 @@ function isSameLocalDay(value: string | null, now: Date = new Date()): boolean {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return false;
   return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+}
+
+function sortByDueThenUpdated(a: CDLCaseSyncEnvelope, b: CDLCaseSyncEnvelope): number {
+  const dueDelta = (a.record.requestedReturnDate ?? "9999").localeCompare(b.record.requestedReturnDate ?? "9999");
+  return dueDelta === 0 ? b.sync.updatedAt.localeCompare(a.sync.updatedAt) : dueDelta;
+}
+
+function signedCountDelta(label: string, iphoneValue: number, webValue: number): string | null {
+  const delta = iphoneValue - webValue;
+  if (delta === 0) return null;
+  const direction = delta > 0 ? "more" : "fewer";
+  return `iPhone has ${Math.abs(delta)} ${direction} ${label}`;
 }
 
 function MetricCard({
@@ -125,16 +138,20 @@ function QueueShortcut({
 function QueuePreview({
   title,
   count,
+  summary,
   tone = "default",
   filter,
+  icon,
   items,
   onOpenCase,
   onOpenCaseQueue
 }: {
   title: string;
   count: number;
+  summary: string;
   tone?: "default" | "good" | "warn" | "danger";
   filter: CaseRouteFilter;
+  icon: ReactNode;
   items: CDLCaseSyncEnvelope[];
   onOpenCase: (id: string) => void;
   onOpenCaseQueue: (filter: CaseRouteFilter) => void;
@@ -142,7 +159,13 @@ function QueuePreview({
   return (
     <div className={`queue-panel queue-panel--${tone}`}>
       <div className="queue-panel-header">
-        <span>{title}</span>
+        <div className="queue-panel-title">
+          <span className="queue-shortcut-icon">{icon}</span>
+          <span>
+            <strong>{title}</strong>
+            <small>{summary}</small>
+          </span>
+        </div>
         <button type="button" className="link-button" onClick={() => onOpenCaseQueue(filter)}>
           {count} total
         </button>
@@ -197,13 +220,22 @@ export function DashboardPage({
   const dueToday = openCases.filter((item) => isSameLocalDay(item.record.requestedReturnDate));
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
+  const activeFocus = [...openCases].sort(sortByDueThenUpdated);
+  const overdueFocus = [...overdue].sort(sortByDueThenUpdated);
+  const reportFocus = [...overdue].sort((a, b) => a.record.providerName.localeCompare(b.record.providerName) || sortByDueThenUpdated(a, b));
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
   const cdlSnapshotMismatch =
     iphoneCounts !== null &&
     (iphoneCounts.casesOpen !== openCases.length ||
       iphoneCounts.overdueCases !== overdue.length ||
-      iphoneCounts.reviewQueue !== needsReview.length ||
-      iphoneCounts.reports !== overdue.length);
+      iphoneCounts.reviewQueue !== needsReview.length);
+  const cdlCountDeltas = iphoneCounts
+    ? [
+        signedCountDelta("open case rows", iphoneCounts.casesOpen, openCases.length),
+        signedCountDelta("overdue rows", iphoneCounts.overdueCases, overdue.length),
+        signedCountDelta("review rows", iphoneCounts.reviewQueue, needsReview.length)
+      ].filter((item): item is string => item !== null)
+    : [];
   const snapshotNote = iphoneCounts
     ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. CDL case cards use synced backend rows.`
     : "No iPhone dashboard snapshot yet. CDL cards below show synced backend rows only.";
@@ -233,11 +265,10 @@ export function DashboardPage({
 
       {cdlSnapshotMismatch ? (
         <section className="snapshot-banner" aria-live="polite">
-          <strong>CDL case counts use web rows</strong>
+          <strong>iPhone and web CDL counts are not fully caught up</strong>
           <span>
-            The last iPhone snapshot reported {iphoneCounts.casesOpen} open / {iphoneCounts.overdueCases} overdue /{" "}
-            {iphoneCounts.reviewQueue} review. The synced backend currently shows {openCases.length} open / {overdue.length} overdue /{" "}
-            {needsReview.length} review.
+            {cdlCountDeltas.join("; ")}. Run Sync Now or Retry Pending Changes on the iPhone, then refresh this web dashboard. Web queues use
+            synced backend rows so every displayed count is actionable here.
           </span>
         </section>
       ) : null}
@@ -283,9 +314,10 @@ export function DashboardPage({
         <MetricCard
           title="Reports"
           value={overdue.length}
-          note="Overdue synced CDL rows"
+          note="Daily report-ready overdue rows"
           icon={<FileText size={22} />}
           tone={overdue.length ? "danger" : "default"}
+          actionLabel="Open report queue"
           onClick={() => onOpenCaseQueue("overdue")}
         />
         <MetricCard
@@ -352,36 +384,45 @@ export function DashboardPage({
         />
       </section>
 
-      <section className="content-band attention-band">
+      <section className="content-band attention-band operations-board" aria-label="CDL workboard">
         <div className="section-heading">
-          <h2>Attention Needed</h2>
-          <span>Tap a queue or case to work it.</span>
+          <h2>CDL Workboard</h2>
+          <div className="section-heading-meta">
+            <span>{openCases.length} active cases</span>
+            <span>{overdue.length} report-ready overdue</span>
+          </div>
         </div>
-        <div className="queue-grid">
+        <div className="queue-grid queue-grid--workboard">
           <QueuePreview
-            title="Overdue at CDL"
+            title="Active cases"
+            count={openCases.length}
+            summary={`${atCdl.length} at CDL, ${dueToday.length} due today`}
+            tone={openCases.length ? "warn" : "default"}
+            filter="open"
+            icon={<ClipboardList size={18} />}
+            items={activeFocus.slice(0, 3)}
+            onOpenCase={onOpenCase}
+            onOpenCaseQueue={onOpenCaseQueue}
+          />
+          <QueuePreview
+            title="Overdue returns"
             count={overdue.length}
+            summary="Past requested return date"
             tone={overdue.length ? "danger" : "default"}
             filter="overdue"
-            items={overdue.slice(0, 3)}
+            icon={<AlertTriangle size={18} />}
+            items={overdueFocus.slice(0, 3)}
             onOpenCase={onOpenCase}
             onOpenCaseQueue={onOpenCaseQueue}
           />
           <QueuePreview
-            title="Needs review"
-            count={needsReview.length}
-            tone={needsReview.length ? "warn" : "default"}
-            filter="review"
-            items={needsReview.slice(0, 3)}
-            onOpenCase={onOpenCase}
-            onOpenCaseQueue={onOpenCaseQueue}
-          />
-          <QueuePreview
-            title="At CDL"
-            count={atCdl.length}
-            tone={atCdl.length ? "warn" : "default"}
-            filter="at-cdl"
-            items={atCdl.slice(0, 3)}
+            title="Report-ready"
+            count={overdue.length}
+            summary="Late rows grouped for daily reporting"
+            tone={overdue.length ? "danger" : "default"}
+            filter="overdue"
+            icon={<FileText size={18} />}
+            items={reportFocus.slice(0, 3)}
             onOpenCase={onOpenCase}
             onOpenCaseQueue={onOpenCaseQueue}
           />
@@ -389,7 +430,14 @@ export function DashboardPage({
       </section>
 
       <section className="metric-grid compact-metrics" aria-label="CDL sync reconciliation">
-        <MetricCard title="Synced CDL records" value={cases.length} note="Rows currently in the web backend" icon={<History size={22} />} />
+        <MetricCard
+          title="Synced CDL records"
+          value={cases.length}
+          note="Rows currently in the web backend"
+          icon={<History size={22} />}
+          actionLabel="Open all rows"
+          onClick={() => onOpenCaseQueue("all")}
+        />
         <MetricCard title="At CDL" value={atCdl.length} note="Synced active CDL rows" icon={<Clock3 size={22} />} onClick={() => onOpenCaseQueue("at-cdl")} />
         <MetricCard title="Completed/history" value={completedOrArchived.length} note="Completed or archived web rows" icon={<CheckCircle2 size={22} />} onClick={() => onOpenCaseQueue("all")} />
       </section>

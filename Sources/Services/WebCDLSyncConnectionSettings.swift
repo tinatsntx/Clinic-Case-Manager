@@ -204,6 +204,19 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return true
     }
 
+    private var hasRecoverableOIDCSession: Bool {
+        guard let session = try? oidcSessionStore.loadSession() else {
+            return false
+        }
+        if session.usableAccessToken(now: now()) != nil {
+            return true
+        }
+        guard let refreshToken = session.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return false
+        }
+        return !refreshToken.isEmpty
+    }
+
     var canApproveCompleteSnapshotSyncTarget: Bool {
         guard let savedBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey),
               let savedAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey),
@@ -344,7 +357,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         guard needsBackendVerifiedScope else {
             return false
         }
-        guard syncFeatureEnabled, hasRefreshableOIDCSession else {
+        guard syncFeatureEnabled, hasRecoverableOIDCSession else {
             return false
         }
         do {

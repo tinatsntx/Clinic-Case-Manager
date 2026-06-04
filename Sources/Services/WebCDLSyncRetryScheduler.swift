@@ -63,6 +63,7 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
         guard settings.foregroundAutoSyncEnabled else { return .skipped(.foregroundAutoSyncDisabled) }
         guard !settings.isPaused else { return .skipped(.paused) }
 
+        await settings.recoverOIDCSyncScopeIfPossible()
         let account = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !account.isEmpty else { return .skipped(.missingAccountIdentifier) }
         guard settings.hasStoredToken else { return .skipped(.missingAuthToken) }

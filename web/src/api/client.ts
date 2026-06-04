@@ -3,6 +3,7 @@ import type {
   AuthenticatedActor,
   CDLCaseSyncEnvelope,
   HealthResponse,
+  IPhoneDashboardSnapshot,
   CreateIPhoneImportSessionResponse,
   IPhoneBackupImportSummary,
   IPhoneImportSession,
@@ -20,6 +21,7 @@ export interface ApiClient {
   deleteCase(id: string): Promise<CDLCaseSyncEnvelope>;
   syncSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   auditForCase(id: string): Promise<AuditEvent[]>;
+  getIphoneDashboardSnapshot(): Promise<IPhoneDashboardSnapshot | null>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   createIphoneImportSession(): Promise<CreateIPhoneImportSessionResponse>;
@@ -114,6 +116,8 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         .data,
     auditForCase: async (id) =>
       (await request<{ data: AuditEvent[] }>(`/v1/audit/cdl-cases/${id}`)).data,
+    getIphoneDashboardSnapshot: async () =>
+      (await request<{ snapshot: IPhoneDashboardSnapshot | null }>("/v1/sync/iphone-dashboard")).snapshot,
     dryRunIphoneBackup: (payload) =>
       request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/dry-run", {
         method: "POST",

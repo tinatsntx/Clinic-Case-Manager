@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
-import type { CDLCaseSyncEnvelope, Session } from "../types";
+import type { CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, Session } from "../types";
 
 const operatorSession: Session = {
   userId: "synthetic-operator",
@@ -113,6 +113,29 @@ const cases: CDLCaseSyncEnvelope[] = [
   }
 ];
 
+const iphoneDashboardSnapshot: IPhoneDashboardSnapshot = {
+  source: "iphone_dashboard",
+  schemaVersion: 1,
+  capturedAt: "2026-06-03T20:30:00.000Z",
+  deviceId: "iphone-test-device",
+  updatedAt: "2026-06-03T20:31:00.000Z",
+  updatedByActorId: "synthetic-operator",
+  counts: {
+    patients: 453,
+    openTasks: 0,
+    dueTodayTasks: 0,
+    casesOpen: 67,
+    overdueCases: 9,
+    reviewQueue: 0,
+    inHouseLab: 1,
+    overdueLab: 0,
+    reports: 9,
+    equipmentDue: 0,
+    equipmentDueSoon: 0,
+    assetDataMissing: 7
+  }
+};
+
 function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
     health: vi.fn().mockResolvedValue({ ok: true, service: "clinic-case-manager-sync-backend", time: "2026-05-26T00:00:00.000Z" }),
@@ -135,6 +158,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         changedFields: ["status"]
       }
     ]),
+    getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
       sourceType: "metadata_json",
@@ -442,6 +466,25 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText(/Last refreshed/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/Newest case update/i)).toBeInTheDocument();
     expect(screen.getByText("Live refresh on")).toBeInTheDocument();
+  });
+
+  it("renders iPhone dashboard snapshot counts when available", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    expect(screen.getByText("Active records from iPhone")).toBeInTheDocument();
+    expect(screen.getByText("67")).toBeInTheDocument();
+    expect(screen.getByText("9 overdue")).toBeInTheDocument();
+    expect(screen.getByText("Missing fields")).toBeInTheDocument();
+    expect(screen.getByText(/iPhone snapshot/i)).toBeInTheDocument();
+    expect(screen.getByText("Synced CDL records")).toBeInTheDocument();
   });
 
   it("polls for live CDL case updates while the tab is visible", async () => {

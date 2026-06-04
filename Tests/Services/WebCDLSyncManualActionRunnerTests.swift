@@ -150,6 +150,9 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.stableId, localRow.id)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.sync.sourceDeviceId, "iphone-device-under-test")
+        XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)
+        XCTAssertEqual(client.dashboardSnapshotRequests.first?.deviceId, "iphone-device-under-test")
+        XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.casesOpen, 1)
         XCTAssertEqual(summary.accepted, 1)
         XCTAssertEqual(summary.conflicts, 0)
         XCTAssertEqual(summary.lastCursor, "after-own-echo")
@@ -712,10 +715,11 @@ private final class ManualRunnerFakeClientFactory: WebCDLSyncManualClientMaking 
     }
 }
 
-private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting {
+private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting, WebCDLSyncDashboardSnapshotClienting {
     var authTokenProvider: (() async throws -> String?)?
     var pullRequests: [WebCDLSyncPullRequest] = []
     var pushRequests: [WebCDLSyncPushRequest] = []
+    var dashboardSnapshotRequests: [WebCDLDashboardSnapshotRequest] = []
     var pullResponses: [WebCDLSyncPullResponse] = []
     var pushResponse = WebCDLSyncPushResponse(
         serverTime: makeManualRunnerDate(2),
@@ -748,6 +752,12 @@ private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting {
             throw pushError
         }
         return pushResponse
+    }
+
+    func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse {
+        _ = try await authTokenProvider?()
+        dashboardSnapshotRequests.append(request)
+        return WebCDLDashboardSnapshotResponse(snapshot: nil)
     }
 }
 

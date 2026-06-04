@@ -148,10 +148,17 @@ struct WebCDLSyncManualActionRunner {
             honorRetryBackoff: honorRetryBackoff
         )
         do {
-            return try await workflow.sync(
+            let summary = try await workflow.sync(
                 in: context,
                 localCasesAreCompleteSnapshot: true
             )
+            await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+                in: context,
+                client: client,
+                deviceId: sourceDeviceId,
+                capturedAt: now()
+            )
+            return summary
         } catch {
             recordRetryFailure(error, config: config)
             throw error
@@ -245,9 +252,16 @@ struct WebCDLSyncManualActionRunner {
             honorRetryBackoff: true
         )
         do {
-            return try await coordinator.syncTrackedPendingChanges(
+            let summary = try await coordinator.syncTrackedPendingChanges(
                 localCasesByStableId: localCasesByStableId
             )
+            await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+                in: context,
+                client: client,
+                deviceId: sourceDeviceId,
+                capturedAt: now()
+            )
+            return summary
         } catch {
             recordRetryFailure(error, config: config)
             throw error
@@ -265,7 +279,14 @@ struct WebCDLSyncManualActionRunner {
             stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
             now: now
         )
-        return try await workflow.applyPulledChanges(in: context)
+        let summary = try await workflow.applyPulledChanges(in: context)
+        await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+            in: context,
+            client: client,
+            deviceId: sourceDeviceId,
+            capturedAt: now()
+        )
+        return summary
     }
 
     func resolveConflict(

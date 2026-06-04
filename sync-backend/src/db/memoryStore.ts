@@ -1,4 +1,4 @@
-import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
+import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../types";
 import type {
   CaseStore,
   ImportSessionUpdate,
@@ -15,6 +15,7 @@ export class MemoryCaseStore implements CaseStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
   private readonly importSessions = new Map<string, IPhoneImportSessionRecord>();
+  private iphoneDashboardSnapshot: StoredIPhoneDashboardSnapshot | null = null;
 
   constructor(seed: CDLCaseSyncEnvelope[] = []) {
     for (const item of seed) {
@@ -66,6 +67,16 @@ export class MemoryCaseStore implements CaseStore {
       .filter((event) => !recordId || event.recordId === recordId)
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       .map(clone);
+  }
+
+  async getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null> {
+    return this.iphoneDashboardSnapshot ? clone(this.iphoneDashboardSnapshot) : null;
+  }
+
+  async saveIPhoneDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot): Promise<StoredIPhoneDashboardSnapshot> {
+    const copy = clone(snapshot);
+    this.iphoneDashboardSnapshot = copy;
+    return clone(copy);
   }
 
   async createImportSession(session: IPhoneImportSessionRecord): Promise<IPhoneImportSessionRecord> {

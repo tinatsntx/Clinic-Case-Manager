@@ -95,6 +95,30 @@ function pushBody(change: Record<string, unknown>) {
   };
 }
 
+function dashboardSnapshot(overrides: Record<string, unknown> = {}) {
+  return {
+    source: "iphone_dashboard",
+    schemaVersion: 1,
+    capturedAt: iso(45),
+    deviceId: "iphone-test-device",
+    counts: {
+      patients: 453,
+      openTasks: 0,
+      dueTodayTasks: 0,
+      casesOpen: 67,
+      overdueCases: 9,
+      reviewQueue: 0,
+      inHouseLab: 1,
+      overdueLab: 0,
+      reports: 9,
+      equipmentDue: 0,
+      equipmentDueSoon: 0,
+      assetDataMissing: 7
+    },
+    ...overrides
+  };
+}
+
 function upsertChange(item: CDLCaseSyncEnvelope, baseSyncVersion = item.sync.baseSyncVersion ?? 0) {
   return {
     stableId: item.sync.stableId,
@@ -139,10 +163,23 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
       headers: operatorHeaders,
       payload: { clientId: "iphone-test-device", changes: [] }
     });
+    const dashboardGet = await app.inject({
+      method: "GET",
+      url: "/v1/sync/iphone-dashboard",
+      headers: viewerHeaders
+    });
+    const dashboardPut = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: dashboardSnapshot()
+    });
 
     expect(unauthenticatedPull.statusCode).toBe(404);
     expect(pull.statusCode).toBe(404);
     expect(push.statusCode).toBe(404);
+    expect(dashboardGet.statusCode).toBe(404);
+    expect(dashboardPut.statusCode).toBe(404);
     await app.close();
   });
 
@@ -568,6 +605,77 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     expect(auditText).not.toContain("SYNTHETIC, S0001");
     expect(auditText).not.toContain("Synthetic Provider");
     expect(auditText).not.toContain("caseType");
+    await app.close();
+  });
+
+  it("stores a counts-only iPhone dashboard snapshot for web parity", async () => {
+    const app = appWithStore();
+
+    const before = await app.inject({
+      method: "GET",
+      url: "/v1/sync/iphone-dashboard",
+      headers: viewerHeaders
+    });
+    const viewerWrite = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: viewerHeaders,
+      payload: dashboardSnapshot()
+    });
+    const saved = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: dashboardSnapshot()
+    });
+    const read = await app.inject({
+      method: "GET",
+      url: "/v1/sync/iphone-dashboard",
+      headers: viewerHeaders
+    });
+
+    expect(before.statusCode).toBe(200);
+    expect(before.json()).toEqual({ snapshot: null });
+    expect(viewerWrite.statusCode).toBe(403);
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().snapshot).toMatchObject({
+      source: "iphone_dashboard",
+      schemaVersion: 1,
+      deviceId: "iphone-test-device",
+      counts: {
+        patients: 453,
+        casesOpen: 67,
+        inHouseLab: 1,
+        reports: 9,
+        assetDataMissing: 7
+      },
+      updatedByActorId: "synthetic-operator"
+    });
+    expect(read.json().snapshot.counts.casesOpen).toBe(67);
+    expect(JSON.stringify(read.json())).not.toContain("SYNTHETIC,");
+    await app.close();
+  });
+
+  it("rejects unsafe iPhone dashboard snapshots without echoing payload values", async () => {
+    const app = appWithStore();
+    const oversizedDeviceId = "iphone-dashboard-device-id-that-should-not-be-echoed".repeat(8);
+
+    const response = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: dashboardSnapshot({
+        deviceId: oversizedDeviceId,
+        counts: {
+          ...dashboardSnapshot().counts,
+          casesOpen: -1
+        }
+      })
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "validation_failed" });
+    expect(response.body).not.toContain(oversizedDeviceId);
     await app.close();
   });
 });

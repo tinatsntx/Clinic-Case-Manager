@@ -100,6 +100,31 @@ export interface AuditEvent {
   changedFields: string[];
 }
 
+export interface IPhoneDashboardCounts {
+  patients: number;
+  openTasks: number;
+  dueTodayTasks: number;
+  casesOpen: number;
+  overdueCases: number;
+  reviewQueue: number;
+  inHouseLab: number;
+  overdueLab: number;
+  reports: number;
+  equipmentDue: number;
+  equipmentDueSoon: number;
+  assetDataMissing: number;
+}
+
+export interface IPhoneDashboardSnapshot {
+  source: "iphone_dashboard";
+  schemaVersion: 1;
+  capturedAt: string;
+  deviceId: string | null;
+  counts: IPhoneDashboardCounts;
+  updatedAt: string;
+  updatedByActorId: string;
+}
+
 export interface ConflictResponse extends ConflictMetadata {
   stableId: string;
   serverRecord: CDLCaseSyncEnvelope;

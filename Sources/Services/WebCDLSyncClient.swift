@@ -120,6 +120,17 @@ struct WebCDLSyncClient {
         }
     }
 
+    func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse {
+        let urlRequest = try await buildRequest(path: "/v1/sync/iphone-dashboard", method: "PUT", body: request)
+        let (data, response) = try await data(for: urlRequest)
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLDashboardSnapshotResponse.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
     func me() async throws -> WebCDLSyncAuthenticatedActor {
         let urlRequest = try await buildAuthorizedRequest(path: "/v1/me", method: "GET")
         let (data, response) = try await data(for: urlRequest)
@@ -152,8 +163,8 @@ struct WebCDLSyncClient {
         return url
     }
 
-    private func buildRequest<T: Encodable>(path: String, body: T) async throws -> URLRequest {
-        var request = try await buildAuthorizedRequest(path: path, method: "POST")
+    private func buildRequest<T: Encodable>(path: String, method: String = "POST", body: T) async throws -> URLRequest {
+        var request = try await buildAuthorizedRequest(path: path, method: method)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try WebCDLSyncCoding.makeEncoder().encode(body)
         return request

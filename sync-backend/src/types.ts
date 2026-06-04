@@ -113,3 +113,31 @@ export interface AuditEvent {
   timestamp: string;
   changedFields: string[];
 }
+
+export interface IPhoneDashboardCounts {
+  patients: number;
+  openTasks: number;
+  dueTodayTasks: number;
+  casesOpen: number;
+  overdueCases: number;
+  reviewQueue: number;
+  inHouseLab: number;
+  overdueLab: number;
+  reports: number;
+  equipmentDue: number;
+  equipmentDueSoon: number;
+  assetDataMissing: number;
+}
+
+export interface IPhoneDashboardSnapshot {
+  source: "iphone_dashboard";
+  schemaVersion: 1;
+  capturedAt: string;
+  deviceId: string | null;
+  counts: IPhoneDashboardCounts;
+}
+
+export interface StoredIPhoneDashboardSnapshot extends IPhoneDashboardSnapshot {
+  updatedAt: string;
+  updatedByActorId: string;
+}

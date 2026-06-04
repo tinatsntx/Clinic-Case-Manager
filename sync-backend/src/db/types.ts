@@ -1,4 +1,4 @@
-import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
+import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../types";
 import type { IPhoneBackupImportSummary } from "../services/iphoneBackupImportService";
 
 export type IPhoneImportSessionStatus =
@@ -44,6 +44,8 @@ export interface CaseStore {
   casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string): Promise<AuditEvent[]>;
+  getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null>;
+  saveIPhoneDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot): Promise<StoredIPhoneDashboardSnapshot>;
   createImportSession(session: IPhoneImportSessionRecord): Promise<IPhoneImportSessionRecord>;
   getImportSession(id: string): Promise<IPhoneImportSessionRecord | null>;
   updateImportSession(

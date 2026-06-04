@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { CaseStore } from "../db/types";
-import type { Actor, AuditEvent, CDLCaseRecord, CDLCaseSyncEnvelope } from "../types";
+import type { Actor, AuditEvent, CDLCaseRecord, CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, StoredIPhoneDashboardSnapshot } from "../types";
 import { cdlCaseEnvelopeSchema } from "../validation/cdlCase";
 import { CDLCaseService, SyncConflictError } from "./cdlCaseService";
 
@@ -278,6 +278,23 @@ export class CDLCaseSyncService {
     private readonly maxBytes: number
   ) {
     this.caseService = new CDLCaseService(store);
+  }
+
+  async getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null> {
+    return this.store.getIPhoneDashboardSnapshot();
+  }
+
+  async saveIPhoneDashboardSnapshot(
+    input: IPhoneDashboardSnapshot,
+    actor: Actor,
+    updatedAt = new Date().toISOString()
+  ): Promise<StoredIPhoneDashboardSnapshot> {
+    return this.store.saveIPhoneDashboardSnapshot({
+      ...input,
+      deviceId: input.deviceId ?? null,
+      updatedAt,
+      updatedByActorId: actor.id
+    });
   }
 
   async pull(rawInput: unknown, actor: Actor): Promise<IPhoneSyncPullResponse> {

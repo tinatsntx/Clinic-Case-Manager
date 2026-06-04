@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
+import type { AuditEvent, CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../types";
 import type {
   CaseStore,
   ImportSessionUpdate,
@@ -100,6 +100,28 @@ function rowToImportSession(row: CaseRow): IPhoneImportSessionRecord {
     dryRunSummary: summaryJson(row.dry_run_summary),
     commitSummary: summaryJson(row.commit_summary),
     sourceType: (row.source_type as IPhoneImportSessionRecord["sourceType"]) ?? null
+  };
+}
+
+function dashboardCountsJson(value: unknown): IPhoneDashboardCounts {
+  if (value && typeof value === "object") {
+    return value as IPhoneDashboardCounts;
+  }
+  if (typeof value === "string") {
+    return JSON.parse(value) as IPhoneDashboardCounts;
+  }
+  throw new Error("Invalid iPhone dashboard counts row");
+}
+
+function rowToIPhoneDashboardSnapshot(row: CaseRow): StoredIPhoneDashboardSnapshot {
+  return {
+    source: "iphone_dashboard",
+    schemaVersion: 1,
+    capturedAt: new Date(row.captured_at as string).toISOString(),
+    deviceId: (row.device_id as string | null) ?? null,
+    counts: dashboardCountsJson(row.counts),
+    updatedAt: new Date(row.updated_at as string).toISOString(),
+    updatedByActorId: String(row.updated_by_actor_id)
   };
 }
 
@@ -302,6 +324,40 @@ export class PostgresCaseStore implements CaseStore {
       [recordId ?? null]
     );
     return result.rows.map(rowToAuditEvent);
+  }
+
+  async getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null> {
+    const result = await this.pool.query("SELECT * FROM iphone_dashboard_snapshots WHERE id = true");
+    return result.rows[0] ? rowToIPhoneDashboardSnapshot(result.rows[0]) : null;
+  }
+
+  async saveIPhoneDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot): Promise<StoredIPhoneDashboardSnapshot> {
+    const result = await this.pool.query(
+      `INSERT INTO iphone_dashboard_snapshots (
+        id, source, schema_version, captured_at, device_id, counts, updated_at, updated_by_actor_id
+      ) VALUES (
+        true, $1, $2, $3, $4, $5, $6, $7
+      )
+      ON CONFLICT (id) DO UPDATE SET
+        source = EXCLUDED.source,
+        schema_version = EXCLUDED.schema_version,
+        captured_at = EXCLUDED.captured_at,
+        device_id = EXCLUDED.device_id,
+        counts = EXCLUDED.counts,
+        updated_at = EXCLUDED.updated_at,
+        updated_by_actor_id = EXCLUDED.updated_by_actor_id
+      RETURNING *`,
+      [
+        snapshot.source,
+        snapshot.schemaVersion,
+        snapshot.capturedAt,
+        snapshot.deviceId,
+        JSON.stringify(snapshot.counts),
+        snapshot.updatedAt,
+        snapshot.updatedByActorId
+      ]
+    );
+    return rowToIPhoneDashboardSnapshot(result.rows[0]);
   }
 
   async createImportSession(session: IPhoneImportSessionRecord): Promise<IPhoneImportSessionRecord> {

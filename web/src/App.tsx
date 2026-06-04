@@ -14,7 +14,16 @@ import { DoctorsPage } from "./pages/DoctorsPage";
 import { ImportPage } from "./pages/ImportPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import type { AppRoute } from "./routes/routes";
-import type { AuditEvent, AuthenticatedActor, CDLCaseSyncEnvelope, ConflictResponse, HealthResponse, Session, WebAuthMode } from "./types";
+import type {
+  AuditEvent,
+  AuthenticatedActor,
+  CDLCaseSyncEnvelope,
+  ConflictResponse,
+  HealthResponse,
+  IPhoneDashboardSnapshot,
+  Session,
+  WebAuthMode
+} from "./types";
 import "./styles/app.css";
 
 interface AppAuthOptions {
@@ -63,6 +72,7 @@ function AppContent({
   const { session, canEdit, canArchive, login, logout, updateSession } = useAuth();
   const [route, setRoute] = useState<AppRoute>({ name: "dashboard" });
   const [cases, setCases] = useState<CDLCaseSyncEnvelope[]>([]);
+  const [iphoneDashboardSnapshot, setIphoneDashboardSnapshot] = useState<IPhoneDashboardSnapshot | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -167,7 +177,11 @@ function AppContent({
     setError(null);
     setRefreshState("refreshing");
     try {
-      const [healthResult, caseResult] = await Promise.all([apiClient.health(), apiClient.listCases()]);
+      const [healthResult, caseResult, dashboardSnapshotResult] = await Promise.all([
+        apiClient.health(),
+        apiClient.listCases(),
+        apiClient.getIphoneDashboardSnapshot()
+      ]);
       const currentRoute = routeRef.current;
       const currentSelectedCase = selectedCaseRef.current;
       const isFormDirty = formDirtyRef.current;
@@ -175,6 +189,7 @@ function AppContent({
       const nextSignature = caseListSignature(caseResult);
       setHealth(healthResult);
       setCases(caseResult);
+      setIphoneDashboardSnapshot(dashboardSnapshotResult);
       setStale(false);
       setLastRefreshedAt(new Date().toISOString());
       setRefreshState("idle");
@@ -371,6 +386,7 @@ function AppContent({
       <DashboardPage
         cases={cases}
         health={health}
+        iphoneDashboardSnapshot={iphoneDashboardSnapshot}
         lastRefreshedAt={lastRefreshedAt}
         stale={stale}
         onOpenCase={(id) => setRoute({ name: "detail", id })}

@@ -5,7 +5,12 @@ protocol WebCDLSyncClienting {
     func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse
 }
 
+protocol WebCDLSyncDashboardSnapshotClienting {
+    func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse
+}
+
 extension WebCDLSyncClient: WebCDLSyncClienting {}
+extension WebCDLSyncClient: WebCDLSyncDashboardSnapshotClienting {}
 
 struct WebCDLSyncCoordinator {
     private let isEnabled: Bool

@@ -121,6 +121,43 @@ struct WebCDLSyncPushResponse: Codable, Equatable {
     var nextCursor: String?
 }
 
+struct WebCDLDashboardSnapshotCounts: Codable, Equatable {
+    var patients: Int
+    var openTasks: Int
+    var dueTodayTasks: Int
+    var casesOpen: Int
+    var overdueCases: Int
+    var reviewQueue: Int
+    var inHouseLab: Int
+    var overdueLab: Int
+    var reports: Int
+    var equipmentDue: Int
+    var equipmentDueSoon: Int
+    var assetDataMissing: Int
+}
+
+struct WebCDLDashboardSnapshotRequest: Codable, Equatable {
+    var source: String = "iphone_dashboard"
+    var schemaVersion: Int = 1
+    var capturedAt: Date
+    var deviceId: String?
+    var counts: WebCDLDashboardSnapshotCounts
+}
+
+struct WebCDLDashboardSnapshotResponse: Codable, Equatable {
+    var snapshot: StoredWebCDLDashboardSnapshot?
+}
+
+struct StoredWebCDLDashboardSnapshot: Codable, Equatable {
+    var source: String
+    var schemaVersion: Int
+    var capturedAt: Date
+    var deviceId: String?
+    var counts: WebCDLDashboardSnapshotCounts
+    var updatedAt: Date
+    var updatedByActorId: String
+}
+
 struct WebCDLSyncAcceptedChange: Codable, Equatable {
     var stableId: UUID
     var operation: WebCDLSyncOperation

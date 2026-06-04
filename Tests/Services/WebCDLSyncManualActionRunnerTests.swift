@@ -277,7 +277,9 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         let context = ModelContext(container)
         context.insert(Patient(firstName: "Synthetic", lastName: "Patient"))
         context.insert(makeManualRunnerCase(id: 1))
-        context.insert(makeManualRunnerCase(id: 2, status: " completed "))
+        let completedCase = makeManualRunnerCase(id: 2)
+        completedCase.status = " completed "
+        context.insert(completedCase)
         try context.save()
         let client = ManualRunnerFakeWebCDLSyncClient()
         let factory = ManualRunnerFakeClientFactory(client: client)

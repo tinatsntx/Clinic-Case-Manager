@@ -938,10 +938,12 @@ struct WebCDLSyncSettingsView: View {
             do {
                 _ = try await settings.completeOIDCDeviceCodeSignIn(challenge: deviceCodeChallenge)
                 let actor = try await settings.verifyOIDCSessionWithBackend()
-                await uploadDashboardSnapshotAfterOIDCVerification()
+                let snapshotUploaded = await uploadDashboardSnapshotAfterOIDCVerification()
                 self.deviceCodeChallenge = nil
                 statusIsError = false
-                statusMessage = "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account and foreground auto-sync is on."
+                statusMessage = snapshotUploaded
+                    ? "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account, foreground auto-sync is on, and the web dashboard snapshot was updated."
+                    : "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account and foreground auto-sync is on, but the web dashboard snapshot could not be uploaded yet. Run Sync Now after the backend is healthy."
                 refreshStoredPendingItems()
                 refreshSyncStatus()
                 AppHaptics.success()
@@ -967,7 +969,7 @@ struct WebCDLSyncSettingsView: View {
     }
 
     @MainActor
-    private func uploadDashboardSnapshotAfterOIDCVerification() async {
+    private func uploadDashboardSnapshotAfterOIDCVerification() async -> Bool {
         let runner = WebCDLSyncManualActionRunner(
             isEnabled: settings.syncFeatureEnabled,
             backendURLString: settings.backendURL,
@@ -979,7 +981,12 @@ struct WebCDLSyncSettingsView: View {
             isPaused: settings.isPaused,
             completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
         )
-        try? await runner.uploadDashboardSnapshot(in: modelContext)
+        do {
+            try await runner.uploadDashboardSnapshot(in: modelContext)
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func disconnect() {

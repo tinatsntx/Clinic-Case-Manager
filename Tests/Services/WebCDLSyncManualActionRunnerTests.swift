@@ -277,6 +277,7 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         let context = ModelContext(container)
         context.insert(Patient(firstName: "Synthetic", lastName: "Patient"))
         context.insert(makeManualRunnerCase(id: 1))
+        context.insert(makeManualRunnerCase(id: 2, status: " completed "))
         try context.save()
         let client = ManualRunnerFakeWebCDLSyncClient()
         let factory = ManualRunnerFakeClientFactory(client: client)
@@ -290,6 +291,24 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(client.dashboardSnapshotRequests.first?.deviceId, "iphone-device-under-test")
         XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.patients, 1)
         XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.casesOpen, 1)
+    }
+
+    func testUploadDashboardSnapshotSurfacesBackendFailure() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.dashboardSnapshotError = WebCDLSyncError.invalidResponse
+        let factory = ManualRunnerFakeClientFactory(client: client)
+        let runner = makeManualRunner(clientFactory: factory)
+
+        do {
+            try await runner.uploadDashboardSnapshot(in: context)
+            XCTFail("Expected dashboard snapshot upload failure to throw.")
+        } catch let error as WebCDLSyncError {
+            XCTAssertEqual(error, .invalidResponse)
+        }
+
+        XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)
     }
 
     func testUploadDashboardSnapshotRequiresApprovalBeforeNetwork() async throws {
@@ -771,6 +790,7 @@ private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting, WebCD
         nextCursor: nil
     )
     var pushError: Error?
+    var dashboardSnapshotError: Error?
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         _ = try await authTokenProvider?()
@@ -799,6 +819,9 @@ private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting, WebCD
     func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse {
         _ = try await authTokenProvider?()
         dashboardSnapshotRequests.append(request)
+        if let dashboardSnapshotError {
+            throw dashboardSnapshotError
+        }
         return WebCDLDashboardSnapshotResponse(snapshot: nil)
     }
 }

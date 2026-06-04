@@ -1,18 +1,54 @@
 import { Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
-import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import type { CaseRouteFilter } from "../routes/routes";
 import type { CDLCaseSyncEnvelope } from "../types";
 
-type QuickFilter = "attention" | "open" | "overdue" | "all";
+type QuickFilter = CaseRouteFilter;
 type SortMode = "updated" | "due";
 
-export function CaseListPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[]; onOpenCase: (id: string) => void }) {
+function isSameLocalDay(value: string | null, now: Date = new Date()): boolean {
+  if (!value) return false;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return false;
+  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+}
+
+function quickFilterLabel(filter: QuickFilter): string {
+  const labels: Record<QuickFilter, string> = {
+    attention: "Attention",
+    open: "Open",
+    overdue: "Overdue",
+    review: "Review",
+    "at-cdl": "At CDL",
+    "due-today": "Due today",
+    "received-today": "Received today",
+    all: "All"
+  };
+  return labels[filter];
+}
+
+export function CaseListPage({
+  cases,
+  initialQuickFilter,
+  onOpenCase
+}: {
+  cases: CDLCaseSyncEnvelope[];
+  initialQuickFilter?: CaseRouteFilter;
+  onOpenCase: (id: string) => void;
+}) {
   const [query, setQuery] = useState("");
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>("attention");
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>(initialQuickFilter ?? "attention");
   const [statusFilter, setStatusFilter] = useState("all");
   const [providerFilter, setProviderFilter] = useState("all");
   const [sortMode, setSortMode] = useState<SortMode>("updated");
+
+  useEffect(() => {
+    if (initialQuickFilter) {
+      setQuickFilter(initialQuickFilter);
+    }
+  }, [initialQuickFilter]);
 
   const providers = useMemo(() => [...new Set(cases.map((item) => item.record.providerName))].sort(), [cases]);
   const filteredCases = useMemo(() => {
@@ -22,6 +58,10 @@ export function CaseListPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope
         if (quickFilter === "attention") return hasCdlQualityIssues(item) || isOverdueAtCdl(item);
         if (quickFilter === "open") return isOpenCdlCase(item);
         if (quickFilter === "overdue") return isOverdueAtCdl(item);
+        if (quickFilter === "review") return hasCdlQualityIssues(item);
+        if (quickFilter === "at-cdl") return isOpenCdlCase(item) && isAtCdlCase(item);
+        if (quickFilter === "due-today") return isOpenCdlCase(item) && isSameLocalDay(item.record.requestedReturnDate);
+        if (quickFilter === "received-today") return isSameLocalDay(item.record.receivedFromCdlAt);
         return true;
       })
       .filter((item) => statusFilter === "all" || item.record.status === statusFilter)
@@ -62,9 +102,9 @@ export function CaseListPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope
           <input placeholder="Search cases" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
         <div className="segmented-control" aria-label="Case filters">
-          {(["attention", "open", "overdue", "all"] as QuickFilter[]).map((filter) => (
+          {(["attention", "open", "overdue", "review", "at-cdl", "due-today", "received-today", "all"] as QuickFilter[]).map((filter) => (
             <button key={filter} className={quickFilter === filter ? "active" : ""} onClick={() => setQuickFilter(filter)}>
-              {filter === "attention" ? "Attention" : filter === "open" ? "Open" : filter === "overdue" ? "Overdue" : "All"}
+              {quickFilterLabel(filter)}
             </button>
           ))}
         </div>

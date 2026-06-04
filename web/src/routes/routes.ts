@@ -1,6 +1,8 @@
+export type CaseRouteFilter = "attention" | "open" | "overdue" | "review" | "at-cdl" | "due-today" | "received-today" | "all";
+
 export type AppRoute =
   | { name: "dashboard" }
-  | { name: "cases" }
+  | { name: "cases"; filter?: CaseRouteFilter }
   | { name: "doctors" }
   | { name: "reports" }
   | { name: "detail"; id: string }

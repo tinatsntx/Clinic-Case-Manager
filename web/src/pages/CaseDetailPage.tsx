@@ -20,6 +20,16 @@ function Field({ label, value }: { label: string; value: string | number | boole
   );
 }
 
+function HeroStat({ label, value, note }: { label: string; value: string | number; note: string }) {
+  return (
+    <div className="case-hero-card">
+      <span>{label}</span>
+      <strong>{value}</strong>
+      <small>{note}</small>
+    </div>
+  );
+}
+
 function sourceLabel(value: string | null): string {
   const normalized = (value ?? "").trim().toLowerCase();
   if (!normalized) return "System";
@@ -105,6 +115,7 @@ export function CaseDetailPage({
 }) {
   const { canEdit, canArchive } = useAuth();
   const canReceive = canEdit && item.record.status === "at-CDL" && item.record.receivedFromCdlAt === null;
+  const qualityIssue = hasCdlQualityIssues(item);
   return (
     <div className="page-stack">
       <header className="page-header">
@@ -113,7 +124,7 @@ export function CaseDetailPage({
           <p>{item.record.providerName}</p>
         </div>
         <div className="status-cluster">
-          <StatusPill tone={item.record.status === "completed" ? "good" : hasCdlQualityIssues(item) ? "danger" : "neutral"}>
+          <StatusPill tone={item.record.status === "completed" ? "good" : qualityIssue ? "danger" : "neutral"}>
             {item.record.status}
           </StatusPill>
           {canEdit ? (
@@ -139,31 +150,47 @@ export function CaseDetailPage({
         </div>
       </header>
 
-      <section className="detail-grid">
-        <Field label="Lab" value={item.record.labName} />
-        <Field label="Doctor case ID" value={item.record.doctorCaseId} />
-        <Field label="Digital case" value={item.record.digitalCase === null ? null : item.record.digitalCase ? "Digital" : "Physical"} />
-        <Field label="Delivery mode" value={item.record.deliveryMode} />
-        <Field label="Direction" value={item.record.direction} />
-        <Field label="Case type" value={item.record.caseType} />
-        <Field label="Priority" value={item.record.priority} />
-        <Field label="Product" value={item.record.product} />
-        <Field label="Tooth" value={item.record.tooth} />
-        <Field label="Shade" value={item.record.shade} />
-        <Field label="Needs review" value={item.record.needsReview} />
-        <Field label="Quality review" value={hasCdlQualityIssues(item)} />
+      <section className="case-hero-grid" aria-label="Case snapshot">
+        <HeroStat label="Current status" value={item.record.status} note={qualityIssue ? "Needs review before routine close" : "No quality flags"} />
+        <HeroStat label="Requested return" value={formatDate(item.record.requestedReturnDate)} note="Target delivery date" />
+        <HeroStat label="Last source" value={sourceLabel(item.sync.updateSource)} note={`Version ${item.sync.syncVersion}`} />
       </section>
 
-      <section className="timeline-band">
-        <Field label="Ship date" value={formatDate(item.record.shipDate)} />
-        <Field label="Estimated arrival at CDL" value={formatDate(item.record.estimatedArrivalAtCdl)} />
-        <Field label="Requested return" value={formatDate(item.record.requestedReturnDate)} />
-        <Field label="Next walkover" value={formatDate(item.record.nextWalkoverDate)} />
-        <Field label="Sent to CDL" value={formatDate(item.record.sentToCdlAt)} />
-        <Field label="Received from CDL" value={formatDate(item.record.receivedFromCdlAt)} />
-        <Field label="Completed" value={formatDate(item.record.completedAt)} />
-        <Field label="Created" value={formatDate(item.sync.createdAt)} />
-        <Field label="Updated" value={formatDate(item.sync.updatedAt)} />
+      <section className="detail-section" aria-label="Case overview">
+        <div className="section-heading">
+          <h2>Case Overview</h2>
+        </div>
+        <div className="detail-grid">
+          <Field label="Lab" value={item.record.labName} />
+          <Field label="Doctor case ID" value={item.record.doctorCaseId} />
+          <Field label="Digital case" value={item.record.digitalCase === null ? null : item.record.digitalCase ? "Digital" : "Physical"} />
+          <Field label="Delivery mode" value={item.record.deliveryMode} />
+          <Field label="Direction" value={item.record.direction} />
+          <Field label="Case type" value={item.record.caseType} />
+          <Field label="Priority" value={item.record.priority} />
+          <Field label="Product" value={item.record.product} />
+          <Field label="Tooth" value={item.record.tooth} />
+          <Field label="Shade" value={item.record.shade} />
+          <Field label="Needs review" value={item.record.needsReview ? "Yes" : "No"} />
+          <Field label="Quality review" value={qualityIssue ? "Needs review" : "Clear"} />
+        </div>
+      </section>
+
+      <section className="detail-section" aria-label="Case dates">
+        <div className="section-heading">
+          <h2>Dates</h2>
+        </div>
+        <div className="timeline-band">
+          <Field label="Ship date" value={formatDate(item.record.shipDate)} />
+          <Field label="Estimated arrival at CDL" value={formatDate(item.record.estimatedArrivalAtCdl)} />
+          <Field label="Requested return" value={formatDate(item.record.requestedReturnDate)} />
+          <Field label="Next walkover" value={formatDate(item.record.nextWalkoverDate)} />
+          <Field label="Sent to CDL" value={formatDate(item.record.sentToCdlAt)} />
+          <Field label="Received from CDL" value={formatDate(item.record.receivedFromCdlAt)} />
+          <Field label="Completed" value={formatDate(item.record.completedAt)} />
+          <Field label="Created" value={formatDate(item.sync.createdAt)} />
+          <Field label="Updated" value={formatDate(item.sync.updatedAt)} />
+        </div>
       </section>
 
       <section className="content-band">

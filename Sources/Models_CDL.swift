@@ -197,8 +197,12 @@ final class CDLCaseLog: Identifiable {
         return nil
     }
 
+    var isOpenForDashboard: Bool {
+        normalizedStatus != "completed"
+    }
+
     var isOverdueAtCDL: Bool {
-        guard status.lowercased() == "at-cdl", receivedFromCdlAt == nil else { return false }
+        guard normalizedStatus == "at-cdl", receivedFromCdlAt == nil else { return false }
 
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
@@ -213,7 +217,7 @@ final class CDLCaseLog: Identifiable {
         return daysAtCDL > 7
     }
 
-    private var normalizedStatus: String {
+    var normalizedStatus: String {
         status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 }

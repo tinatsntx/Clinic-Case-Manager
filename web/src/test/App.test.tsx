@@ -456,12 +456,13 @@ describe("Clinic Case Manager web app", () => {
   it("renders the dashboard from backend data", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    expect(screen.getByText("Cases Open")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Cases Open queue" })).toBeInTheDocument();
     expect(screen.getByText("Patients")).toBeInTheDocument();
-    expect(screen.getByText("iPhone-only until patient sync API")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for iPhone operations snapshot")).toBeInTheDocument();
+    expect(screen.getByText("iPhone-only until snapshot uploads")).toBeInTheDocument();
     expect(screen.getByText("Synced CDL records")).toBeInTheDocument();
     expect(screen.getByText("Backend online")).toBeInTheDocument();
-    expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
+    expect(screen.getAllByText("SYNTHETIC, S0000").length).toBeGreaterThan(0);
     expect(screen.getByText(/Last refreshed:/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Last refreshed/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/Newest case update/i)).toBeInTheDocument();
@@ -479,12 +480,32 @@ describe("Clinic Case Manager web app", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    expect(screen.getByText("Using iPhone operations snapshot")).toBeInTheDocument();
     expect(screen.getByText("Active records from iPhone")).toBeInTheDocument();
     expect(screen.getByText("67")).toBeInTheDocument();
     expect(screen.getByText("9 overdue")).toBeInTheDocument();
     expect(screen.getByText("Missing fields")).toBeInTheDocument();
-    expect(screen.getByText(/iPhone snapshot/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/iPhone snapshot/i).length).toBeGreaterThan(0);
     expect(screen.getByText("Synced CDL records")).toBeInTheDocument();
+  });
+
+  it("opens operational case queues from dashboard cards", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open Cases Open queue" }));
+
+    expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open" })).toHaveClass("active");
+    expect(screen.getAllByText("SYNTHETIC, S0000").length).toBeGreaterThan(0);
+    expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
   });
 
   it("polls for live CDL case updates while the tab is visible", async () => {
@@ -494,7 +515,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi({ listCases })} initialSession={operatorSession} />);
     await flushReact();
     expect(screen.getByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    expect(screen.getByText("Synthetic Provider Alpha")).toBeInTheDocument();
+    expect(screen.getAllByText("Synthetic Provider Alpha").length).toBeGreaterThan(0);
 
     await act(async () => {
       vi.advanceTimersByTime(30_000);
@@ -502,7 +523,7 @@ describe("Clinic Case Manager web app", () => {
     await flushReact();
 
     expect(listCases).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Synthetic Provider Live")).toBeInTheDocument();
+    expect(screen.getAllByText("Synthetic Provider Live").length).toBeGreaterThan(0);
   });
 
   it("pauses live refresh while hidden and refreshes once when visible again", async () => {
@@ -527,7 +548,7 @@ describe("Clinic Case Manager web app", () => {
     await flushReact();
 
     expect(listCases).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Synthetic Provider Visible")).toBeInTheDocument();
+    expect(screen.getAllByText("Synthetic Provider Visible").length).toBeGreaterThan(0);
   });
 
   it("does not overlap slow live refresh requests", async () => {
@@ -574,7 +595,7 @@ describe("Clinic Case Manager web app", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /Refresh now/i }));
 
-    expect(await screen.findByText("Synthetic Provider Manual")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText("Synthetic Provider Manual").length).toBeGreaterThan(0));
     expect(api.createCase).not.toHaveBeenCalled();
     expect(api.updateCase).not.toHaveBeenCalled();
     expect(api.deleteCase).not.toHaveBeenCalled();
@@ -615,7 +636,7 @@ describe("Clinic Case Manager web app", () => {
   it("renders daily doctor report preview and filters by doctor", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
-    await userEvent.click(screen.getByRole("button", { name: /Reports/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Reports" }));
 
     expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
     const previewValue = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
@@ -644,7 +665,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Estimated arrival at CDL")).toBeInTheDocument();
     expect(screen.getByText("Next walkover")).toBeInTheDocument();
     expect(screen.getByText("Sync version")).toBeInTheDocument();
-    expect(screen.getByText("Last source")).toBeInTheDocument();
+    expect(screen.getAllByText("Last source").length).toBeGreaterThan(0);
     expect(screen.getByText("Web user updated case")).toBeInTheDocument();
     expect(screen.getByText("Web app - operator")).toBeInTheDocument();
     expect(screen.getByText("status")).toBeInTheDocument();

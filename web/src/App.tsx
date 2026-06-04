@@ -13,7 +13,7 @@ import { CaseFormPage } from "./pages/CaseFormPage";
 import { DoctorsPage } from "./pages/DoctorsPage";
 import { ImportPage } from "./pages/ImportPage";
 import { ReportsPage } from "./pages/ReportsPage";
-import type { AppRoute } from "./routes/routes";
+import type { AppRoute, CaseRouteFilter } from "./routes/routes";
 import type {
   AuditEvent,
   AuthenticatedActor,
@@ -390,10 +390,11 @@ function AppContent({
         lastRefreshedAt={lastRefreshedAt}
         stale={stale}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
+        onOpenCaseQueue={(filter: CaseRouteFilter) => setRoute({ name: "cases", filter })}
       />
     );
   } else if (route.name === "cases") {
-    page = <CaseListPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
+    page = <CaseListPage cases={cases} initialQuickFilter={route.filter} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
   } else if (route.name === "doctors") {
     page = <DoctorsPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
   } else if (route.name === "reports") {

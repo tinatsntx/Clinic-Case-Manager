@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { StatusPill } from "./StatusPill";
-import { hasCdlQualityIssues } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, normalizedStatus } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 function formatDate(value: string | null): string {
@@ -12,9 +12,10 @@ function formatDate(value: string | null): string {
   );
 }
 
-function statusTone(status: string): "neutral" | "good" | "warn" | "danger" {
+function statusTone(item: CDLCaseSyncEnvelope): "neutral" | "good" | "warn" | "danger" {
+  const status = normalizedStatus(item);
   if (status === "completed") return "good";
-  if (status === "at-CDL") return "warn";
+  if (status === "at-cdl") return "warn";
   if (status === "rework") return "danger";
   return "neutral";
 }
@@ -46,7 +47,7 @@ export function CaseTable({ cases, onOpen }: { cases: CDLCaseSyncEnvelope[]; onO
               </td>
               <td>{item.record.providerName}</td>
               <td>
-                <StatusPill tone={statusTone(item.record.status)}>{item.record.status}</StatusPill>
+                <StatusPill tone={statusTone(item)}>{item.record.status}</StatusPill>
               </td>
               <td>
                 <span>{item.record.caseType}</span>

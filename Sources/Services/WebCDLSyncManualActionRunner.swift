@@ -152,7 +152,7 @@ struct WebCDLSyncManualActionRunner {
                 in: context,
                 localCasesAreCompleteSnapshot: true
             )
-            await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+            await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
                 client: client,
                 deviceId: sourceDeviceId,
@@ -255,7 +255,7 @@ struct WebCDLSyncManualActionRunner {
             let summary = try await coordinator.syncTrackedPendingChanges(
                 localCasesByStableId: localCasesByStableId
             )
-            await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+            await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
                 client: client,
                 deviceId: sourceDeviceId,
@@ -280,7 +280,7 @@ struct WebCDLSyncManualActionRunner {
             now: now
         )
         let summary = try await workflow.applyPulledChanges(in: context)
-        await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+        await uploadDashboardSnapshotAfterSyncIfSupported(
             in: context,
             client: client,
             deviceId: sourceDeviceId,
@@ -292,12 +292,30 @@ struct WebCDLSyncManualActionRunner {
     func uploadDashboardSnapshot(in context: ModelContext) async throws {
         let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
         let client = try makeClient(token: config.token)
-        await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+        try await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
             in: context,
             client: client,
             deviceId: sourceDeviceId,
             capturedAt: now()
         )
+    }
+
+    private func uploadDashboardSnapshotAfterSyncIfSupported(
+        in context: ModelContext,
+        client: WebCDLSyncClienting,
+        deviceId: String?,
+        capturedAt: Date
+    ) async {
+        do {
+            try await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+                in: context,
+                client: client,
+                deviceId: deviceId,
+                capturedAt: capturedAt
+            )
+        } catch {
+            // A dashboard snapshot refresh should not turn an otherwise successful case sync into a failed sync.
+        }
     }
 
     func resolveConflict(

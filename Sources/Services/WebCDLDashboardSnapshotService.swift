@@ -19,7 +19,7 @@ enum WebCDLDashboardSnapshotService {
             guard let due = task.dueDate else { return false }
             return Calendar.current.isDateInToday(due)
         }
-        let openCDLCases = cdlCases.filter { $0.status.lowercased() != "completed" }
+        let openCDLCases = cdlCases.filter(\.isOpenForDashboard)
         let overdueCDLCases = cdlCases.filter(\.isOverdueAtCDL)
         let reviewQueueCases = cdlCases.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }
         let openLabRows = labRows.filter { $0.isOpen && !$0.isArchived }
@@ -54,15 +54,11 @@ enum WebCDLDashboardSnapshotService {
         client: WebCDLSyncClienting,
         deviceId: String?,
         capturedAt: Date = Date()
-    ) async {
+    ) async throws {
         guard let dashboardClient = client as? WebCDLSyncDashboardSnapshotClienting else {
             return
         }
-        do {
-            let snapshot = try makeSnapshot(in: context, deviceId: deviceId, capturedAt: capturedAt)
-            _ = try await dashboardClient.putDashboardSnapshot(snapshot)
-        } catch {
-            return
-        }
+        let snapshot = try makeSnapshot(in: context, deviceId: deviceId, capturedAt: capturedAt)
+        _ = try await dashboardClient.putDashboardSnapshot(snapshot)
     }
 }

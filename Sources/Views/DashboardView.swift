@@ -36,7 +36,7 @@ struct DashboardView: View {
     }
 
     private var openCDLCases: [CDLCaseLog] {
-        cdlCases.filter { $0.status.lowercased() != "completed" }
+        cdlCases.filter(\.isOpenForDashboard)
     }
 
     private var reviewQueueCases: [CDLCaseLog] {

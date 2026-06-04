@@ -272,6 +272,48 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(tokenCounter.callCount, 0)
     }
 
+    func testUploadDashboardSnapshotSendsCountsWithoutPullingOrPushing() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        context.insert(Patient(firstName: "Synthetic", lastName: "Patient"))
+        context.insert(makeManualRunnerCase(id: 1))
+        try context.save()
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        let factory = ManualRunnerFakeClientFactory(client: client)
+        let runner = makeManualRunner(clientFactory: factory)
+
+        try await runner.uploadDashboardSnapshot(in: context)
+
+        XCTAssertTrue(client.pullRequests.isEmpty)
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)
+        XCTAssertEqual(client.dashboardSnapshotRequests.first?.deviceId, "iphone-device-under-test")
+        XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.patients, 1)
+        XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.casesOpen, 1)
+    }
+
+    func testUploadDashboardSnapshotRequiresApprovalBeforeNetwork() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let tokenCounter = ManualRunnerTokenRequestCounter()
+        let runner = makeManualRunner(
+            completeSnapshotSyncApproved: false,
+            clientFactory: factory,
+            authTokenProvider: tokenCounter.token
+        )
+
+        do {
+            try await runner.uploadDashboardSnapshot(in: context)
+            XCTFail("Expected missing complete snapshot approval to throw.")
+        } catch let error as WebCDLSyncManualActionError {
+            XCTAssertEqual(error, .missingCompleteSnapshotApproval)
+        }
+
+        XCTAssertEqual(factory.makeClientCallCount, 0)
+        XCTAssertEqual(tokenCounter.callCount, 0)
+    }
+
     func testSyncNowTreatsLocalRowsAsCompleteSnapshotForArchives() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)

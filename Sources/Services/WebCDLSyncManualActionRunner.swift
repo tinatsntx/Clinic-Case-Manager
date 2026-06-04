@@ -289,6 +289,17 @@ struct WebCDLSyncManualActionRunner {
         return summary
     }
 
+    func uploadDashboardSnapshot(in context: ModelContext) async throws {
+        let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+        let client = try makeClient(token: config.token)
+        await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+            in: context,
+            client: client,
+            deviceId: sourceDeviceId,
+            capturedAt: now()
+        )
+    }
+
     func resolveConflict(
         _ choice: WebCDLSyncConflictResolutionChoice,
         stableId: UUID,

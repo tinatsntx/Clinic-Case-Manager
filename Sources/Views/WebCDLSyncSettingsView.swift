@@ -938,6 +938,7 @@ struct WebCDLSyncSettingsView: View {
             do {
                 _ = try await settings.completeOIDCDeviceCodeSignIn(challenge: deviceCodeChallenge)
                 let actor = try await settings.verifyOIDCSessionWithBackend()
+                await uploadDashboardSnapshotAfterOIDCVerification()
                 self.deviceCodeChallenge = nil
                 statusIsError = false
                 statusMessage = "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account and foreground auto-sync is on."
@@ -963,6 +964,22 @@ struct WebCDLSyncSettingsView: View {
             }
             isCompletingOIDCSignIn = false
         }
+    }
+
+    @MainActor
+    private func uploadDashboardSnapshotAfterOIDCVerification() async {
+        let runner = WebCDLSyncManualActionRunner(
+            isEnabled: settings.syncFeatureEnabled,
+            backendURLString: settings.backendURL,
+            accountIdentifier: settings.accountIdentifier,
+            bearerToken: settings.bearerToken,
+            authTokenProvider: {
+                try await settings.validAccessTokenForSync()
+            },
+            isPaused: settings.isPaused,
+            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+        )
+        try? await runner.uploadDashboardSnapshot(in: modelContext)
     }
 
     private func disconnect() {

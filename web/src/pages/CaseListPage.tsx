@@ -1,18 +1,11 @@
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
+import { isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 type QuickFilter = "attention" | "open" | "overdue" | "all";
 type SortMode = "updated" | "due";
-
-function isOpen(item: CDLCaseSyncEnvelope): boolean {
-  return item.record.status !== "completed" && !item.sync.deletedAt;
-}
-
-function isOverdue(item: CDLCaseSyncEnvelope): boolean {
-  return isOpen(item) && item.record.requestedReturnDate !== null && Date.parse(item.record.requestedReturnDate) < Date.now();
-}
 
 export function CaseListPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[]; onOpenCase: (id: string) => void }) {
   const [query, setQuery] = useState("");
@@ -26,9 +19,9 @@ export function CaseListPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope
     const lowered = query.trim().toLowerCase();
     return cases
       .filter((item) => {
-        if (quickFilter === "attention") return item.record.needsReview || isOverdue(item);
-        if (quickFilter === "open") return isOpen(item);
-        if (quickFilter === "overdue") return isOverdue(item);
+        if (quickFilter === "attention") return item.record.needsReview || isOverdueAtCdl(item);
+        if (quickFilter === "open") return isOpenCdlCase(item);
+        if (quickFilter === "overdue") return isOverdueAtCdl(item);
         return true;
       })
       .filter((item) => statusFilter === "all" || item.record.status === statusFilter)

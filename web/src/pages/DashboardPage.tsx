@@ -1,14 +1,7 @@
 import { AlertTriangle, CheckCircle2, Clock3, DatabaseZap, FileText, History, Package, Stethoscope, Users } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
+import { isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope, HealthResponse } from "../types";
-
-function isOpen(item: CDLCaseSyncEnvelope): boolean {
-  return item.record.status !== "completed" && !item.sync.deletedAt;
-}
-
-function isOverdue(item: CDLCaseSyncEnvelope): boolean {
-  return isOpen(item) && item.record.requestedReturnDate !== null && Date.parse(item.record.requestedReturnDate) < Date.now();
-}
 
 function formatDate(value: string | null | undefined): string {
   if (!value) {
@@ -30,10 +23,10 @@ export function DashboardPage({
   stale: boolean;
   onOpenCase: (id: string) => void;
 }) {
-  const openCases = cases.filter(isOpen);
-  const completedOrArchived = cases.filter((item) => item.record.status === "completed" || item.sync.deletedAt);
-  const atCdl = openCases.filter((item) => item.record.status === "at-CDL");
-  const overdue = openCases.filter(isOverdue);
+  const openCases = cases.filter(isOpenCdlCase);
+  const completedOrArchived = cases.filter((item) => !isOpenCdlCase(item));
+  const atCdl = openCases.filter(isAtCdlCase);
+  const overdue = openCases.filter((item) => isOverdueAtCdl(item));
   const needsReview = openCases.filter((item) => item.record.needsReview);
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;

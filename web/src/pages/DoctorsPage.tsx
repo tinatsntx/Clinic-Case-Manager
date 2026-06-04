@@ -2,6 +2,7 @@ import { Search, Stethoscope } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
+import { isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 interface DoctorQueue {
@@ -13,14 +14,6 @@ interface DoctorQueue {
   needsReview: number;
   latestUpdatedAt: string;
   cases: CDLCaseSyncEnvelope[];
-}
-
-function isOpen(item: CDLCaseSyncEnvelope): boolean {
-  return item.record.status !== "completed" && !item.sync.deletedAt;
-}
-
-function isOverdue(item: CDLCaseSyncEnvelope): boolean {
-  return isOpen(item) && item.record.requestedReturnDate !== null && Date.parse(item.record.requestedReturnDate) < Date.now();
 }
 
 function formatDate(value: string | null | undefined): string {
@@ -38,13 +31,13 @@ function buildDoctorQueues(cases: CDLCaseSyncEnvelope[]): DoctorQueue[] {
   return [...groups.entries()]
     .map(([name, items]) => {
       const sortedCases = [...items].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt));
-      const open = sortedCases.filter(isOpen);
+      const open = sortedCases.filter(isOpenCdlCase);
       return {
         name,
         total: sortedCases.length,
         open: open.length,
-        atCdl: open.filter((item) => item.record.status === "at-CDL").length,
-        overdue: open.filter(isOverdue).length,
+        atCdl: open.filter(isAtCdlCase).length,
+        overdue: open.filter((item) => isOverdueAtCdl(item)).length,
         needsReview: sortedCases.filter((item) => item.record.needsReview).length,
         latestUpdatedAt: sortedCases[0]?.sync.updatedAt ?? "",
         cases: sortedCases

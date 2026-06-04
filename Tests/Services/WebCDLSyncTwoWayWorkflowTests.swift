@@ -234,6 +234,255 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [local.id])
     }
 
+    func testWorkflowAutomaticallyResolvesPostPushConflictUsingNewerIPhoneVersion() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let local = makeTwoWayCase(id: 9, status: "at-CDL")
+        local.updatedAt = makeTwoWayDate(10)
+        context.insert(local)
+        try context.save()
+        let localKey = local.id.uuidString.lowercased()
+        let originalEnvelope = WebCDLCaseSyncEnvelope(
+            row: local,
+            sourceDeviceId: nil,
+            syncVersion: 6,
+            baseSyncVersion: 6
+        )
+        let store = makeTwoWayStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-pull",
+            lastSuccessfulSyncAt: makeTwoWayDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [localKey: 6],
+            perCaseLastSyncedAt: [localKey: makeTwoWayDate(6)],
+            perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: originalEnvelope.record)],
+            perCaseLocalOnlyFingerprint: [localKey: WebCDLSyncLocalOnlyProjection.fingerprint(for: local)]
+        ))
+        local.status = "ready-for-delivery"
+        local.updatedAt = makeTwoWayDate(30)
+        try context.save()
+        let server = makeTwoWayCase(id: 9, status: "web-review")
+        server.updatedAt = makeTwoWayDate(20)
+        let serverEnvelope = WebCDLCaseSyncEnvelope(
+            row: server,
+            sourceDeviceId: "web",
+            syncVersion: 7,
+            baseSyncVersion: 6
+        )
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(20),
+                nextCursor: "after-clean-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(21),
+                nextCursor: "after-push-base",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(22),
+                nextCursor: "after-conflict-snapshot",
+                hasMore: false,
+                cases: [serverEnvelope],
+                tombstones: []
+            )
+        ]
+        var pushCall = 0
+        client.pushResponseHandler = { request in
+            pushCall += 1
+            if pushCall == 1 {
+                return WebCDLSyncPushResponse(
+                    serverTime: makeTwoWayDate(23),
+                    accepted: [],
+                    conflicts: [
+                        WebCDLSyncConflict(
+                            stableId: local.id,
+                            operation: .upsert,
+                            reason: "server_version_conflict",
+                            serverSyncVersion: 7,
+                            clientBaseSyncVersion: 6,
+                            conflictingFields: ["status"],
+                            serverRecord: serverEnvelope,
+                            attemptedRecord: request.changes.first?.caseRecord
+                        )
+                    ],
+                    rejected: [],
+                    nextCursor: nil
+                )
+            }
+
+            let accepted = request.changes.map { change in
+                var envelope = change.caseRecord
+                if var acceptedEnvelope = envelope {
+                    acceptedEnvelope.sync.syncVersion = 8
+                    acceptedEnvelope.sync.baseSyncVersion = change.baseSyncVersion
+                    envelope = acceptedEnvelope
+                }
+                return WebCDLSyncAcceptedChange(
+                    stableId: change.stableId,
+                    operation: change.operation,
+                    status: "updated",
+                    syncVersion: 8,
+                    caseRecord: envelope,
+                    tombstone: nil
+                )
+            }
+            return WebCDLSyncPushResponse(
+                serverTime: makeTwoWayDate(24),
+                accepted: accepted,
+                conflicts: [],
+                rejected: [],
+                nextCursor: "after-auto-iphone-resolution"
+            )
+        }
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeTwoWayDate(25) }
+        )
+
+        let summary = try await workflow.sync(in: context)
+
+        XCTAssertEqual(
+            client.pullRequests.map(\.sinceCursor),
+            ["before-pull", "after-clean-pull", "after-clean-pull"]
+        )
+        XCTAssertEqual(client.pushRequests.count, 2)
+        XCTAssertEqual(client.pushRequests[0].changes.map(\.stableId), [local.id])
+        XCTAssertEqual(client.pushRequests[1].changes.map(\.stableId), [local.id])
+        XCTAssertEqual(client.pushRequests[1].changes.first?.caseRecord?.record.status, "ready-for-delivery")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "ready-for-delivery")
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.conflicts, 1)
+        XCTAssertEqual(summary.conflictsResolved, 1)
+        XCTAssertEqual(summary.resolvedUsingIPhone, 1)
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertEqual(store.load().lastPullCursor, "after-auto-iphone-resolution")
+    }
+
+    func testWorkflowLeavesAmbiguousPostPushConflictPendingWhenTimestampsTie() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let local = makeTwoWayCase(id: 9, status: "at-CDL")
+        local.updatedAt = makeTwoWayDate(10)
+        context.insert(local)
+        try context.save()
+        let localKey = local.id.uuidString.lowercased()
+        let originalEnvelope = WebCDLCaseSyncEnvelope(
+            row: local,
+            sourceDeviceId: nil,
+            syncVersion: 6,
+            baseSyncVersion: 6
+        )
+        let store = makeTwoWayStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-pull",
+            lastSuccessfulSyncAt: makeTwoWayDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [localKey: 6],
+            perCaseLastSyncedAt: [localKey: makeTwoWayDate(6)],
+            perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: originalEnvelope.record)],
+            perCaseLocalOnlyFingerprint: [localKey: WebCDLSyncLocalOnlyProjection.fingerprint(for: local)]
+        ))
+        local.status = "ready-for-delivery"
+        local.updatedAt = makeTwoWayDate(30)
+        try context.save()
+        let server = makeTwoWayCase(id: 9, status: "web-review")
+        server.updatedAt = makeTwoWayDate(30)
+        let serverEnvelope = WebCDLCaseSyncEnvelope(
+            row: server,
+            sourceDeviceId: "web",
+            syncVersion: 7,
+            baseSyncVersion: 6
+        )
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(20),
+                nextCursor: "after-clean-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(21),
+                nextCursor: "after-push-base",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(22),
+                nextCursor: "after-conflict-snapshot",
+                hasMore: false,
+                cases: [serverEnvelope],
+                tombstones: []
+            )
+        ]
+        client.pushResponseHandler = { request in
+            WebCDLSyncPushResponse(
+                serverTime: makeTwoWayDate(23),
+                accepted: [],
+                conflicts: [
+                    WebCDLSyncConflict(
+                        stableId: local.id,
+                        operation: .upsert,
+                        reason: "server_version_conflict",
+                        serverSyncVersion: 7,
+                        clientBaseSyncVersion: 6,
+                        conflictingFields: ["status"],
+                        serverRecord: serverEnvelope,
+                        attemptedRecord: request.changes.first?.caseRecord
+                    )
+                ],
+                rejected: [],
+                nextCursor: nil
+            )
+        }
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeTwoWayDate(25) }
+        )
+
+        let summary = try await workflow.sync(in: context)
+
+        XCTAssertEqual(
+            client.pullRequests.map(\.sinceCursor),
+            ["before-pull", "after-clean-pull", "after-clean-pull"]
+        )
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(summary.conflicts, 1)
+        XCTAssertEqual(summary.conflictsResolved, 0)
+        XCTAssertEqual(summary.resolvedUsingIPhone, 0)
+        XCTAssertEqual(summary.resolvedUsingWeb, 0)
+        XCTAssertEqual(store.load().pendingItems, [
+            WebCDLSyncPendingItem(
+                stableId: local.id,
+                operation: .upsert,
+                reason: "server_version_conflict",
+                serverSyncVersion: 7,
+                localBaseSyncVersion: 6,
+                fieldNamesChanged: ["status"]
+            )
+        ])
+        XCTAssertEqual(store.load().lastPullCursor, "after-clean-pull")
+    }
+
     func testWorkflowAutomaticallyAppliesNewerWebConflictAndContinuesSync() async throws {
         let container = try makeTwoWayContainer()
         let context = ModelContext(container)

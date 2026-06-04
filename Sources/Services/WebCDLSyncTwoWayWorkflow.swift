@@ -105,23 +105,40 @@ struct WebCDLSyncTwoWayWorkflow {
             coordinator: coordinator,
             localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
         )
+        var postPushAutomaticResolution = WebCDLSyncAutomaticConflictResolutionResult(
+            attempted: 0,
+            resolvedUsingIPhone: 0,
+            resolvedUsingWeb: 0,
+            skipped: 0,
+            pendingItemsRemaining: stateStore.load().pendingItems.count
+        )
+        if !stateStore.load().pendingItems.isEmpty {
+            let resolver = WebCDLSyncConflictResolutionService(
+                clientId: clientId,
+                sourceDeviceId: sourceDeviceId,
+                client: client,
+                stateStore: stateStore,
+                now: now
+            )
+            postPushAutomaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
+        }
         let summary = WebCDLSyncSummary(
             status: .synced,
             pulledCases: pullSummary.pulledCases + pushSummary.pulledCases,
             pulledTombstones: pullSummary.pulledTombstones + pushSummary.pulledTombstones,
-            pulledChangesPendingApply: pushSummary.pulledChangesPendingApply,
+            pulledChangesPendingApply: postPushAutomaticResolution.pendingItemsRemaining,
             localCasesScanned: pushSummary.localCasesScanned,
             preparedLocalChanges: pushSummary.preparedLocalChanges,
             unsyncableLocalCasesNotSent: pushSummary.unsyncableLocalCasesNotSent,
             unchangedLocalCasesNotSent: pushSummary.unchangedLocalCasesNotSent,
-            accepted: pullSummary.accepted + pushSummary.accepted,
+            accepted: pullSummary.accepted + pushSummary.accepted + automaticResolution.resolved + postPushAutomaticResolution.resolved,
             conflicts: pullSummary.conflicts + pushSummary.conflicts,
             rejected: pullSummary.rejected + pushSummary.rejected,
             pendingSummary: pullSummary.pendingSummary.adding(pushSummary.pendingSummary),
-            conflictsResolved: pullSummary.conflictsResolved + pushSummary.conflictsResolved + automaticResolution.resolved,
-            resolvedUsingIPhone: pullSummary.resolvedUsingIPhone + pushSummary.resolvedUsingIPhone + automaticResolution.resolvedUsingIPhone,
-            resolvedUsingWeb: pullSummary.resolvedUsingWeb + pushSummary.resolvedUsingWeb + automaticResolution.resolvedUsingWeb,
-            lastCursor: pushSummary.lastCursor,
+            conflictsResolved: pullSummary.conflictsResolved + pushSummary.conflictsResolved + automaticResolution.resolved + postPushAutomaticResolution.resolved,
+            resolvedUsingIPhone: pullSummary.resolvedUsingIPhone + pushSummary.resolvedUsingIPhone + automaticResolution.resolvedUsingIPhone + postPushAutomaticResolution.resolvedUsingIPhone,
+            resolvedUsingWeb: pullSummary.resolvedUsingWeb + pushSummary.resolvedUsingWeb + automaticResolution.resolvedUsingWeb + postPushAutomaticResolution.resolvedUsingWeb,
+            lastCursor: stateStore.load().lastPullCursor,
             completedAt: pushSummary.completedAt
         )
         var nextState = stateStore.load()

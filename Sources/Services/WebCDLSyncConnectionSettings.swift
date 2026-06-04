@@ -336,6 +336,24 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return actor
     }
 
+    @discardableResult
+    func recoverOIDCSyncScopeIfPossible() async -> Bool {
+        let normalizedAccount = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let needsBackendVerifiedScope = normalizedAccount.isEmpty || !hasStoredToken
+        guard needsBackendVerifiedScope else {
+            return false
+        }
+        guard syncFeatureEnabled, hasRefreshableOIDCSession else {
+            return false
+        }
+        do {
+            _ = try await verifyOIDCSessionWithBackend()
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func validAccessTokenForSync() async throws -> String? {
         let rawFallbackToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let session = try oidcSessionStore.loadSession() else {

@@ -514,6 +514,9 @@ struct WebCDLSyncSettingsView: View {
         .onAppear {
             refreshStoredPendingItems()
             refreshSyncStatus()
+            Task { @MainActor in
+                await recoverOIDCScopeFromStoredSessionIfPossible()
+            }
         }
         .confirmationDialog(
             "Resolve Sync Conflict",
@@ -1128,6 +1131,13 @@ struct WebCDLSyncSettingsView: View {
             in: modelContext,
             state: state
         )) ?? []
+    }
+
+    private func recoverOIDCScopeFromStoredSessionIfPossible() async {
+        let recovered = await settings.recoverOIDCSyncScopeIfPossible()
+        guard recovered else { return }
+        refreshStoredPendingItems()
+        refreshSyncStatus()
     }
 
     private var foregroundStatusTint: Color {

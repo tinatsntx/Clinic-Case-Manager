@@ -158,6 +158,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     ) async -> RefreshResult {
         let currentDate = now()
 
+        await settings.recoverOIDCSyncScopeIfPossible()
         if let skipReason = safetySkipReason(settings: settings) {
             return skip(skipReason, at: currentDate, trigger: reason)
         }

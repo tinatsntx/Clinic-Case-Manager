@@ -609,6 +609,117 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(settings.accountIdentifier, "")
     }
 
+    func testRecoverOIDCSyncScopeUsesRefreshableSessionWhenSavedScopeIsMissing() async throws {
+        let defaults = makeDefaults()
+        let tokenStore = MemoryWebCDLSyncTokenStore()
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
+            accessToken: "entra-access-token",
+            refreshToken: "entra-refresh-token",
+            expiresAt: Date(timeIntervalSince1970: 10_000),
+            tokenType: "Bearer",
+            scope: "ClinicCaseManager.Access"
+        ))
+        let httpClient = MemoryWebCDLSyncHTTPClient(statusCode: 200, body: """
+        {
+          "id": "verified-entra-subject",
+          "role": "admin",
+          "email": "admin@example.invalid",
+          "authMode": "oidc"
+        }
+        """)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore,
+            syncHTTPClient: httpClient,
+            now: { Date(timeIntervalSince1970: 1_000) },
+            syncFeatureEnabled: true
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app/"
+        settings.accountIdentifier = ""
+        settings.completeSnapshotSyncApproved = false
+        settings.foregroundAutoSyncEnabled = true
+
+        let recovered = await settings.recoverOIDCSyncScopeIfPossible()
+
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(settings.accountIdentifier, "verified-entra-subject")
+        XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey), "verified-entra-subject")
+        XCTAssertEqual(tokenStore.token, "entra-access-token")
+        XCTAssertFalse(settings.isPaused)
+        XCTAssertTrue(settings.foregroundAutoSyncEnabled)
+        XCTAssertTrue(settings.completeSnapshotSyncApproved)
+        XCTAssertEqual(
+            defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey),
+            "https://api.cliniccasemanager.app"
+        )
+        XCTAssertEqual(
+            defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalAccountDefaultsKey),
+            "verified-entra-subject"
+        )
+        XCTAssertEqual(httpClient.requests.map { $0.url?.path }, ["/v1/me"])
+    }
+
+    func testRecoverOIDCSyncScopeDoesNotTreatManualTokenAsBackendVerifiedIdentity() async throws {
+        let httpClient = MemoryWebCDLSyncHTTPClient(statusCode: 200, body: """
+        {
+          "id": "manual-token-actor",
+          "role": "admin",
+          "authMode": "token"
+        }
+        """)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "manual-token"),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncHTTPClient: httpClient,
+            syncFeatureEnabled: true
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app"
+        settings.accountIdentifier = ""
+
+        let recovered = await settings.recoverOIDCSyncScopeIfPossible()
+
+        XCTAssertFalse(recovered)
+        XCTAssertEqual(settings.accountIdentifier, "")
+        XCTAssertTrue(httpClient.requests.isEmpty)
+    }
+
+    func testRecoverOIDCSyncScopeDoesNotSilentlyReapproveSavedTarget() async throws {
+        let httpClient = MemoryWebCDLSyncHTTPClient(statusCode: 200, body: """
+        {
+          "id": "verified-entra-subject",
+          "role": "admin",
+          "email": "admin@example.invalid",
+          "authMode": "oidc"
+        }
+        """)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "entra-access-token"),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
+                accessToken: "entra-access-token",
+                refreshToken: "entra-refresh-token",
+                expiresAt: Date(timeIntervalSince1970: 10_000),
+                tokenType: "Bearer",
+                scope: "ClinicCaseManager.Access"
+            )),
+            syncHTTPClient: httpClient,
+            now: { Date(timeIntervalSince1970: 1_000) },
+            syncFeatureEnabled: true
+        )
+        settings.backendURL = "https://api.cliniccasemanager.app"
+        settings.accountIdentifier = "verified-entra-subject"
+        settings.bearerToken = "entra-access-token"
+        settings.completeSnapshotSyncApproved = false
+
+        let recovered = await settings.recoverOIDCSyncScopeIfPossible()
+
+        XCTAssertFalse(recovered)
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertTrue(httpClient.requests.isEmpty)
+    }
+
     func testValidAccessTokenRefreshesExpiredOIDCSession() async throws {
         let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "expired-access-token")
         let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(

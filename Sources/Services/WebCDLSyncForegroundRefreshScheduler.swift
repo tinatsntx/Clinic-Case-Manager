@@ -88,6 +88,7 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
         guard !settings.isPaused else {
             return skip(.paused, at: currentDate, trigger: reason)
         }
+        await settings.recoverOIDCSyncScopeIfPossible()
         guard !settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return skip(.missingAccountIdentifier, at: currentDate, trigger: reason)
         }

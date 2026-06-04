@@ -8,6 +8,8 @@ import type { CDLCaseSyncEnvelope } from "../types";
 type QuickFilter = CaseRouteFilter;
 type SortMode = "updated" | "due";
 
+const quickFilters: QuickFilter[] = ["attention", "open", "overdue", "review", "at-cdl", "due-today", "received-today", "all"];
+
 function isSameLocalDay(value: string | null, now: Date = new Date()): boolean {
   if (!value) return false;
   const date = new Date(value);
@@ -27,6 +29,32 @@ function quickFilterLabel(filter: QuickFilter): string {
     all: "All"
   };
   return labels[filter];
+}
+
+function matchesQuickFilter(item: CDLCaseSyncEnvelope, quickFilter: QuickFilter): boolean {
+  if (quickFilter === "attention") return hasCdlQualityIssues(item) || isOverdueAtCdl(item);
+  if (quickFilter === "open") return isOpenCdlCase(item);
+  if (quickFilter === "overdue") return isOverdueAtCdl(item);
+  if (quickFilter === "review") return hasCdlQualityIssues(item);
+  if (quickFilter === "at-cdl") return isOpenCdlCase(item) && isAtCdlCase(item);
+  if (quickFilter === "due-today") return isOpenCdlCase(item) && isSameLocalDay(item.record.requestedReturnDate);
+  if (quickFilter === "received-today") return isSameLocalDay(item.record.receivedFromCdlAt);
+  return true;
+}
+
+function matchesSearch(item: CDLCaseSyncEnvelope, loweredQuery: string): boolean {
+  if (!loweredQuery) return true;
+  return [
+    item.record.patientIdentifier,
+    item.record.providerName,
+    item.record.caseType,
+    item.record.doctorCaseId ?? "",
+    item.record.product ?? "",
+    item.record.labName
+  ]
+    .join(" ")
+    .toLowerCase()
+    .includes(loweredQuery);
 }
 
 export function CaseListPage({
@@ -51,49 +79,45 @@ export function CaseListPage({
   }, [initialQuickFilter]);
 
   const providers = useMemo(() => [...new Set(cases.map((item) => item.record.providerName))].sort(), [cases]);
+  const loweredQuery = query.trim().toLowerCase();
+  const refinedCases = useMemo(
+    () =>
+      cases
+        .filter((item) => statusFilter === "all" || item.record.status === statusFilter)
+        .filter((item) => providerFilter === "all" || item.record.providerName === providerFilter)
+        .filter((item) => matchesSearch(item, loweredQuery)),
+    [cases, loweredQuery, providerFilter, statusFilter]
+  );
+  const queueCounts = useMemo(
+    () =>
+      quickFilters.reduce(
+        (counts, filter) => {
+          counts[filter] = refinedCases.filter((item) => matchesQuickFilter(item, filter)).length;
+          return counts;
+        },
+        {} as Record<QuickFilter, number>
+      ),
+    [refinedCases]
+  );
   const filteredCases = useMemo(() => {
-    const lowered = query.trim().toLowerCase();
-    return cases
-      .filter((item) => {
-        if (quickFilter === "attention") return hasCdlQualityIssues(item) || isOverdueAtCdl(item);
-        if (quickFilter === "open") return isOpenCdlCase(item);
-        if (quickFilter === "overdue") return isOverdueAtCdl(item);
-        if (quickFilter === "review") return hasCdlQualityIssues(item);
-        if (quickFilter === "at-cdl") return isOpenCdlCase(item) && isAtCdlCase(item);
-        if (quickFilter === "due-today") return isOpenCdlCase(item) && isSameLocalDay(item.record.requestedReturnDate);
-        if (quickFilter === "received-today") return isSameLocalDay(item.record.receivedFromCdlAt);
-        return true;
-      })
-      .filter((item) => statusFilter === "all" || item.record.status === statusFilter)
-      .filter((item) => providerFilter === "all" || item.record.providerName === providerFilter)
-      .filter((item) => {
-        if (!lowered) return true;
-        return [
-          item.record.patientIdentifier,
-          item.record.providerName,
-          item.record.caseType,
-          item.record.doctorCaseId ?? "",
-          item.record.product ?? "",
-          item.record.labName
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(lowered);
-      })
+    return refinedCases
+      .filter((item) => matchesQuickFilter(item, quickFilter))
       .sort((a, b) => {
         if (sortMode === "due") {
           return (a.record.requestedReturnDate ?? "9999").localeCompare(b.record.requestedReturnDate ?? "9999");
         }
         return b.sync.updatedAt.localeCompare(a.sync.updatedAt);
       });
-  }, [cases, providerFilter, query, quickFilter, sortMode, statusFilter]);
+  }, [quickFilter, refinedCases, sortMode]);
 
   return (
     <div className="page-stack">
       <header className="page-header">
         <div>
           <h1>CDL Cases</h1>
-          <p>{filteredCases.length} cases in view</p>
+          <p>
+            {quickFilterLabel(quickFilter)} queue - {filteredCases.length} cases in view
+          </p>
         </div>
       </header>
       <section className="toolbar">
@@ -102,9 +126,18 @@ export function CaseListPage({
           <input placeholder="Search cases" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
         <div className="segmented-control" aria-label="Case filters">
-          {(["attention", "open", "overdue", "review", "at-cdl", "due-today", "received-today", "all"] as QuickFilter[]).map((filter) => (
-            <button key={filter} className={quickFilter === filter ? "active" : ""} onClick={() => setQuickFilter(filter)}>
-              {quickFilterLabel(filter)}
+          {quickFilters.map((filter) => (
+            <button
+              key={filter}
+              type="button"
+              className={quickFilter === filter ? "active" : ""}
+              onClick={() => setQuickFilter(filter)}
+              aria-label={quickFilterLabel(filter)}
+            >
+              <span className="segment-label">{quickFilterLabel(filter)}</span>
+              <span className="segment-count" aria-hidden="true">
+                {queueCounts[filter]}
+              </span>
             </button>
           ))}
         </div>

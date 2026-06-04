@@ -622,6 +622,16 @@ label {
   grid-template-columns: minmax(220px, 360px) minmax(180px, 220px);
 }
 
+@media (max-width: 1360px) {
+  .toolbar:not(.doctors-toolbar):not(.reports-toolbar) {
+    grid-template-columns: repeat(3, minmax(160px, 1fr));
+  }
+
+  .toolbar:not(.doctors-toolbar):not(.reports-toolbar) .segmented-control {
+    grid-column: span 2;
+  }
+}
+
 .search-box {
   position: relative;
   display: block;
@@ -650,10 +660,41 @@ label {
   border: 0;
   border-right: 1px solid var(--ccm-divider);
   border-radius: 0;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
 .segmented-control button:last-child {
   border-right: 0;
+}
+
+.segment-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.segment-count {
+  min-width: 28px;
+  min-height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 999px;
+  background: var(--ccm-card);
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 3px 7px;
+}
+
+.segmented-control button.active .segment-count {
+  border-color: var(--ccm-primary-blue);
+  background: var(--ccm-primary-blue);
+  color: var(--ccm-card);
 }
 
 .table-wrap {
@@ -1193,8 +1234,16 @@ label {
     grid-template-columns: 1fr;
   }
 
+  .toolbar:not(.doctors-toolbar):not(.reports-toolbar) {
+    grid-template-columns: 1fr;
+  }
+
   .segmented-control {
     grid-template-columns: repeat(2, minmax(110px, 1fr));
+  }
+
+  .toolbar:not(.doctors-toolbar):not(.reports-toolbar) .segmented-control {
+    grid-column: auto;
   }
 
   .snapshot-banner {

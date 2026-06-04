@@ -624,13 +624,20 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
     await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
-    expect(screen.getByRole("button", { name: "Attention" })).toHaveClass("active");
+    const attentionFilter = screen.getByRole("button", { name: "Attention" });
+    const allFilter = screen.getByRole("button", { name: "All" });
+    expect(attentionFilter).toHaveClass("active");
+    expect(within(attentionFilter).getByText("1")).toHaveClass("segment-count");
+    expect(within(allFilter).getByText("2")).toHaveClass("segment-count");
+    expect(screen.getByText("Attention queue - 1 cases in view")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
     expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    await userEvent.click(allFilter);
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
     await userEvent.type(screen.getByPlaceholderText("Search cases"), "Bridge");
+    expect(within(screen.getByRole("button", { name: "Attention" })).getByText("0")).toHaveClass("segment-count");
+    expect(within(screen.getByRole("button", { name: "All" })).getByText("1")).toHaveClass("segment-count");
     expect(screen.queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
   });

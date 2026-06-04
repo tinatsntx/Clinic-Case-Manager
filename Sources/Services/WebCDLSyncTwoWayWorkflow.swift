@@ -1,6 +1,18 @@
 import Foundation
 import SwiftData
 
+private extension WebCDLSyncAutomaticConflictResolutionResult {
+    func adding(_ other: WebCDLSyncAutomaticConflictResolutionResult) -> WebCDLSyncAutomaticConflictResolutionResult {
+        WebCDLSyncAutomaticConflictResolutionResult(
+            attempted: attempted + other.attempted,
+            resolvedUsingIPhone: resolvedUsingIPhone + other.resolvedUsingIPhone,
+            resolvedUsingWeb: resolvedUsingWeb + other.resolvedUsingWeb,
+            skipped: skipped + other.skipped,
+            pendingItemsRemaining: other.pendingItemsRemaining
+        )
+    }
+}
+
 @MainActor
 struct WebCDLSyncTwoWayWorkflow {
     private let isEnabled: Bool
@@ -49,6 +61,27 @@ struct WebCDLSyncTwoWayWorkflow {
             return .disabled()
         }
 
+        let resolver = WebCDLSyncConflictResolutionService(
+            clientId: clientId,
+            sourceDeviceId: sourceDeviceId,
+            client: client,
+            stateStore: stateStore,
+            now: now
+        )
+        var automaticResolution = WebCDLSyncAutomaticConflictResolutionResult(
+            attempted: 0,
+            resolvedUsingIPhone: 0,
+            resolvedUsingWeb: 0,
+            skipped: 0,
+            pendingItemsRemaining: 0
+        )
+        if stateStore.load().pendingItems.contains(where: { $0.stableId != nil }) {
+            automaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
+            if stateStore.load().pendingItems.contains(where: { $0.stableId != nil }) {
+                return try preexistingPendingReviewSummary(automaticResolution: automaticResolution)
+            }
+        }
+
         let pullWorkflow = WebCDLSyncPullApplyWorkflow(
             isEnabled: true,
             clientId: clientId,
@@ -58,23 +91,10 @@ struct WebCDLSyncTwoWayWorkflow {
             now: now
         )
         var pullSummary = try await pullWorkflow.applyPulledChanges(in: context)
-        var automaticResolution = WebCDLSyncAutomaticConflictResolutionResult(
-            attempted: 0,
-            resolvedUsingIPhone: 0,
-            resolvedUsingWeb: 0,
-            skipped: 0,
-            pendingItemsRemaining: 0
-        )
         if pullSummary.pulledChangesPendingApply > 0 {
-            let resolver = WebCDLSyncConflictResolutionService(
-                clientId: clientId,
-                sourceDeviceId: sourceDeviceId,
-                client: client,
-                stateStore: stateStore,
-                now: now
-            )
-            automaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
-            if automaticResolution.pendingItemsRemaining > 0 {
+            let pulledAutomaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
+            automaticResolution = automaticResolution.adding(pulledAutomaticResolution)
+            if pulledAutomaticResolution.pendingItemsRemaining > 0 {
                 return summaryWithAutomaticResolution(
                     pullSummary,
                     automaticResolution: automaticResolution
@@ -113,13 +133,6 @@ struct WebCDLSyncTwoWayWorkflow {
             pendingItemsRemaining: stateStore.load().pendingItems.count
         )
         if pushSummary.pendingSummary.pushConflicts > 0 {
-            let resolver = WebCDLSyncConflictResolutionService(
-                clientId: clientId,
-                sourceDeviceId: sourceDeviceId,
-                client: client,
-                stateStore: stateStore,
-                now: now
-            )
             postPushAutomaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
         }
         let summary = WebCDLSyncSummary(
@@ -142,6 +155,45 @@ struct WebCDLSyncTwoWayWorkflow {
             completedAt: pushSummary.completedAt
         )
         var nextState = stateStore.load()
+        nextState.lastSyncSummary = summary
+        try stateStore.save(nextState)
+        return summary
+    }
+
+    private func preexistingPendingReviewSummary(
+        automaticResolution: WebCDLSyncAutomaticConflictResolutionResult
+    ) throws -> WebCDLSyncSummary {
+        let state = stateStore.load()
+        let pendingCount = state.pendingItems.count
+        let summary = WebCDLSyncSummary(
+            status: .synced,
+            pulledCases: 0,
+            pulledTombstones: 0,
+            pulledChangesPendingApply: pendingCount,
+            localCasesScanned: 0,
+            preparedLocalChanges: 0,
+            accepted: automaticResolution.resolved,
+            conflicts: 0,
+            rejected: 0,
+            pendingSummary: WebCDLSyncPendingSummary(
+                pulledChangesNeedingApply: pendingCount,
+                conflictingPulledChanges: 0,
+                skippedExistingInserts: 0,
+                skippedMissingUpdates: 0,
+                skippedLocallyChangedUpdates: 0,
+                skippedArchives: 0,
+                additionalPullPages: 0,
+                postPushServerChanges: 0,
+                pushConflicts: 0,
+                pushRejected: 0
+            ),
+            conflictsResolved: automaticResolution.resolved,
+            resolvedUsingIPhone: automaticResolution.resolvedUsingIPhone,
+            resolvedUsingWeb: automaticResolution.resolvedUsingWeb,
+            lastCursor: state.lastPullCursor,
+            completedAt: now()
+        )
+        var nextState = state
         nextState.lastSyncSummary = summary
         try stateStore.save(nextState)
         return summary

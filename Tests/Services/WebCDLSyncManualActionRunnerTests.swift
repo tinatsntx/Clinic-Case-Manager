@@ -160,6 +160,83 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseServerSyncVersion[localRow.id.uuidString.lowercased()], 4)
     }
 
+    func testSyncNowSurfacesDashboardSnapshotUploadFailure() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let localRow = makeManualRunnerCase(id: 1)
+        context.insert(localRow)
+        try context.save()
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "pull-apply-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(21),
+                nextCursor: "coordinator-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(22),
+                nextCursor: "after-own-echo",
+                hasMore: false,
+                cases: [
+                    WebCDLCaseSyncEnvelope(
+                        row: localRow,
+                        sourceDeviceId: "iphone-device-under-test",
+                        syncVersion: 4,
+                        baseSyncVersion: 3
+                    )
+                ],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeManualRunnerDate(23),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: localRow.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 4,
+                    caseRecord: WebCDLCaseSyncEnvelope(
+                        row: localRow,
+                        sourceDeviceId: "iphone-device-under-test",
+                        syncVersion: 4,
+                        baseSyncVersion: 3
+                    ),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        client.dashboardSnapshotError = WebCDLSyncError.invalidResponse
+        let store = makeManualRunnerStateStore()
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store
+        )
+
+        do {
+            _ = try await runner.syncNow(in: context)
+            XCTFail("Expected dashboard snapshot upload failure to surface.")
+        } catch let error as WebCDLSyncError {
+            XCTAssertEqual(error, .invalidResponse)
+        }
+
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)
+        XCTAssertEqual(store.load().lastPullCursor, "after-own-echo")
+    }
+
     func testSyncNowDoesNotSendUnchangedRowsAfterAcceptedLedgerState() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)
@@ -247,6 +324,41 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(summary.preparedLocalChanges, 0)
         XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil])
         XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(store.load().lastPullCursor, "refresh-cursor")
+    }
+
+    func testRefreshFromServerOnlySurfacesDashboardSnapshotUploadFailure() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        context.insert(makeManualRunnerCase(id: 1))
+        try context.save()
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "refresh-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        client.dashboardSnapshotError = WebCDLSyncError.invalidResponse
+        let store = makeManualRunnerStateStore()
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store
+        )
+
+        do {
+            _ = try await runner.refreshFromServerOnly(in: context)
+            XCTFail("Expected dashboard snapshot upload failure to surface.")
+        } catch let error as WebCDLSyncError {
+            XCTAssertEqual(error, .invalidResponse)
+        }
+
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil])
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)
         XCTAssertEqual(store.load().lastPullCursor, "refresh-cursor")
     }
 

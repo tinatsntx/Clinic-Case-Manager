@@ -152,7 +152,7 @@ struct WebCDLSyncManualActionRunner {
                 in: context,
                 localCasesAreCompleteSnapshot: true
             )
-            await uploadDashboardSnapshotAfterSyncIfSupported(
+            try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
                 client: client,
                 deviceId: sourceDeviceId,
@@ -255,7 +255,7 @@ struct WebCDLSyncManualActionRunner {
             let summary = try await coordinator.syncTrackedPendingChanges(
                 localCasesByStableId: localCasesByStableId
             )
-            await uploadDashboardSnapshotAfterSyncIfSupported(
+            try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
                 client: client,
                 deviceId: sourceDeviceId,
@@ -280,7 +280,7 @@ struct WebCDLSyncManualActionRunner {
             now: now
         )
         let summary = try await workflow.applyPulledChanges(in: context)
-        await uploadDashboardSnapshotAfterSyncIfSupported(
+        try await uploadDashboardSnapshotAfterSyncIfSupported(
             in: context,
             client: client,
             deviceId: sourceDeviceId,
@@ -305,17 +305,13 @@ struct WebCDLSyncManualActionRunner {
         client: WebCDLSyncClienting,
         deviceId: String?,
         capturedAt: Date
-    ) async {
-        do {
-            try await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
-                in: context,
-                client: client,
-                deviceId: deviceId,
-                capturedAt: capturedAt
-            )
-        } catch {
-            // A dashboard snapshot refresh should not turn an otherwise successful case sync into a failed sync.
-        }
+    ) async throws {
+        try await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
+            in: context,
+            client: client,
+            deviceId: deviceId,
+            capturedAt: capturedAt
+        )
     }
 
     func resolveConflict(

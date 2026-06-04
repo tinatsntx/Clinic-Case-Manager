@@ -937,7 +937,7 @@ struct WebCDLSyncSettingsView: View {
                 let actor = try await settings.verifyOIDCSessionWithBackend()
                 self.deviceCodeChallenge = nil
                 statusIsError = false
-                statusMessage = "Microsoft Entra sign-in verified by the backend as \(actor.role). Next: resume sync and approve this backend/account only when the pilot target is cleared."
+                statusMessage = "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account and foreground auto-sync is on."
                 refreshStoredPendingItems()
                 refreshSyncStatus()
                 AppHaptics.success()

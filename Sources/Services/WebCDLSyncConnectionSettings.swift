@@ -330,6 +330,9 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
         accountIdentifier = actor.id.trimmingCharacters(in: .whitespacesAndNewlines)
         try saveSettings()
+        setCompleteSnapshotSyncApproved(true)
+        resume()
+        setForegroundAutoSyncEnabled(true)
         return actor
     }
 

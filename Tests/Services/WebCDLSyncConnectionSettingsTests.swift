@@ -562,6 +562,20 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(actor.authMode, "oidc")
         XCTAssertEqual(settings.accountIdentifier, "entra-subject")
         XCTAssertEqual(defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey), "entra-subject")
+        XCTAssertFalse(settings.isPaused)
+        XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.pausedDefaultsKey))
+        XCTAssertTrue(settings.foregroundAutoSyncEnabled)
+        XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.foregroundAutoSyncEnabledDefaultsKey))
+        XCTAssertTrue(settings.completeSnapshotSyncApproved)
+        XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
+        XCTAssertEqual(
+            defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey),
+            "https://api.cliniccasemanager.app"
+        )
+        XCTAssertEqual(
+            defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalAccountDefaultsKey),
+            "entra-subject"
+        )
         XCTAssertEqual(tokenStore.token, "entra-access-token")
         XCTAssertEqual(httpClient.requests.map { $0.url?.path }, ["/v1/me"])
         let authHeader = httpClient.requests.first?.value(forHTTPHeaderField: "Authorization")

@@ -535,12 +535,110 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(store.load().perCaseServerSyncVersion[localRow.id.uuidString.lowercased()], 4)
         XCTAssertEqual(store.load().lastSyncSummary, summary)
     }
+
+    func testWorkflowDrainsMultipleLocalPushBatchesInOneSync() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let localRows = [
+            makeTwoWayCase(id: 1, status: "at-CDL"),
+            makeTwoWayCase(id: 2, status: "intake"),
+            makeTwoWayCase(id: 3, status: "rework")
+        ]
+        for row in localRows {
+            context.insert(row)
+        }
+        try context.save()
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(20),
+                nextCursor: "after-clean-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(21),
+                nextCursor: "after-first-batch",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(22),
+                nextCursor: "after-first-batch",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(23),
+                nextCursor: "after-second-batch",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        var nextSyncVersion = 10
+        client.pushResponseHandler = { request in
+            let accepted = request.changes.map { change in
+                nextSyncVersion += 1
+                var envelope = change.caseRecord
+                if var acceptedEnvelope = envelope {
+                    acceptedEnvelope.sync.syncVersion = nextSyncVersion
+                    acceptedEnvelope.sync.baseSyncVersion = change.baseSyncVersion
+                    envelope = acceptedEnvelope
+                }
+                return WebCDLSyncAcceptedChange(
+                    stableId: change.stableId,
+                    operation: change.operation,
+                    status: "updated",
+                    syncVersion: nextSyncVersion,
+                    caseRecord: envelope,
+                    tombstone: nil
+                )
+            }
+            return WebCDLSyncPushResponse(
+                serverTime: makeTwoWayDate(TimeInterval(nextSyncVersion)),
+                accepted: accepted,
+                conflicts: [],
+                rejected: [],
+                nextCursor: "push-cursor"
+            )
+        }
+        let store = makeTwoWayStateStore()
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeTwoWayDate(30) },
+            maxPushChangesPerRequest: 2
+        )
+
+        let summary = try await workflow.sync(in: context)
+
+        XCTAssertEqual(client.pushRequests.map(\.changes.count), [2, 1])
+        XCTAssertEqual(client.pushRequests.flatMap { $0.changes.map(\.stableId) }, localRows.map(\.id))
+        XCTAssertEqual(summary.preparedLocalChanges, 3)
+        XCTAssertEqual(summary.accepted, 3)
+        XCTAssertEqual(summary.localCasesScanned, 3)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.lastCursor, "after-second-batch")
+        let state = store.load()
+        XCTAssertEqual(state.lastPullCursor, "after-second-batch")
+        for row in localRows {
+            XCTAssertNotNil(state.perCaseServerSyncVersion[row.id.uuidString.lowercased()])
+        }
+    }
 }
 
 private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {
     var pullRequests: [WebCDLSyncPullRequest] = []
     var pushRequests: [WebCDLSyncPushRequest] = []
     var pullResponses: [WebCDLSyncPullResponse] = []
+    var pushResponseHandler: ((WebCDLSyncPushRequest) -> WebCDLSyncPushResponse)?
     var pushResponse = WebCDLSyncPushResponse(
         serverTime: makeTwoWayDate(1),
         accepted: [],
@@ -565,6 +663,9 @@ private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {
 
     func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
         pushRequests.append(request)
+        if let pushResponseHandler {
+            return pushResponseHandler(request)
+        }
         return pushResponse
     }
 }

@@ -11,6 +11,7 @@ struct WebCDLSyncTwoWayWorkflow {
     private let stateStore: WebCDLSyncStateStore
     private let now: () -> Date
     private let maxPushChangesPerRequest: Int
+    private let maxPushBatchesPerSync: Int
     private let honorRetryBackoff: Bool
 
     init(
@@ -22,6 +23,7 @@ struct WebCDLSyncTwoWayWorkflow {
         stateStore: WebCDLSyncStateStore? = nil,
         now: @escaping () -> Date = Date.init,
         maxPushChangesPerRequest: Int = 100,
+        maxPushBatchesPerSync: Int = 20,
         honorRetryBackoff: Bool = false
     ) {
         self.isEnabled = isEnabled
@@ -35,6 +37,7 @@ struct WebCDLSyncTwoWayWorkflow {
         )
         self.now = now
         self.maxPushChangesPerRequest = max(1, maxPushChangesPerRequest)
+        self.maxPushBatchesPerSync = max(1, maxPushBatchesPerSync)
         self.honorRetryBackoff = honorRetryBackoff
     }
 
@@ -86,7 +89,6 @@ struct WebCDLSyncTwoWayWorkflow {
             }
         }
 
-        let localCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
         let coordinator = WebCDLSyncCoordinator(
             isEnabled: true,
             clientId: clientId,
@@ -98,8 +100,9 @@ struct WebCDLSyncTwoWayWorkflow {
             maxPushChangesPerRequest: maxPushChangesPerRequest,
             honorRetryBackoff: honorRetryBackoff
         )
-        let pushSummary = try await coordinator.syncNow(
-            localCases: localCases,
+        let pushSummary = try await pushLocalChangesUntilDrained(
+            in: context,
+            coordinator: coordinator,
             localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
         )
         let summary = WebCDLSyncSummary(
@@ -125,6 +128,69 @@ struct WebCDLSyncTwoWayWorkflow {
         nextState.lastSyncSummary = summary
         try stateStore.save(nextState)
         return summary
+    }
+
+    private func pushLocalChangesUntilDrained(
+        in context: ModelContext,
+        coordinator: WebCDLSyncCoordinator,
+        localCasesAreCompleteSnapshot: Bool
+    ) async throws -> WebCDLSyncSummary {
+        var summary: WebCDLSyncSummary?
+
+        for _ in 0..<maxPushBatchesPerSync {
+            let localCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+            let nextSummary = try await coordinator.syncNow(
+                localCases: localCases,
+                localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
+            )
+            summary = summary.map { aggregatePushSummary($0, nextSummary) } ?? nextSummary
+
+            guard shouldContinuePushDrain(after: nextSummary) else {
+                break
+            }
+        }
+
+        return summary ?? .disabled()
+    }
+
+    private func shouldContinuePushDrain(after summary: WebCDLSyncSummary) -> Bool {
+        summary.status == .synced
+            && summary.pulledChangesPendingApply == 0
+            && summary.conflicts == 0
+            && summary.rejected == 0
+            && summary.accepted > 0
+            && summary.preparedLocalChanges >= maxPushChangesPerRequest
+            && summary.retriablePending == 0
+            && summary.nonRetriablePending == 0
+    }
+
+    private func aggregatePushSummary(
+        _ current: WebCDLSyncSummary,
+        _ next: WebCDLSyncSummary
+    ) -> WebCDLSyncSummary {
+        WebCDLSyncSummary(
+            status: next.status,
+            pulledCases: current.pulledCases + next.pulledCases,
+            pulledTombstones: current.pulledTombstones + next.pulledTombstones,
+            pulledChangesPendingApply: next.pulledChangesPendingApply,
+            localCasesScanned: next.localCasesScanned,
+            preparedLocalChanges: current.preparedLocalChanges + next.preparedLocalChanges,
+            unsyncableLocalCasesNotSent: next.unsyncableLocalCasesNotSent,
+            unchangedLocalCasesNotSent: next.unchangedLocalCasesNotSent,
+            accepted: current.accepted + next.accepted,
+            conflicts: current.conflicts + next.conflicts,
+            rejected: current.rejected + next.rejected,
+            pendingSummary: current.pendingSummary.adding(next.pendingSummary),
+            conflictsResolved: current.conflictsResolved + next.conflictsResolved,
+            resolvedUsingIPhone: current.resolvedUsingIPhone + next.resolvedUsingIPhone,
+            resolvedUsingWeb: current.resolvedUsingWeb + next.resolvedUsingWeb,
+            retriablePending: next.retriablePending,
+            nonRetriablePending: next.nonRetriablePending,
+            nextRetryAt: next.nextRetryAt,
+            lastRetryReason: next.lastRetryReason,
+            lastCursor: next.lastCursor,
+            completedAt: next.completedAt
+        )
     }
 
     private func summaryWithAutomaticResolution(

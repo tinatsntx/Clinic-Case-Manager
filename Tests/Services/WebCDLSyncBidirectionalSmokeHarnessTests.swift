@@ -80,7 +80,9 @@ final class WebCDLSyncBidirectionalSmokeHarnessTests: XCTestCase {
         let pushCountAfterBaseline = client.pushRequests.count
 
         localRow.status = "rework"
-        localRow.updatedAt = makeSmokeDate(30)
+        // Equal timestamps are intentionally ambiguous and must remain pending
+        // for manual conflict review instead of being auto-resolved.
+        localRow.updatedAt = makeSmokeDate(2)
         try context.save()
         try client.applyWebUpdate(stableId: localRow.id, changedFields: ["status"]) { record in
             record.status = "completed"

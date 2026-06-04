@@ -51,6 +51,8 @@ struct WebCDLSyncCaseStatusView: View {
             return "exclamationmark.triangle"
         case .webUpdatePending:
             return "icloud.and.arrow.down"
+        case .notEligible:
+            return "exclamationmark.triangle"
         case .notTracked, .unknown:
             return "questionmark.circle"
         }
@@ -66,6 +68,8 @@ struct WebCDLSyncCaseStatusView: View {
             return ClinicVAColor.statusDueSoon
         case .conflict, .rejected:
             return ClinicVAColor.statusLate
+        case .notEligible:
+            return ClinicVAColor.statusDueSoon
         case .notTracked, .unknown:
             return ClinicVAColor.secondaryText
         }

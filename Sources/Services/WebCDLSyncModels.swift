@@ -6,10 +6,24 @@ enum WebCDLSyncFeature {
 
 enum WebCDLSyncCanonicalCaseValues {
     static func caseIsSyncable(_ row: CDLCaseLog) -> Bool {
-        direction(row.direction) != nil
-            && status(row.status) != nil
-            && priority(row.priority) != nil
-            && patientIdentifierIsValid(row.patientId)
+        syncEligibilityIssues(for: row).isEmpty
+    }
+
+    static func syncEligibilityIssues(for row: CDLCaseLog) -> [String] {
+        var issues: [String] = []
+        if direction(row.direction) == nil {
+            issues.append("direction")
+        }
+        if status(row.status) == nil {
+            issues.append("status")
+        }
+        if priority(row.priority) == nil {
+            issues.append("priority")
+        }
+        if !patientIdentifierIsValid(row.patientId) {
+            issues.append("patient ID")
+        }
+        return issues
     }
 
     static func direction(_ value: String) -> String? {

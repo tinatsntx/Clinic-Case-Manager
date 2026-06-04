@@ -2,6 +2,7 @@ import Foundation
 
 enum WebCDLSyncCaseStatusKind: String, Equatable {
     case notTracked
+    case notEligible
     case synced
     case pendingUpload
     case waitingRetry
@@ -78,6 +79,15 @@ enum WebCDLSyncStatusService {
                 break
             }
 
+            if !WebCDLSyncCanonicalCaseValues.caseIsSyncable(row) {
+                return notEligibleStatus(
+                    for: row,
+                    entry: entry,
+                    serverSyncVersion: serverSyncVersion,
+                    lastSyncedAt: lastSyncedAt
+                )
+            }
+
             if entry.pendingOperation != nil {
                 if entry.lastRetryCategory?.isRetriable == true,
                    let nextRetryAfter = entry.nextRetryAfter,
@@ -123,6 +133,15 @@ enum WebCDLSyncStatusService {
             )
         }
 
+        if !WebCDLSyncCanonicalCaseValues.caseIsSyncable(row) {
+            return notEligibleStatus(
+                for: row,
+                entry: entry,
+                serverSyncVersion: serverSyncVersion,
+                lastSyncedAt: lastSyncedAt
+            )
+        }
+
         if serverSyncVersion != nil {
             return WebCDLSyncCaseStatus(
                 kind: .synced,
@@ -161,6 +180,27 @@ enum WebCDLSyncStatusService {
             nextRetryAfter: entry?.nextRetryAfter,
             pendingOperation: entry?.pendingOperation,
             needsReview: false
+        )
+    }
+
+    private static func notEligibleStatus(
+        for row: CDLCaseLog,
+        entry: WebCDLSyncChangeLedgerEntry?,
+        serverSyncVersion: Int?,
+        lastSyncedAt: Date?
+    ) -> WebCDLSyncCaseStatus {
+        let issues = WebCDLSyncCanonicalCaseValues.syncEligibilityIssues(for: row)
+        let fields = issues.isEmpty ? "required fields" : issues.joined(separator: ", ")
+        return WebCDLSyncCaseStatus(
+            kind: .notEligible,
+            title: "Not eligible for web sync",
+            detail: "Fix \(fields) before this case can upload.",
+            serverSyncVersion: serverSyncVersion,
+            lastSyncedAt: lastSyncedAt,
+            lastAttemptedAt: entry?.lastAttemptedAt,
+            nextRetryAfter: entry?.nextRetryAfter,
+            pendingOperation: nil,
+            needsReview: true
         )
     }
 

@@ -435,6 +435,8 @@ struct CDLCasesView: View {
             return ("Sync rejected", ClinicVAColor.statusLate)
         case .webUpdatePending:
             return ("Web update", ClinicVAColor.primaryBlue)
+        case .notEligible:
+            return ("Not eligible", ClinicVAColor.statusDueSoon)
         case .notTracked:
             return nil
         case .unknown:

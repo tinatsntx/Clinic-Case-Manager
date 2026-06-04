@@ -13,6 +13,43 @@ final class WebCDLSyncStatusServiceTests: XCTestCase {
         XCTAssertFalse(status.hasPendingLocalChange)
     }
 
+    func testUnsyncableCaseWithoutLedgerEntryIsNotEligible() {
+        let row = makeStatusCase(id: 1, patientId: "missing-id")
+
+        let status = WebCDLSyncStatusService.status(for: row, state: .empty, now: makeStatusDate(20))
+
+        XCTAssertEqual(status.kind, .notEligible)
+        XCTAssertEqual(status.title, "Not eligible for web sync")
+        XCTAssertEqual(status.detail, "Fix patient ID before this case can upload.")
+        XCTAssertTrue(status.needsReview)
+        XCTAssertFalse(status.hasPendingLocalChange)
+    }
+
+    func testUnsyncablePendingUploadIsReportedAsNotEligible() {
+        let row = makeStatusCase(id: 1, direction: "bad direction", status: "bad status", priority: "bad priority")
+        let key = row.id.uuidString.lowercased()
+        let state = makeState(
+            perCaseServerSyncVersion: [key: 3],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeStatusDate(4),
+                    lastKnownLocalUpdatedAt: makeStatusDate(4),
+                    lastKnownServerSyncVersion: 3,
+                    pendingOperation: .upsert
+                )
+            ]
+        )
+
+        let status = WebCDLSyncStatusService.status(for: row, state: state, now: makeStatusDate(20))
+
+        XCTAssertEqual(status.kind, .notEligible)
+        XCTAssertEqual(status.serverSyncVersion, 3)
+        XCTAssertEqual(status.detail, "Fix direction, status, priority before this case can upload.")
+        XCTAssertTrue(status.needsReview)
+        XCTAssertFalse(status.hasPendingLocalChange)
+    }
+
     func testCleanCaseWithServerVersionIsSynced() {
         let row = makeStatusCase(id: 1)
         let key = row.id.uuidString.lowercased()
@@ -143,16 +180,22 @@ final class WebCDLSyncStatusServiceTests: XCTestCase {
         )
     }
 
-    private func makeStatusCase(id: Int) -> CDLCaseLog {
+    private func makeStatusCase(
+        id: Int,
+        direction: String = "Outgoing",
+        status: String = "at-CDL",
+        patientId: String? = nil,
+        priority: String = "routine"
+    ) -> CDLCaseLog {
         CDLCaseLog(
             id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", id))")!,
             date: makeStatusDate(1),
-            direction: "Outgoing",
-            status: "at-CDL",
+            direction: direction,
+            status: status,
             provider: "Synthetic Provider",
-            patientId: "SYNTHETIC, S\(String(format: "%04d", id))",
+            patientId: patientId ?? "SYNTHETIC, S\(String(format: "%04d", id))",
             caseType: "Crown",
-            priority: "routine",
+            priority: priority,
             sentToCdlAt: makeStatusDate(2),
             labName: "CDL",
             docCaseId: "SYN-\(id)",

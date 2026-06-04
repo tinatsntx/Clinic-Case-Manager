@@ -482,10 +482,15 @@ describe("Clinic Case Manager web app", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    expect(screen.getByText("Using iPhone operations snapshot")).toBeInTheDocument();
+    expect(screen.getByText("Using iPhone-only operations snapshot")).toBeInTheDocument();
     expect(screen.getByText("Active records from iPhone")).toBeInTheDocument();
-    expect(screen.getByText("67")).toBeInTheDocument();
-    expect(screen.getByText("9 overdue")).toBeInTheDocument();
+    expect(screen.getByText("453")).toBeInTheDocument();
+    const casesOpenCard = screen.getByRole("button", { name: "Open Cases Open queue" });
+    expect(within(casesOpenCard).getByText("1")).toBeInTheDocument();
+    expect(within(casesOpenCard).getByText("1 overdue - synced CDL rows")).toBeInTheDocument();
+    const reviewCard = screen.getByRole("button", { name: "Open Review Queue queue" });
+    expect(within(reviewCard).getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("CDL case counts use web rows")).toBeInTheDocument();
     expect(screen.getByText("Missing fields")).toBeInTheDocument();
     expect(screen.getAllByText(/iPhone snapshot/i).length).toBeGreaterThan(0);
     expect(screen.getByText("Synced CDL records")).toBeInTheDocument();

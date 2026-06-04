@@ -198,8 +198,14 @@ export function DashboardPage({
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
+  const cdlSnapshotMismatch =
+    iphoneCounts !== null &&
+    (iphoneCounts.casesOpen !== openCases.length ||
+      iphoneCounts.overdueCases !== overdue.length ||
+      iphoneCounts.reviewQueue !== needsReview.length ||
+      iphoneCounts.reports !== overdue.length);
   const snapshotNote = iphoneCounts
-    ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}`
+    ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. CDL case cards use synced backend rows.`
     : "No iPhone dashboard snapshot yet. CDL cards below show synced backend rows only.";
 
   return (
@@ -221,9 +227,20 @@ export function DashboardPage({
       </header>
 
       <section className={`snapshot-banner${iphoneCounts ? " snapshot-banner-good" : ""}`} aria-live="polite">
-        <strong>{iphoneCounts ? "Using iPhone operations snapshot" : "Waiting for iPhone operations snapshot"}</strong>
+        <strong>{iphoneCounts ? "Using iPhone-only operations snapshot" : "Waiting for iPhone operations snapshot"}</strong>
         <span>{snapshotNote}</span>
       </section>
+
+      {cdlSnapshotMismatch ? (
+        <section className="snapshot-banner" aria-live="polite">
+          <strong>CDL case counts use web rows</strong>
+          <span>
+            The last iPhone snapshot reported {iphoneCounts.casesOpen} open / {iphoneCounts.overdueCases} overdue /{" "}
+            {iphoneCounts.reviewQueue} review. The synced backend currently shows {openCases.length} open / {overdue.length} overdue /{" "}
+            {needsReview.length} review.
+          </span>
+        </section>
+      ) : null}
 
       <section className="metric-grid" aria-label="Operations snapshot">
         <MetricCard
@@ -242,16 +259,16 @@ export function DashboardPage({
         />
         <MetricCard
           title="Cases Open"
-          value={iphoneCounts ? iphoneCounts.casesOpen : openCases.length}
-          note={iphoneCounts ? `${iphoneCounts.overdueCases} overdue` : `${overdue.length} overdue - synced CDL only`}
+          value={openCases.length}
+          note={`${overdue.length} overdue - synced CDL rows`}
           icon={<Package size={22} />}
           tone={overdue.length ? "warn" : "default"}
           onClick={() => onOpenCaseQueue("open")}
         />
         <MetricCard
           title="Review Queue"
-          value={iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length}
-          note={iphoneCounts ? "Needs quality check" : "Synced CDL only"}
+          value={needsReview.length}
+          note="Synced CDL rows needing quality check"
           icon={<CheckCircle2 size={22} />}
           tone={needsReview.length ? "danger" : "default"}
           onClick={() => onOpenCaseQueue("review")}
@@ -265,8 +282,8 @@ export function DashboardPage({
         />
         <MetricCard
           title="Reports"
-          value={iphoneCounts ? iphoneCounts.reports : overdue.length}
-          note={iphoneCounts ? "Open reporting + risk view" : "Overdue synced CDL only"}
+          value={overdue.length}
+          note="Overdue synced CDL rows"
           icon={<FileText size={22} />}
           tone={overdue.length ? "danger" : "default"}
           onClick={() => onOpenCaseQueue("overdue")}

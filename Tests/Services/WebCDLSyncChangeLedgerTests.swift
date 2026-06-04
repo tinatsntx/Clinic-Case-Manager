@@ -332,6 +332,65 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         XCTAssertEqual(plan.changeLedger[key]?.lastErrorReason, "invalid_case_status")
     }
 
+    func testToothValidationRejectedEntryGetsOneNormalizedRetryAfterProjectionFix() {
+        let row = makeLedgerCase(id: 1)
+        row.tooth = String(repeating: "synthetic-tooth-value-", count: 3)
+        let key = row.id.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeLedgerDate(4),
+                    lastKnownLocalUpdatedAt: makeLedgerDate(4),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeLedgerDate(5),
+                    lastErrorReason: "invalid_case_record_tooth",
+                    conflictState: .rejected,
+                    retryCount: 1
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: row.id,
+                    operation: .upsert,
+                    reason: "invalid_case_record_tooth",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        )
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [row],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+        let recoveredState = WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            localCases: [row],
+            in: state,
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertEqual(plan.changes.map(\.stableId), [row.id])
+        XCTAssertNil(plan.changes.first?.caseRecord?.record.tooth)
+        XCTAssertEqual(plan.changes.first?.baseSyncVersion, 4)
+        XCTAssertEqual(plan.changeLedger[key]?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
+        XCTAssertEqual(plan.changeLedger[key]?.retryCount, 2)
+        XCTAssertNil(plan.changeLedger[key]?.lastErrorReason)
+        XCTAssertTrue(recoveredState.pendingItems.isEmpty)
+        XCTAssertEqual(row.tooth, String(repeating: "synthetic-tooth-value-", count: 3))
+    }
+
     func testRetryableFailureKeepsPendingAndSchedulesNextRetry() {
         let row = makeLedgerCase(id: 1)
         let key = row.id.uuidString.lowercased()

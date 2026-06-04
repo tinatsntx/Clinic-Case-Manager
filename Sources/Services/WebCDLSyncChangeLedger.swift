@@ -562,8 +562,13 @@ enum WebCDLSyncChangeLedger {
     }
 
     private static func canRecoverLegacyValidationRejectedEntry(_ entry: WebCDLSyncChangeLedgerEntry) -> Bool {
-        guard entry.retryCount == 0,
-              let reason = entry.lastErrorReason else {
+        guard let reason = entry.lastErrorReason else {
+            return false
+        }
+        if isSanitizedOptionalFieldRejectedReason(reason) {
+            return entry.retryCount < 2
+        }
+        guard entry.retryCount == 0 else {
             return false
         }
         return isLegacyValidationRejectedReason(reason)
@@ -571,6 +576,10 @@ enum WebCDLSyncChangeLedger {
 
     private static func isLegacyValidationRejectedReason(_ reason: String) -> Bool {
         reason.hasPrefix("invalid_case")
+    }
+
+    private static func isSanitizedOptionalFieldRejectedReason(_ reason: String) -> Bool {
+        reason == "invalid_case_record_tooth"
     }
 
     private static func shouldDeferForRetryBackoff(

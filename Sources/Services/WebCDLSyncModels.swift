@@ -5,6 +5,8 @@ enum WebCDLSyncFeature {
 }
 
 enum WebCDLSyncCanonicalCaseValues {
+    static let maxSyncToothLength = 40
+
     static func caseIsSyncable(_ row: CDLCaseLog) -> Bool {
         syncEligibilityIssues(for: row).isEmpty
     }
@@ -67,8 +69,18 @@ enum WebCDLSyncCanonicalCaseValues {
             .range(of: patientPattern, options: .regularExpression) != nil
     }
 
+    static func optionalToothForSync(_ value: String?) -> String? {
+        optionalSyncString(value, maxLength: maxSyncToothLength)
+    }
+
     private static func normalized(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func optionalSyncString(_ value: String?, maxLength: Int) -> String? {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return trimmed.count <= maxLength ? trimmed : nil
     }
 }
 
@@ -494,7 +506,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             digitalCase = row.digitalCase
             deliveryMode = CDLCaseLog.trimmedValue(row.deliveryMode)
             product = row.product
-            tooth = row.tooth
+            tooth = WebCDLSyncCanonicalCaseValues.optionalToothForSync(row.tooth)
             shade = row.shade
             shipDate = row.shipDate
             estimatedArrivalAtCdl = row.estimatedArrivalAtCdl

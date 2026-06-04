@@ -578,6 +578,34 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     await app.close();
   });
 
+  it("returns a field-safe invalid tooth code without raw payload values", async () => {
+    const app = appWithStore();
+    const oversizedTooth = "synthetic-tooth-value-that-should-not-be-echoed".repeat(3);
+    const invalid = envelope(1, {
+      record: {
+        ...envelope(1).record,
+        tooth: oversizedTooth
+      }
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(invalid, 0))
+    });
+
+    const bodyText = response.body;
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().accepted).toHaveLength(0);
+    expect(response.json().rejected).toEqual([
+      { stableId: uuid(1), operation: "upsert", error: "invalid_case_record_tooth" }
+    ]);
+    expect(bodyText).not.toContain(oversizedTooth);
+    await app.close();
+  });
+
   it("pull after push returns accepted changes and sync audit is metadata only", async () => {
     const store = new MemoryCaseStore();
     const app = appWithStore(store);

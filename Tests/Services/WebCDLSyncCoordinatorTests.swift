@@ -89,6 +89,38 @@ final class WebCDLSyncCoordinatorTests: XCTestCase {
         )
     }
 
+    func testSyncDropsOverlongToothFromOutboundPayloadWithoutMutatingLocalCase() async throws {
+        let overlongTooth = String(repeating: "synthetic-tooth-value-", count: 3)
+        let localRow = makeSyntheticCase(id: 1)
+        localRow.tooth = "  \(overlongTooth)  "
+        let client = FakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeDate(12),
+                nextCursor: "pull-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        let store = makeStateStore()
+        let coordinator = WebCDLSyncCoordinator(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeDate(15) }
+        )
+
+        let summary = try await coordinator.syncNow(localCases: [localRow])
+        let pushedRecord = try XCTUnwrap(client.pushRequests.first?.changes.first?.caseRecord?.record)
+
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertNil(pushedRecord.tooth)
+        XCTAssertEqual(localRow.tooth, "  \(overlongTooth)  ")
+    }
+
     func testSyncAdvancesCursorPastAcceptedOwnPushEchoes() async throws {
         let pushedRow = makeSyntheticCase(id: 1)
         let client = FakeWebCDLSyncClient()

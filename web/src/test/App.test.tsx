@@ -461,6 +461,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Waiting for iPhone operations snapshot")).toBeInTheDocument();
     expect(screen.getByText("iPhone-only until snapshot uploads")).toBeInTheDocument();
     expect(screen.getByText("Synced CDL records")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open overdue queue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open due today queue" })).toBeInTheDocument();
     expect(screen.getByText("Backend online")).toBeInTheDocument();
     expect(screen.getAllByText("SYNTHETIC, S0000").length).toBeGreaterThan(0);
     expect(screen.getByText(/Last refreshed:/i)).toBeInTheDocument();
@@ -504,6 +506,18 @@ describe("Clinic Case Manager web app", () => {
 
     expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open" })).toHaveClass("active");
+    expect(screen.getAllByText("SYNTHETIC, S0000").length).toBeGreaterThan(0);
+    expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
+  });
+
+  it("opens dashboard queue shortcuts with matching case filters", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open overdue queue" }));
+
+    expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Overdue" })).toHaveClass("active");
     expect(screen.getAllByText("SYNTHETIC, S0000").length).toBeGreaterThan(0);
     expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
   });
@@ -659,11 +673,16 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
     expect(await screen.findByText("Sync / Activity")).toBeInTheDocument();
     expect(screen.getByText("Synthetic Provider Alpha")).toBeInTheDocument();
+    expect(screen.getByText("Review signal")).toBeInTheDocument();
+    expect(screen.getByText("Case Overview")).toBeInTheDocument();
+    expect(screen.getByText("Work Order")).toBeInTheDocument();
+    expect(screen.getByText("CDL Timeline")).toBeInTheDocument();
     expect(screen.getByText("Physical")).toBeInTheDocument();
     expect(screen.getByText("walk-over")).toBeInTheDocument();
     expect(screen.getByText("Ship date")).toBeInTheDocument();
     expect(screen.getByText("Estimated arrival at CDL")).toBeInTheDocument();
     expect(screen.getByText("Next walkover")).toBeInTheDocument();
+    expect(screen.getByText("Web sync")).toBeInTheDocument();
     expect(screen.getByText("Sync version")).toBeInTheDocument();
     expect(screen.getAllByText("Last source").length).toBeGreaterThan(0);
     expect(screen.getByText("Web user updated case")).toBeInTheDocument();

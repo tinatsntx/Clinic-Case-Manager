@@ -1,4 +1,5 @@
-import { Archive, Edit3, PackageCheck, RotateCcw } from "lucide-react";
+import { AlertCircle, Archive, CalendarClock, CheckCircle2, ClipboardList, Edit3, Fingerprint, PackageCheck, RotateCcw, Truck, UserRound } from "lucide-react";
+import type { ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues } from "../domain/cdlCaseMetrics";
@@ -11,6 +12,13 @@ function formatDate(value: string | null): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
+function compactDate(value: string | null): string {
+  if (!value) {
+    return "Not set";
+  }
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+}
+
 function Field({ label, value }: { label: string; value: string | number | boolean | null }) {
   return (
     <div className="detail-field">
@@ -20,12 +28,57 @@ function Field({ label, value }: { label: string; value: string | number | boole
   );
 }
 
-function HeroStat({ label, value, note }: { label: string; value: string | number; note: string }) {
+function HeroStat({
+  label,
+  value,
+  note,
+  icon,
+  tone = "default"
+}: {
+  label: string;
+  value: string | number;
+  note: string;
+  icon: ReactNode;
+  tone?: "default" | "good" | "warn" | "danger";
+}) {
   return (
-    <div className="case-hero-card">
-      <span>{label}</span>
+    <div className={`case-hero-card case-hero-card--${tone}`}>
+      <div className="case-hero-label">
+        {icon}
+        <span>{label}</span>
+      </div>
       <strong>{value}</strong>
       <small>{note}</small>
+    </div>
+  );
+}
+
+function DetailHeading({ title, icon, meta }: { title: string; icon: ReactNode; meta?: string }) {
+  return (
+    <div className="section-heading detail-heading">
+      <h2>
+        {icon}
+        {title}
+      </h2>
+      {meta ? <span>{meta}</span> : null}
+    </div>
+  );
+}
+
+function TimelineStep({
+  label,
+  value,
+  state
+}: {
+  label: string;
+  value: string | null;
+  state: "done" | "current" | "missing";
+}) {
+  return (
+    <div className={`timeline-step timeline-step--${state}`}>
+      <span className="timeline-step-marker" aria-hidden="true" />
+      <span>{label}</span>
+      <strong>{compactDate(value)}</strong>
     </div>
   );
 }
@@ -116,12 +169,38 @@ export function CaseDetailPage({
   const { canEdit, canArchive } = useAuth();
   const canReceive = canEdit && item.record.status === "at-CDL" && item.record.receivedFromCdlAt === null;
   const qualityIssue = hasCdlQualityIssues(item);
+  const dueTime = item.record.requestedReturnDate ? new Date(item.record.requestedReturnDate).getTime() : null;
+  const dueTone = item.record.status === "completed" ? "good" : dueTime && dueTime < Date.now() ? "danger" : "default";
+  const timelineSteps: Array<{ label: string; value: string | null; state: "done" | "current" | "missing" }> = [
+    { label: "Ship date", value: item.record.shipDate, state: item.record.shipDate ? "done" : "missing" },
+    { label: "Estimated arrival at CDL", value: item.record.estimatedArrivalAtCdl, state: item.record.estimatedArrivalAtCdl ? "done" : "missing" },
+    {
+      label: "Sent to CDL",
+      value: item.record.sentToCdlAt,
+      state: item.record.sentToCdlAt ? (item.record.receivedFromCdlAt ? "done" : "current") : "missing"
+    },
+    {
+      label: "Requested return",
+      value: item.record.requestedReturnDate,
+      state: item.record.receivedFromCdlAt ? "done" : item.record.requestedReturnDate ? "current" : "missing"
+    },
+    {
+      label: "Received from CDL",
+      value: item.record.receivedFromCdlAt,
+      state: item.record.receivedFromCdlAt ? (item.record.completedAt ? "done" : "current") : "missing"
+    },
+    { label: "Completed", value: item.record.completedAt, state: item.record.completedAt ? "done" : "missing" }
+  ];
+
   return (
     <div className="page-stack">
       <header className="page-header">
         <div>
           <h1>{item.record.patientIdentifier}</h1>
-          <p>{item.record.providerName}</p>
+          <span className="eyebrow-label">CDL case detail</span>
+          <p>
+            {item.record.providerName} - {item.record.labName} - {item.record.doctorCaseId ?? "No doctor case ID"}
+          </p>
         </div>
         <div className="status-cluster">
           <StatusPill tone={item.record.status === "completed" ? "good" : qualityIssue ? "danger" : "neutral"}>
@@ -151,21 +230,45 @@ export function CaseDetailPage({
       </header>
 
       <section className="case-hero-grid" aria-label="Case snapshot">
-        <HeroStat label="Current status" value={item.record.status} note={qualityIssue ? "Needs review before routine close" : "No quality flags"} />
-        <HeroStat label="Requested return" value={formatDate(item.record.requestedReturnDate)} note="Target delivery date" />
-        <HeroStat label="Last source" value={sourceLabel(item.sync.updateSource)} note={`Version ${item.sync.syncVersion}`} />
+        <HeroStat
+          label="Review signal"
+          value={qualityIssue ? "Needs review" : "Clear"}
+          note={qualityIssue ? "Check identity, dates, or required fields before closing" : "No quality flags on this record"}
+          icon={qualityIssue ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+          tone={qualityIssue ? "danger" : "good"}
+        />
+        <HeroStat
+          label="Requested return"
+          value={formatDate(item.record.requestedReturnDate)}
+          note="Target delivery date"
+          icon={<CalendarClock size={18} />}
+          tone={dueTone}
+        />
+        <HeroStat
+          label="Web sync"
+          value={`v${item.sync.syncVersion}`}
+          note={`Last source: ${sourceLabel(item.sync.updateSource)}`}
+          icon={<Fingerprint size={18} />}
+        />
       </section>
 
       <section className="detail-section" aria-label="Case overview">
-        <div className="section-heading">
-          <h2>Case Overview</h2>
-        </div>
+        <DetailHeading title="Case Overview" icon={<UserRound size={18} />} meta={item.record.direction} />
         <div className="detail-grid">
+          <Field label="Patient ID" value={item.record.patientIdentifier} />
+          <Field label="Provider" value={item.record.providerName} />
           <Field label="Lab" value={item.record.labName} />
           <Field label="Doctor case ID" value={item.record.doctorCaseId} />
           <Field label="Digital case" value={item.record.digitalCase === null ? null : item.record.digitalCase ? "Digital" : "Physical"} />
           <Field label="Delivery mode" value={item.record.deliveryMode} />
           <Field label="Direction" value={item.record.direction} />
+          <Field label="Case date" value={formatDate(item.record.caseDate)} />
+        </div>
+      </section>
+
+      <section className="detail-section" aria-label="Work order">
+        <DetailHeading title="Work Order" icon={<ClipboardList size={18} />} meta={item.record.priority} />
+        <div className="detail-grid">
           <Field label="Case type" value={item.record.caseType} />
           <Field label="Priority" value={item.record.priority} />
           <Field label="Product" value={item.record.product} />
@@ -177,17 +280,14 @@ export function CaseDetailPage({
       </section>
 
       <section className="detail-section" aria-label="Case dates">
-        <div className="section-heading">
-          <h2>Dates</h2>
+        <DetailHeading title="CDL Timeline" icon={<Truck size={18} />} meta={item.record.status} />
+        <div className="case-timeline" aria-label="CDL milestones">
+          {timelineSteps.map((step) => (
+            <TimelineStep key={step.label} label={step.label} value={step.value} state={step.state} />
+          ))}
         </div>
         <div className="timeline-band">
-          <Field label="Ship date" value={formatDate(item.record.shipDate)} />
-          <Field label="Estimated arrival at CDL" value={formatDate(item.record.estimatedArrivalAtCdl)} />
-          <Field label="Requested return" value={formatDate(item.record.requestedReturnDate)} />
           <Field label="Next walkover" value={formatDate(item.record.nextWalkoverDate)} />
-          <Field label="Sent to CDL" value={formatDate(item.record.sentToCdlAt)} />
-          <Field label="Received from CDL" value={formatDate(item.record.receivedFromCdlAt)} />
-          <Field label="Completed" value={formatDate(item.record.completedAt)} />
           <Field label="Created" value={formatDate(item.sync.createdAt)} />
           <Field label="Updated" value={formatDate(item.sync.updatedAt)} />
         </div>

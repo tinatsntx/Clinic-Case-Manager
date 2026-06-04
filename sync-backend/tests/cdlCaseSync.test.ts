@@ -656,6 +656,66 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     await app.close();
   });
 
+  it("keeps the newest iPhone dashboard snapshot when an older upload arrives later", async () => {
+    const app = appWithStore();
+    const newerSnapshot = dashboardSnapshot({
+      capturedAt: iso(55),
+      counts: {
+        ...dashboardSnapshot().counts,
+        patients: 456,
+        casesOpen: 71,
+        reports: 7
+      }
+    });
+    const olderSnapshot = dashboardSnapshot({
+      capturedAt: iso(10),
+      counts: {
+        ...dashboardSnapshot().counts,
+        patients: 1,
+        casesOpen: 1,
+        reports: 1
+      }
+    });
+
+    const savedNewer = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: newerSnapshot
+    });
+    const attemptedOlder = await app.inject({
+      method: "PUT",
+      url: "/v1/sync/iphone-dashboard",
+      headers: operatorHeaders,
+      payload: olderSnapshot
+    });
+    const read = await app.inject({
+      method: "GET",
+      url: "/v1/sync/iphone-dashboard",
+      headers: viewerHeaders
+    });
+
+    expect(savedNewer.statusCode).toBe(200);
+    expect(attemptedOlder.statusCode).toBe(200);
+    expect(attemptedOlder.json().snapshot).toMatchObject({
+      capturedAt: iso(55),
+      counts: {
+        patients: 456,
+        casesOpen: 71,
+        reports: 7
+      }
+    });
+    expect(read.json().snapshot).toMatchObject({
+      capturedAt: iso(55),
+      counts: {
+        patients: 456,
+        casesOpen: 71,
+        reports: 7
+      }
+    });
+    await app.close();
+  });
+
   it("rejects unsafe iPhone dashboard snapshots without echoing payload values", async () => {
     const app = appWithStore();
     const oversizedDeviceId = "iphone-dashboard-device-id-that-should-not-be-echoed".repeat(8);

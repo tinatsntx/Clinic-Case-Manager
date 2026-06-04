@@ -295,14 +295,30 @@ label {
   min-height: 118px;
   padding: 18px;
   display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
   align-content: space-between;
   justify-items: start;
   gap: 12px;
   text-align: left;
+  border-left: 5px solid transparent;
 }
 
 .metric-card svg {
   color: var(--ccm-primary-blue);
+}
+
+.metric-card-top,
+.metric-card-footer,
+.case-hero-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.metric-card-footer {
+  width: 100%;
+  justify-content: space-between;
+  align-items: flex-end;
 }
 
 .metric-card span,
@@ -329,6 +345,20 @@ label {
   font-size: 2rem;
 }
 
+.metric-card--good {
+  border-left-color: var(--ccm-status-completed);
+}
+
+.metric-card--warn {
+  border-left-color: var(--ccm-status-due-soon);
+  background: linear-gradient(180deg, rgba(229, 160, 0, 0.11), var(--ccm-card) 58%);
+}
+
+.metric-card--danger {
+  border-left-color: var(--ccm-status-late);
+  background: linear-gradient(180deg, rgba(213, 67, 9, 0.1), var(--ccm-card) 58%);
+}
+
 .metric-card-button {
   width: 100%;
 }
@@ -341,6 +371,10 @@ label {
 .metric-action {
   color: var(--ccm-primary-blue);
   font-weight: 750;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }
 
 .snapshot-banner {
@@ -415,6 +449,74 @@ label {
   margin-top: 14px;
 }
 
+.queue-shortcut-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.queue-shortcut {
+  min-height: 88px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  justify-items: start;
+  align-items: center;
+  text-align: left;
+  background: var(--ccm-card);
+  border-left: 5px solid var(--ccm-divider);
+  padding: 12px 14px;
+}
+
+.queue-shortcut:hover {
+  box-shadow: 0 8px 22px rgba(22, 46, 81, 0.09);
+}
+
+.queue-shortcut-icon {
+  grid-row: 1 / span 3;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--ccm-selected-field);
+  color: var(--ccm-primary-blue);
+}
+
+.queue-shortcut strong {
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.queue-shortcut > span:not(.queue-shortcut-icon) {
+  font-weight: 800;
+}
+
+.queue-shortcut small {
+  grid-column: 2;
+  color: var(--ccm-secondary-text);
+}
+
+.queue-shortcut > svg {
+  grid-row: 1 / span 3;
+  grid-column: 3;
+  color: var(--ccm-secondary-text);
+}
+
+.queue-shortcut--good {
+  border-left-color: var(--ccm-status-completed);
+}
+
+.queue-shortcut--warn {
+  border-left-color: var(--ccm-status-due-soon);
+  background: rgba(229, 160, 0, 0.08);
+}
+
+.queue-shortcut--danger {
+  border-left-color: var(--ccm-status-late);
+  background: rgba(213, 67, 9, 0.08);
+}
+
 .attention-band {
   display: grid;
   gap: 14px;
@@ -435,6 +537,16 @@ label {
   gap: 10px;
 }
 
+.queue-panel--warn {
+  border-color: rgba(229, 160, 0, 0.38);
+  background: rgba(229, 160, 0, 0.08);
+}
+
+.queue-panel--danger {
+  border-color: rgba(213, 67, 9, 0.34);
+  background: rgba(213, 67, 9, 0.07);
+}
+
 .queue-panel-header {
   display: flex;
   justify-content: space-between;
@@ -450,11 +562,27 @@ label {
 
 .queue-panel-list button {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(120px, 0.7fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(94px, 0.45fr) auto;
   justify-items: start;
+  align-items: center;
   gap: 8px;
   text-align: left;
   background: var(--ccm-card);
+}
+
+.queue-case-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.queue-case-main strong,
+.queue-case-main small {
+  overflow-wrap: anywhere;
+}
+
+.queue-case-meta {
+  color: var(--ccm-secondary-text);
 }
 
 .queue-empty {
@@ -690,6 +818,18 @@ label {
   gap: 12px;
 }
 
+.detail-section + .detail-section {
+  border-top: 1px solid var(--ccm-divider);
+  padding-top: 18px;
+}
+
+.detail-heading h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
 .case-hero-card {
   min-height: 94px;
   display: grid;
@@ -701,6 +841,21 @@ label {
   background: var(--ccm-card);
 }
 
+.case-hero-card--good {
+  border-left-color: var(--ccm-status-completed);
+  background: linear-gradient(180deg, rgba(0, 169, 28, 0.09), var(--ccm-card) 68%);
+}
+
+.case-hero-card--warn {
+  border-left-color: var(--ccm-status-due-soon);
+  background: linear-gradient(180deg, rgba(229, 160, 0, 0.1), var(--ccm-card) 68%);
+}
+
+.case-hero-card--danger {
+  border-left-color: var(--ccm-status-late);
+  background: linear-gradient(180deg, rgba(213, 67, 9, 0.1), var(--ccm-card) 68%);
+}
+
 .case-hero-card span,
 .case-hero-card small {
   color: var(--ccm-secondary-text);
@@ -708,6 +863,12 @@ label {
 
 .case-hero-card strong {
   font-size: 1.35rem;
+  overflow-wrap: anywhere;
+}
+
+.case-hero-label svg,
+.detail-heading svg {
+  color: var(--ccm-primary-blue);
 }
 
 .detail-field {
@@ -732,6 +893,59 @@ label {
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.case-timeline {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.timeline-step {
+  min-height: 92px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 10px;
+  align-content: start;
+  padding: 13px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+}
+
+.timeline-step-marker {
+  grid-row: 1 / span 2;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--ccm-divider);
+}
+
+.timeline-step span:not(.timeline-step-marker) {
+  color: var(--ccm-secondary-text);
+  font-size: 0.84rem;
+}
+
+.timeline-step strong {
+  overflow-wrap: anywhere;
+}
+
+.timeline-step--done .timeline-step-marker {
+  background: var(--ccm-status-completed);
+}
+
+.timeline-step--current {
+  border-color: rgba(0, 94, 162, 0.42);
+  background: var(--ccm-selected-field);
+}
+
+.timeline-step--current .timeline-step-marker {
+  background: var(--ccm-primary-blue);
+}
+
+.timeline-step--missing strong {
+  color: var(--ccm-secondary-text);
 }
 
 .audit-list div {
@@ -932,9 +1146,11 @@ label {
   .doctor-layout,
   .report-layout,
   .queue-grid,
+  .queue-shortcut-grid,
   .metric-grid,
   .case-hero-grid,
   .detail-grid,
+  .case-timeline,
   .timeline-band,
   .form-grid,
   .import-steps,
@@ -963,9 +1179,11 @@ label {
   .doctor-layout,
   .report-layout,
   .queue-grid,
+  .queue-shortcut-grid,
   .metric-grid,
   .case-hero-grid,
   .detail-grid,
+  .case-timeline,
   .timeline-band,
   .form-grid,
   .import-steps,

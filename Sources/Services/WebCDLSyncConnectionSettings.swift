@@ -332,6 +332,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         try saveSettings()
         setCompleteSnapshotSyncApproved(true)
         resume()
+        clearStoredSyncStatus()
         setForegroundAutoSyncEnabled(true)
         return actor
     }
@@ -339,7 +340,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     @discardableResult
     func recoverOIDCSyncScopeIfPossible() async -> Bool {
         let normalizedAccount = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        let needsBackendVerifiedScope = normalizedAccount.isEmpty || !hasStoredToken
+        let needsBackendVerifiedScope = normalizedAccount.isEmpty || !hasStoredToken || !completeSnapshotSyncApproved
         guard needsBackendVerifiedScope else {
             return false
         }
@@ -472,10 +473,14 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             NotificationCenter.default.post(name: .webCDLSyncBackgroundUploadRetryDisabled, object: nil)
         }
         clearCompleteSnapshotApproval()
+        clearStoredSyncStatus()
+        tokenStorageMessage = nil
+    }
+
+    private func clearStoredSyncStatus() {
         WebCDLSyncForegroundAutoRunner.clearStatus(defaults: defaults)
         WebCDLSyncForegroundRefreshScheduler.clearStatus(defaults: defaults)
         WebCDLSyncBackgroundRefreshScheduler.clearStatus(defaults: defaults)
-        tokenStorageMessage = nil
     }
 
     private func saveOIDCSession(_ session: WebCDLSyncOIDCTokenSession) throws {

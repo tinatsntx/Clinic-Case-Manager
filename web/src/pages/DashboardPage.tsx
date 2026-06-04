@@ -1,6 +1,9 @@
 import {
   AlertTriangle,
+  ArrowRight,
+  CalendarCheck,
   CheckCircle2,
+  ChevronRight,
   Clock3,
   DatabaseZap,
   FileText,
@@ -22,11 +25,27 @@ function formatDate(value: string | null | undefined): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
+function formatCompactDate(value: string | null | undefined): string {
+  if (!value) {
+    return "No due date";
+  }
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(value));
+}
+
+function isSameLocalDay(value: string | null, now: Date = new Date()): boolean {
+  if (!value) return false;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return false;
+  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+}
+
 function MetricCard({
   title,
   value,
   note,
   icon,
+  tone = "default",
+  actionLabel = "Open queue",
   disabled = false,
   onClick
 }: {
@@ -34,17 +53,28 @@ function MetricCard({
   value: string | number;
   note: string;
   icon: ReactNode;
+  tone?: "default" | "good" | "warn" | "danger";
+  actionLabel?: string;
   disabled?: boolean;
   onClick?: () => void;
 }) {
-  const className = `metric-card${disabled ? " metric-card-disabled" : ""}${onClick ? " metric-card-button" : ""}`;
+  const className = `metric-card metric-card--${tone}${disabled ? " metric-card-disabled" : ""}${onClick ? " metric-card-button" : ""}`;
   const body = (
     <>
-      {icon}
-      <span>{title}</span>
+      <div className="metric-card-top">
+        {icon}
+        <span>{title}</span>
+      </div>
       <strong>{value}</strong>
-      <small>{note}</small>
-      {onClick ? <small className="metric-action">Open queue</small> : null}
+      <div className="metric-card-footer">
+        <small>{note}</small>
+        {onClick ? (
+          <small className="metric-action">
+            {actionLabel}
+            <ArrowRight size={14} />
+          </small>
+        ) : null}
+      </div>
     </>
   );
 
@@ -59,9 +89,43 @@ function MetricCard({
   return <article className={className}>{body}</article>;
 }
 
+function QueueShortcut({
+  label,
+  count,
+  note,
+  filter,
+  icon,
+  tone,
+  onOpenCaseQueue
+}: {
+  label: string;
+  count: number;
+  note: string;
+  filter: CaseRouteFilter;
+  icon: ReactNode;
+  tone: "default" | "good" | "warn" | "danger";
+  onOpenCaseQueue: (filter: CaseRouteFilter) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`queue-shortcut queue-shortcut--${tone}`}
+      onClick={() => onOpenCaseQueue(filter)}
+      aria-label={`Open ${label.toLowerCase()} queue`}
+    >
+      <span className="queue-shortcut-icon">{icon}</span>
+      <strong>{count}</strong>
+      <span>{label}</span>
+      <small>{note}</small>
+      <ChevronRight size={18} />
+    </button>
+  );
+}
+
 function QueuePreview({
   title,
   count,
+  tone = "default",
   filter,
   items,
   onOpenCase,
@@ -69,13 +133,14 @@ function QueuePreview({
 }: {
   title: string;
   count: number;
+  tone?: "default" | "good" | "warn" | "danger";
   filter: CaseRouteFilter;
   items: CDLCaseSyncEnvelope[];
   onOpenCase: (id: string) => void;
   onOpenCaseQueue: (filter: CaseRouteFilter) => void;
 }) {
   return (
-    <div className="queue-panel">
+    <div className={`queue-panel queue-panel--${tone}`}>
       <div className="queue-panel-header">
         <span>{title}</span>
         <button type="button" className="link-button" onClick={() => onOpenCaseQueue(filter)}>
@@ -86,8 +151,13 @@ function QueuePreview({
         {items.length ? (
           items.map((item) => (
             <button type="button" key={item.record.id} onClick={() => onOpenCase(item.record.id)}>
-              <strong>{item.record.patientIdentifier}</strong>
-              <small>{item.record.providerName}</small>
+              <span className="queue-case-main">
+                <strong>{item.record.patientIdentifier}</strong>
+                <small>
+                  {item.record.providerName} - {item.record.doctorCaseId ?? "No case ID"}
+                </small>
+              </span>
+              <small className="queue-case-meta">Due {formatCompactDate(item.record.requestedReturnDate)}</small>
               <StatusPill tone={item.record.status === "completed" ? "good" : hasCdlQualityIssues(item) ? "danger" : "neutral"}>
                 {item.record.status}
               </StatusPill>
@@ -124,6 +194,8 @@ export function DashboardPage({
   const atCdl = openCases.filter(isAtCdlCase);
   const overdue = openCases.filter((item) => isOverdueAtCdl(item));
   const needsReview = openCases.filter(hasCdlQualityIssues);
+  const dueToday = openCases.filter((item) => isSameLocalDay(item.record.requestedReturnDate));
+  const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
   const snapshotNote = iphoneCounts
@@ -173,6 +245,7 @@ export function DashboardPage({
           value={iphoneCounts ? iphoneCounts.casesOpen : openCases.length}
           note={iphoneCounts ? `${iphoneCounts.overdueCases} overdue` : `${overdue.length} overdue - synced CDL only`}
           icon={<Package size={22} />}
+          tone={overdue.length ? "warn" : "default"}
           onClick={() => onOpenCaseQueue("open")}
         />
         <MetricCard
@@ -180,6 +253,7 @@ export function DashboardPage({
           value={iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length}
           note={iphoneCounts ? "Needs quality check" : "Synced CDL only"}
           icon={<CheckCircle2 size={22} />}
+          tone={needsReview.length ? "danger" : "default"}
           onClick={() => onOpenCaseQueue("review")}
         />
         <MetricCard
@@ -194,6 +268,7 @@ export function DashboardPage({
           value={iphoneCounts ? iphoneCounts.reports : overdue.length}
           note={iphoneCounts ? "Open reporting + risk view" : "Overdue synced CDL only"}
           icon={<FileText size={22} />}
+          tone={overdue.length ? "danger" : "default"}
           onClick={() => onOpenCaseQueue("overdue")}
         />
         <MetricCard
@@ -212,6 +287,54 @@ export function DashboardPage({
         />
       </section>
 
+      <section className="queue-shortcut-grid" aria-label="CDL queue shortcuts">
+        <QueueShortcut
+          label="Overdue"
+          count={overdue.length}
+          note="Past requested return"
+          filter="overdue"
+          icon={<AlertTriangle size={18} />}
+          tone={overdue.length ? "danger" : "good"}
+          onOpenCaseQueue={onOpenCaseQueue}
+        />
+        <QueueShortcut
+          label="Review"
+          count={needsReview.length}
+          note="Missing or inconsistent fields"
+          filter="review"
+          icon={<CheckCircle2 size={18} />}
+          tone={needsReview.length ? "warn" : "good"}
+          onOpenCaseQueue={onOpenCaseQueue}
+        />
+        <QueueShortcut
+          label="Due today"
+          count={dueToday.length}
+          note="Open CDL returns"
+          filter="due-today"
+          icon={<CalendarCheck size={18} />}
+          tone={dueToday.length ? "warn" : "default"}
+          onOpenCaseQueue={onOpenCaseQueue}
+        />
+        <QueueShortcut
+          label="Received today"
+          count={receivedToday.length}
+          note="Ready to confirm or close"
+          filter="received-today"
+          icon={<Package size={18} />}
+          tone={receivedToday.length ? "good" : "default"}
+          onOpenCaseQueue={onOpenCaseQueue}
+        />
+        <QueueShortcut
+          label="At CDL"
+          count={atCdl.length}
+          note="Currently out with lab"
+          filter="at-cdl"
+          icon={<Clock3 size={18} />}
+          tone={atCdl.length ? "warn" : "default"}
+          onOpenCaseQueue={onOpenCaseQueue}
+        />
+      </section>
+
       <section className="content-band attention-band">
         <div className="section-heading">
           <h2>Attention Needed</h2>
@@ -221,6 +344,7 @@ export function DashboardPage({
           <QueuePreview
             title="Overdue at CDL"
             count={overdue.length}
+            tone={overdue.length ? "danger" : "default"}
             filter="overdue"
             items={overdue.slice(0, 3)}
             onOpenCase={onOpenCase}
@@ -229,6 +353,7 @@ export function DashboardPage({
           <QueuePreview
             title="Needs review"
             count={needsReview.length}
+            tone={needsReview.length ? "warn" : "default"}
             filter="review"
             items={needsReview.slice(0, 3)}
             onOpenCase={onOpenCase}
@@ -237,6 +362,7 @@ export function DashboardPage({
           <QueuePreview
             title="At CDL"
             count={atCdl.length}
+            tone={atCdl.length ? "warn" : "default"}
             filter="at-cdl"
             items={atCdl.slice(0, 3)}
             onOpenCase={onOpenCase}

@@ -554,6 +554,20 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             syncFeatureEnabled: true
         )
         settings.backendURL = "https://api.cliniccasemanager.app/"
+        defaults.set(Date(timeIntervalSince1970: 500), forKey: WebCDLSyncForegroundAutoRunner.lastEvaluationDefaultsKey)
+        defaults.set(
+            WebCDLSyncForegroundAutoRunStatus.Outcome.skipped.rawValue,
+            forKey: WebCDLSyncForegroundAutoRunner.lastOutcomeDefaultsKey
+        )
+        defaults.set(
+            "Automatic web sync needs a saved local account label.",
+            forKey: WebCDLSyncForegroundAutoRunner.lastDetailDefaultsKey
+        )
+        defaults.set(Date(timeIntervalSince1970: 500), forKey: WebCDLSyncBackgroundRefreshScheduler.lastEvaluationDefaultsKey)
+        defaults.set(
+            WebCDLSyncBackgroundRefreshStatus.Outcome.skipped.rawValue,
+            forKey: WebCDLSyncBackgroundRefreshScheduler.lastOutcomeDefaultsKey
+        )
 
         let actor = try await settings.verifyOIDCSessionWithBackend()
 
@@ -567,6 +581,8 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertTrue(settings.foregroundAutoSyncEnabled)
         XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.foregroundAutoSyncEnabledDefaultsKey))
         XCTAssertTrue(settings.completeSnapshotSyncApproved)
+        XCTAssertEqual(WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).outcome, .none)
+        XCTAssertEqual(WebCDLSyncBackgroundRefreshScheduler.statusSnapshot(defaults: defaults).outcome, .none)
         XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
         XCTAssertEqual(
             defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey),
@@ -685,7 +701,8 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertTrue(httpClient.requests.isEmpty)
     }
 
-    func testRecoverOIDCSyncScopeDoesNotSilentlyReapproveSavedTarget() async throws {
+    func testRecoverOIDCSyncScopeReverifiesBeforeApprovingSavedTarget() async throws {
+        let defaults = makeDefaults()
         let httpClient = MemoryWebCDLSyncHTTPClient(statusCode: 200, body: """
         {
           "id": "verified-entra-subject",
@@ -695,7 +712,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         }
         """)
         let settings = WebCDLSyncConnectionSettings(
-            defaults: makeDefaults(),
+            defaults: defaults,
             tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "entra-access-token"),
             oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
                 accessToken: "entra-access-token",
@@ -712,12 +729,23 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         settings.accountIdentifier = "verified-entra-subject"
         settings.bearerToken = "entra-access-token"
         settings.completeSnapshotSyncApproved = false
+        defaults.set(Date(timeIntervalSince1970: 500), forKey: WebCDLSyncForegroundAutoRunner.lastEvaluationDefaultsKey)
+        defaults.set(
+            WebCDLSyncForegroundAutoRunStatus.Outcome.skipped.rawValue,
+            forKey: WebCDLSyncForegroundAutoRunner.lastOutcomeDefaultsKey
+        )
+        defaults.set(
+            "Automatic web sync needs target approval.",
+            forKey: WebCDLSyncForegroundAutoRunner.lastDetailDefaultsKey
+        )
 
         let recovered = await settings.recoverOIDCSyncScopeIfPossible()
 
-        XCTAssertFalse(recovered)
-        XCTAssertFalse(settings.completeSnapshotSyncApproved)
-        XCTAssertTrue(httpClient.requests.isEmpty)
+        XCTAssertTrue(recovered)
+        XCTAssertTrue(settings.completeSnapshotSyncApproved)
+        XCTAssertEqual(settings.accountIdentifier, "verified-entra-subject")
+        XCTAssertEqual(httpClient.requests.map { $0.url?.path }, ["/v1/me"])
+        XCTAssertEqual(WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).outcome, .none)
     }
 
     func testValidAccessTokenRefreshesExpiredOIDCSession() async throws {

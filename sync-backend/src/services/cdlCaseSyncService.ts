@@ -289,6 +289,10 @@ export class CDLCaseSyncService {
     actor: Actor,
     updatedAt = new Date().toISOString()
   ): Promise<StoredIPhoneDashboardSnapshot> {
+    const existing = await this.store.getIPhoneDashboardSnapshot();
+    if (existing && Date.parse(input.capturedAt) < Date.parse(existing.capturedAt)) {
+      return existing;
+    }
     return this.store.saveIPhoneDashboardSnapshot({
       ...input,
       deviceId: input.deviceId ?? null,

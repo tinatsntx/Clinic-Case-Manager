@@ -215,7 +215,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
 
         let summary = try await workflow.sync(in: context)
 
-        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["before-pull"])
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["before-pull", "before-pull"])
         XCTAssertTrue(client.pushRequests.isEmpty)
         XCTAssertEqual(summary.pulledTombstones, 1)
         XCTAssertEqual(summary.pulledChangesPendingApply, 1)
@@ -232,6 +232,104 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             )
         ])
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [local.id])
+    }
+
+    func testWorkflowAutomaticallyAppliesNewerWebConflictAndContinuesSync() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let local = makeTwoWayCase(id: 9, status: "at-CDL")
+        local.updatedAt = makeTwoWayDate(10)
+        context.insert(local)
+        try context.save()
+        let localKey = local.id.uuidString.lowercased()
+        let originalEnvelope = WebCDLCaseSyncEnvelope(
+            row: local,
+            sourceDeviceId: nil,
+            syncVersion: 6,
+            baseSyncVersion: 6
+        )
+        let store = makeTwoWayStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-pull",
+            lastSuccessfulSyncAt: makeTwoWayDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [localKey: 6],
+            perCaseLastSyncedAt: [localKey: makeTwoWayDate(6)],
+            perCaseProjectionFingerprint: [localKey: WebCDLSyncProjection.fingerprint(for: originalEnvelope.record)],
+            perCaseLocalOnlyFingerprint: [localKey: WebCDLSyncLocalOnlyProjection.fingerprint(for: local)]
+        ))
+        local.status = "rework"
+        local.updatedAt = makeTwoWayDate(10)
+        try context.save()
+        let server = makeTwoWayCase(id: 9, status: "completed")
+        server.updatedAt = makeTwoWayDate(20)
+        let serverEnvelope = WebCDLCaseSyncEnvelope(
+            row: server,
+            sourceDeviceId: "web",
+            syncVersion: 7,
+            baseSyncVersion: 6
+        )
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(20),
+                nextCursor: "after-web-update",
+                hasMore: false,
+                cases: [serverEnvelope],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(21),
+                nextCursor: "after-web-update",
+                hasMore: false,
+                cases: [serverEnvelope],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(22),
+                nextCursor: "after-auto-resolution",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(23),
+                nextCursor: "after-clean-push-check",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeTwoWayDate(24),
+            accepted: [],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "push-cursor"
+        )
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeTwoWayDate(25) }
+        )
+
+        let summary = try await workflow.sync(in: context)
+
+        XCTAssertEqual(
+            client.pullRequests.map(\.sinceCursor),
+            ["before-pull", "before-pull", "after-web-update", "after-auto-resolution"]
+        )
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertTrue(client.pushRequests.first?.changes.isEmpty ?? false)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "completed")
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.conflictsResolved, 1)
+        XCTAssertEqual(summary.resolvedUsingWeb, 1)
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertEqual(store.load().lastPullCursor, "after-clean-push-check")
     }
 
     func testWorkflowSkipsPushWhenPrePushPullFindsPendingServerChange() async throws {

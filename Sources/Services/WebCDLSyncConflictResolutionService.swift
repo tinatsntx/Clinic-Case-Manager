@@ -65,6 +65,18 @@ struct WebCDLSyncConflictResolutionResult: Equatable {
     var rejected: Int
 }
 
+struct WebCDLSyncAutomaticConflictResolutionResult: Equatable {
+    var attempted: Int
+    var resolvedUsingIPhone: Int
+    var resolvedUsingWeb: Int
+    var skipped: Int
+    var pendingItemsRemaining: Int
+
+    var resolved: Int {
+        resolvedUsingIPhone + resolvedUsingWeb
+    }
+}
+
 @MainActor
 struct WebCDLSyncConflictResolutionService {
     private let clientId: String
@@ -148,6 +160,92 @@ struct WebCDLSyncConflictResolutionService {
         case .useWebVersion:
             return try await useWebVersion(stableId: stableId, in: context)
         }
+    }
+
+    func resolveAutomaticallyByLatestUpdate(
+        in context: ModelContext
+    ) async throws -> WebCDLSyncAutomaticConflictResolutionResult {
+        let state = stateStore.load()
+        let pendingItems = state.pendingItems.filter { $0.stableId != nil }
+        guard !pendingItems.isEmpty else {
+            return WebCDLSyncAutomaticConflictResolutionResult(
+                attempted: 0,
+                resolvedUsingIPhone: 0,
+                resolvedUsingWeb: 0,
+                skipped: state.pendingItems.count,
+                pendingItemsRemaining: state.pendingItems.count
+            )
+        }
+
+        let response = try await client.pull(WebCDLSyncPullRequest(
+            clientId: clientId,
+            sinceCursor: state.lastPullCursor,
+            limit: nil
+        ))
+        let localRows = try Self.localRowsByStableId(in: context)
+        let serverCases = Dictionary(
+            response.cases.map { (Self.key(for: $0.sync.stableId), $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let tombstones = Dictionary(
+            response.tombstones.map { (Self.key(for: $0.stableId), $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+
+        var attempted = 0
+        var resolvedUsingIPhone = 0
+        var resolvedUsingWeb = 0
+        var skipped = 0
+
+        for pending in pendingItems {
+            guard let stableId = pending.stableId else {
+                skipped += 1
+                continue
+            }
+            let choice = Self.automaticResolutionChoice(
+                for: pending,
+                localRows: localRows,
+                serverCases: serverCases,
+                tombstones: tombstones
+            )
+            guard let choice else {
+                skipped += 1
+                continue
+            }
+
+            attempted += 1
+            let result: WebCDLSyncConflictResolutionResult
+            switch choice {
+            case .useIPhoneVersion:
+                result = try await useIPhoneVersion(stableId: stableId, in: context)
+            case .useWebVersion:
+                result = try await applyWebVersion(
+                    stableId: stableId,
+                    in: context,
+                    response: response
+                )
+            case .leaveUnresolved:
+                skipped += 1
+                continue
+            }
+
+            switch result.outcome {
+            case .resolvedUsingIPhone:
+                resolvedUsingIPhone += 1
+            case .resolvedUsingWeb:
+                resolvedUsingWeb += 1
+            default:
+                skipped += 1
+            }
+        }
+
+        return WebCDLSyncAutomaticConflictResolutionResult(
+            attempted: attempted,
+            resolvedUsingIPhone: resolvedUsingIPhone,
+            resolvedUsingWeb: resolvedUsingWeb,
+            skipped: skipped,
+            pendingItemsRemaining: stateStore.load().pendingItems.count
+        )
     }
 
     private func useIPhoneVersion(
@@ -306,15 +404,23 @@ struct WebCDLSyncConflictResolutionService {
         stableId: UUID,
         in context: ModelContext
     ) async throws -> WebCDLSyncConflictResolutionResult {
+        let response = try await client.pull(WebCDLSyncPullRequest(
+            clientId: clientId,
+            sinceCursor: stateStore.load().lastPullCursor,
+            limit: nil
+        ))
+        return try applyWebVersion(stableId: stableId, in: context, response: response)
+    }
+
+    private func applyWebVersion(
+        stableId: UUID,
+        in context: ModelContext,
+        response: WebCDLSyncPullResponse
+    ) throws -> WebCDLSyncConflictResolutionResult {
         var state = stateStore.load()
         guard state.pendingItems.contains(where: { $0.stableId == stableId }) else {
             return missingConflictResult(state: state)
         }
-        let response = try await client.pull(WebCDLSyncPullRequest(
-            clientId: clientId,
-            sinceCursor: state.lastPullCursor,
-            limit: nil
-        ))
         let key = Self.key(for: stableId)
         let localRows = try Self.localRowsByStableId(in: context)
 
@@ -395,6 +501,52 @@ struct WebCDLSyncConflictResolutionService {
             conflicts: 0,
             rejected: 0
         )
+    }
+
+    private static func automaticResolutionChoice(
+        for pending: WebCDLSyncPendingItem,
+        localRows: [String: CDLCaseLog],
+        serverCases: [String: WebCDLCaseSyncEnvelope],
+        tombstones: [String: WebCDLSyncTombstone]
+    ) -> WebCDLSyncConflictResolutionChoice? {
+        guard let stableId = pending.stableId else { return nil }
+        let key = key(for: stableId)
+        let localUpdatedAt = localRows[key]?.updatedAt
+
+        if let serverCase = serverCases[key] {
+            return newerSideChoice(
+                localUpdatedAt: localUpdatedAt,
+                serverUpdatedAt: serverCase.sync.updatedAt,
+                localMissingChoice: .useWebVersion
+            )
+        }
+
+        if let tombstone = tombstones[key] {
+            return newerSideChoice(
+                localUpdatedAt: localUpdatedAt,
+                serverUpdatedAt: tombstone.updatedAt,
+                localMissingChoice: .useWebVersion
+            )
+        }
+
+        return nil
+    }
+
+    private static func newerSideChoice(
+        localUpdatedAt: Date?,
+        serverUpdatedAt: Date,
+        localMissingChoice: WebCDLSyncConflictResolutionChoice
+    ) -> WebCDLSyncConflictResolutionChoice? {
+        guard let localUpdatedAt else {
+            return localMissingChoice
+        }
+        if localUpdatedAt > serverUpdatedAt {
+            return .useIPhoneVersion
+        }
+        if serverUpdatedAt > localUpdatedAt {
+            return .useWebVersion
+        }
+        return nil
     }
 
     private func markAcceptedIPhoneResolution(

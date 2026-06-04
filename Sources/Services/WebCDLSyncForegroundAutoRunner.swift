@@ -106,6 +106,7 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         }
 
         Self.recoverLegacyValidationRejectedPendingItems(in: context, settings: settings)
+        await Self.resolveAutomaticConflictReviewItemsIfPossible(in: context, settings: settings, now: now)
         let pendingItems = pendingItemsProvider(settings)
         guard pendingItems.isEmpty else {
             return skip(.pendingReviewItems(pendingItems.count), at: currentDate, trigger: reason)
@@ -198,6 +199,40 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         )
         guard nextState != state else { return }
         try? stateStore.save(nextState)
+    }
+
+    @MainActor
+    private static func resolveAutomaticConflictReviewItemsIfPossible(
+        in context: ModelContext,
+        settings: WebCDLSyncConnectionSettings,
+        now: @escaping () -> Date
+    ) async {
+        let accountIdentifier = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !accountIdentifier.isEmpty else { return }
+
+        let stateStore = WebCDLSyncStateStore(
+            backendIdentifier: settings.backendURL,
+            accountIdentifier: accountIdentifier
+        )
+        guard !stateStore.load().pendingItems.isEmpty else { return }
+
+        do {
+            let client = try WebCDLSyncClient(
+                baseURLString: settings.backendURL,
+                authTokenProvider: {
+                    try await settings.validAccessTokenForSync()
+                }
+            )
+            let resolver = WebCDLSyncConflictResolutionService(
+                clientId: accountIdentifier,
+                client: client,
+                stateStore: stateStore,
+                now: now
+            )
+            _ = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
+        } catch {
+            return
+        }
     }
 
     private func skip(_ reason: SkipReason, at date: Date, trigger triggerReason: String) -> Result {

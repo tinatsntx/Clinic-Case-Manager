@@ -1,6 +1,7 @@
 import { Archive, Edit3, PackageCheck, RotateCcw } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { StatusPill } from "../components/StatusPill";
+import { hasCdlQualityIssues } from "../domain/cdlCaseMetrics";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
 
 function formatDate(value: string | null): string {
@@ -112,7 +113,7 @@ export function CaseDetailPage({
           <p>{item.record.providerName}</p>
         </div>
         <div className="status-cluster">
-          <StatusPill tone={item.record.status === "completed" ? "good" : item.record.needsReview ? "danger" : "neutral"}>
+          <StatusPill tone={item.record.status === "completed" ? "good" : hasCdlQualityIssues(item) ? "danger" : "neutral"}>
             {item.record.status}
           </StatusPill>
           {canEdit ? (
@@ -150,6 +151,7 @@ export function CaseDetailPage({
         <Field label="Tooth" value={item.record.tooth} />
         <Field label="Shade" value={item.record.shade} />
         <Field label="Needs review" value={item.record.needsReview} />
+        <Field label="Quality review" value={hasCdlQualityIssues(item)} />
       </section>
 
       <section className="timeline-band">

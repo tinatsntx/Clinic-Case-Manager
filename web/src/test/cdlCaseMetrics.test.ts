@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 function makeCase(overrides: Partial<CDLCaseSyncEnvelope["record"]> = {}): CDLCaseSyncEnvelope {
@@ -89,5 +89,65 @@ describe("CDL case metrics", () => {
 
     expect(isOverdueAtCdl(row, new Date(2026, 5, 10, 12))).toBe(false);
     expect(isOverdueAtCdl(row, new Date(2026, 5, 11, 12))).toBe(true);
+  });
+
+  it("matches the iPhone explicit review flag", () => {
+    expect(hasCdlQualityIssues(makeCase({ needsReview: true }))).toBe(true);
+  });
+
+  it("matches iPhone quality checks for required synced fields", () => {
+    const complete = makeCase({
+      providerName: "Synthetic Provider",
+      patientIdentifier: "SYNTHETIC, S0000",
+      doctorCaseId: "CN-1",
+      product: "Crown",
+      caseType: "Crown",
+      requestedReturnDate: "2026-06-05T20:00:00.000Z",
+      sentToCdlAt: "2026-06-01T15:00:00.000Z"
+    });
+
+    expect(hasCdlQualityIssues(complete)).toBe(false);
+    expect(hasCdlQualityIssues(makeCase({ ...complete.record, patientIdentifier: "" }))).toBe(true);
+    expect(hasCdlQualityIssues(makeCase({ ...complete.record, patientIdentifier: "LAST, UNKNOWN" }))).toBe(true);
+    expect(hasCdlQualityIssues(makeCase({ ...complete.record, providerName: "DR" }))).toBe(true);
+    expect(hasCdlQualityIssues(makeCase({ ...complete.record, doctorCaseId: null }))).toBe(true);
+    expect(hasCdlQualityIssues(makeCase({ ...complete.record, product: null, caseType: "" }))).toBe(true);
+    expect(hasCdlQualityIssues(makeCase({ ...complete.record, requestedReturnDate: null }))).toBe(true);
+  });
+
+  it("matches iPhone quality checks for date ordering", () => {
+    expect(
+      hasCdlQualityIssues(
+        makeCase({
+          doctorCaseId: "CN-1",
+          requestedReturnDate: "2026-05-31T20:00:00.000Z",
+          sentToCdlAt: "2026-06-01T15:00:00.000Z"
+        })
+      )
+    ).toBe(true);
+    expect(
+      hasCdlQualityIssues(
+        makeCase({
+          doctorCaseId: "CN-1",
+          requestedReturnDate: "2026-06-05T20:00:00.000Z",
+          sentToCdlAt: "2026-06-01T15:00:00.000Z",
+          receivedFromCdlAt: "2026-05-31T15:00:00.000Z"
+        })
+      )
+    ).toBe(true);
+  });
+
+  it("does not require sent-to-CDL for queued walkover cases", () => {
+    expect(
+      hasCdlQualityIssues(
+        makeCase({
+          doctorCaseId: "CN-1",
+          requestedReturnDate: "2026-06-05T20:00:00.000Z",
+          sentToCdlAt: null,
+          deliveryMode: "walk over",
+          nextWalkoverDate: "2026-06-02T15:00:00.000Z"
+        })
+      )
+    ).toBe(false);
   });
 });

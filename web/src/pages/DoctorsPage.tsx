@@ -2,7 +2,7 @@ import { Search, Stethoscope } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
-import { isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 interface DoctorQueue {
@@ -38,7 +38,7 @@ function buildDoctorQueues(cases: CDLCaseSyncEnvelope[]): DoctorQueue[] {
         open: open.length,
         atCdl: open.filter(isAtCdlCase).length,
         overdue: open.filter((item) => isOverdueAtCdl(item)).length,
-        needsReview: sortedCases.filter((item) => item.record.needsReview).length,
+        needsReview: open.filter(hasCdlQualityIssues).length,
         latestUpdatedAt: sortedCases[0]?.sync.updatedAt ?? "",
         cases: sortedCases
       };

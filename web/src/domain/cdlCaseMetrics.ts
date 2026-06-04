@@ -30,6 +30,63 @@ export function isOverdueAtCdl(item: CDLCaseSyncEnvelope, now: Date = new Date()
   return sent ? elapsedBusinessDays(sent, now) > 7 : false;
 }
 
+export function hasCdlQualityIssues(item: CDLCaseSyncEnvelope): boolean {
+  if (item.record.needsReview) {
+    return true;
+  }
+
+  const patientIdentifier = normalized(item.record.patientIdentifier);
+  const providerName = normalized(item.record.providerName);
+  const doctorCaseId = normalized(item.record.doctorCaseId);
+  const product = normalized(item.record.product);
+  const caseType = normalized(item.record.caseType);
+  const direction = normalized(item.record.direction).toLowerCase();
+  const queuedWalkover = isQueuedWalkover(item);
+
+  if (!patientIdentifier) return true;
+  if (patientIdentifier.toUpperCase().startsWith("LAST,") || patientIdentifier.toUpperCase().includes("UNKNOWN")) return true;
+  if (!providerName || providerName.toUpperCase() === "DR") return true;
+  if (!doctorCaseId) return true;
+  if (!product && !caseType) return true;
+  if (item.record.requestedReturnDate === null) return true;
+
+  if (direction === "outgoing" && item.record.sentToCdlAt === null && !queuedWalkover) return true;
+  if (direction === "incoming" && item.record.receivedFromCdlAt === null) return true;
+
+  const sent = item.record.sentToCdlAt ? parseDate(item.record.sentToCdlAt) : null;
+  const requested = item.record.requestedReturnDate ? parseDate(item.record.requestedReturnDate) : null;
+  const received = item.record.receivedFromCdlAt ? parseDate(item.record.receivedFromCdlAt) : null;
+
+  if (sent && requested && requested.getTime() < sent.getTime()) return true;
+  if (sent && received && received.getTime() < sent.getTime()) return true;
+
+  return false;
+}
+
+function normalized(value: string | null): string {
+  return (value ?? "").trim();
+}
+
+function isQueuedWalkover(item: CDLCaseSyncEnvelope): boolean {
+  return (
+    isWalkoverDeliveryMode(item.record.deliveryMode) &&
+    item.record.nextWalkoverDate !== null &&
+    item.record.sentToCdlAt === null &&
+    item.record.receivedFromCdlAt === null
+  );
+}
+
+function isWalkoverDeliveryMode(value: string | null): boolean {
+  const normalizedMode = normalized(value).toLowerCase();
+  return (
+    normalizedMode === "walk-over" ||
+    normalizedMode === "walkover" ||
+    normalizedMode === "walk over" ||
+    normalizedMode === "hand-carry" ||
+    normalizedMode === "hand carry"
+  );
+}
+
 function parseDate(value: string): Date | null {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;

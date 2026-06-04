@@ -1,7 +1,7 @@
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
-import { isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 type QuickFilter = "attention" | "open" | "overdue" | "all";
@@ -19,7 +19,7 @@ export function CaseListPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope
     const lowered = query.trim().toLowerCase();
     return cases
       .filter((item) => {
-        if (quickFilter === "attention") return item.record.needsReview || isOverdueAtCdl(item);
+        if (quickFilter === "attention") return hasCdlQualityIssues(item) || isOverdueAtCdl(item);
         if (quickFilter === "open") return isOpenCdlCase(item);
         if (quickFilter === "overdue") return isOverdueAtCdl(item);
         return true;

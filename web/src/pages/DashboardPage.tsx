@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2, Clock3, DatabaseZap, FileText, History, Package, Stethoscope, Users } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
-import { isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope, HealthResponse } from "../types";
 
 function formatDate(value: string | null | undefined): string {
@@ -27,7 +27,7 @@ export function DashboardPage({
   const completedOrArchived = cases.filter((item) => !isOpenCdlCase(item));
   const atCdl = openCases.filter(isAtCdlCase);
   const overdue = openCases.filter((item) => isOverdueAtCdl(item));
-  const needsReview = openCases.filter((item) => item.record.needsReview);
+  const needsReview = openCases.filter(hasCdlQualityIssues);
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
 
@@ -128,7 +128,7 @@ export function DashboardPage({
               <button key={item.record.id} onClick={() => onOpenCase(item.record.id)}>
                 <span>{item.record.patientIdentifier}</span>
                 <small>{item.record.providerName}</small>
-                <StatusPill tone={item.record.status === "completed" ? "good" : item.record.needsReview ? "danger" : "neutral"}>
+                <StatusPill tone={item.record.status === "completed" ? "good" : hasCdlQualityIssues(item) ? "danger" : "neutral"}>
                   {item.record.status}
                 </StatusPill>
               </button>

@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { StatusPill } from "./StatusPill";
+import { hasCdlQualityIssues } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 function formatDate(value: string | null): string {
@@ -41,7 +42,7 @@ export function CaseTable({ cases, onOpen }: { cases: CDLCaseSyncEnvelope[]; onO
                 <button className="link-button" onClick={() => onOpen(item.record.id)}>
                   {item.record.patientIdentifier}
                 </button>
-                {item.record.needsReview ? <StatusPill tone="danger">Review</StatusPill> : null}
+                {hasCdlQualityIssues(item) ? <StatusPill tone="danger">Review</StatusPill> : null}
               </td>
               <td>{item.record.providerName}</td>
               <td>

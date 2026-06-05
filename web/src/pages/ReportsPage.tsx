@@ -2,6 +2,7 @@ import { Clipboard, Download, FileText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
+import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 interface DoctorReport {
@@ -66,7 +67,7 @@ function caseLine(item: CDLCaseSyncEnvelope): string {
     product,
     caseNumber,
     `due ${formatDate(item.record.requestedReturnDate)}`,
-    `status ${item.record.status}`
+    `status ${statusDisplayLabel(item.record.status)}`
   ].join(" | ");
 }
 

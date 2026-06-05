@@ -928,6 +928,10 @@ label {
   font-weight: 850;
 }
 
+.case-row-action-label {
+  display: none;
+}
+
 .icon-button {
   width: 38px;
   padding: 0;
@@ -1570,8 +1574,17 @@ label {
   }
 
   .case-row-action .icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
     width: 100%;
     min-height: 42px;
     border-radius: 6px;
+  }
+
+  .case-row-action-label {
+    display: inline;
+    font-weight: 800;
   }
 }

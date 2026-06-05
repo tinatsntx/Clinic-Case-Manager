@@ -24,19 +24,19 @@ export function LiveRefreshStatus({
 }) {
   const statusText =
     state === "refreshing"
-      ? "Refreshing..."
+      ? "Refreshing web data..."
       : state === "failed"
-        ? "Could not refresh. Showing last loaded data."
+        ? "Could not refresh web data. Showing last loaded data."
         : pendingUpdate
-          ? "New updates available"
-          : `Last refreshed: ${formatLastRefresh(lastRefreshedAt)}`;
+          ? "New web updates available"
+          : `Web data fetched: ${formatLastRefresh(lastRefreshedAt)}`;
 
   return (
     <div className="live-refresh-panel" aria-live="polite">
       <span>{statusText}</span>
-      <small>{pollingEnabled ? "Live refresh on" : "Live refresh off"}</small>
-      <button title="Refresh now" onClick={onRefresh} disabled={state === "refreshing"}>
-        <RefreshCcw size={18} /> Refresh now
+      <small>{pollingEnabled ? "Live web refresh on" : "Live web refresh off"}</small>
+      <button title="Refresh web data" onClick={onRefresh} disabled={state === "refreshing"}>
+        <RefreshCcw size={18} /> Refresh web data
       </button>
     </div>
   );

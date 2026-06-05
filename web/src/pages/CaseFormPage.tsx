@@ -1,6 +1,7 @@
 import { AlertTriangle, Save } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
+import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse } from "../types";
 
 const patientPattern = /^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$/u;
@@ -205,10 +206,10 @@ export function CaseFormPage({
         <label>
           Status
           <select value={record.status} onChange={(event) => update("status", event.target.value as CDLCaseRecord["status"])}>
-            <option value="intake">intake</option>
-            <option value="at-CDL">at-CDL</option>
-            <option value="completed">completed</option>
-            <option value="rework">rework</option>
+            <option value="intake">{statusDisplayLabel("intake")}</option>
+            <option value="at-CDL">{statusDisplayLabel("at-CDL")}</option>
+            <option value="completed">{statusDisplayLabel("completed")}</option>
+            <option value="rework">{statusDisplayLabel("rework")}</option>
           </select>
         </label>
         <label>

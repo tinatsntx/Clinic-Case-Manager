@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { StatusPill } from "../components/StatusPill";
-import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CaseRouteFilter } from "../routes/routes";
 import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
 
@@ -195,7 +195,7 @@ function QueuePreview({
               </span>
               <small className="queue-case-meta">Due {formatCompactDate(item.record.requestedReturnDate)}</small>
               <StatusPill tone={item.record.status === "completed" ? "good" : hasCdlQualityIssues(item) ? "danger" : "neutral"}>
-                {item.record.status}
+                {statusDisplayLabel(item.record.status)}
               </StatusPill>
             </button>
           ))
@@ -249,10 +249,9 @@ export function DashboardPage({
         signedCountDelta("review rows", iphoneCounts.reviewQueue, needsReview.length)
       ].filter((item): item is string => item !== null)
     : [];
-  const operationsCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : openCases.length;
-  const operationsOverdueCases = iphoneCounts ? iphoneCounts.overdueCases : overdue.length;
-  const operationsReviewQueue = iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length;
-  const operationsReports = iphoneCounts ? iphoneCounts.reports : overdue.length;
+  const operationsCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : "--";
+  const operationsOverdueCases = iphoneCounts ? iphoneCounts.overdueCases : 0;
+  const operationsReports = iphoneCounts ? iphoneCounts.reports : "--";
   const snapshotNote = iphoneCounts
     ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. CDL queues below use synced backend rows; iPhone-only counts stay clearly marked as reference.`
     : "No iPhone dashboard snapshot yet. The command center below shows synced backend rows only.";
@@ -439,21 +438,21 @@ export function DashboardPage({
           <MetricCard
             title="Patients"
             value={iphoneCounts ? iphoneCounts.patients : "--"}
-            note={iphoneCounts ? "Active records on iPhone" : "Waiting for snapshot"}
+            note={iphoneCounts ? "Active records on iPhone" : "Waiting for iPhone snapshot"}
             icon={<Users size={22} />}
             disabled={!iphoneCounts}
           />
           <MetricCard
             title="Open Tasks"
             value={iphoneCounts ? iphoneCounts.openTasks : "--"}
-            note={iphoneCounts ? `${iphoneCounts.dueTodayTasks} due today on iPhone` : "Waiting for task snapshot"}
+            note={iphoneCounts ? `${iphoneCounts.dueTodayTasks} due today on iPhone` : "Waiting for iPhone snapshot"}
             icon={<CheckCircle2 size={22} />}
             disabled={!iphoneCounts}
           />
           <MetricCard
             title="iPhone Cases Open"
             value={operationsCasesOpen}
-            note={iphoneCounts ? `${rowCountLabel(openCases.length)} on web` : `${overdue.length} overdue - synced CDL rows`}
+            note={iphoneCounts ? `${rowCountLabel(openCases.length)} on web` : "Waiting for iPhone snapshot"}
             icon={<Package size={22} />}
             tone={operationsOverdueCases ? "warn" : "default"}
             disabled={!iphoneCounts}
@@ -461,9 +460,9 @@ export function DashboardPage({
           <MetricCard
             title="iPhone Reports"
             value={operationsReports}
-            note={iphoneCounts ? `${overdue.length} synced overdue CDL ${overdue.length === 1 ? "row" : "rows"}` : "Daily report-ready overdue rows"}
+            note={iphoneCounts ? `${overdue.length} synced overdue CDL ${overdue.length === 1 ? "row" : "rows"}` : "Waiting for iPhone snapshot"}
             icon={<FileText size={22} />}
-            tone={operationsReports ? "danger" : "default"}
+            tone={iphoneCounts && iphoneCounts.reports ? "danger" : "default"}
             disabled={!iphoneCounts}
           />
           <MetricCard
@@ -522,9 +521,9 @@ export function DashboardPage({
         <div className="section-heading">
           <h2>Recently updated</h2>
           <div className="section-heading-meta">
-            <span>Last refreshed {formatDate(lastRefreshedAt)}</span>
-            {iphoneDashboardSnapshot ? <span>iPhone snapshot {formatDate(iphoneDashboardSnapshot.capturedAt)}</span> : null}
-            <span>Newest case update {formatDate(newestCaseUpdate)}</span>
+            <span>Web data fetched {formatDate(lastRefreshedAt)}</span>
+            {iphoneDashboardSnapshot ? <span>iPhone snapshot captured {formatDate(iphoneDashboardSnapshot.capturedAt)}</span> : null}
+            <span>Newest synced CDL row update {formatDate(newestCaseUpdate)}</span>
           </div>
         </div>
         <div className="recent-list">
@@ -536,7 +535,7 @@ export function DashboardPage({
                   {item.record.caseType} - updated {formatCompactDate(item.sync.updatedAt)}
                 </small>
                 <StatusPill tone={item.record.status === "completed" ? "good" : hasCdlQualityIssues(item) ? "danger" : "neutral"}>
-                  {item.record.status}
+                  {statusDisplayLabel(item.record.status)}
                 </StatusPill>
               </button>
             ))

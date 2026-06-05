@@ -2,7 +2,7 @@ import { AlertCircle, Archive, CalendarClock, CheckCircle2, ClipboardList, Edit3
 import type { ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { StatusPill } from "../components/StatusPill";
-import { hasCdlQualityIssues } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
 
 function formatDate(value: string | null): string {
@@ -204,7 +204,7 @@ export function CaseDetailPage({
         </div>
         <div className="status-cluster">
           <StatusPill tone={item.record.status === "completed" ? "good" : qualityIssue ? "danger" : "neutral"}>
-            {item.record.status}
+            {statusDisplayLabel(item.record.status)}
           </StatusPill>
           {canEdit ? (
             <button onClick={onEdit}>
@@ -280,7 +280,7 @@ export function CaseDetailPage({
       </section>
 
       <section className="detail-section" aria-label="Case dates">
-        <DetailHeading title="CDL Timeline" icon={<Truck size={18} />} meta={item.record.status} />
+        <DetailHeading title="CDL Timeline" icon={<Truck size={18} />} meta={statusDisplayLabel(item.record.status)} />
         <div className="case-timeline" aria-label="CDL milestones">
           {timelineSteps.map((step) => (
             <TimelineStep key={step.label} label={step.label} value={step.value} state={step.state} />

@@ -4,6 +4,17 @@ export function normalizedStatus(item: CDLCaseSyncEnvelope): string {
   return item.record.status.trim().toLowerCase();
 }
 
+export function statusDisplayLabel(status: string | null | undefined): string {
+  const normalized = (status ?? "").trim().toLowerCase();
+  const labels: Record<string, string> = {
+    intake: "Intake",
+    "at-cdl": "At CDL",
+    completed: "Completed",
+    rework: "Rework"
+  };
+  return labels[normalized] ?? (status?.trim() || "Not set");
+}
+
 export function isOpenCdlCase(item: CDLCaseSyncEnvelope): boolean {
   return normalizedStatus(item) !== "completed" && !item.sync.deletedAt;
 }

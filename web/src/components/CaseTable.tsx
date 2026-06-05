@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { StatusPill } from "./StatusPill";
-import { hasCdlQualityIssues, normalizedStatus } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, normalizedStatus, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 function formatDate(value: string | null): string {
@@ -47,7 +47,7 @@ export function CaseTable({ cases, onOpen }: { cases: CDLCaseSyncEnvelope[]; onO
               </td>
               <td data-label="Provider">{item.record.providerName}</td>
               <td data-label="Status">
-                <StatusPill tone={statusTone(item)}>{item.record.status}</StatusPill>
+                <StatusPill tone={statusTone(item)}>{statusDisplayLabel(item.record.status)}</StatusPill>
               </td>
               <td data-label="Case">
                 <span>{item.record.caseType}</span>
@@ -59,6 +59,7 @@ export function CaseTable({ cases, onOpen }: { cases: CDLCaseSyncEnvelope[]; onO
               <td data-label="Action" className="case-row-action">
                 <button type="button" className="icon-button" title="Open case" aria-label="Open case detail" onClick={() => onOpen(item.record.id)}>
                   <ChevronRight size={18} />
+                  <span className="case-row-action-label">Open case</span>
                 </button>
               </td>
             </tr>

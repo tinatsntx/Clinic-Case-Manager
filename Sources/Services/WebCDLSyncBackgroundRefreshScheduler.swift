@@ -37,6 +37,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     typealias StateProvider = @MainActor (WebCDLSyncConnectionSettings) -> WebCDLSyncState
     typealias RefreshAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings) async throws -> WebCDLSyncSummary
     typealias UploadRetryAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings) async throws -> WebCDLSyncSummary
+    typealias PendingReviewRecoveryAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings, Date) async -> Void
 
     static let shared = WebCDLSyncBackgroundRefreshScheduler()
     static let taskIdentifier = "com.tinatsntx.cliniccasemanageragent.web-cdl-sync-refresh"
@@ -69,6 +70,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
     private let stateProvider: StateProvider
     private let refreshAction: RefreshAction
     private let uploadRetryAction: UploadRetryAction
+    private let pendingReviewRecoveryAction: PendingReviewRecoveryAction
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -94,6 +96,13 @@ final class WebCDLSyncBackgroundRefreshScheduler {
                 context: context,
                 settings: settings
             )
+        },
+        pendingReviewRecoveryAction: @escaping PendingReviewRecoveryAction = { context, settings, date in
+            await WebCDLSyncPendingReviewRecovery.recoverAndResolveIfPossible(
+                in: context,
+                settings: settings,
+                at: date
+            )
         }
     ) {
         self.isEnabled = isEnabled
@@ -106,6 +115,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         self.stateProvider = stateProvider
         self.refreshAction = refreshAction
         self.uploadRetryAction = uploadRetryAction
+        self.pendingReviewRecoveryAction = pendingReviewRecoveryAction
     }
 
     @MainActor
@@ -159,7 +169,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         let currentDate = now()
 
         await settings.recoverOIDCSyncScopeIfPossible()
-        recoverLegacyValidationRejectedPendingItems(in: context, settings: settings)
+        await pendingReviewRecoveryAction(context, settings, currentDate)
         if let skipReason = safetySkipReason(settings: settings) {
             return skip(skipReason, at: currentDate, trigger: reason)
         }
@@ -314,23 +324,6 @@ final class WebCDLSyncBackgroundRefreshScheduler {
             return uploadSkipReason
         }
         return nil
-    }
-
-    @MainActor
-    private func recoverLegacyValidationRejectedPendingItems(
-        in context: ModelContext,
-        settings: WebCDLSyncConnectionSettings
-    ) {
-        let accountIdentifier = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !accountIdentifier.isEmpty else { return }
-
-        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
-            in: context,
-            stateStore: WebCDLSyncStateStore(
-                backendIdentifier: settings.backendURL,
-                accountIdentifier: accountIdentifier
-            )
-        )
     }
 
     @MainActor

@@ -25,11 +25,13 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
 
     typealias RetryAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings) async throws -> WebCDLSyncSummary
     typealias StateStoreFactory = (String, String) -> WebCDLSyncStateStore
+    typealias PendingReviewRecoveryAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings, WebCDLSyncStateStore, Date) async -> Void
 
     private let isEnabled: Bool
     private let now: () -> Date
     private let runGate: WebCDLSyncRunGate
     private let stateStoreFactory: StateStoreFactory
+    private let pendingReviewRecoveryAction: PendingReviewRecoveryAction
     private let retryAction: RetryAction
 
     init(
@@ -42,6 +44,14 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
                 accountIdentifier: accountIdentifier
             )
         },
+        pendingReviewRecoveryAction: @escaping PendingReviewRecoveryAction = { context, settings, stateStore, date in
+            await WebCDLSyncPendingReviewRecovery.recoverAndResolveIfPossible(
+                in: context,
+                settings: settings,
+                stateStore: stateStore,
+                at: date
+            )
+        },
         retryAction: @escaping RetryAction = { context, settings in
             try await WebCDLSyncRetryScheduler.runRetrySync(context: context, settings: settings)
         }
@@ -50,6 +60,7 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
         self.now = now
         self.runGate = runGate
         self.stateStoreFactory = stateStoreFactory
+        self.pendingReviewRecoveryAction = pendingReviewRecoveryAction
         self.retryAction = retryAction
     }
 
@@ -70,10 +81,7 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
         guard settings.completeSnapshotSyncApproved else { return .skipped(.syncTargetNotApproved) }
 
         let stateStore = stateStoreFactory(settings.backendURL, account)
-        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
-            in: context,
-            stateStore: stateStore
-        )
+        await pendingReviewRecoveryAction(context, settings, stateStore, currentDate)
         let state = stateStore.load()
         if !state.pendingItems.isEmpty {
             return .skipped(.pendingReviewItems(state.pendingItems.count))

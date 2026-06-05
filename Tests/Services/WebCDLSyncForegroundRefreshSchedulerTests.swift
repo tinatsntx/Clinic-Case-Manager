@@ -180,6 +180,44 @@ final class WebCDLSyncForegroundRefreshSchedulerTests: XCTestCase {
         XCTAssertEqual(refreshCallCount, 0)
     }
 
+    func testSchedulerRunsPendingReviewRecoveryBeforeSkipGate() async throws {
+        let container = try makeRefreshSchedulerContainer()
+        let context = ModelContext(container)
+        let settings = makeRefreshSchedulerSettings()
+        let summary = makeRefreshSchedulerSummary(pulledCases: 1, accepted: 1)
+        var pendingItems = [
+            WebCDLSyncPendingItem(
+                stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                operation: .upsert,
+                reason: "server_update_waiting_to_apply",
+                serverSyncVersion: 4,
+                localBaseSyncVersion: 3
+            )
+        ]
+        var recoveryCallCount = 0
+        var refreshCallCount = 0
+        let scheduler = WebCDLSyncForegroundRefreshScheduler(
+            isEnabled: true,
+            defaults: makeRefreshSchedulerDefaults(),
+            runGate: WebCDLSyncRunGate(),
+            pendingItemsProvider: { _ in pendingItems },
+            pendingReviewRecoveryAction: { _, _, _ in
+                recoveryCallCount += 1
+                pendingItems = []
+            },
+            refreshAction: { _, _ in
+                refreshCallCount += 1
+                return summary
+            }
+        )
+
+        let result = await scheduler.runIfDue(in: context, settings: settings, reason: "test")
+
+        XCTAssertEqual(result, .refreshed(summary))
+        XCTAssertEqual(recoveryCallCount, 1)
+        XCTAssertEqual(refreshCallCount, 1)
+    }
+
     func testSharedRunGateSkipsRefreshWhileAnotherSyncIsActive() async throws {
         let container = try makeRefreshSchedulerContainer()
         let context = ModelContext(container)

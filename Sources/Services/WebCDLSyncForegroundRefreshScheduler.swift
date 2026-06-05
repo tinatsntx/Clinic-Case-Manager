@@ -29,6 +29,7 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
 
     typealias RefreshAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings) async throws -> WebCDLSyncSummary
     typealias PendingItemsProvider = @MainActor (WebCDLSyncConnectionSettings) -> [WebCDLSyncPendingItem]
+    typealias PendingReviewRecoveryAction = @MainActor (ModelContext, WebCDLSyncConnectionSettings, Date) async -> Void
 
     static let lastAttemptDefaultsKey = "WebCDLSyncForegroundRefreshLastAttemptAt"
     static let lastSuccessDefaultsKey = "WebCDLSyncForegroundRefreshLastSuccessAt"
@@ -44,6 +45,7 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
     private let now: () -> Date
     private let runGate: WebCDLSyncRunGate
     private let pendingItemsProvider: PendingItemsProvider
+    private let pendingReviewRecoveryAction: PendingReviewRecoveryAction
     private let refreshAction: RefreshAction
 
     init(
@@ -54,6 +56,13 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
         runGate: WebCDLSyncRunGate = .shared,
         pendingItemsProvider: @escaping PendingItemsProvider = { settings in
             WebCDLSyncForegroundRefreshScheduler.loadPendingItems(settings: settings)
+        },
+        pendingReviewRecoveryAction: @escaping PendingReviewRecoveryAction = { context, settings, date in
+            await WebCDLSyncPendingReviewRecovery.recoverAndResolveIfPossible(
+                in: context,
+                settings: settings,
+                at: date
+            )
         },
         refreshAction: @escaping RefreshAction = { context, settings in
             try await WebCDLSyncForegroundRefreshScheduler.runPullOnlyRefresh(
@@ -68,6 +77,7 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
         self.now = now
         self.runGate = runGate
         self.pendingItemsProvider = pendingItemsProvider
+        self.pendingReviewRecoveryAction = pendingReviewRecoveryAction
         self.refreshAction = refreshAction
     }
 
@@ -99,7 +109,7 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
             return skip(.syncTargetNotApproved, at: currentDate, trigger: reason)
         }
 
-        Self.recoverLegacyValidationRejectedPendingItems(in: context, settings: settings)
+        await pendingReviewRecoveryAction(context, settings, currentDate)
         let pendingItems = pendingItemsProvider(settings)
         guard pendingItems.isEmpty else {
             return skip(.pendingReviewItems(pendingItems.count), at: currentDate, trigger: reason)
@@ -194,23 +204,6 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
         defaults.set(outcome.rawValue, forKey: Self.lastOutcomeDefaultsKey)
         defaults.set(detail, forKey: Self.lastDetailDefaultsKey)
         defaults.set(Self.safeTriggerReason(reason), forKey: Self.lastTriggerDefaultsKey)
-    }
-
-    @MainActor
-    private static func recoverLegacyValidationRejectedPendingItems(
-        in context: ModelContext,
-        settings: WebCDLSyncConnectionSettings
-    ) {
-        let accountIdentifier = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !accountIdentifier.isEmpty else { return }
-
-        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
-            in: context,
-            stateStore: WebCDLSyncStateStore(
-                backendIdentifier: settings.backendURL,
-                accountIdentifier: accountIdentifier
-            )
-        )
     }
 
     @MainActor

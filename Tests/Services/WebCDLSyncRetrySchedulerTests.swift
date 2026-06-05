@@ -316,6 +316,61 @@ final class WebCDLSyncRetrySchedulerTests: XCTestCase {
         XCTAssertEqual(pendingReview, .skipped(.pendingReviewItems(1)))
         XCTAssertEqual(nonRetryable, .skipped(.noRetriablePendingChanges))
     }
+
+    func testRetrySchedulerRunsPendingReviewRecoveryBeforeSkipGate() async throws {
+        let container = try makeRetrySchedulerContainer()
+        let context = ModelContext(container)
+        let store = makeRetrySchedulerStateStore()
+        let settings = makeRetrySchedulerSettings()
+        let rowId = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeRetrySchedulerDate(10),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [
+                rowId.uuidString.lowercased(): WebCDLSyncChangeLedgerEntry(
+                    stableId: rowId,
+                    dirtySince: makeRetrySchedulerDate(1),
+                    pendingOperation: .upsert,
+                    lastRetryReason: WebCDLSyncRetryCategory.conflict.rawValue,
+                    lastRetryCategory: .conflict
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: rowId,
+                    operation: .upsert,
+                    reason: "backend_newer",
+                    serverSyncVersion: 4,
+                    localBaseSyncVersion: 3
+                )
+            ]
+        ))
+        var recoveryCallCount = 0
+        var retryCallCount = 0
+        let scheduler = WebCDLSyncRetryScheduler(
+            isEnabled: true,
+            runGate: WebCDLSyncRunGate(),
+            stateStoreFactory: { _, _ in store },
+            pendingReviewRecoveryAction: { _, _, stateStore, _ in
+                recoveryCallCount += 1
+                var state = stateStore.load()
+                state.pendingItems = []
+                try? stateStore.save(state)
+            },
+            retryAction: { _, _ in
+                retryCallCount += 1
+                return makeRetrySchedulerSummary()
+            }
+        )
+
+        let result = await scheduler.runIfDue(in: context, settings: settings)
+
+        XCTAssertEqual(result, .skipped(.noRetriablePendingChanges))
+        XCTAssertEqual(recoveryCallCount, 1)
+        XCTAssertEqual(retryCallCount, 0)
+    }
 }
 
 private final class RetrySchedulerTokenStore: WebCDLSyncSecureTokenStoring {

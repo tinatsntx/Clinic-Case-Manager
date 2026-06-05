@@ -213,7 +213,7 @@ export function DashboardPage({
 }) {
   const iphoneCounts = iphoneDashboardSnapshot?.counts ?? null;
   const openCases = cases.filter(isOpenCdlCase);
-  const completedOrArchived = cases.filter((item) => !isOpenCdlCase(item));
+  const completedSyncedRows = cases.filter((item) => !isOpenCdlCase(item));
   const atCdl = openCases.filter(isAtCdlCase);
   const overdue = openCases.filter((item) => isOverdueAtCdl(item));
   const needsReview = openCases.filter(hasCdlQualityIssues);
@@ -293,11 +293,11 @@ export function DashboardPage({
           disabled={!iphoneCounts}
         />
         <MetricCard
-          title="Cases Open"
+          title={iphoneCounts ? "Cases Open (iPhone)" : "Cases Open"}
           value={dashboardCasesOpen}
           note={
             iphoneCounts
-              ? `${dashboardOverdueCases} overdue from iPhone - ${openCases.length} synced web rows`
+              ? `${dashboardOverdueCases} overdue from iPhone - opens ${openCases.length} synced web rows`
               : `${overdue.length} overdue - synced CDL rows`
           }
           icon={<Package size={22} />}
@@ -439,15 +439,21 @@ export function DashboardPage({
 
       <section className="metric-grid compact-metrics" aria-label="CDL sync reconciliation">
         <MetricCard
-          title="Synced CDL records"
+          title="Synced active CDL rows"
           value={cases.length}
-          note="Rows currently in the web backend"
+          note="Active rows currently in the web backend"
           icon={<History size={22} />}
           actionLabel="Open all rows"
           onClick={() => onOpenCaseQueue("all")}
         />
         <MetricCard title="At CDL" value={atCdl.length} note="Synced active CDL rows" icon={<Clock3 size={22} />} onClick={() => onOpenCaseQueue("at-cdl")} />
-        <MetricCard title="Completed/history" value={completedOrArchived.length} note="Completed or archived web rows" icon={<CheckCircle2 size={22} />} onClick={() => onOpenCaseQueue("all")} />
+        <MetricCard
+          title="Completed synced rows"
+          value={completedSyncedRows.length}
+          note="Completed rows still present in the active web list"
+          icon={<CheckCircle2 size={22} />}
+          onClick={() => onOpenCaseQueue("all")}
+        />
       </section>
 
       <section className="content-band">

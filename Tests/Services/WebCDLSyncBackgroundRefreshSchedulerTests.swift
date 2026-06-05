@@ -369,6 +369,42 @@ final class WebCDLSyncBackgroundRefreshSchedulerTests: XCTestCase {
         XCTAssertEqual(uploadCallCount, 0)
     }
 
+    func testRunRefreshRunsPendingReviewRecoveryBeforeSkipGate() async throws {
+        let container = try makeBackgroundRefreshContainer()
+        let context = ModelContext(container)
+        let summary = makeBackgroundRefreshSummary(pulledCases: 1, accepted: 1)
+        var pendingItems = [
+            WebCDLSyncPendingItem(
+                stableId: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                operation: .upsert,
+                reason: "server_update_waiting_to_apply",
+                serverSyncVersion: 4,
+                localBaseSyncVersion: 3
+            )
+        ]
+        var recoveryCallCount = 0
+        var refreshCallCount = 0
+        let scheduler = WebCDLSyncBackgroundRefreshScheduler(
+            isEnabled: true,
+            runGate: WebCDLSyncRunGate(),
+            pendingItemsProvider: { _ in pendingItems },
+            refreshAction: { _, _ in
+                refreshCallCount += 1
+                return summary
+            },
+            pendingReviewRecoveryAction: { _, _, _ in
+                recoveryCallCount += 1
+                pendingItems = []
+            }
+        )
+
+        let result = await scheduler.runRefresh(in: context, settings: makeBackgroundRefreshSettings(), reason: "test")
+
+        XCTAssertEqual(result, .refreshed(summary))
+        XCTAssertEqual(recoveryCallCount, 1)
+        XCTAssertEqual(refreshCallCount, 1)
+    }
+
     func testRunRefreshSkipsWhileAnotherSyncIsActive() async throws {
         let container = try makeBackgroundRefreshContainer()
         let context = ModelContext(container)

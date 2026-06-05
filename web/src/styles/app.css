@@ -251,6 +251,11 @@ label {
   font-size: 0.9rem;
 }
 
+.auth-status-copy {
+  color: var(--ccm-secondary-text);
+  text-align: center;
+}
+
 .main-surface {
   padding: 28px;
   min-width: 0;

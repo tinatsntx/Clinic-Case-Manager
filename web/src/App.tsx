@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
@@ -56,6 +56,29 @@ function caseListSignature(items: CDLCaseSyncEnvelope[]): string {
     .map((item) => `${item.record.id}:${item.sync.syncVersion}:${item.sync.deletedAt ?? ""}`)
     .sort()
     .join("|");
+}
+
+function AuthStatusPanel({
+  subtitle,
+  children
+}: {
+  subtitle: string;
+  children: ReactNode;
+}) {
+  return (
+    <main className="login-page">
+      <section className="login-panel auth-status-panel">
+        <div className="login-heading">
+          <img className="brand-logo" src="/ccm-logo.png" alt="" aria-hidden="true" />
+          <div>
+            <h1>Clinic Case Manager</h1>
+            <p>{subtitle}</p>
+          </div>
+        </div>
+        {children}
+      </section>
+    </main>
+  );
 }
 
 function AppContent({
@@ -308,7 +331,11 @@ function AppContent({
   }
 
   if (verifyingAuth || !session.backendVerified) {
-    return <div className="empty-state auth-checking">Checking access...</div>;
+    return (
+      <AuthStatusPanel subtitle="Checking access">
+        <div className="auth-status-copy">Verifying staff session...</div>
+      </AuthStatusPanel>
+    );
   }
 
   async function saveCase(payload: CDLCaseSyncEnvelope) {
@@ -513,7 +540,7 @@ function OidcCallbackPage({
 
   if (failed) {
     return (
-      <div className="empty-state auth-checking">
+      <AuthStatusPanel subtitle="Staff sign-in">
         <div className="callback-recovery">
           <strong>{message}</strong>
           <span>Return to sign in and try again.</span>
@@ -524,11 +551,15 @@ function OidcCallbackPage({
             Return to sign in
           </button>
         </div>
-      </div>
+      </AuthStatusPanel>
     );
   }
 
-  return <div className="empty-state auth-checking">{message}</div>;
+  return (
+    <AuthStatusPanel subtitle="Staff sign-in">
+      <div className="auth-status-copy">{message}</div>
+    </AuthStatusPanel>
+  );
 }
 
 export default function App({

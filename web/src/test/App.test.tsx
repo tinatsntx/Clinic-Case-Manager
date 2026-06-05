@@ -391,6 +391,8 @@ describe("Clinic Case Manager web app", () => {
     );
 
     expect(await screen.findByText("Sign-in callback could not be verified.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    expect(screen.getByText("Staff sign-in")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Return to sign in/i }));
 
     expect(window.location.pathname).toBe("/");

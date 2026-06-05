@@ -79,6 +79,8 @@ struct WebCDLSyncAutomaticConflictResolutionResult: Equatable {
 
 @MainActor
 struct WebCDLSyncConflictResolutionService {
+    private static let automaticResolutionPullPageLimit = 5
+
     private let clientId: String
     private let sourceDeviceId: String?
     private let client: WebCDLSyncClienting
@@ -177,11 +179,7 @@ struct WebCDLSyncConflictResolutionService {
             )
         }
 
-        let response = try await client.pull(WebCDLSyncPullRequest(
-            clientId: clientId,
-            sinceCursor: state.lastPullCursor,
-            limit: nil
-        ))
+        let response = try await pullFreshConflictPages(for: pendingItems, state: state)
         let localRows = try Self.localRowsByStableId(in: context)
         let serverCases = Dictionary(
             response.cases.map { (Self.key(for: $0.sync.stableId), $0) },
@@ -246,6 +244,63 @@ struct WebCDLSyncConflictResolutionService {
             resolvedUsingWeb: resolvedUsingWeb,
             skipped: skipped,
             pendingItemsRemaining: stateStore.load().pendingItems.count
+        )
+    }
+
+    private func pullFreshConflictPages(
+        for pendingItems: [WebCDLSyncPendingItem],
+        state: WebCDLSyncState
+    ) async throws -> WebCDLSyncPullResponse {
+        let pendingKeys = Set(pendingItems.compactMap { pending -> String? in
+            guard let stableId = pending.stableId else { return nil }
+            return Self.key(for: stableId)
+        })
+        var foundKeys = Set<String>()
+        var allCases: [WebCDLCaseSyncEnvelope] = []
+        var allTombstones: [WebCDLSyncTombstone] = []
+        var cursor = state.lastPullCursor
+        var pagesPulled = 0
+        var latestResponse: WebCDLSyncPullResponse?
+
+        repeat {
+            let response = try await client.pull(WebCDLSyncPullRequest(
+                clientId: clientId,
+                sinceCursor: cursor,
+                limit: nil
+            ))
+            pagesPulled += 1
+            latestResponse = response
+            allCases.append(contentsOf: response.cases)
+            allTombstones.append(contentsOf: response.tombstones)
+            foundKeys.formUnion(response.cases.map { Self.key(for: $0.sync.stableId) })
+            foundKeys.formUnion(response.tombstones.map { Self.key(for: $0.stableId) })
+
+            guard !pendingKeys.isSubset(of: foundKeys),
+                  response.hasMore,
+                  let nextCursor = response.nextCursor,
+                  nextCursor != cursor,
+                  pagesPulled < Self.automaticResolutionPullPageLimit else {
+                break
+            }
+            cursor = nextCursor
+        } while true
+
+        guard let latestResponse else {
+            return WebCDLSyncPullResponse(
+                serverTime: now(),
+                nextCursor: state.lastPullCursor,
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        }
+
+        return WebCDLSyncPullResponse(
+            serverTime: latestResponse.serverTime,
+            nextCursor: latestResponse.nextCursor,
+            hasMore: latestResponse.hasMore,
+            cases: allCases,
+            tombstones: allTombstones
         )
     }
 

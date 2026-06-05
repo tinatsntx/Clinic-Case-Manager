@@ -353,6 +353,65 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertTrue(store.load().pendingItems.isEmpty)
     }
 
+    func testAutomaticResolutionFindsConflictedServerCaseOnLaterPullPage() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        local.updatedAt = makeConflictResolutionDate(30)
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(conflictState(for: local))
+        let unrelated = makeConflictResolutionCase(id: 2, status: "at-CDL")
+        unrelated.updatedAt = makeConflictResolutionDate(20)
+        let server = makeConflictResolutionCase(id: 1, status: "completed")
+        server.updatedAt = makeConflictResolutionDate(20)
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(21),
+                nextCursor: "page-two",
+                hasMore: true,
+                cases: [envelope(for: unrelated, syncVersion: 2, baseSyncVersion: 1)],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(22),
+                nextCursor: "after-pull",
+                hasMore: false,
+                cases: [envelope(for: server, syncVersion: 5, baseSyncVersion: 4)],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(31),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: local.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 6,
+                    caseRecord: envelope(for: local, syncVersion: 6, baseSyncVersion: 5),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "after-resolution"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+
+        XCTAssertEqual(result.resolvedUsingIPhone, 1)
+        XCTAssertEqual(result.resolvedUsingWeb, 0)
+        XCTAssertEqual(result.pendingItemsRemaining, 0)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [Optional("before-conflict"), Optional("page-two")])
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.record.status, "rework")
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+    }
+
     func testAutomaticResolutionAppliesWebVersionWhenServerTimestampIsNewer() async throws {
         let container = try makeConflictResolutionContainer()
         let context = ModelContext(container)

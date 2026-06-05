@@ -2,14 +2,13 @@ import { ChevronRight } from "lucide-react";
 import { StatusPill } from "./StatusPill";
 import { hasCdlQualityIssues, isOverdueAtCdl, normalizedStatus, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
+import { formatDisplayDate } from "../utils/dateFormat";
 
 function formatDate(value: string | null): string {
-  if (!value) {
-    return "Not set";
-  }
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(
-    new Date(value)
-  );
+  return formatDisplayDate(value, {
+    dateOnly: { month: "short", day: "numeric" },
+    dateTime: { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+  });
 }
 
 function statusTone(item: CDLCaseSyncEnvelope): "neutral" | "good" | "warn" | "danger" {

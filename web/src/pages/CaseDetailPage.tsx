@@ -4,19 +4,20 @@ import { useAuth } from "../auth/AuthContext";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
+import { dueComparisonTime, formatDisplayDate } from "../utils/dateFormat";
 
 function formatDate(value: string | null): string {
-  if (!value) {
-    return "Not set";
-  }
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  return formatDisplayDate(value, {
+    dateOnly: { dateStyle: "medium" },
+    dateTime: { dateStyle: "medium", timeStyle: "short" }
+  });
 }
 
 function compactDate(value: string | null): string {
-  if (!value) {
-    return "Not set";
-  }
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  return formatDisplayDate(value, {
+    dateOnly: { month: "short", day: "numeric" },
+    dateTime: { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+  });
 }
 
 function Field({ label, value }: { label: string; value: string | number | boolean | null }) {
@@ -169,7 +170,7 @@ export function CaseDetailPage({
   const { canEdit, canArchive } = useAuth();
   const canReceive = canEdit && item.record.status === "at-CDL" && item.record.receivedFromCdlAt === null;
   const qualityIssue = hasCdlQualityIssues(item);
-  const dueTime = item.record.requestedReturnDate ? new Date(item.record.requestedReturnDate).getTime() : null;
+  const dueTime = dueComparisonTime(item.record.requestedReturnDate);
   const dueTone = item.record.status === "completed" ? "good" : dueTime && dueTime < Date.now() ? "danger" : "default";
   const nextAction = canReceive
     ? {

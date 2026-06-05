@@ -52,10 +52,6 @@ function signedCountDelta(label: string, iphoneValue: number, webValue: number):
   return `iPhone has ${Math.abs(delta)} ${direction} ${label}`;
 }
 
-function rowCountLabel(count: number): string {
-  return `${count} synced web ${count === 1 ? "row" : "rows"}`;
-}
-
 function focusQueueLabel(filter: CaseRouteFilter): string {
   const labels: Record<CaseRouteFilter, string> = {
     attention: "Attention",
@@ -318,17 +314,14 @@ export function DashboardPage({
         signedCountDelta("review rows", iphoneCounts.reviewQueue, needsReview.length)
       ].filter((item): item is string => item !== null)
     : [];
-  const operationsCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : "--";
-  const operationsOverdueCases = iphoneCounts ? iphoneCounts.overdueCases : 0;
-  const operationsReports = iphoneCounts ? iphoneCounts.reports : "--";
   const topCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : openCases.length;
   const topCasesOpenNote = iphoneCounts
-    ? `${openCases.length} synced web rows; ${iphoneCounts.overdueCases} overdue on iPhone`
+    ? `${iphoneCounts.overdueCases} overdue`
     : `${atCdl.length} at CDL; ${overdue.length} overdue`;
   const topCasesOpenTone = (iphoneCounts ? iphoneCounts.overdueCases : overdue.length) ? "warn" : "default";
   const snapshotNote = iphoneCounts
-    ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. CDL queues below use synced backend rows; iPhone-only counts stay clearly marked as reference.`
-    : "No iPhone dashboard snapshot yet. The command center below shows synced backend rows only.";
+    ? `Snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. The first cards mirror the iPhone operations snapshot; synced CDL queues continue below.`
+    : "No iPhone dashboard snapshot yet. The command center below shows synced backend rows while the iPhone snapshot is pending.";
 
   return (
     <div className="page-stack">
@@ -362,15 +355,35 @@ export function DashboardPage({
       />
 
       {cdlSnapshotMismatch ? (
-        <section className="snapshot-banner" aria-live="polite">
-          <strong>iPhone and web CDL counts differ</strong>
+        <section className="snapshot-banner snapshot-banner-neutral" aria-live="polite">
+          <strong>CDL sync reconciliation</strong>
           <span>
-            {cdlCountDeltas.join("; ")}. Web queue cards are the actionable backend rows; iPhone snapshot cards are reference counts.
+            {cdlCountDeltas.join("; ")}. The snapshot cards above match the iPhone; the workboard below shows synced backend rows.
           </span>
         </section>
       ) : null}
 
-      <section className="metric-grid executive-metrics" aria-label="Executive CDL queues">
+      <section className="metric-grid executive-metrics" aria-label="Operations snapshot">
+        <MetricCard
+          title="Patients"
+          value={iphoneCounts ? iphoneCounts.patients : "--"}
+          note={iphoneCounts ? "Active records" : "Waiting for iPhone snapshot"}
+          icon={<Users size={22} />}
+          badge={iphoneCounts ? "iPhone snapshot" : "Pending"}
+          badgeTone={iphoneCounts ? "warn" : "neutral"}
+          tone="default"
+          disabled={!iphoneCounts}
+        />
+        <MetricCard
+          title="Open Tasks"
+          value={iphoneCounts ? iphoneCounts.openTasks : "--"}
+          note={iphoneCounts ? `${iphoneCounts.dueTodayTasks} due today` : "Waiting for task snapshot"}
+          icon={<CheckCircle2 size={22} />}
+          badge={iphoneCounts ? "iPhone snapshot" : "Pending"}
+          badgeTone={iphoneCounts ? "warn" : "neutral"}
+          tone={iphoneCounts && iphoneCounts.openTasks ? "warn" : "default"}
+          disabled={!iphoneCounts}
+        />
         <MetricCard
           title="Cases Open"
           value={topCasesOpen}
@@ -384,39 +397,57 @@ export function DashboardPage({
           onClick={() => onOpenCaseQueue("open")}
         />
         <MetricCard
-          title="Needs Review"
-          value={needsReview.length}
-          note="Synced rows needing quality check"
-          icon={<CheckCircle2 size={22} />}
-          badge="Synced web"
-          badgeTone={needsReview.length ? "danger" : "good"}
-          tone={needsReview.length ? "danger" : "good"}
+          title="Review Queue"
+          value={iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length}
+          note="Needs quality check"
+          icon={<AlertTriangle size={22} />}
+          badge={iphoneCounts ? "iPhone snapshot" : "Synced web"}
+          badgeTone={(iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length) ? "danger" : "good"}
+          tone={(iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length) ? "danger" : "good"}
           actionLabel="Open review queue"
           ariaLabel="Open review queue"
           onClick={() => onOpenCaseQueue("review")}
         />
         <MetricCard
-          title="Daily report"
-          value={overdue.length}
-          note="Overdue synced rows ready for daily reporting"
+          title="In-House Lab"
+          value={iphoneCounts ? iphoneCounts.inHouseLab : "--"}
+          note={iphoneCounts ? `${iphoneCounts.overdueLab} overdue` : "Waiting for lab snapshot"}
+          icon={<Stethoscope size={22} />}
+          badge={iphoneCounts ? "iPhone snapshot" : "Pending"}
+          badgeTone={iphoneCounts ? "warn" : "neutral"}
+          disabled={!iphoneCounts}
+        />
+        <MetricCard
+          title="Reports"
+          value={iphoneCounts ? iphoneCounts.reports : overdue.length}
+          note="Open reporting + risk view"
           icon={<FileText size={22} />}
-          badge="Synced web"
-          badgeTone={overdue.length ? "danger" : "good"}
-          tone={overdue.length ? "danger" : "good"}
+          badge={iphoneCounts ? "iPhone snapshot" : "Synced web"}
+          badgeTone={(iphoneCounts ? iphoneCounts.reports : overdue.length) ? "danger" : "good"}
+          tone={(iphoneCounts ? iphoneCounts.reports : overdue.length) ? "danger" : "good"}
           actionLabel="Open report queue"
           ariaLabel="Open daily report queue"
           onClick={() => onOpenCaseQueue("overdue")}
         />
         <MetricCard
-          title="Received today"
-          value={receivedToday.length}
-          note="Ready to confirm, close, or rework"
-          icon={<CalendarCheck size={22} />}
-          badge="Synced web"
-          tone={receivedToday.length ? "good" : "default"}
-          actionLabel="Open received queue"
-          ariaLabel="Open received today queue"
-          onClick={() => onOpenCaseQueue("received-today")}
+          title="Equipment Due"
+          value={iphoneCounts ? iphoneCounts.equipmentDue : "--"}
+          note={iphoneCounts ? `${iphoneCounts.equipmentDueSoon} due soon` : "Waiting for asset snapshot"}
+          icon={<AlertTriangle size={22} />}
+          badge={iphoneCounts ? "iPhone snapshot" : "Pending"}
+          badgeTone={iphoneCounts ? "warn" : "neutral"}
+          tone={iphoneCounts && iphoneCounts.equipmentDue ? "warn" : "default"}
+          disabled={!iphoneCounts}
+        />
+        <MetricCard
+          title="Asset Data"
+          value={iphoneCounts ? iphoneCounts.assetDataMissing : "--"}
+          note="Missing fields"
+          icon={<DatabaseZap size={22} />}
+          badge={iphoneCounts ? "iPhone snapshot" : "Pending"}
+          badgeTone={iphoneCounts ? "warn" : "neutral"}
+          tone={iphoneCounts && iphoneCounts.assetDataMissing ? "warn" : "default"}
+          disabled={!iphoneCounts}
         />
       </section>
 
@@ -549,76 +580,6 @@ export function DashboardPage({
             items={reportFocus.slice(0, 3)}
             onOpenCase={onOpenCase}
             onOpenCaseQueue={onOpenCaseQueue}
-          />
-        </div>
-      </section>
-
-      <section className="content-band snapshot-reference-band" aria-label="iPhone operations reference">
-        <div className="section-heading">
-          <h2>iPhone Operations Reference</h2>
-          <div className="section-heading-meta">
-            <span>{iphoneCounts ? `Snapshot ${formatDate(iphoneDashboardSnapshot?.capturedAt)}` : "No iPhone snapshot yet"}</span>
-            <span>Reference counts only</span>
-          </div>
-        </div>
-        <div className="metric-grid reference-metrics">
-          <MetricCard
-            title="Patients"
-            value={iphoneCounts ? iphoneCounts.patients : "--"}
-            note={iphoneCounts ? "Active records on iPhone" : "Waiting for iPhone snapshot"}
-            icon={<Users size={22} />}
-            badge="iPhone reference"
-            disabled={!iphoneCounts}
-          />
-          <MetricCard
-            title="Open Tasks"
-            value={iphoneCounts ? iphoneCounts.openTasks : "--"}
-            note={iphoneCounts ? `${iphoneCounts.dueTodayTasks} due today on iPhone` : "Waiting for iPhone snapshot"}
-            icon={<CheckCircle2 size={22} />}
-            badge="iPhone reference"
-            disabled={!iphoneCounts}
-          />
-          <MetricCard
-            title="iPhone Cases Open"
-            value={operationsCasesOpen}
-            note={iphoneCounts ? `${rowCountLabel(openCases.length)} on web` : "Waiting for iPhone snapshot"}
-            icon={<Package size={22} />}
-            badge="iPhone reference"
-            tone={operationsOverdueCases ? "warn" : "default"}
-            disabled={!iphoneCounts}
-          />
-          <MetricCard
-            title="iPhone Reports"
-            value={operationsReports}
-            note={iphoneCounts ? `${overdue.length} synced overdue CDL ${overdue.length === 1 ? "row" : "rows"}` : "Waiting for iPhone snapshot"}
-            icon={<FileText size={22} />}
-            badge="iPhone reference"
-            tone={iphoneCounts && iphoneCounts.reports ? "danger" : "default"}
-            disabled={!iphoneCounts}
-          />
-          <MetricCard
-            title="In-House Lab"
-            value={iphoneCounts ? iphoneCounts.inHouseLab : "--"}
-            note={iphoneCounts ? `${iphoneCounts.overdueLab} overdue on iPhone` : "Waiting for lab snapshot"}
-            icon={<Stethoscope size={22} />}
-            badge="iPhone reference"
-            disabled={!iphoneCounts}
-          />
-          <MetricCard
-            title="Equipment Due"
-            value={iphoneCounts ? iphoneCounts.equipmentDue : "--"}
-            note={iphoneCounts ? `${iphoneCounts.equipmentDueSoon} due soon` : "Waiting for asset snapshot"}
-            icon={<AlertTriangle size={22} />}
-            badge="iPhone reference"
-            disabled={!iphoneCounts}
-          />
-          <MetricCard
-            title="Asset Data"
-            value={iphoneCounts ? iphoneCounts.assetDataMissing : "--"}
-            note={iphoneCounts ? "Missing fields on iPhone" : "Waiting for asset snapshot"}
-            icon={<DatabaseZap size={22} />}
-            badge="iPhone reference"
-            disabled={!iphoneCounts}
           />
         </div>
       </section>

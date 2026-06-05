@@ -257,14 +257,14 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
         case .paused:
             return "Foreground web refresh is paused on this iPhone."
         case .missingAccountIdentifier:
-            return "Foreground web refresh needs a saved local account label."
+            return "Foreground web refresh needs Microsoft sign-in or a saved backend account scope."
         case .missingAuthToken:
             return "Foreground web refresh needs a saved session token."
         case .syncTargetNotApproved:
             return "Foreground web refresh needs owner approval for this iPhone and backend target."
         case .pendingReviewItems(let count):
             let noun = count == 1 ? "item" : "items"
-            return "\(count) pending review \(noun) must be reviewed before foreground web refresh can continue."
+            return "\(count) pending review \(noun) still need manual choice after safe automatic cleanup."
         case .refreshNotDue:
             return "Foreground web refresh is waiting for the next interval."
         case .syncAlreadyRunning:

@@ -269,14 +269,14 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         case .paused:
             return "Automatic web sync is paused on this iPhone."
         case .missingAccountIdentifier:
-            return "Automatic web sync needs a saved local account label."
+            return "Automatic web sync needs Microsoft sign-in or a saved backend account scope."
         case .missingAuthToken:
             return "Automatic web sync needs a saved session token."
         case .syncTargetNotApproved:
             return "Automatic web sync needs owner approval for this iPhone and backend target."
         case .pendingReviewItems(let count):
             let noun = count == 1 ? "item" : "items"
-            return "\(count) pending review \(noun) must be reviewed before automatic web sync can continue."
+            return "\(count) pending review \(noun) still need manual choice after safe automatic cleanup."
         case .backoffActive:
             return "Automatic web sync is waiting for the retry interval."
         case .syncAlreadyRunning:

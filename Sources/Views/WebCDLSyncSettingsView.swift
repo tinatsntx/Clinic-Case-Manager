@@ -63,7 +63,7 @@ struct WebCDLSyncSettingsView: View {
             return "Next: approve this saved backend/account target before Sync Now or Retry can upload local CDL changes."
         }
         if !storedPendingItems.isEmpty {
-            return "Local gates are ready. Retry Pending Changes can resolve safe pending reviews automatically and leaves only tied changes for manual review."
+            return "Local gates are ready. Automatic sync retries safe validation reviews; only true tied or unsafe review items stay manual."
         }
         return "Local gates are ready. The backend iPhone sync API gate is checked when a sync starts."
     }
@@ -164,17 +164,32 @@ struct WebCDLSyncSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
 
-                TextField("Local account label", text: $settings.accountIdentifier)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                if settings.hasRefreshableOIDCSession {
+                    LabeledContent("Microsoft sync session") {
+                        Text("Signed in")
+                            .foregroundStyle(ClinicVAColor.statusCompleted)
+                    }
 
-                SecureField("Session token", text: $settings.bearerToken)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                    Text("The backend-verified account scope and refreshable Microsoft Entra session are saved privately in iOS. Use Disconnect and Clear Local Sync State to remove them.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    TextField("Local account label", text: $settings.accountIdentifier)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    SecureField("Session token", text: $settings.bearerToken)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    Text("Manual token entry is an advanced pilot fallback. Microsoft Entra sign-in is preferred for live sync.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
 
                 Toggle("Pause sync on this iPhone", isOn: pauseBinding)
 
-                Text("Microsoft Entra access and refresh tokens are stored in the iOS Keychain. The local account label is filled from the backend-verified OIDC actor after sign-in. The manual token field remains an advanced pilot fallback.")
+                Text("Microsoft Entra access and refresh tokens are stored in the iOS Keychain.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -237,7 +252,7 @@ struct WebCDLSyncSettingsView: View {
                             .foregroundStyle(ClinicVAColor.statusDueSoon)
                     }
 
-                    Text("Auto-sync still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, and the backend sync API enabled. It starts automatically when those gates become ready.")
+                    Text("Auto-sync still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, and the backend sync API enabled. It retries safe validation reviews automatically; only true tied or unsafe review items remain manual.")
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {
@@ -264,7 +279,7 @@ struct WebCDLSyncSettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusCompleted)
 
-                    Text("Background refresh still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, and the backend sync API enabled.")
+                    Text("Background refresh still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, and the backend sync API enabled. It retries safe validation reviews before deciding whether manual review is still needed.")
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {
@@ -291,7 +306,7 @@ struct WebCDLSyncSettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusCompleted)
 
-                    Text("Background pending upload still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, no pending review items, a successful manual or foreground sync baseline, a due retriable ledger entry, and the backend sync API enabled.")
+                    Text("Background pending upload still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, a successful manual or foreground sync baseline, a due retriable ledger entry, and the backend sync API enabled. Safe validation reviews are retried before true manual conflicts block the upload.")
                         .font(.caption2)
                         .foregroundStyle(ClinicVAColor.statusDueSoon)
                 } else {

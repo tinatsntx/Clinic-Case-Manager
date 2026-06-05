@@ -13,7 +13,7 @@ enum WebCDLSyncConnectionError: Error, Equatable {
         case .invalidBackendURL:
             return "Use the approved HTTPS web sync API URL."
         case .missingAccountIdentifier:
-            return "Enter a local account label before saving web sync settings."
+            return "Complete Microsoft sign-in or enter a local account label before saving web sync settings."
         case .tokenStorageFailed:
             return "Secure token storage failed. Re-enter the token and try again."
         case .backendIdentityVerificationFailed:

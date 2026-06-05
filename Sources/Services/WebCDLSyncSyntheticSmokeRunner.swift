@@ -421,7 +421,7 @@ struct WebCDLSyncSyntheticSmokeRunner {
             case .paused:
                 return "Resume sync on this iPhone before running the synthetic smoke."
             case .missingAccountIdentifier:
-                return "Complete Microsoft sign-in or save the local account label."
+                return "Complete Microsoft sign-in or save the backend account scope."
             case .missingAuthToken:
                 return "Sign in with Microsoft Entra or save a valid session token."
             case .missingCompleteSnapshotApproval:

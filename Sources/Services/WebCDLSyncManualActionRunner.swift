@@ -16,7 +16,7 @@ enum WebCDLSyncManualActionError: Error, Equatable {
         case .paused:
             return "Manual web sync is paused on this iPhone."
         case .missingAccountIdentifier:
-            return "Enter a local account label before running manual web sync."
+            return "Complete Microsoft sign-in or enter a local account label before running manual web sync."
         case .missingAuthToken:
             return "Enter and save a session token before running manual web sync."
         case .missingCompleteSnapshotApproval:

@@ -532,9 +532,7 @@ struct WebCDLSyncConflictResolutionService {
         }
 
         if canSafelyRetryRejectedIPhoneVersion(pending: pending, state: state, key: key),
-           let localUpdatedAt,
-           let lastSyncedAt = state.perCaseLastSyncedAt[key],
-           localUpdatedAt > lastSyncedAt {
+           localUpdatedAt != nil {
             return .useIPhoneVersion
         }
 

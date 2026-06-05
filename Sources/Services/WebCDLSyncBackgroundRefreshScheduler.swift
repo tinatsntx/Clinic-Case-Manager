@@ -508,14 +508,14 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         case .paused:
             return "Background web refresh is paused on this iPhone."
         case .missingAccountIdentifier:
-            return "Background web refresh needs a saved local account label."
+            return "Background web refresh needs Microsoft sign-in or a saved backend account scope."
         case .missingAuthToken:
             return "Background web refresh needs a saved session token."
         case .syncTargetNotApproved:
             return "Background web refresh needs owner approval for this iPhone and backend target."
         case .pendingReviewItems(let count):
             let noun = count == 1 ? "item" : "items"
-            return "\(count) pending review \(noun) must be reviewed before background web refresh can continue."
+            return "\(count) pending review \(noun) still need manual choice after safe automatic cleanup."
         case .noRetriablePendingChanges:
             return "Background Upload Pending Changes has no retriable local ledger changes to send."
         case .requiresManualSyncBaseline:

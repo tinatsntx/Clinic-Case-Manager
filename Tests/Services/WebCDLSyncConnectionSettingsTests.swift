@@ -560,7 +560,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             forKey: WebCDLSyncForegroundAutoRunner.lastOutcomeDefaultsKey
         )
         defaults.set(
-            "Automatic web sync needs a saved local account label.",
+            "Automatic web sync needs Microsoft sign-in or a saved backend account scope.",
             forKey: WebCDLSyncForegroundAutoRunner.lastDetailDefaultsKey
         )
         defaults.set(Date(timeIntervalSince1970: 500), forKey: WebCDLSyncBackgroundRefreshScheduler.lastEvaluationDefaultsKey)

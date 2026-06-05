@@ -224,10 +224,6 @@ export function DashboardPage({
   const overdueFocus = [...overdue].sort(sortByDueThenUpdated);
   const reportFocus = [...overdue].sort((a, b) => a.record.providerName.localeCompare(b.record.providerName) || sortByDueThenUpdated(a, b));
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
-  const dashboardCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : openCases.length;
-  const dashboardOverdueCases = iphoneCounts ? iphoneCounts.overdueCases : overdue.length;
-  const dashboardReviewQueue = iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length;
-  const dashboardReports = iphoneCounts ? iphoneCounts.reports : overdue.length;
   const cdlSnapshotMismatch =
     iphoneCounts !== null &&
     (iphoneCounts.casesOpen !== openCases.length ||
@@ -241,7 +237,7 @@ export function DashboardPage({
       ].filter((item): item is string => item !== null)
     : [];
   const snapshotNote = iphoneCounts
-    ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. CDL case cards use synced backend rows.`
+    ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. iPhone-only cards are reference counts; CDL queues use synced backend rows.`
     : "No iPhone dashboard snapshot yet. CDL cards below show synced backend rows only.";
 
   return (
@@ -252,7 +248,7 @@ export function DashboardPage({
           <span className="eyebrow-label">CDL Dashboard</span>
           <p>
             {iphoneCounts
-              ? "Live operations snapshot from the iPhone plus synced CDL case queues."
+              ? "Latest iPhone snapshot for reference plus synced CDL case queues."
               : "Synced CDL case queues are live. iPhone-only operations counts appear after the iPhone uploads a dashboard snapshot."}
           </p>
         </div>
@@ -263,7 +259,7 @@ export function DashboardPage({
       </header>
 
       <section className={`snapshot-banner${iphoneCounts ? " snapshot-banner-good" : ""}`} aria-live="polite">
-        <strong>{iphoneCounts ? "Using iPhone-only operations snapshot" : "Waiting for iPhone operations snapshot"}</strong>
+        <strong>{iphoneCounts ? "Using latest iPhone-only operations snapshot" : "Waiting for iPhone operations snapshot"}</strong>
         <span>{snapshotNote}</span>
       </section>
 
@@ -271,8 +267,8 @@ export function DashboardPage({
         <section className="snapshot-banner" aria-live="polite">
           <strong>iPhone and web CDL counts are not fully caught up</strong>
           <span>
-            {cdlCountDeltas.join("; ")}. Run Sync Now or Retry Pending Changes on the iPhone, then refresh this web dashboard. Web queues use
-            synced backend rows so every displayed count is actionable here.
+            {cdlCountDeltas.join("; ")}. Keep the iPhone app open with Foreground Auto-Sync on, or tap Sync Now; safe validation
+            reviews retry automatically. Web CDL cards use synced backend rows so every displayed queue count is actionable here.
           </span>
         </section>
       ) : null}
@@ -293,23 +289,23 @@ export function DashboardPage({
           disabled={!iphoneCounts}
         />
         <MetricCard
-          title={iphoneCounts ? "Cases Open (iPhone)" : "Cases Open"}
-          value={dashboardCasesOpen}
+          title="Cases Open"
+          value={openCases.length}
           note={
             iphoneCounts
-              ? `${dashboardOverdueCases} overdue from iPhone - opens ${openCases.length} synced web rows`
+              ? `${overdue.length} overdue synced web ${overdue.length === 1 ? "row" : "rows"} - iPhone snapshot ${iphoneCounts.casesOpen}`
               : `${overdue.length} overdue - synced CDL rows`
           }
           icon={<Package size={22} />}
-          tone={dashboardOverdueCases ? "warn" : "default"}
+          tone={overdue.length ? "warn" : "default"}
           onClick={() => onOpenCaseQueue("open")}
         />
         <MetricCard
           title="Review Queue"
-          value={dashboardReviewQueue}
-          note={iphoneCounts ? `${needsReview.length} synced web rows needing quality check` : "Synced CDL rows needing quality check"}
+          value={needsReview.length}
+          note={iphoneCounts ? `Synced web rows needing quality check - iPhone snapshot ${iphoneCounts.reviewQueue}` : "Synced CDL rows needing quality check"}
           icon={<CheckCircle2 size={22} />}
-          tone={dashboardReviewQueue ? "danger" : "default"}
+          tone={needsReview.length ? "danger" : "default"}
           onClick={() => onOpenCaseQueue("review")}
         />
         <MetricCard
@@ -321,11 +317,11 @@ export function DashboardPage({
         />
         <MetricCard
           title="Reports"
-          value={dashboardReports}
-          note={iphoneCounts ? "Open reporting + risk view from iPhone" : "Daily report-ready overdue rows"}
+          value={overdue.length}
+          note={iphoneCounts ? `Synced overdue CDL rows - iPhone reports ${iphoneCounts.reports}` : "Daily report-ready overdue rows"}
           icon={<FileText size={22} />}
-          tone={dashboardReports ? "danger" : "default"}
-          actionLabel={iphoneCounts ? "Open synced report queue" : "Open report queue"}
+          tone={overdue.length ? "danger" : "default"}
+          actionLabel="Open report queue"
           onClick={() => onOpenCaseQueue("overdue")}
         />
         <MetricCard
@@ -439,9 +435,9 @@ export function DashboardPage({
 
       <section className="metric-grid compact-metrics" aria-label="CDL sync reconciliation">
         <MetricCard
-          title="Synced active CDL rows"
+          title="Synced CDL records"
           value={cases.length}
-          note="Active rows currently in the web backend"
+          note={`${openCases.length} open, ${completedSyncedRows.length} completed/history`}
           icon={<History size={22} />}
           actionLabel="Open all rows"
           onClick={() => onOpenCaseQueue("all")}

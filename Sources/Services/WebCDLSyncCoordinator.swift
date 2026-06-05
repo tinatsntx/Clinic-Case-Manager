@@ -249,7 +249,8 @@ struct WebCDLSyncCoordinator {
 
     func syncTrackedPendingChanges(
         localCasesByStableId: [String: CDLCaseLog],
-        additionalDueUpsertStableIds: Set<String> = []
+        additionalDueUpsertStableIds: Set<String> = [],
+        preservingPendingItems preservedPendingItems: [WebCDLSyncPendingItem] = []
     ) async throws -> WebCDLSyncSummary {
         guard isEnabled else {
             return .disabled()
@@ -278,7 +279,7 @@ struct WebCDLSyncCoordinator {
                 pushConflicts: 0,
                 pushRejected: 0
             )
-            state.pendingItems = pullResponse.cases.map { caseRecord in
+            state.pendingItems = preservedPendingItems + pullResponse.cases.map { caseRecord in
                 WebCDLSyncPendingItem(
                     stableId: caseRecord.sync.stableId,
                     operation: .upsert,
@@ -300,7 +301,7 @@ struct WebCDLSyncCoordinator {
                 status: .synced,
                 pulledCases: pullResponse.cases.count,
                 pulledTombstones: pullResponse.tombstones.count,
-                pulledChangesPendingApply: pulledChanges,
+                pulledChangesPendingApply: pulledChanges + preservedPendingItems.count,
                 localCasesScanned: localCasesByStableId.count,
                 preparedLocalChanges: 0,
                 unchangedLocalCasesNotSent: 0,
@@ -329,7 +330,7 @@ struct WebCDLSyncCoordinator {
                 status: .synced,
                 pulledCases: 0,
                 pulledTombstones: 0,
-                pulledChangesPendingApply: 0,
+                pulledChangesPendingApply: preservedPendingItems.count,
                 localCasesScanned: localChangePlan.localCasesScanned,
                 preparedLocalChanges: 0,
                 unsyncableLocalCasesNotSent: localChangePlan.unsyncableLocalCasesNotSent,
@@ -343,7 +344,7 @@ struct WebCDLSyncCoordinator {
             ).withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: completedAt))
             state.lastPullCursor = summary.lastCursor
             state.lastSuccessfulSyncAt = completedAt
-            state.pendingItems = []
+            state.pendingItems = preservedPendingItems
             state.lastSyncSummary = summary
             try stateStore.save(state)
             return summary
@@ -394,7 +395,7 @@ struct WebCDLSyncCoordinator {
             status: .synced,
             pulledCases: 0,
             pulledTombstones: 0,
-            pulledChangesPendingApply: postPushPendingChanges,
+            pulledChangesPendingApply: postPushPendingChanges + preservedPendingItems.count,
             localCasesScanned: localChangePlan.localCasesScanned,
             preparedLocalChanges: localChangePlan.changes.count,
             unsyncableLocalCasesNotSent: localChangePlan.unsyncableLocalCasesNotSent,
@@ -409,7 +410,7 @@ struct WebCDLSyncCoordinator {
 
         state.lastPullCursor = summary.lastCursor
         state.lastSuccessfulSyncAt = summary.completedAt
-        state.pendingItems = pushPendingItems
+        state.pendingItems = preservedPendingItems + pushPendingItems
         for accepted in pushResponse.accepted {
             let stableId = accepted.stableId.uuidString.lowercased()
             if accepted.tombstone != nil, accepted.caseRecord == nil {

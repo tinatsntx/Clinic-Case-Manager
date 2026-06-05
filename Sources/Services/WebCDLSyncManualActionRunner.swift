@@ -195,7 +195,7 @@ struct WebCDLSyncManualActionRunner {
         guard (retrySnapshot.retriablePending == 0 && recoveredUpsertIds.isEmpty) || state.lastSuccessfulSyncAt != nil else {
             throw WebCDLSyncManualActionError.requiresManualSyncBaseline
         }
-        if !state.pendingItems.isEmpty {
+        if !state.pendingItems.isEmpty && recoveredUpsertIds.isEmpty {
             let summary = WebCDLSyncSummary(
                 status: .synced,
                 pulledCases: 0,
@@ -268,7 +268,8 @@ struct WebCDLSyncManualActionRunner {
         do {
             let summary = try await coordinator.syncTrackedPendingChanges(
                 localCasesByStableId: localCasesByStableId,
-                additionalDueUpsertStableIds: recoveredUpsertIdKeys
+                additionalDueUpsertStableIds: recoveredUpsertIdKeys,
+                preservingPendingItems: state.pendingItems
             )
             try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,

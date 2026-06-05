@@ -701,7 +701,8 @@ struct WebCDLSyncSettingsView: View {
                     try await runner.retryTrackedPendingChangesOnly(in: modelContext)
                 }
                 statusIsError = false
-                statusMessage = "Retry complete: accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected), still waiting \(summary.retriablePending), needs review \(summary.nonRetriablePending)."
+                let remainingReviewCount = max(summary.nonRetriablePending, summary.pulledChangesPendingApply)
+                statusMessage = "Retry complete: accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected), still waiting \(summary.retriablePending), needs review \(remainingReviewCount)."
                 refreshStoredPendingItems()
                 refreshSyncStatus()
                 AppHaptics.success()

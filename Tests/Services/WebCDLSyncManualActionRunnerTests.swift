@@ -745,6 +745,7 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         try context.save()
         let key = localRow.id.uuidString.lowercased()
         let store = makeManualRunnerStateStore()
+        let unresolvedId = UUID(uuidString: "00000000-0000-0000-0000-000000000099")!
         try store.save(WebCDLSyncState(
             lastPullCursor: "before-retry",
             lastSuccessfulSyncAt: makeManualRunnerDate(10),
@@ -770,6 +771,13 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
                     reason: "invalid_case_record_tooth",
                     serverSyncVersion: nil,
                     localBaseSyncVersion: nil
+                ),
+                WebCDLSyncPendingItem(
+                    stableId: unresolvedId,
+                    operation: .upsert,
+                    reason: "manual_review_required",
+                    serverSyncVersion: 8,
+                    localBaseSyncVersion: 7
                 )
             ]
         ))
@@ -806,10 +814,10 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         let summary = try await runner.retryTrackedPendingChangesOnly(in: context)
 
         let state = store.load()
-        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
         XCTAssertEqual(summary.preparedLocalChanges, 1)
         XCTAssertEqual(summary.accepted, 1)
-        XCTAssertTrue(state.pendingItems.isEmpty)
+        XCTAssertEqual(state.pendingItems.map(\.stableId), [unresolvedId])
         XCTAssertNil(state.changeLedger[key]?.pendingOperation)
         XCTAssertEqual(client.pushRequests.first?.changes.map(\.stableId), [localRow.id])
         XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)

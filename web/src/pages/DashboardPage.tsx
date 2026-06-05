@@ -52,6 +52,10 @@ function signedCountDelta(label: string, iphoneValue: number, webValue: number):
   return `iPhone has ${Math.abs(delta)} ${direction} ${label}`;
 }
 
+function rowCountLabel(count: number): string {
+  return `${count} synced web ${count === 1 ? "row" : "rows"}`;
+}
+
 function MetricCard({
   title,
   value,
@@ -236,6 +240,10 @@ export function DashboardPage({
         signedCountDelta("review rows", iphoneCounts.reviewQueue, needsReview.length)
       ].filter((item): item is string => item !== null)
     : [];
+  const operationsCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : openCases.length;
+  const operationsOverdueCases = iphoneCounts ? iphoneCounts.overdueCases : overdue.length;
+  const operationsReviewQueue = iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length;
+  const operationsReports = iphoneCounts ? iphoneCounts.reports : overdue.length;
   const snapshotNote = iphoneCounts
     ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. iPhone-only cards are reference counts; CDL queues use synced backend rows.`
     : "No iPhone dashboard snapshot yet. CDL cards below show synced backend rows only.";
@@ -290,22 +298,26 @@ export function DashboardPage({
         />
         <MetricCard
           title="Cases Open"
-          value={openCases.length}
+          value={operationsCasesOpen}
           note={
             iphoneCounts
-              ? `${overdue.length} overdue synced web ${overdue.length === 1 ? "row" : "rows"} - iPhone snapshot ${iphoneCounts.casesOpen}`
+              ? `${rowCountLabel(openCases.length)}; ${operationsOverdueCases} overdue on iPhone`
               : `${overdue.length} overdue - synced CDL rows`
           }
           icon={<Package size={22} />}
-          tone={overdue.length ? "warn" : "default"}
+          tone={operationsOverdueCases ? "warn" : "default"}
           onClick={() => onOpenCaseQueue("open")}
         />
         <MetricCard
           title="Review Queue"
-          value={needsReview.length}
-          note={iphoneCounts ? `Synced web rows needing quality check - iPhone snapshot ${iphoneCounts.reviewQueue}` : "Synced CDL rows needing quality check"}
+          value={operationsReviewQueue}
+          note={
+            iphoneCounts
+              ? `${rowCountLabel(needsReview.length)} ${needsReview.length === 1 ? "needs" : "need"} review`
+              : "Synced CDL rows needing quality check"
+          }
           icon={<CheckCircle2 size={22} />}
-          tone={needsReview.length ? "danger" : "default"}
+          tone={operationsReviewQueue ? "danger" : "default"}
           onClick={() => onOpenCaseQueue("review")}
         />
         <MetricCard
@@ -317,10 +329,10 @@ export function DashboardPage({
         />
         <MetricCard
           title="Reports"
-          value={overdue.length}
-          note={iphoneCounts ? `Synced overdue CDL rows - iPhone reports ${iphoneCounts.reports}` : "Daily report-ready overdue rows"}
+          value={operationsReports}
+          note={iphoneCounts ? `${overdue.length} synced overdue CDL ${overdue.length === 1 ? "row" : "rows"}` : "Daily report-ready overdue rows"}
           icon={<FileText size={22} />}
-          tone={overdue.length ? "danger" : "default"}
+          tone={operationsReports ? "danger" : "default"}
           actionLabel="Open report queue"
           onClick={() => onOpenCaseQueue("overdue")}
         />

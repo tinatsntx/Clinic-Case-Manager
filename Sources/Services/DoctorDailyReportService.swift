@@ -158,6 +158,10 @@ struct ConsolidatedDoctorDailyReport: Identifiable {
     var htmlBody: String {
         DoctorDailyReportService.htmlDocument(for: self)
     }
+
+    var htmlAttachmentFileName: String {
+        "CCM-Morning-Doctor-Report-\(dateLabel).html"
+    }
 }
 
 enum DoctorDailyReportService {
@@ -955,7 +959,7 @@ enum DoctorDailyReportService {
         return """
         <div class="panel" id="doctor-index">
           <h2>Doctor Index</h2>
-          <p class="subtitle">Doctor names link to their sections.</p>
+          <p class="subtitle">Doctor names link to their sections. If your mail app does not jump inside the email, open the attached HTML report.</p>
           <table class="data compact">
             <thead>
               <tr>

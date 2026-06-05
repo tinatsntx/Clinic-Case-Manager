@@ -342,11 +342,12 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertEqual(report?.bccRecipients, ["alpha@example.com", "shared@example.com", "beta@example.com"])
         XCTAssertFalse(report?.bccRecipients.contains("assistant@example.com") ?? true)
         XCTAssertEqual(report?.snapshots.map(\.doctor.name), ["Dr Alpha", "Dr Beta"])
+        XCTAssertEqual(report?.htmlAttachmentFileName, "CCM-Morning-Doctor-Report-2026-05-04.html")
 
         let html = report?.htmlBody ?? ""
         XCTAssertTrue(html.contains(DoctorDailyReportService.consolidatedReportTitle))
         XCTAssertTrue(html.contains("Doctor Index"))
-        XCTAssertTrue(html.contains("Doctor names link to their sections."))
+        XCTAssertTrue(html.contains("open the attached HTML report"))
         XCTAssertTrue(html.contains("data-label=\"Doctor\""))
         XCTAssertTrue(html.contains("href=\"#doctor-alpha\""))
         XCTAssertTrue(html.contains("name=\"doctor-alpha\""))

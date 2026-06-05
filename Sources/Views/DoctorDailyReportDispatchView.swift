@@ -620,6 +620,11 @@ private struct ConsolidatedDoctorDailyReportMailComposeView: UIViewControllerRep
         }
         controller.setSubject(report.subject)
         controller.setMessageBody(report.htmlBody, isHTML: true)
+        controller.addAttachmentData(
+            Data(report.htmlBody.utf8),
+            mimeType: "text/html",
+            fileName: report.htmlAttachmentFileName
+        )
         return controller
     }
 

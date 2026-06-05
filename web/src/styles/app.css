@@ -331,6 +331,40 @@ label {
   gap: 8px;
 }
 
+.metric-card-top {
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.metric-card-badge {
+  margin-left: auto;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 999px;
+  background: var(--ccm-selected-field);
+  color: var(--ccm-secondary-text);
+  padding: 3px 8px;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.metric-card-badge--good {
+  border-color: rgba(0, 169, 28, 0.32);
+  background: rgba(0, 169, 28, 0.1);
+  color: var(--ccm-status-completed);
+}
+
+.metric-card-badge--warn {
+  border-color: rgba(229, 160, 0, 0.38);
+  background: rgba(229, 160, 0, 0.12);
+  color: #7a4d00;
+}
+
+.metric-card-badge--danger {
+  border-color: rgba(213, 67, 9, 0.32);
+  background: rgba(213, 67, 9, 0.1);
+  color: var(--ccm-status-late);
+}
+
 .metric-card-footer {
   width: 100%;
   justify-content: space-between;
@@ -447,6 +481,49 @@ label {
   color: var(--ccm-status-completed);
 }
 
+.freshness-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: center;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+  padding: 12px 14px;
+}
+
+.freshness-strip strong {
+  color: var(--ccm-main-text);
+}
+
+.freshness-chip {
+  border: 1px solid var(--ccm-divider);
+  border-radius: 999px;
+  background: var(--ccm-selected-field);
+  color: var(--ccm-secondary-text);
+  padding: 4px 10px;
+  font-size: 0.86rem;
+  font-weight: 750;
+}
+
+.freshness-chip--good {
+  border-color: rgba(0, 169, 28, 0.3);
+  background: rgba(0, 169, 28, 0.1);
+  color: var(--ccm-status-completed);
+}
+
+.freshness-chip--warn {
+  border-color: rgba(229, 160, 0, 0.38);
+  background: rgba(229, 160, 0, 0.12);
+  color: #7a4d00;
+}
+
+.freshness-chip--danger {
+  border-color: rgba(213, 67, 9, 0.32);
+  background: rgba(213, 67, 9, 0.1);
+  color: var(--ccm-status-late);
+}
+
 .content-band,
 .timeline-band {
   padding: 18px;
@@ -520,6 +597,12 @@ label {
   box-shadow: 0 8px 22px rgba(22, 46, 81, 0.09);
 }
 
+.queue-shortcut-selected {
+  border-color: var(--ccm-primary-blue);
+  background: var(--ccm-selected-field);
+  box-shadow: inset 0 0 0 1px rgba(0, 103, 160, 0.28);
+}
+
 .queue-shortcut-icon {
   grid-row: 1 / span 3;
   display: grid;
@@ -563,6 +646,11 @@ label {
 .queue-shortcut--danger {
   border-left-color: var(--ccm-status-late);
   background: rgba(213, 67, 9, 0.08);
+}
+
+.dashboard-focus-panel {
+  display: grid;
+  gap: 14px;
 }
 
 .attention-band {
@@ -892,6 +980,10 @@ label {
   transition: background 120ms ease;
 }
 
+.case-table tbody tr.case-row--attention {
+  box-shadow: inset 4px 0 0 var(--ccm-status-late);
+}
+
 .case-table td:first-child {
   display: flex;
   flex-wrap: wrap;
@@ -908,6 +1000,12 @@ label {
 .case-table td:nth-child(7) {
   color: var(--ccm-secondary-text);
   font-weight: 750;
+}
+
+.due-cell {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
 }
 
 .case-row-action {

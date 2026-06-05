@@ -485,9 +485,12 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Active cases")).toBeInTheDocument();
     expect(screen.getByText("Daily report queue")).toBeInTheDocument();
     expect(screen.getByText("iPhone Operations Reference")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open overdue queue" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open due today queue" })).toBeInTheDocument();
-    expect(screen.getByText("Backend online")).toBeInTheDocument();
+    expect(screen.getByText("Data freshness")).toBeInTheDocument();
+    expect(screen.getByText("Focused Queue: Overdue Returns")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Focus overdue queue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Focus due today queue" })).toBeInTheDocument();
+    expect(screen.getAllByText("Synced web").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Backend online").length).toBeGreaterThan(0);
     expect(screen.queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
     expect(screen.getByText(/Web data fetched:/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Web data fetched/i).length).toBeGreaterThanOrEqual(2);
@@ -525,6 +528,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/Foreground Auto-Sync on/)).not.toBeInTheDocument();
     expect(screen.getByText("Missing fields on iPhone")).toBeInTheDocument();
     expect(screen.getAllByText(/iPhone snapshot/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("iPhone reference").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Synced CDL records").length).toBeGreaterThan(0);
   });
 
@@ -543,7 +547,7 @@ describe("Clinic Case Manager web app", () => {
 
     expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open" })).toHaveClass("active");
-    expect(screen.getAllByText("SYNTHETIC, S0000").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/SYNTHETIC, S0000/).length).toBeGreaterThan(0);
     expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
   });
 
@@ -555,8 +559,24 @@ describe("Clinic Case Manager web app", () => {
 
     expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Overdue" })).toHaveClass("active");
-    expect(screen.getAllByText("SYNTHETIC, S0000").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/SYNTHETIC, S0000/).length).toBeGreaterThan(0);
     expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
+  });
+
+  it("previews dashboard queue shortcuts before opening the full case list", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Focus active queue" }));
+
+    expect(screen.getByRole("heading", { name: "Focused Queue: Active Cases" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open full queue" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    expect(screen.getAllByText(/SYNTHETIC, S0000/).length).toBeGreaterThan(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "Open full queue" }));
+    expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open" })).toHaveClass("active");
   });
 
   it("polls for live CDL case updates while the tab is visible", async () => {
@@ -659,19 +679,20 @@ describe("Clinic Case Manager web app", () => {
     const attentionFilter = screen.getByRole("button", { name: "Attention" });
     const allFilter = screen.getByRole("button", { name: "All" });
     const activeSummary = screen.getByRole("button", { name: "Show active cases" });
-    const reportSummary = screen.getByRole("button", { name: "Show report-ready cases" });
+    const overdueSummary = screen.getByRole("button", { name: "Show overdue cases" });
+    const dueTodaySummary = screen.getByRole("button", { name: "Show cases due today" });
     expect(attentionFilter).toHaveClass("active");
     expect(within(attentionFilter).getByText("1")).toHaveClass("segment-count");
     expect(within(allFilter).getByText("2")).toHaveClass("segment-count");
     expect(within(activeSummary).getByText("1")).toBeInTheDocument();
     expect(within(activeSummary).getByText("1 at CDL")).toBeInTheDocument();
-    expect(within(reportSummary).getByText("Late rows for daily report")).toBeInTheDocument();
+    expect(within(dueTodaySummary).getByText("Requested return today")).toBeInTheDocument();
     expect(screen.getByText("Attention queue - 1 cases in view")).toBeInTheDocument();
     expect(screen.getByText("Showing 1 of 2 synced rows")).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC, S0000")).toBeInTheDocument();
     expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
 
-    await userEvent.click(reportSummary);
+    await userEvent.click(overdueSummary);
     expect(screen.getByRole("button", { name: "Overdue" })).toHaveClass("active");
     expect(screen.getByText("Overdue queue - 1 cases in view")).toBeInTheDocument();
 
@@ -727,8 +748,9 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: "All" }));
     await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
     expect(await screen.findByText("Sync / Activity")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "SYNTHETIC, S0000" })).toBeInTheDocument();
     expect(screen.getByText("Synthetic Provider Alpha")).toBeInTheDocument();
-    expect(screen.getByText("Review signal")).toBeInTheDocument();
+    expect(screen.getByText("Next action")).toBeInTheDocument();
     expect(screen.getByText("Case Overview")).toBeInTheDocument();
     expect(screen.getByText("Work Order")).toBeInTheDocument();
     expect(screen.getByText("CDL Timeline")).toBeInTheDocument();
@@ -1089,7 +1111,7 @@ describe("Clinic Case Manager web app", () => {
 
   it("handles backend unavailable state", async () => {
     render(<App apiClient={makeApi({ listCases: vi.fn().mockRejectedValue(new Error("offline")) })} initialSession={operatorSession} />);
-    expect(await screen.findByText(/Backend unavailable/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Backend unavailable/)).length).toBeGreaterThan(0);
     expect(screen.getByText("Could not refresh web data. Showing last loaded data.")).toBeInTheDocument();
     expect(screen.getByText("Stale view")).toBeInTheDocument();
   });

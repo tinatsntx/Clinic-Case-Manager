@@ -171,6 +171,33 @@ export function CaseDetailPage({
   const qualityIssue = hasCdlQualityIssues(item);
   const dueTime = item.record.requestedReturnDate ? new Date(item.record.requestedReturnDate).getTime() : null;
   const dueTone = item.record.status === "completed" ? "good" : dueTime && dueTime < Date.now() ? "danger" : "default";
+  const nextAction = canReceive
+    ? {
+        value: "Receive from CDL",
+        note: "Close the case or send it back for rework",
+        icon: <PackageCheck size={18} />,
+        tone: "warn" as const
+      }
+    : qualityIssue
+      ? {
+          value: "Review case",
+          note: "Check identity, dates, or required fields before closing",
+          icon: <AlertCircle size={18} />,
+          tone: "danger" as const
+        }
+      : dueTone === "danger"
+        ? {
+            value: "Escalate late case",
+            note: "Requested return is past due",
+            icon: <CalendarClock size={18} />,
+            tone: "danger" as const
+          }
+        : {
+            value: "Monitor",
+            note: "No immediate action flagged",
+            icon: <CheckCircle2 size={18} />,
+            tone: "good" as const
+          };
   const timelineSteps: Array<{ label: string; value: string | null; state: "done" | "current" | "missing" }> = [
     { label: "Ship date", value: item.record.shipDate, state: item.record.shipDate ? "done" : "missing" },
     { label: "Estimated arrival at CDL", value: item.record.estimatedArrivalAtCdl, state: item.record.estimatedArrivalAtCdl ? "done" : "missing" },
@@ -196,10 +223,12 @@ export function CaseDetailPage({
     <div className="page-stack">
       <header className="page-header">
         <div>
-          <h1>CDL Case Detail</h1>
-          <span className="eyebrow-label">CDL case detail</span>
+          <h1>{item.record.patientIdentifier}</h1>
+          <span className="eyebrow-label">
+            {statusDisplayLabel(item.record.status)} - {item.record.priority}
+          </span>
           <p>
-            {item.record.providerName} - {item.record.labName} - {item.record.doctorCaseId ?? "No doctor case ID"} - {item.record.patientIdentifier}
+            {item.record.caseType} - {item.record.providerName} - {item.record.labName} - {item.record.doctorCaseId ?? "No doctor case ID"}
           </p>
         </div>
         <div className="status-cluster">
@@ -231,11 +260,11 @@ export function CaseDetailPage({
 
       <section className="case-hero-grid" aria-label="Case snapshot">
         <HeroStat
-          label="Review signal"
-          value={qualityIssue ? "Needs review" : "Clear"}
-          note={qualityIssue ? "Check identity, dates, or required fields before closing" : "No quality flags on this record"}
-          icon={qualityIssue ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
-          tone={qualityIssue ? "danger" : "good"}
+          label="Next action"
+          value={nextAction.value}
+          note={nextAction.note}
+          icon={nextAction.icon}
+          tone={nextAction.tone}
         />
         <HeroStat
           label="Requested return"

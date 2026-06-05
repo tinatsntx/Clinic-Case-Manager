@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock3, FileText, Package, Search } from "lucide-react";
+import { AlertTriangle, CalendarCheck, CheckCircle2, Clock3, Package, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
@@ -134,12 +134,12 @@ export function CaseListPage({
       icon: <AlertTriangle size={18} />
     },
     {
-      label: "Reports",
-      ariaLabel: "Show report-ready cases",
-      filter: "overdue" as QuickFilter,
-      count: queueCounts.overdue,
-      note: "Late rows for daily report",
-      icon: <FileText size={18} />
+      label: "Due today",
+      ariaLabel: "Show cases due today",
+      filter: "due-today" as QuickFilter,
+      count: queueCounts["due-today"],
+      note: "Requested return today",
+      icon: <CalendarCheck size={18} />
     },
     {
       label: "Review",

@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { StatusPill } from "./StatusPill";
-import { hasCdlQualityIssues, normalizedStatus, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isOverdueAtCdl, normalizedStatus, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 function formatDate(value: string | null): string {
@@ -20,6 +20,17 @@ function statusTone(item: CDLCaseSyncEnvelope): "neutral" | "good" | "warn" | "d
   return "neutral";
 }
 
+function workSummary(item: CDLCaseSyncEnvelope): string {
+  return [
+    item.record.product?.trim(),
+    item.record.tooth?.trim() ? `Tooth ${item.record.tooth.trim()}` : null,
+    item.record.shade?.trim() ? `Shade ${item.record.shade.trim()}` : null,
+    item.record.doctorCaseId?.trim() ? `Case ${item.record.doctorCaseId.trim()}` : null
+  ]
+    .filter((value): value is string => Boolean(value))
+    .join(" - ");
+}
+
 export function CaseTable({ cases, onOpen }: { cases: CDLCaseSyncEnvelope[]; onOpen: (id: string) => void }) {
   return (
     <div className="table-wrap">
@@ -32,13 +43,13 @@ export function CaseTable({ cases, onOpen }: { cases: CDLCaseSyncEnvelope[]; onO
             <th>Case</th>
             <th>Due</th>
             <th>Updated</th>
-            <th>Version</th>
+            <th>Sync</th>
             <th aria-label="Open case" />
           </tr>
         </thead>
         <tbody>
           {cases.map((item) => (
-            <tr key={item.record.id}>
+            <tr key={item.record.id} className={hasCdlQualityIssues(item) || isOverdueAtCdl(item) ? "case-row--attention" : undefined}>
               <td data-label="Patient">
                 <button type="button" className="link-button case-primary-link" onClick={() => onOpen(item.record.id)}>
                   {item.record.patientIdentifier}
@@ -51,11 +62,16 @@ export function CaseTable({ cases, onOpen }: { cases: CDLCaseSyncEnvelope[]; onO
               </td>
               <td data-label="Case">
                 <span>{item.record.caseType}</span>
-                <small>{item.record.doctorCaseId ?? "No case ID"}</small>
+                <small>{workSummary(item) || "No work detail"}</small>
               </td>
-              <td data-label="Due">{formatDate(item.record.requestedReturnDate)}</td>
+              <td data-label="Due" className="due-cell">
+                <span>{formatDate(item.record.requestedReturnDate)}</span>
+                {isOverdueAtCdl(item) ? <StatusPill tone="danger">Late</StatusPill> : null}
+              </td>
               <td data-label="Updated">{formatDate(item.sync.updatedAt)}</td>
-              <td data-label="Version">{item.sync.syncVersion}</td>
+              <td data-label="Sync">
+                <small>v{item.sync.syncVersion}</small>
+              </td>
               <td data-label="Action" className="case-row-action">
                 <button type="button" className="icon-button" title="Open case" aria-label="Open case detail" onClick={() => onOpen(item.record.id)}>
                   <ChevronRight size={18} />

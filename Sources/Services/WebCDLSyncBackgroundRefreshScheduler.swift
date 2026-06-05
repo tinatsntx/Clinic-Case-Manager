@@ -159,6 +159,7 @@ final class WebCDLSyncBackgroundRefreshScheduler {
         let currentDate = now()
 
         await settings.recoverOIDCSyncScopeIfPossible()
+        recoverLegacyValidationRejectedPendingItems(in: context, settings: settings)
         if let skipReason = safetySkipReason(settings: settings) {
             return skip(skipReason, at: currentDate, trigger: reason)
         }
@@ -313,6 +314,23 @@ final class WebCDLSyncBackgroundRefreshScheduler {
             return uploadSkipReason
         }
         return nil
+    }
+
+    @MainActor
+    private func recoverLegacyValidationRejectedPendingItems(
+        in context: ModelContext,
+        settings: WebCDLSyncConnectionSettings
+    ) {
+        let accountIdentifier = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !accountIdentifier.isEmpty else { return }
+
+        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            in: context,
+            stateStore: WebCDLSyncStateStore(
+                backendIdentifier: settings.backendURL,
+                accountIdentifier: accountIdentifier
+            )
+        )
     }
 
     @MainActor

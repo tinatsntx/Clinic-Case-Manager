@@ -99,6 +99,7 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
             return skip(.syncTargetNotApproved, at: currentDate, trigger: reason)
         }
 
+        Self.recoverLegacyValidationRejectedPendingItems(in: context, settings: settings)
         let pendingItems = pendingItemsProvider(settings)
         guard pendingItems.isEmpty else {
             return skip(.pendingReviewItems(pendingItems.count), at: currentDate, trigger: reason)
@@ -193,6 +194,23 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
         defaults.set(outcome.rawValue, forKey: Self.lastOutcomeDefaultsKey)
         defaults.set(detail, forKey: Self.lastDetailDefaultsKey)
         defaults.set(Self.safeTriggerReason(reason), forKey: Self.lastTriggerDefaultsKey)
+    }
+
+    @MainActor
+    private static func recoverLegacyValidationRejectedPendingItems(
+        in context: ModelContext,
+        settings: WebCDLSyncConnectionSettings
+    ) {
+        let accountIdentifier = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !accountIdentifier.isEmpty else { return }
+
+        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            in: context,
+            stateStore: WebCDLSyncStateStore(
+                backendIdentifier: settings.backendURL,
+                accountIdentifier: accountIdentifier
+            )
+        )
     }
 
     @MainActor

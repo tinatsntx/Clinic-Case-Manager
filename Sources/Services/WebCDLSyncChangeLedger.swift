@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 struct WebCDLSyncChangeLedgerEntry: Codable, Equatable {
     enum ConflictState: String, Codable {
@@ -248,7 +249,7 @@ enum WebCDLSyncChangeLedger {
             guard var entry = nextState.changeLedger[stableId],
                   entry.pendingOperation == .upsert,
                   entry.conflictState == .rejected,
-                  canRecoverLegacyValidationRejectedEntry(entry),
+                  canRecoverLegacyValidationRejectedEntry(entry, row: row),
                   isSyncable(row) else {
                 continue
             }
@@ -272,6 +273,33 @@ enum WebCDLSyncChangeLedger {
         }
 
         return nextState
+    }
+
+    @MainActor
+    @discardableResult
+    static func recoverLegacyValidationRejectedEntries(
+        in context: ModelContext,
+        stateStore: WebCDLSyncStateStore,
+        isSyncable: (CDLCaseLog) -> Bool = WebCDLSyncCanonicalCaseValues.caseIsSyncable
+    ) -> Bool {
+        let state = stateStore.load()
+        guard state.changeLedger.values.contains(where: { entry in
+            entry.conflictState == .rejected && entry.pendingOperation == .upsert
+        }) else {
+            return false
+        }
+
+        guard let localCases = try? context.fetch(FetchDescriptor<CDLCaseLog>()) else {
+            return false
+        }
+        let nextState = recoverLegacyValidationRejectedEntries(
+            localCases: localCases,
+            in: state,
+            isSyncable: isSyncable
+        )
+        guard nextState != state else { return false }
+        try? stateStore.save(nextState)
+        return true
     }
 
     static func pendingRetryUpsertStableIds(
@@ -561,12 +589,12 @@ enum WebCDLSyncChangeLedger {
         stableId.uuidString.lowercased()
     }
 
-    private static func canRecoverLegacyValidationRejectedEntry(_ entry: WebCDLSyncChangeLedgerEntry) -> Bool {
+    private static func canRecoverLegacyValidationRejectedEntry(_ entry: WebCDLSyncChangeLedgerEntry, row _: CDLCaseLog) -> Bool {
         guard let reason = entry.lastErrorReason else {
             return false
         }
         if isSanitizedOptionalFieldRejectedReason(reason) {
-            return entry.retryCount < 2
+            return entry.retryCount < 5
         }
         guard entry.retryCount == 0 else {
             return false

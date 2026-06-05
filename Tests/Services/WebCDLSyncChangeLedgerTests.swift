@@ -391,6 +391,52 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         XCTAssertEqual(row.tooth, String(repeating: "synthetic-tooth-value-", count: 3))
     }
 
+    func testToothValidationRejectedEntryRecoversAfterLegacyRetryLimit() {
+        let row = makeLedgerCase(id: 1)
+        row.tooth = String(repeating: "synthetic-tooth-value-", count: 3)
+        let key = row.id.uuidString.lowercased()
+        let state = WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: row.id,
+                    dirtySince: makeLedgerDate(4),
+                    lastKnownLocalUpdatedAt: makeLedgerDate(4),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeLedgerDate(5),
+                    lastErrorReason: "invalid_case_record_tooth",
+                    conflictState: .rejected,
+                    retryCount: 2
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: row.id,
+                    operation: .upsert,
+                    reason: "invalid_case_record_tooth",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        )
+
+        let recoveredState = WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            localCases: [row],
+            in: state,
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertTrue(recoveredState.pendingItems.isEmpty)
+        XCTAssertEqual(recoveredState.changeLedger[key]?.conflictState, .none)
+        XCTAssertEqual(recoveredState.changeLedger[key]?.retryCount, 3)
+        XCTAssertNil(recoveredState.changeLedger[key]?.lastErrorReason)
+        XCTAssertEqual(row.tooth, String(repeating: "synthetic-tooth-value-", count: 3))
+    }
+
     func testRetryableFailureKeepsPendingAndSchedulesNextRetry() {
         let row = makeLedgerCase(id: 1)
         let key = row.id.uuidString.lowercased()

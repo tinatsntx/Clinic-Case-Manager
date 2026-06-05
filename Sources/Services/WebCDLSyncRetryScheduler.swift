@@ -69,7 +69,12 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
         guard settings.hasStoredToken else { return .skipped(.missingAuthToken) }
         guard settings.completeSnapshotSyncApproved else { return .skipped(.syncTargetNotApproved) }
 
-        let state = stateStoreFactory(settings.backendURL, account).load()
+        let stateStore = stateStoreFactory(settings.backendURL, account)
+        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            in: context,
+            stateStore: stateStore
+        )
+        let state = stateStore.load()
         if !state.pendingItems.isEmpty {
             return .skipped(.pendingReviewItems(state.pendingItems.count))
         }

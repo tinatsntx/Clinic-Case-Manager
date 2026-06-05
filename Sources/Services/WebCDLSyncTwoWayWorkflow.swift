@@ -61,6 +61,11 @@ struct WebCDLSyncTwoWayWorkflow {
             return .disabled()
         }
 
+        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            in: context,
+            stateStore: stateStore
+        )
+
         let resolver = WebCDLSyncConflictResolutionService(
             clientId: clientId,
             sourceDeviceId: sourceDeviceId,

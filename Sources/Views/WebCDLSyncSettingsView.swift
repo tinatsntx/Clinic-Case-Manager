@@ -1116,10 +1116,15 @@ struct WebCDLSyncSettingsView: View {
             storedRetrySnapshot = .empty
             return
         }
-        let state = WebCDLSyncStateStore(
+        let stateStore = WebCDLSyncStateStore(
             backendIdentifier: settings.backendURL,
             accountIdentifier: account
-        ).load()
+        )
+        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            in: modelContext,
+            stateStore: stateStore
+        )
+        let state = stateStore.load()
         storedPendingItems = state.pendingItems
         storedRetrySnapshot = WebCDLSyncRetryQueue.snapshot(state: state, now: Date())
         storedPendingLocalChangeCount = storedRetrySnapshot.pendingLocalChanges

@@ -1045,6 +1045,90 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             XCTAssertNotNil(state.perCaseServerSyncVersion[row.id.uuidString.lowercased()])
         }
     }
+
+    func testWorkflowRecoversLegacyToothValidationRejectBeforePendingReviewGate() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let overlongTooth = String(repeating: "synthetic-tooth-value-", count: 3)
+        let localRow = makeTwoWayCase(id: 1)
+        localRow.tooth = "  \(overlongTooth)  "
+        context.insert(localRow)
+        try context.save()
+
+        let key = localRow.id.uuidString.lowercased()
+        let store = makeTwoWayStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: makeTwoWayDate(8),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: localRow.id,
+                    dirtySince: makeTwoWayDate(4),
+                    lastKnownLocalUpdatedAt: makeTwoWayDate(4),
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeTwoWayDate(5),
+                    lastErrorReason: "invalid_case_record_tooth",
+                    conflictState: .rejected,
+                    retryCount: 2
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: localRow.id,
+                    operation: .upsert,
+                    reason: "invalid_case_record_tooth",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        ))
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pushResponseHandler = { request in
+            WebCDLSyncPushResponse(
+                serverTime: makeTwoWayDate(20),
+                accepted: request.changes.map { change in
+                    var envelope = change.caseRecord
+                    envelope?.sync.syncVersion = 5
+                    return WebCDLSyncAcceptedChange(
+                        stableId: change.stableId,
+                        operation: change.operation,
+                        status: "updated",
+                        syncVersion: 5,
+                        caseRecord: envelope,
+                        tombstone: nil
+                    )
+                },
+                conflicts: [],
+                rejected: [],
+                nextCursor: "after-recovered-push"
+            )
+        }
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeTwoWayDate(30) }
+        )
+
+        let summary = try await workflow.sync(in: context)
+        let pushedRecord = try XCTUnwrap(client.pushRequests.first?.changes.first?.caseRecord?.record)
+        let state = store.load()
+
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertNil(pushedRecord.tooth)
+        XCTAssertEqual(localRow.tooth, "  \(overlongTooth)  ")
+        XCTAssertTrue(state.pendingItems.isEmpty)
+        XCTAssertNil(state.changeLedger[key]?.pendingOperation)
+        XCTAssertEqual(state.changeLedger[key]?.conflictState, .none)
+        XCTAssertNil(state.changeLedger[key]?.lastErrorReason)
+    }
 }
 
 private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {

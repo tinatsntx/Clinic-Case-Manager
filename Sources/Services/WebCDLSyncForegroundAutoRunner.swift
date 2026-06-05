@@ -183,23 +183,10 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             backendIdentifier: settings.backendURL,
             accountIdentifier: accountIdentifier
         )
-        let state = stateStore.load()
-        guard state.changeLedger.values.contains(where: { entry in
-            entry.conflictState == .rejected && entry.pendingOperation == .upsert
-        }) else {
-            return
-        }
-
-        guard let localCases = try? context.fetch(FetchDescriptor<CDLCaseLog>()) else {
-            return
-        }
-        let nextState = WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
-            localCases: localCases,
-            in: state,
-            isSyncable: WebCDLSyncCanonicalCaseValues.caseIsSyncable
+        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+            in: context,
+            stateStore: stateStore
         )
-        guard nextState != state else { return }
-        try? stateStore.save(nextState)
     }
 
     @MainActor

@@ -736,6 +736,63 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(tokenCounter.callCount, 0)
     }
 
+    func testRetryTrackedPendingChangesOnlyRecoversLegacyValidationRejectedReviewBeforeSkip() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let localRow = makeManualRunnerCase(id: 1)
+        localRow.tooth = String(repeating: "synthetic-tooth-value-", count: 3)
+        context.insert(localRow)
+        try context.save()
+        let key = localRow.id.uuidString.lowercased()
+        let store = makeManualRunnerStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-retry",
+            lastSuccessfulSyncAt: makeManualRunnerDate(10),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [key: 4],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: localRow.id,
+                    dirtySince: makeManualRunnerDate(11),
+                    lastKnownLocalUpdatedAt: localRow.updatedAt,
+                    lastKnownServerSyncVersion: 4,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeManualRunnerDate(12),
+                    lastErrorReason: "invalid_case_record_tooth",
+                    conflictState: .rejected,
+                    retryCount: 1
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: localRow.id,
+                    operation: .upsert,
+                    reason: "invalid_case_record_tooth",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        ))
+        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let tokenCounter = ManualRunnerTokenRequestCounter()
+        let runner = makeManualRunner(
+            clientFactory: factory,
+            stateStore: store,
+            authTokenProvider: tokenCounter.token
+        )
+
+        let summary = try await runner.retryTrackedPendingChangesOnly(in: context)
+
+        let state = store.load()
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertTrue(state.pendingItems.isEmpty)
+        XCTAssertEqual(state.changeLedger[key]?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
+        XCTAssertNil(state.changeLedger[key]?.lastErrorReason)
+        XCTAssertEqual(state.changeLedger[key]?.retryCount, 2)
+        XCTAssertEqual(factory.makeClientCallCount, 0)
+        XCTAssertEqual(tokenCounter.callCount, 0)
+    }
+
     func testRetryTrackedPendingChangesOnlyRequiresSuccessfulBaselineBeforeNetwork() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)

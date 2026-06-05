@@ -177,8 +177,18 @@ struct WebCDLSyncManualActionRunner {
         }
         let localConfig = try validatedLocalStateConfig()
         let stateStore = stateStoreFactory(localConfig.backendURLString, localConfig.accountIdentifier)
-        let state = stateStore.load()
         let currentDate = now()
+        await WebCDLSyncPendingReviewRecovery.recoverAndResolveIfPossible(
+            in: context,
+            stateStore: stateStore,
+            accountIdentifier: localConfig.accountIdentifier,
+            sourceDeviceId: sourceDeviceId,
+            at: currentDate
+        ) {
+            let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+            return try makeClient(token: config.token)
+        }
+        let state = stateStore.load()
         let retrySnapshot = WebCDLSyncRetryQueue.snapshot(state: state, now: currentDate)
         guard retrySnapshot.retriablePending == 0 || state.lastSuccessfulSyncAt != nil else {
             throw WebCDLSyncManualActionError.requiresManualSyncBaseline

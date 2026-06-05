@@ -50,6 +50,32 @@ enum WebCDLSyncPendingReviewRecovery {
         accountIdentifier: String,
         at date: Date
     ) async {
+        await recoverAndResolveIfPossible(
+            in: context,
+            stateStore: stateStore,
+            accountIdentifier: accountIdentifier,
+            sourceDeviceId: nil,
+            at: date,
+            clientProvider: {
+                try WebCDLSyncClient(
+                    baseURLString: settings.backendURL,
+                    authTokenProvider: {
+                        try await settings.validAccessTokenForSync()
+                    }
+                )
+            }
+        )
+    }
+
+    @MainActor
+    static func recoverAndResolveIfPossible(
+        in context: ModelContext,
+        stateStore: WebCDLSyncStateStore,
+        accountIdentifier: String,
+        sourceDeviceId: String?,
+        at date: Date,
+        clientProvider: @escaping () async throws -> WebCDLSyncClienting
+    ) async {
         WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
             in: context,
             stateStore: stateStore
@@ -57,14 +83,10 @@ enum WebCDLSyncPendingReviewRecovery {
         guard !stateStore.load().pendingItems.isEmpty else { return }
 
         do {
-            let client = try WebCDLSyncClient(
-                baseURLString: settings.backendURL,
-                authTokenProvider: {
-                    try await settings.validAccessTokenForSync()
-                }
-            )
+            let client = try await clientProvider()
             let resolver = WebCDLSyncConflictResolutionService(
                 clientId: accountIdentifier,
+                sourceDeviceId: sourceDeviceId,
                 client: client,
                 stateStore: stateStore,
                 now: { date }

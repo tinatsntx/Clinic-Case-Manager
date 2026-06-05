@@ -59,6 +59,7 @@ struct CDLCasesView: View {
     @State private var promptDailyDoctorReports: Bool = false
     @State private var showDoctorReportDispatch: Bool = false
     @State private var doctorReportAutoStart: Bool = false
+    @State private var doctorReportAutoStartMode: DoctorDailyReportAutoStartMode = .consolidated
     @State private var listAlertMessage: String?
     @State private var syncStatusRefreshToken: Int = 0
     @FocusState private var searchFieldFocused: Bool
@@ -342,29 +343,38 @@ struct CDLCasesView: View {
             }
             .sheet(isPresented: $showDoctorReportDispatch, onDismiss: {
                 doctorReportAutoStart = false
+                doctorReportAutoStartMode = .consolidated
                 receivedCountInSession = 0
             }) {
                 DoctorDailyReportDispatchView(
                     reportDate: Date(),
                     autoStartOnAppear: doctorReportAutoStart,
-                    dismissWhenFinished: doctorReportAutoStart
+                    dismissWhenFinished: doctorReportAutoStart,
+                    autoStartMode: doctorReportAutoStartMode
                 )
             }
             .confirmationDialog(
-                "Send Daily Doctor Reports?",
+                "Send Morning Doctor Report?",
                 isPresented: $promptDailyDoctorReports,
                 titleVisibility: .visible
             ) {
-                Button("Send Daily Doctor Reports") {
+                Button("Send One Combined Report") {
                     _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
                     doctorReportAutoStart = true
+                    doctorReportAutoStartMode = .consolidated
+                    showDoctorReportDispatch = true
+                }
+                Button("Send Individual Reports") {
+                    _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
+                    doctorReportAutoStart = true
+                    doctorReportAutoStartMode = .individual
                     showDoctorReportDispatch = true
                 }
                 Button("Not now", role: .cancel) {
                     receivedCountInSession = 0
                 }
             } message: {
-                Text("You received \(receivedCountInSession) case\(receivedCountInSession == 1 ? "" : "s") this session. Send doctor updates for today now?")
+                Text("You received \(receivedCountInSession) case\(receivedCountInSession == 1 ? "" : "s") this session. Create the one-email Bcc report for today's doctor updates?")
             }
             .alert("Cases", isPresented: Binding(
                 get: { listAlertMessage != nil },

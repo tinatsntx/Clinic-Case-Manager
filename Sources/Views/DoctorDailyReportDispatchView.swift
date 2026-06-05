@@ -11,6 +11,11 @@ private struct DoctorDailyReportDraft: Identifiable {
     var id: UUID { snapshot.id }
 }
 
+enum DoctorDailyReportAutoStartMode {
+    case consolidated
+    case individual
+}
+
 private enum DoctorDailyReportDispatchMode {
     case batch
     case single(doctorName: String, isResend: Bool)
@@ -28,8 +33,10 @@ struct DoctorDailyReportDispatchView: View {
     @StateObject private var deliverySettings = DoctorReportDeliverySettingsService.shared
     @State private var resendAnyway: Bool = false
     @State private var activeDraft: DoctorDailyReportDraft?
+    @State private var activeConsolidatedReport: ConsolidatedDoctorDailyReport?
     @State private var pendingQueue: [DoctorDailyReportDraft] = []
     @State private var previewDraft: DoctorDailyReportDraft?
+    @State private var previewConsolidatedReport: ConsolidatedDoctorDailyReport?
     @State private var dispatchMessage: String?
     @State private var dispatchMessageIsError: Bool = false
     @State private var sentCount: Int = 0
@@ -40,11 +47,18 @@ struct DoctorDailyReportDispatchView: View {
     let reportDate: Date
     let autoStartOnAppear: Bool
     let dismissWhenFinished: Bool
+    let autoStartMode: DoctorDailyReportAutoStartMode
 
-    init(reportDate: Date, autoStartOnAppear: Bool = false, dismissWhenFinished: Bool = false) {
+    init(
+        reportDate: Date,
+        autoStartOnAppear: Bool = false,
+        dismissWhenFinished: Bool = false,
+        autoStartMode: DoctorDailyReportAutoStartMode = .individual
+    ) {
         self.reportDate = reportDate
         self.autoStartOnAppear = autoStartOnAppear
         self.dismissWhenFinished = dismissWhenFinished
+        self.autoStartMode = autoStartMode
     }
 
     private var allDrafts: [DoctorDailyReportDraft] {
@@ -83,6 +97,24 @@ struct DoctorDailyReportDispatchView: View {
         }
     }
 
+    private var consolidatedReport: ConsolidatedDoctorDailyReport? {
+        DoctorDailyReportService.buildConsolidatedReport(
+            doctors: doctors,
+            cases: rows,
+            labWorkLogs: labRows,
+            logs: logs,
+            reportDate: reportDate,
+            resendOverride: resendAnyway
+        )
+    }
+
+    private var previewableConsolidatedReport: ConsolidatedDoctorDailyReport? {
+        DoctorDailyReportService.buildConsolidatedReport(
+            snapshots: allDrafts.map(\.snapshot),
+            reportDate: reportDate
+        )
+    }
+
     private var reportDateLabel: String {
         DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone)
     }
@@ -94,7 +126,7 @@ struct DoctorDailyReportDispatchView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Dispatch") {
+                Section("One combined report") {
                     Toggle("Resend even if already sent today", isOn: $resendAnyway)
 
                     Text("Report date (America/Chicago): \(reportDateLabel)")
@@ -107,13 +139,42 @@ struct DoctorDailyReportDispatchView: View {
                             .foregroundStyle(dispatchMessageIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
                     }
 
+                    if let previewableConsolidatedReport {
+                        Text("\(previewableConsolidatedReport.snapshots.count) doctor section\(previewableConsolidatedReport.snapshots.count == 1 ? "" : "s") available. \(previewableConsolidatedReport.bccRecipients.count) Bcc recipient\(previewableConsolidatedReport.bccRecipients.count == 1 ? "" : "s").")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+
+                        if consolidatedReport != nil {
+                            Button("Send One Combined Morning Report") {
+                                startConsolidatedDispatch()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(activeDraft != nil || activeConsolidatedReport != nil)
+                        } else {
+                            Text("No remaining combined report to send for this date.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Button("Preview combined report") {
+                            previewConsolidatedReport = previewableConsolidatedReport
+                        }
+                        .buttonStyle(.bordered)
+                    } else {
+                        Text("No eligible combined report for this date.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("Individual reports") {
                     Text(remainingCount == 0
-                        ? "No remaining doctor reports to send for this date."
-                        : "\(remainingCount) doctor report\(remainingCount == 1 ? "" : "s") remaining.")
+                        ? "No remaining individual doctor reports to send for this date."
+                        : "\(remainingCount) individual doctor report\(remainingCount == 1 ? "" : "s") remaining.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    Button("Send Remaining Daily Doctor Reports") {
+                    Button("Send Remaining Individual Reports") {
                         startDispatch()
                     }
                     .disabled(sendableDrafts.isEmpty)
@@ -201,8 +262,24 @@ struct DoctorDailyReportDispatchView: View {
                     handleComposerResult(result: result, error: error, draft: draft)
                 }
             }
+            .sheet(item: $activeConsolidatedReport) { report in
+                if let selfRecipient = deliverySettings.resolvedSelfRecipientAddress() {
+                    ConsolidatedDoctorDailyReportMailComposeView(
+                        report: report,
+                        selfRecipient: selfRecipient,
+                        preferredFromAddress: deliverySettings.resolvedFromAddress()
+                    ) { result, error in
+                        handleConsolidatedComposerResult(result: result, error: error, report: report)
+                    }
+                } else {
+                    Text("Set your doctor report delivery email in Settings before sending the combined report.")
+                }
+            }
             .sheet(item: $previewDraft) { draft in
                 DoctorDailyReportPreviewSheet(snapshot: draft.snapshot)
+            }
+            .sheet(item: $previewConsolidatedReport) { report in
+                ConsolidatedDoctorDailyReportPreviewSheet(report: report)
             }
             .onAppear {
                 let created = DoctorContactSyncService.backfillFromCases(in: modelContext)
@@ -213,7 +290,12 @@ struct DoctorDailyReportDispatchView: View {
                 if autoStartOnAppear, !didAutoStart {
                     didAutoStart = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                        startDispatch()
+                        switch autoStartMode {
+                        case .consolidated:
+                            startConsolidatedDispatch()
+                        case .individual:
+                            startDispatch()
+                        }
                     }
                 }
             }
@@ -226,6 +308,43 @@ struct DoctorDailyReportDispatchView: View {
             drafts: sendableDrafts,
             emptyMessage: "No eligible reports to send. Check doctor contacts and resend toggle."
         )
+    }
+
+    private func startConsolidatedDispatch() {
+        dispatchMessage = nil
+        dispatchMessageIsError = false
+        sentCount = 0
+        failedCount = 0
+
+        guard MFMailComposeViewController.canSendMail() else {
+            dispatchMessageIsError = true
+            dispatchMessage = "Mail is not configured on this device."
+            return
+        }
+
+        guard let selfRecipient = deliverySettings.resolvedSelfRecipientAddress() else {
+            dispatchMessageIsError = true
+            dispatchMessage = "Set your doctor report delivery email in Settings so the combined report can be addressed from you to you."
+            return
+        }
+
+        guard let consolidatedReport else {
+            dispatchMessageIsError = true
+            dispatchMessage = "No eligible combined report to send. Check doctor contacts, case activity, and the resend toggle."
+            return
+        }
+
+        let selfRecipientKey = selfRecipient.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let doctorBccRecipients = consolidatedReport.bccRecipients.filter {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != selfRecipientKey
+        }
+        guard !doctorBccRecipients.isEmpty else {
+            dispatchMessageIsError = true
+            dispatchMessage = "Add at least one doctor email that is different from your To-self address before sending the combined report."
+            return
+        }
+
+        activeConsolidatedReport = consolidatedReport
     }
 
     private func startSingleDispatch(_ draft: DoctorDailyReportDraft, alreadySent: Bool) {
@@ -262,6 +381,73 @@ struct DoctorDailyReportDispatchView: View {
 
         pendingQueue = drafts
         activeDraft = pendingQueue.removeFirst()
+    }
+
+    private func handleConsolidatedComposerResult(
+        result: MFMailComposeResult,
+        error: Error?,
+        report: ConsolidatedDoctorDailyReport
+    ) {
+        let status: String
+        let errorMessage: String?
+        switch result {
+        case .sent:
+            status = "sent"
+            errorMessage = nil
+        case .saved:
+            status = "failed"
+            errorMessage = "Combined mail draft saved but not sent."
+        case .cancelled:
+            status = "failed"
+            errorMessage = "Combined mail send canceled."
+        case .failed:
+            status = "failed"
+            errorMessage = error?.localizedDescription ?? "Combined mail send failed."
+        @unknown default:
+            status = "failed"
+            errorMessage = "Unknown mail composer result."
+        }
+
+        for snapshot in report.snapshots {
+            let log = DoctorDailyReportLog(
+                doctorID: snapshot.doctor.id,
+                doctorName: snapshot.doctor.name,
+                reportDate: snapshot.reportDate,
+                sentAt: .now,
+                sentTo: snapshot.toRecipients.joined(separator: ","),
+                status: status,
+                errorMessage: errorMessage
+            )
+            modelContext.insert(log)
+        }
+
+        do {
+            try modelContext.save()
+        } catch {
+            dispatchMessageIsError = true
+            dispatchMessage = "Could not save combined report logs: \(error.localizedDescription)"
+            activeConsolidatedReport = nil
+            return
+        }
+
+        switch result {
+        case .sent:
+            dispatchMessageIsError = false
+            dispatchMessage = "Combined doctor report sent to \(report.snapshots.count) doctor section\(report.snapshots.count == 1 ? "" : "s") in one Bcc email."
+            if dismissWhenFinished {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    dismiss()
+                }
+            }
+        case .saved, .cancelled, .failed:
+            dispatchMessageIsError = true
+            dispatchMessage = errorMessage ?? "Combined doctor report was not sent."
+        @unknown default:
+            dispatchMessageIsError = true
+            dispatchMessage = "Combined doctor report finished with an unknown result."
+        }
+
+        activeConsolidatedReport = nil
     }
 
     private func handleComposerResult(
@@ -374,6 +560,23 @@ private struct DoctorDailyReportPreviewSheet: View {
     }
 }
 
+private struct ConsolidatedDoctorDailyReportPreviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let report: ConsolidatedDoctorDailyReport
+
+    var body: some View {
+        NavigationStack {
+            DoctorDailyReportHTMLPreview(html: report.htmlBody)
+                .navigationTitle("Combined Preview")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
 private struct DoctorDailyReportHTMLPreview: UIViewRepresentable {
     let html: String
 
@@ -387,6 +590,57 @@ private struct DoctorDailyReportHTMLPreview: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context _: Context) {
         webView.loadHTMLString(html, baseURL: nil)
+    }
+}
+
+private struct ConsolidatedDoctorDailyReportMailComposeView: UIViewControllerRepresentable {
+    let report: ConsolidatedDoctorDailyReport
+    let selfRecipient: String
+    let preferredFromAddress: String
+    let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+    private var bccRecipients: [String] {
+        let selfKey = selfRecipient.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return report.bccRecipients.filter {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != selfKey
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let controller = MFMailComposeViewController()
+        controller.mailComposeDelegate = context.coordinator
+        controller.setToRecipients([selfRecipient])
+        controller.setBccRecipients(bccRecipients)
+        if preferredFromAddress.isLikelyEmail {
+            controller.setPreferredSendingEmailAddress(preferredFromAddress)
+        }
+        controller.setSubject(report.subject)
+        controller.setMessageBody(report.htmlBody, isHTML: true)
+        return controller
+    }
+
+    func updateUIViewController(_: MFMailComposeViewController, context _: Context) {}
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        private let onFinish: (_ result: MFMailComposeResult, _ error: Error?) -> Void
+
+        init(onFinish: @escaping (_ result: MFMailComposeResult, _ error: Error?) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        func mailComposeController(
+            _ controller: MFMailComposeViewController,
+            didFinishWith result: MFMailComposeResult,
+            error: Error?
+        ) {
+            controller.dismiss(animated: true) {
+                self.onFinish(result, error)
+            }
+        }
     }
 }
 

@@ -29,4 +29,11 @@ final class DoctorReportDeliverySettingsService: ObservableObject {
         }
         return trimmed
     }
+
+    func resolvedSelfRecipientAddress() -> String? {
+        let trimmed = fromAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isLikelyEmail else { return nil }
+        guard trimmed != Self.defaultFromAddress else { return nil }
+        return trimmed
+    }
 }

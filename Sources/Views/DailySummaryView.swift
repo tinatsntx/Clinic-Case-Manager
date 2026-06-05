@@ -71,6 +71,7 @@ struct DailySummaryView: View {
     @State private var lateCaseMailDraft: CDLLateCaseMailDraft?
     @State private var showDoctorReportDispatch: Bool = false
     @State private var doctorReportAutoStart: Bool = false
+    @State private var doctorReportAutoStartMode: DoctorDailyReportAutoStartMode = .consolidated
     @State private var selectedSourceFilter: OperationalSourceFilter = .all
     @State private var selectedLabTimingWindow: LabTimingWindow = .allTime
 
@@ -378,20 +379,28 @@ struct DailySummaryView: View {
 
                 Section("Daily doctor reports") {
                     DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Send each doctor only their own received-today, currently-at-CDL, and late case list.")
+                    Text("Create one polished doctor-indexed report, addressed to you and Bcc'd to eligible doctors.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    Button("Send Remaining Daily Doctor Reports") {
+                    Button("Send One Combined Morning Report") {
                         _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
                         doctorReportAutoStart = true
+                        doctorReportAutoStartMode = .consolidated
+                        showDoctorReportDispatch = true
+                    }
+                    Button("Send Remaining Individual Reports") {
+                        _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
+                        doctorReportAutoStart = true
+                        doctorReportAutoStartMode = .individual
                         showDoctorReportDispatch = true
                     }
                     Button("Review / Preview Daily Doctor Reports") {
                         _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
                         doctorReportAutoStart = false
+                        doctorReportAutoStartMode = .consolidated
                         showDoctorReportDispatch = true
                     }
-                    Text("Use Review / Preview to resend a single doctor's report without rerunning the full batch.")
+                    Text("Review / Preview shows the combined report plus each individual doctor report for single-doctor resends.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -575,11 +584,13 @@ struct DailySummaryView: View {
             }
             .sheet(isPresented: $showDoctorReportDispatch, onDismiss: {
                 doctorReportAutoStart = false
+                doctorReportAutoStartMode = .consolidated
             }) {
                 DoctorDailyReportDispatchView(
                     reportDate: selectedDay,
                     autoStartOnAppear: doctorReportAutoStart,
-                    dismissWhenFinished: doctorReportAutoStart
+                    dismissWhenFinished: doctorReportAutoStart,
+                    autoStartMode: doctorReportAutoStartMode
                 )
             }
             .onAppear {

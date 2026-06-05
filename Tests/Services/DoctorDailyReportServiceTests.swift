@@ -293,6 +293,67 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertEqual(DoctorDailyReportService.doctorIdentityKey(snapshots[0].doctor.name), "BV")
     }
 
+    func testConsolidatedReportBuildsDoctorIndexAndBccsOnlyDoctorToRecipients() {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 5, day: 4, hour: 8, minute: 0, timeZone: timeZone)
+        let drA = DoctorContact(
+            name: "Dr Alpha",
+            emailTo: "alpha@example.com, shared@example.com",
+            emailCC: "assistant@example.com",
+            preferredTimezone: "America/Chicago"
+        )
+        let drB = DoctorContact(
+            name: "Dr Beta",
+            emailTo: "beta@example.com, SHARED@example.com",
+            preferredTimezone: "America/Chicago"
+        )
+
+        let alphaCase = CDLCaseLog(
+            date: reportDate,
+            direction: "Incoming",
+            status: "completed",
+            provider: "Dr Alpha",
+            patientId: "SMITH, J1234",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 5, day: 1, hour: 9, minute: 0, timeZone: timeZone),
+            receivedFromCdlAt: makeDate(year: 2026, month: 5, day: 4, hour: 7, minute: 30, timeZone: timeZone),
+            docCaseId: "CN-A-1"
+        )
+        let betaCase = CDLCaseLog(
+            date: reportDate,
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Beta",
+            patientId: "JONES, K5678",
+            caseType: "Bridge",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 24, hour: 10, minute: 0, timeZone: timeZone),
+            docCaseId: "CN-B-1",
+            requestedReturnDate: makeDate(year: 2026, month: 4, day: 28, hour: 0, minute: 0, timeZone: timeZone)
+        )
+
+        let report = DoctorDailyReportService.buildConsolidatedReport(
+            doctors: [drA, drB],
+            cases: [alphaCase, betaCase],
+            logs: [],
+            reportDate: reportDate,
+            resendOverride: false
+        )
+
+        XCTAssertEqual(report?.bccRecipients, ["alpha@example.com", "shared@example.com", "beta@example.com"])
+        XCTAssertFalse(report?.bccRecipients.contains("assistant@example.com") ?? true)
+        XCTAssertEqual(report?.snapshots.map(\.doctor.name), ["Dr Alpha", "Dr Beta"])
+
+        let html = report?.htmlBody ?? ""
+        XCTAssertTrue(html.contains(DoctorDailyReportService.consolidatedReportTitle))
+        XCTAssertTrue(html.contains("Doctor Index"))
+        XCTAssertTrue(html.contains("data-label=\"Doctor\""))
+        XCTAssertTrue(html.contains("href=\"#doctor-"))
+        XCTAssertTrue(html.contains("Dr Alpha"))
+        XCTAssertTrue(html.contains("Dr Beta"))
+        XCTAssertTrue(html.contains("SMITH, J1234"))
+        XCTAssertTrue(html.contains("JONES, K5678"))
+    }
+
     func testParseEmailList() {
         // Nil and empty cases
         XCTAssertEqual(DoctorDailyReportService.parseEmailList(nil), [])

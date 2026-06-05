@@ -110,6 +110,16 @@ struct SettingsView: View {
         return "Enter valid executive report emails separated by commas: \(invalid.joined(separator: ", "))"
     }
 
+    private var doctorReportDeliveryValidationMessage: String? {
+        let trimmed = doctorReportDelivery.fromAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Enter your own email address for doctor report delivery." }
+        guard trimmed.isLikelyEmail else { return "Enter a valid email address for doctor report delivery." }
+        guard trimmed != DoctorReportDeliverySettingsService.defaultFromAddress else {
+            return "Replace the placeholder with your own email before sending the combined report."
+        }
+        return nil
+    }
+
     private var lateCaseReviewCopyValidationMessage: String? {
         let trimmed = cdlLateCaseDelivery.reviewCopyEmail.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -369,14 +379,21 @@ struct SettingsView: View {
             }
 
             Section("Doctor daily report delivery") {
-                TextField("Preferred From address", text: $doctorReportDelivery.fromAddress)
+                TextField("Your From / To-self address", text: $doctorReportDelivery.fromAddress)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.emailAddress)
                 Button("Save") { saveDoctorReportDeliverySettings() }
+                    .disabled(doctorReportDeliveryValidationMessage != nil)
 
-                Text("Used as preferred sender in doctor report mail compose drafts.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if let doctorReportDeliveryValidationMessage {
+                    Text(doctorReportDeliveryValidationMessage)
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                } else {
+                    Text("Used as the preferred sender and the To-self address for combined Bcc doctor report drafts.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("CDL late-case request delivery") {

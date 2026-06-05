@@ -121,9 +121,49 @@ struct DoctorDailyReportSnapshot: Identifiable {
     }
 }
 
+struct ConsolidatedDoctorDailyReport: Identifiable {
+    let id = UUID()
+    let reportDate: Date
+    let timeZone: TimeZone
+    let snapshots: [DoctorDailyReportSnapshot]
+
+    var dateLabel: String {
+        DoctorDailyReportService.dayLabel(reportDate, timeZone: timeZone)
+    }
+
+    var subject: String {
+        "\(DoctorDailyReportService.consolidatedReportTitle) - \(dateLabel)"
+    }
+
+    var bccRecipients: [String] {
+        DoctorDailyReportService.consolidatedBccRecipients(for: snapshots)
+    }
+
+    var receivedTodayCount: Int {
+        snapshots.reduce(0) { $0 + $1.receivedToday.count }
+    }
+
+    var atCDLCount: Int {
+        snapshots.reduce(0) { $0 + $1.atCDL.count }
+    }
+
+    var lateCaseCount: Int {
+        snapshots.reduce(0) { $0 + $1.lateCases.count + $1.labOverdueItems.count }
+    }
+
+    var labOpenCount: Int {
+        snapshots.reduce(0) { $0 + $1.labOpenItems.count }
+    }
+
+    var htmlBody: String {
+        DoctorDailyReportService.htmlDocument(for: self)
+    }
+}
+
 enum DoctorDailyReportService {
     static let defaultTimeZone = TimeZone(identifier: "America/Chicago") ?? .current
     static let reportTitle = "CCM Daily Case Status Report"
+    static let consolidatedReportTitle = "CCM Morning Doctor Report"
 
     private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -155,6 +195,56 @@ enum DoctorDailyReportService {
             .filter(\.hasAnyCases)
         return dedupedSnapshots(snapshots)
             .sorted { $0.doctor.name < $1.doctor.name }
+    }
+
+    static func buildConsolidatedReport(
+        doctors: [DoctorContact],
+        cases: [CDLCaseLog],
+        labWorkLogs: [LabWorkLog] = [],
+        logs: [DoctorDailyReportLog],
+        reportDate: Date,
+        resendOverride: Bool
+    ) -> ConsolidatedDoctorDailyReport? {
+        let snapshots = buildSendableSnapshots(
+            doctors: doctors,
+            cases: cases,
+            labWorkLogs: labWorkLogs,
+            logs: logs,
+            reportDate: reportDate,
+            resendOverride: resendOverride
+        )
+        return buildConsolidatedReport(snapshots: snapshots, reportDate: reportDate)
+    }
+
+    static func buildConsolidatedReport(
+        snapshots: [DoctorDailyReportSnapshot],
+        reportDate: Date
+    ) -> ConsolidatedDoctorDailyReport? {
+        let eligibleSnapshots = dedupedSnapshots(snapshots)
+            .filter { $0.hasAnyCases && !$0.toRecipients.isEmpty }
+            .sorted { $0.doctor.name < $1.doctor.name }
+        guard !eligibleSnapshots.isEmpty else { return nil }
+        guard !consolidatedBccRecipients(for: eligibleSnapshots).isEmpty else { return nil }
+
+        return ConsolidatedDoctorDailyReport(
+            reportDate: dayInterval(for: reportDate, timeZone: defaultTimeZone).start,
+            timeZone: defaultTimeZone,
+            snapshots: eligibleSnapshots
+        )
+    }
+
+    static func consolidatedBccRecipients(for snapshots: [DoctorDailyReportSnapshot]) -> [String] {
+        var seen: Set<String> = []
+        var recipients: [String] = []
+
+        for email in snapshots.flatMap(\.toRecipients) {
+            let key = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !key.isEmpty, !seen.contains(key) else { continue }
+            seen.insert(key)
+            recipients.append(email)
+        }
+
+        return recipients
     }
 
     static func dedupedSnapshots(_ snapshots: [DoctorDailyReportSnapshot]) -> [DoctorDailyReportSnapshot] {
@@ -739,6 +829,313 @@ enum DoctorDailyReportService {
           </body>
         </html>
         """
+    }
+
+    fileprivate static func htmlDocument(for report: ConsolidatedDoctorDailyReport) -> String {
+        let generatedAt = Date()
+        let generatedLabel = timestampLabel(generatedAt, timeZone: report.timeZone)
+        let doctorIndex = htmlConsolidatedDoctorIndex(report)
+        let doctorSections = report.snapshots
+            .map { htmlConsolidatedDoctorSection(snapshot: $0) }
+            .joined(separator: "\n")
+
+        return """
+        <html>
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <style>
+              body { margin: 0; padding: 0; background: #F0F0F0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #1B1B1B; line-height: 1.45; }
+              a { color: #005EA8; font-weight: 700; text-decoration: none; }
+              .container { max-width: 1060px; margin: 0 auto; padding: 20px; }
+              .header { background: #162E51; color: #ffffff; border-radius: 8px; padding: 22px; }
+              .header h1 { margin: 0 0 8px 0; font-size: 26px; }
+              .header p { margin: 4px 0; font-size: 14px; opacity: 0.94; }
+              .summary { margin-top: 14px; width: 100%; border-collapse: separate; border-spacing: 8px; }
+              .summary td { background: #ffffff; border-radius: 8px; border: 1px solid #DFE1E2; padding: 12px; width: 20%; }
+              .summary .label { display: block; font-size: 12px; color: #565C65; text-transform: uppercase; letter-spacing: 0; margin-bottom: 4px; }
+              .summary .value { font-size: 26px; font-weight: 700; color: #1B1B1B; }
+              .panel, .doctor-section { margin-top: 16px; background: #ffffff; border: 1px solid #DFE1E2; border-radius: 8px; padding: 16px; }
+              .panel h2, .doctor-section h2 { margin: 0; font-size: 20px; color: #162E51; }
+              .section-title { margin: 18px 0 4px 0; font-size: 16px; color: #1B1B1B; }
+              .subtitle { margin: 6px 0 12px 0; font-size: 13px; color: #565C65; }
+              .doctor-heading { border-left: 5px solid #005EA8; padding-left: 12px; margin-bottom: 12px; }
+              .eyebrow { margin: 0 0 2px 0; font-size: 11px; color: #565C65; text-transform: uppercase; letter-spacing: 0; font-weight: 700; }
+              .empty-line { margin: 10px 0; padding: 10px 12px; background: #F8F9FA; border: 1px solid #DFE1E2; border-radius: 8px; color: #565C65; font-size: 13px; }
+              .backlink { margin: 14px 0 0 0; font-size: 12px; }
+              table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+              table.data th { text-align: left; background: #ECF1F7; border-bottom: 1px solid #DFE1E2; padding: 9px; }
+              table.data td { border-bottom: 1px solid #DFE1E2; padding: 8px 9px; vertical-align: top; }
+              table.compact td, table.compact th { padding: 7px 8px; }
+              .badge { display: inline-block; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 700; }
+              .badge-late { background: #D54309; color: #ffffff; }
+              .badge-ok { background: #DFE1E2; color: #1B1B1B; }
+              .footer { margin-top: 16px; font-size: 12px; color: #565C65; }
+              @media (max-width: 720px) {
+                body { background: #F0F0F0; }
+                .container { padding: 10px; }
+                .header { border-radius: 10px; padding: 14px; }
+                .header h1 { font-size: 20px; }
+                .header p { font-size: 13px; }
+                .summary, .summary tbody, .summary tr, .summary td { display: block; width: 100%; }
+                .summary { border-spacing: 0; }
+                .summary td { margin-top: 8px; box-sizing: border-box; }
+                .summary .value { font-size: 24px; }
+                .panel, .doctor-section { padding: 12px; border-radius: 10px; }
+                table.data thead { display: none; }
+                table.data, table.data tbody, table.data tr, table.data td { display: block; width: 100%; box-sizing: border-box; }
+                table.data tr { border: 1px solid #DFE1E2; border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+                table.data td { border: 0; border-bottom: 1px solid #DFE1E2; padding: 8px 10px; }
+                table.data td:last-child { border-bottom: 0; }
+                table.data td::before {
+                  content: attr(data-label);
+                  display: block;
+                  margin-bottom: 2px;
+                  font-size: 11px;
+                  font-weight: 600;
+                  letter-spacing: 0;
+                  text-transform: uppercase;
+                  color: #565C65;
+                }
+              }
+            </style>
+          </head>
+          <body>
+            <div class="container">
+              <div class="header">
+                <h1>\(htmlEscaped(consolidatedReportTitle))</h1>
+                <p><strong>Report Date:</strong> \(htmlEscaped(report.dateLabel)) (\(htmlEscaped(report.timeZone.identifier)))</p>
+                <p><strong>Doctors Included:</strong> \(report.snapshots.count)</p>
+                <p><strong>Generated:</strong> \(htmlEscaped(generatedLabel))</p>
+              </div>
+
+              <table class="summary" role="presentation">
+                <tr>
+                  <td><span class="label">Doctors</span><span class="value">\(report.snapshots.count)</span></td>
+                  <td><span class="label">Received Today</span><span class="value">\(report.receivedTodayCount)</span></td>
+                  <td><span class="label">At CDL</span><span class="value">\(report.atCDLCount)</span></td>
+                  <td><span class="label">Late</span><span class="value">\(report.lateCaseCount)</span></td>
+                  <td><span class="label">Lab Open</span><span class="value">\(report.labOpenCount)</span></td>
+                </tr>
+              </table>
+
+              \(doctorIndex)
+
+              \(doctorSections)
+
+              <div class="footer">
+                <p>Generated by Clinic Case Manager.</p>
+              </div>
+            </div>
+          </body>
+        </html>
+        """
+    }
+
+    private static func htmlConsolidatedDoctorIndex(_ report: ConsolidatedDoctorDailyReport) -> String {
+        let rows = report.snapshots.map { snapshot in
+            let anchor = consolidatedAnchor(for: snapshot)
+            return """
+            <tr>
+              <td data-label="Doctor"><a href="#\(anchor)">\(htmlEscaped(snapshot.doctor.name))</a></td>
+              <td data-label="Received Today">\(snapshot.receivedToday.count)</td>
+              <td data-label="At CDL">\(snapshot.atCDL.count)</td>
+              <td data-label="Late">\(snapshot.lateCases.count + snapshot.labOverdueItems.count)</td>
+              <td data-label="Lab Open">\(snapshot.labOpenItems.count)</td>
+            </tr>
+            """
+        }.joined(separator: "\n")
+
+        return """
+        <div class="panel" id="doctor-index">
+          <h2>Doctor Index</h2>
+          <p class="subtitle">Doctor names are listed here and repeated as large section headers below for quick search.</p>
+          <table class="data compact">
+            <thead>
+              <tr>
+                <th>Doctor</th>
+                <th>Received Today</th>
+                <th>At CDL</th>
+                <th>Late</th>
+                <th>Lab Open</th>
+              </tr>
+            </thead>
+            <tbody>
+              \(rows)
+            </tbody>
+          </table>
+        </div>
+        """
+    }
+
+    private static func htmlConsolidatedDoctorSection(snapshot: DoctorDailyReportSnapshot) -> String {
+        let anchor = consolidatedAnchor(for: snapshot)
+        let cdlSections = [
+            htmlConsolidatedCDLSection(
+                title: "Received Today",
+                subtitle: "Cases returned from CDL today.",
+                items: snapshot.receivedToday,
+                timeZone: snapshot.timeZone
+            ),
+            htmlConsolidatedCDLSection(
+                title: "Currently at CDL",
+                subtitle: "Open cases currently out at CDL.",
+                items: snapshot.atCDL,
+                timeZone: snapshot.timeZone
+            ),
+            htmlConsolidatedCDLSection(
+                title: "Late Cases",
+                subtitle: "Open cases past expected return timing.",
+                items: snapshot.lateCases,
+                timeZone: snapshot.timeZone
+            ),
+            htmlConsolidatedLabSection(snapshot: snapshot)
+        ].compactMap { $0 }
+
+        let body = cdlSections.isEmpty
+            ? "<p class=\"empty-line\">No received, open-at-CDL, late, or in-house lab items for this doctor.</p>"
+            : cdlSections.joined(separator: "\n")
+
+        return """
+        <div class="doctor-section" id="\(anchor)">
+          <div class="doctor-heading">
+            <p class="eyebrow">Doctor Section</p>
+            <h2>\(htmlEscaped(snapshot.doctor.name))</h2>
+            <p class="subtitle">Report date \(htmlEscaped(snapshot.dateLabel)) in \(htmlEscaped(snapshot.timeZone.identifier)).</p>
+          </div>
+
+          <table class="summary" role="presentation">
+            <tr>
+              <td><span class="label">Received Today</span><span class="value">\(snapshot.receivedToday.count)</span></td>
+              <td><span class="label">At CDL</span><span class="value">\(snapshot.atCDL.count)</span></td>
+              <td><span class="label">Late</span><span class="value">\(snapshot.lateCases.count + snapshot.labOverdueItems.count)</span></td>
+              <td><span class="label">Lab Open</span><span class="value">\(snapshot.labOpenItems.count)</span></td>
+              <td><span class="label">Lab Done Today</span><span class="value">\(snapshot.labCompletedToday.count)</span></td>
+            </tr>
+          </table>
+
+          \(body)
+
+          <p class="backlink"><a href="#doctor-index">Back to doctor index</a></p>
+        </div>
+        """
+    }
+
+    private static func htmlConsolidatedCDLSection(
+        title: String,
+        subtitle: String,
+        items: [DoctorReportCaseItem],
+        timeZone: TimeZone
+    ) -> String? {
+        guard !items.isEmpty else { return nil }
+        let rows = items.enumerated().map { index, item in
+            let background = index.isMultiple(of: 2) ? "#ffffff" : "#ECF1F7"
+            let late = (item.lateBusinessDays ?? 0) > 0
+            let lateBadge = late
+                ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
+                : "<span class=\"badge badge-ok\">On time</span>"
+            return """
+            <tr style="background: \(background);">
+              <td data-label="Case #">\(htmlEscaped(item.caseNumber))</td>
+              <td data-label="Patient">\(htmlEscaped(item.patientInfo))</td>
+              <td data-label="Work">\(htmlEscaped(item.workSummary))</td>
+              <td data-label="Status">\(htmlEscaped(item.status))</td>
+              <td data-label="Sent">\(htmlEscaped(dayLabel(item.sentAt, timeZone: timeZone)))</td>
+              <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: timeZone)))</td>
+              <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: timeZone)))</td>
+              <td data-label="Late">\(lateBadge)</td>
+            </tr>
+            """
+        }.joined(separator: "\n")
+
+        return """
+        <h3 class="section-title">\(htmlEscaped(title))</h3>
+        <p class="subtitle">\(htmlEscaped(subtitle))</p>
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Case #</th>
+              <th>Patient</th>
+              <th>Work</th>
+              <th>Status</th>
+              <th>Sent</th>
+              <th>Due</th>
+              <th>Received</th>
+              <th>Late</th>
+            </tr>
+          </thead>
+          <tbody>
+            \(rows)
+          </tbody>
+        </table>
+        """
+    }
+
+    private static func htmlConsolidatedLabSection(snapshot: DoctorDailyReportSnapshot) -> String? {
+        guard !snapshot.labReceivedToday.isEmpty || !snapshot.labCompletedToday.isEmpty || !snapshot.labOpenItems.isEmpty else {
+            return nil
+        }
+
+        let items = uniqueItems(snapshot.labOpenItems + snapshot.labCompletedToday + snapshot.labReceivedToday)
+        let rows = items.enumerated().map { index, item in
+            let background = index.isMultiple(of: 2) ? "#ffffff" : "#ECF1F7"
+            let late = (item.lateBusinessDays ?? 0) > 0
+            let lateBadge = late
+                ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
+                : "<span class=\"badge badge-ok\">On time</span>"
+            return """
+            <tr style="background: \(background);">
+              <td data-label="Item #">\(htmlEscaped(item.caseNumber))</td>
+              <td data-label="Patient">\(htmlEscaped(item.patientInfo))</td>
+              <td data-label="Work">\(htmlEscaped(item.workSummary))</td>
+              <td data-label="Status">\(htmlEscaped(item.status))</td>
+              <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: snapshot.timeZone)))</td>
+              <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: snapshot.timeZone)))</td>
+              <td data-label="Completed">\(htmlEscaped(dayLabel(item.sentAt, timeZone: snapshot.timeZone)))</td>
+              <td data-label="Late">\(lateBadge)</td>
+            </tr>
+            """
+        }.joined(separator: "\n")
+
+        let topTasks = snapshot.labTopTaskTypes.isEmpty
+            ? "None"
+            : snapshot.labTopTaskTypes.map { "\($0.name) (\($0.count))" }.joined(separator: ", ")
+        let avgTurnaround = snapshot.labAverageTurnaroundDays.map { String(format: "%.1f wd", $0) } ?? "-"
+
+        return """
+        <h3 class="section-title">In-House Lab Activity</h3>
+        <p class="subtitle">Received \(snapshot.labReceivedToday.count), completed \(snapshot.labCompletedToday.count), open \(snapshot.labOpenItems.count), overdue \(snapshot.labOverdueItems.count). Avg in-house lab turnaround: \(htmlEscaped(avgTurnaround)). Top task types: \(htmlEscaped(topTasks)).</p>
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Item #</th>
+              <th>Patient</th>
+              <th>Work</th>
+              <th>Status</th>
+              <th>Received</th>
+              <th>Due</th>
+              <th>Completed</th>
+              <th>Late</th>
+            </tr>
+          </thead>
+          <tbody>
+            \(rows.isEmpty ? "<tr><td colspan=\"8\">No in-house lab items.</td></tr>" : rows)
+          </tbody>
+        </table>
+        """
+    }
+
+    private static func consolidatedAnchor(for snapshot: DoctorDailyReportSnapshot) -> String {
+        "doctor-\(snapshot.doctor.id.uuidString)"
+    }
+
+    private static func uniqueItems(_ items: [DoctorReportCaseItem]) -> [DoctorReportCaseItem] {
+        var seen: Set<UUID> = []
+        return items.filter { item in
+            guard !seen.contains(item.id) else { return false }
+            seen.insert(item.id)
+            return true
+        }
     }
 
     fileprivate static func htmlSection(

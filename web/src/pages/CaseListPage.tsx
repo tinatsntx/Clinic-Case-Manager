@@ -175,7 +175,7 @@ export function CaseListPage({
           <button
             key={card.label}
             type="button"
-            className={`case-summary-card${quickFilter === card.filter && card.label !== "Reports" ? " active" : ""}`}
+            className={`case-summary-card${quickFilter === card.filter ? " active" : ""}`}
             onClick={() => setQuickFilter(card.filter)}
             aria-label={card.ariaLabel}
           >
@@ -237,7 +237,22 @@ export function CaseListPage({
             {quickFilterLabel(quickFilter)} queue, {sortMode === "due" ? "due date first" : "newest update first"}
           </small>
         </div>
-        {filteredCases.length ? <CaseTable cases={filteredCases} onOpen={onOpenCase} /> : <div className="empty-state">No cases match this view.</div>}
+        {filteredCases.length ? (
+          <CaseTable cases={filteredCases} onOpen={onOpenCase} />
+        ) : (
+          <div className="empty-state empty-state-action">
+            <strong>No cases match this view.</strong>
+            <span>Clear search or show all synced rows to reset the queue.</span>
+            <button type="button" onClick={() => {
+              setQuery("");
+              setQuickFilter("all");
+              setStatusFilter("all");
+              setProviderFilter("all");
+            }}>
+              Show all cases
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

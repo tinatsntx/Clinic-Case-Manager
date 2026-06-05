@@ -39,25 +39,25 @@ export function CaseTable({ cases, onOpen }: { cases: CDLCaseSyncEnvelope[]; onO
         <tbody>
           {cases.map((item) => (
             <tr key={item.record.id}>
-              <td>
-                <button className="link-button" onClick={() => onOpen(item.record.id)}>
+              <td data-label="Patient">
+                <button type="button" className="link-button case-primary-link" onClick={() => onOpen(item.record.id)}>
                   {item.record.patientIdentifier}
                 </button>
                 {hasCdlQualityIssues(item) ? <StatusPill tone="danger">Review</StatusPill> : null}
               </td>
-              <td>{item.record.providerName}</td>
-              <td>
+              <td data-label="Provider">{item.record.providerName}</td>
+              <td data-label="Status">
                 <StatusPill tone={statusTone(item)}>{item.record.status}</StatusPill>
               </td>
-              <td>
+              <td data-label="Case">
                 <span>{item.record.caseType}</span>
                 <small>{item.record.doctorCaseId ?? "No case ID"}</small>
               </td>
-              <td>{formatDate(item.record.requestedReturnDate)}</td>
-              <td>{formatDate(item.sync.updatedAt)}</td>
-              <td>{item.sync.syncVersion}</td>
-              <td>
-                <button className="icon-button" title="Open case" onClick={() => onOpen(item.record.id)}>
+              <td data-label="Due">{formatDate(item.record.requestedReturnDate)}</td>
+              <td data-label="Updated">{formatDate(item.sync.updatedAt)}</td>
+              <td data-label="Version">{item.sync.syncVersion}</td>
+              <td data-label="Action" className="case-row-action">
+                <button type="button" className="icon-button" title="Open case" aria-label="Open case detail" onClick={() => onOpen(item.record.id)}>
                   <ChevronRight size={18} />
                 </button>
               </td>

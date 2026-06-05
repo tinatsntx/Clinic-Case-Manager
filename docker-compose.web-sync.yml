@@ -27,6 +27,7 @@ services:
       CORS_ORIGIN: http://localhost:5173
       RUN_MIGRATIONS_ON_START: "true"
       SEED_SYNTHETIC_DATA: "true"
+      IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true"
       LOG_LEVEL: info
     ports:
       - "8788:8788"

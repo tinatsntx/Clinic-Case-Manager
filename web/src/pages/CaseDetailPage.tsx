@@ -196,10 +196,10 @@ export function CaseDetailPage({
     <div className="page-stack">
       <header className="page-header">
         <div>
-          <h1>{item.record.patientIdentifier}</h1>
+          <h1>CDL Case Detail</h1>
           <span className="eyebrow-label">CDL case detail</span>
           <p>
-            {item.record.providerName} - {item.record.labName} - {item.record.doctorCaseId ?? "No doctor case ID"}
+            {item.record.providerName} - {item.record.labName} - {item.record.doctorCaseId ?? "No doctor case ID"} - {item.record.patientIdentifier}
           </p>
         </div>
         <div className="status-cluster">

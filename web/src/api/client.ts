@@ -116,8 +116,16 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         .data,
     auditForCase: async (id) =>
       (await request<{ data: AuditEvent[] }>(`/v1/audit/cdl-cases/${id}`)).data,
-    getIphoneDashboardSnapshot: async () =>
-      (await request<{ snapshot: IPhoneDashboardSnapshot | null }>("/v1/sync/iphone-dashboard")).snapshot,
+    getIphoneDashboardSnapshot: async () => {
+      try {
+        return (await request<{ snapshot: IPhoneDashboardSnapshot | null }>("/v1/sync/iphone-dashboard")).snapshot;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
     dryRunIphoneBackup: (payload) =>
       request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/dry-run", {
         method: "POST",

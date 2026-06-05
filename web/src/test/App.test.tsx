@@ -453,22 +453,42 @@ describe("Clinic Case Manager web app", () => {
     expect(headers.has("X-User-Id")).toBe(false);
   });
 
+  it("treats a disabled iPhone dashboard snapshot endpoint as no snapshot", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        text: () => Promise.resolve(JSON.stringify({ error: "not_found" }))
+      })
+    );
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.getIphoneDashboardSnapshot()).resolves.toBeNull();
+  });
+
   it("renders the dashboard from backend data", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open Cases Open queue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open daily report queue" })).toBeInTheDocument();
     expect(screen.getByText("Patients")).toBeInTheDocument();
     expect(screen.getByText("Waiting for iPhone operations snapshot")).toBeInTheDocument();
-    expect(screen.getByText("iPhone-only until snapshot uploads")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for snapshot")).toBeInTheDocument();
     expect(screen.getAllByText("Synced CDL records").length).toBeGreaterThan(0);
     expect(screen.getByText("CDL Workboard")).toBeInTheDocument();
     expect(screen.getByText("Active cases")).toBeInTheDocument();
-    expect(screen.getByText("Report-ready")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open Synced CDL records queue" })).toBeInTheDocument();
+    expect(screen.getByText("Daily report queue")).toBeInTheDocument();
+    expect(screen.getByText("iPhone Operations Reference")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open overdue queue" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open due today queue" })).toBeInTheDocument();
     expect(screen.getByText("Backend online")).toBeInTheDocument();
-    expect(screen.getAllByText("SYNTHETIC, S0000").length).toBeGreaterThan(0);
+    expect(screen.queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
     expect(screen.getByText(/Last refreshed:/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Last refreshed/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/Newest case update/i)).toBeInTheDocument();
@@ -486,24 +506,24 @@ describe("Clinic Case Manager web app", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    expect(screen.getByText("Using latest iPhone-only operations snapshot")).toBeInTheDocument();
-    expect(screen.getByText(/iPhone-only cards are reference counts/)).toBeInTheDocument();
+    expect(screen.getByText("iPhone operations snapshot connected")).toBeInTheDocument();
+    expect(screen.getByText(/iPhone-only counts stay clearly marked as reference/)).toBeInTheDocument();
     expect(screen.queryByText(/Live operations snapshot/)).not.toBeInTheDocument();
-    expect(screen.getByText("Active records from iPhone")).toBeInTheDocument();
+    expect(screen.getByText("Active records on iPhone")).toBeInTheDocument();
     expect(screen.getByText("453")).toBeInTheDocument();
-    const casesOpenCard = screen.getByRole("button", { name: "Open Cases Open queue" });
-    expect(within(casesOpenCard).getByText("67")).toBeInTheDocument();
-    expect(within(casesOpenCard).getByText("1 synced web row; 9 overdue on iPhone")).toBeInTheDocument();
-    const reviewCard = screen.getByRole("button", { name: "Open Review Queue queue" });
-    expect(within(reviewCard).getByText("0")).toBeInTheDocument();
-    expect(within(reviewCard).getByText("1 synced web row needs review")).toBeInTheDocument();
-    const reportsCard = screen.getByRole("button", { name: "Open Reports queue" });
-    expect(within(reportsCard).getByText("9")).toBeInTheDocument();
-    expect(within(reportsCard).getByText("1 synced overdue CDL row")).toBeInTheDocument();
-    expect(screen.getByText("iPhone and web CDL counts are not fully caught up")).toBeInTheDocument();
+    const casesOpenCard = screen.getByRole("button", { name: "Open active queue" });
+    expect(within(casesOpenCard).getByText("1")).toBeInTheDocument();
+    expect(within(casesOpenCard).getByText("1 at CDL; 1 overdue")).toBeInTheDocument();
+    const reviewCard = screen.getByRole("button", { name: "Open review queue" });
+    expect(within(reviewCard).getByText("1")).toBeInTheDocument();
+    expect(within(reviewCard).getByText("Synced rows needing quality check")).toBeInTheDocument();
+    const reportsCard = screen.getByRole("button", { name: "Open daily report queue" });
+    expect(within(reportsCard).getByText("1")).toBeInTheDocument();
+    expect(within(reportsCard).getByText("Overdue synced rows ready for daily reporting")).toBeInTheDocument();
+    expect(screen.getByText("iPhone and web CDL counts differ")).toBeInTheDocument();
     expect(screen.getByText(/iPhone has 66 more open case rows/)).toBeInTheDocument();
-    expect(screen.getByText(/Foreground Auto-Sync on/)).toBeInTheDocument();
-    expect(screen.getByText("Missing fields")).toBeInTheDocument();
+    expect(screen.queryByText(/Foreground Auto-Sync on/)).not.toBeInTheDocument();
+    expect(screen.getByText("Missing fields on iPhone")).toBeInTheDocument();
     expect(screen.getAllByText(/iPhone snapshot/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Synced CDL records").length).toBeGreaterThan(0);
   });
@@ -519,7 +539,7 @@ describe("Clinic Case Manager web app", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open Cases Open queue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Open active queue" }));
 
     expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open" })).toHaveClass("active");
@@ -531,7 +551,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
 
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open Reports queue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Open daily report queue" }));
 
     expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Overdue" })).toHaveClass("active");

@@ -56,6 +56,11 @@ function rowCountLabel(count: number): string {
   return `${count} synced web ${count === 1 ? "row" : "rows"}`;
 }
 
+function queueActionLabel(title: string): string {
+  const normalized = title.toLowerCase();
+  return normalized.endsWith("queue") || normalized.endsWith("cases") ? `Open all ${normalized}` : `Open all ${normalized} cases`;
+}
+
 function MetricCard({
   title,
   value,
@@ -63,6 +68,7 @@ function MetricCard({
   icon,
   tone = "default",
   actionLabel = "Open queue",
+  ariaLabel,
   disabled = false,
   onClick
 }: {
@@ -72,6 +78,7 @@ function MetricCard({
   icon: ReactNode;
   tone?: "default" | "good" | "warn" | "danger";
   actionLabel?: string;
+  ariaLabel?: string;
   disabled?: boolean;
   onClick?: () => void;
 }) {
@@ -97,7 +104,7 @@ function MetricCard({
 
   if (onClick) {
     return (
-      <button type="button" className={className} onClick={onClick} aria-label={`Open ${title} queue`}>
+      <button type="button" className={className} onClick={onClick} aria-label={ariaLabel ?? `Open ${title}`}>
         {body}
       </button>
     );
@@ -108,6 +115,7 @@ function MetricCard({
 
 function QueueShortcut({
   label,
+  ariaLabel,
   count,
   note,
   filter,
@@ -116,6 +124,7 @@ function QueueShortcut({
   onOpenCaseQueue
 }: {
   label: string;
+  ariaLabel?: string;
   count: number;
   note: string;
   filter: CaseRouteFilter;
@@ -128,7 +137,7 @@ function QueueShortcut({
       type="button"
       className={`queue-shortcut queue-shortcut--${tone}`}
       onClick={() => onOpenCaseQueue(filter)}
-      aria-label={`Open ${label.toLowerCase()} queue`}
+      aria-label={ariaLabel ?? `Open ${label.toLowerCase()} queue`}
     >
       <span className="queue-shortcut-icon">{icon}</span>
       <strong>{count}</strong>
@@ -170,18 +179,18 @@ function QueuePreview({
             <small>{summary}</small>
           </span>
         </div>
-        <button type="button" className="link-button" onClick={() => onOpenCaseQueue(filter)}>
+        <button type="button" className="link-button" onClick={() => onOpenCaseQueue(filter)} aria-label={queueActionLabel(title)}>
           {count} total
         </button>
       </div>
       <div className="queue-panel-list">
         {items.length ? (
           items.map((item) => (
-            <button type="button" key={item.record.id} onClick={() => onOpenCase(item.record.id)}>
+            <button type="button" key={item.record.id} onClick={() => onOpenCase(item.record.id)} aria-label={`Open ${title.toLowerCase()} case`}>
               <span className="queue-case-main">
-                <strong>{item.record.patientIdentifier}</strong>
+                <strong>{item.record.providerName}</strong>
                 <small>
-                  {item.record.providerName} - {item.record.doctorCaseId ?? "No case ID"}
+                  {item.record.caseType} - {item.record.doctorCaseId ?? "No case ID"}
                 </small>
               </span>
               <small className="queue-case-meta">Due {formatCompactDate(item.record.requestedReturnDate)}</small>
@@ -245,8 +254,8 @@ export function DashboardPage({
   const operationsReviewQueue = iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length;
   const operationsReports = iphoneCounts ? iphoneCounts.reports : overdue.length;
   const snapshotNote = iphoneCounts
-    ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. iPhone-only cards are reference counts; CDL queues use synced backend rows.`
-    : "No iPhone dashboard snapshot yet. CDL cards below show synced backend rows only.";
+    ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. CDL queues below use synced backend rows; iPhone-only counts stay clearly marked as reference.`
+    : "No iPhone dashboard snapshot yet. The command center below shows synced backend rows only.";
 
   return (
     <div className="page-stack">
@@ -256,8 +265,8 @@ export function DashboardPage({
           <span className="eyebrow-label">CDL Dashboard</span>
           <p>
             {iphoneCounts
-              ? "Latest iPhone snapshot for reference plus synced CDL case queues."
-              : "Synced CDL case queues are live. iPhone-only operations counts appear after the iPhone uploads a dashboard snapshot."}
+              ? "Executive command center for synced CDL work, with iPhone operations counts labeled for context."
+              : "Executive command center for synced CDL work. iPhone operations counts appear after the iPhone uploads a dashboard snapshot."}
           </p>
         </div>
         <div className="status-cluster">
@@ -267,88 +276,59 @@ export function DashboardPage({
       </header>
 
       <section className={`snapshot-banner${iphoneCounts ? " snapshot-banner-good" : ""}`} aria-live="polite">
-        <strong>{iphoneCounts ? "Using latest iPhone-only operations snapshot" : "Waiting for iPhone operations snapshot"}</strong>
+        <strong>{iphoneCounts ? "iPhone operations snapshot connected" : "Waiting for iPhone operations snapshot"}</strong>
         <span>{snapshotNote}</span>
       </section>
 
       {cdlSnapshotMismatch ? (
         <section className="snapshot-banner" aria-live="polite">
-          <strong>iPhone and web CDL counts are not fully caught up</strong>
+          <strong>iPhone and web CDL counts differ</strong>
           <span>
-            {cdlCountDeltas.join("; ")}. Keep the iPhone app open with Foreground Auto-Sync on, or tap Sync Now; safe validation
-            reviews retry automatically. Web CDL cards use synced backend rows so every displayed queue count is actionable here.
+            {cdlCountDeltas.join("; ")}. Web queue cards are the actionable backend rows; iPhone snapshot cards are reference counts.
           </span>
         </section>
       ) : null}
 
-      <section className="metric-grid" aria-label="Operations snapshot">
+      <section className="metric-grid executive-metrics" aria-label="Executive CDL queues">
         <MetricCard
-          title="Patients"
-          value={iphoneCounts ? iphoneCounts.patients : "--"}
-          note={iphoneCounts ? "Active records from iPhone" : "iPhone-only until snapshot uploads"}
-          icon={<Users size={22} />}
-          disabled={!iphoneCounts}
-        />
-        <MetricCard
-          title="Open Tasks"
-          value={iphoneCounts ? iphoneCounts.openTasks : "--"}
-          note={iphoneCounts ? `${iphoneCounts.dueTodayTasks} due today` : "iPhone-only until task sync API"}
-          icon={<CheckCircle2 size={22} />}
-          disabled={!iphoneCounts}
-        />
-        <MetricCard
-          title="Cases Open"
-          value={operationsCasesOpen}
-          note={
-            iphoneCounts
-              ? `${rowCountLabel(openCases.length)}; ${operationsOverdueCases} overdue on iPhone`
-              : `${overdue.length} overdue - synced CDL rows`
-          }
+          title="Open CDL cases"
+          value={openCases.length}
+          note={`${atCdl.length} at CDL; ${overdue.length} overdue`}
           icon={<Package size={22} />}
-          tone={operationsOverdueCases ? "warn" : "default"}
+          tone={overdue.length ? "warn" : "default"}
+          actionLabel="Open active queue"
+          ariaLabel="Open active queue"
           onClick={() => onOpenCaseQueue("open")}
         />
         <MetricCard
-          title="Review Queue"
-          value={operationsReviewQueue}
-          note={
-            iphoneCounts
-              ? `${rowCountLabel(needsReview.length)} ${needsReview.length === 1 ? "needs" : "need"} review`
-              : "Synced CDL rows needing quality check"
-          }
+          title="Review"
+          value={needsReview.length}
+          note="Synced rows needing quality check"
           icon={<CheckCircle2 size={22} />}
-          tone={operationsReviewQueue ? "danger" : "default"}
+          tone={needsReview.length ? "danger" : "good"}
+          actionLabel="Open review queue"
+          ariaLabel="Open review queue"
           onClick={() => onOpenCaseQueue("review")}
         />
         <MetricCard
-          title="In-House Lab"
-          value={iphoneCounts ? iphoneCounts.inHouseLab : "--"}
-          note={iphoneCounts ? `${iphoneCounts.overdueLab} overdue` : "iPhone-only until lab sync API"}
-          icon={<Stethoscope size={22} />}
-          disabled={!iphoneCounts}
-        />
-        <MetricCard
-          title="Reports"
-          value={operationsReports}
-          note={iphoneCounts ? `${overdue.length} synced overdue CDL ${overdue.length === 1 ? "row" : "rows"}` : "Daily report-ready overdue rows"}
+          title="Daily report"
+          value={overdue.length}
+          note="Overdue synced rows ready for daily reporting"
           icon={<FileText size={22} />}
-          tone={operationsReports ? "danger" : "default"}
+          tone={overdue.length ? "danger" : "good"}
           actionLabel="Open report queue"
+          ariaLabel="Open daily report queue"
           onClick={() => onOpenCaseQueue("overdue")}
         />
         <MetricCard
-          title="Equipment Due"
-          value={iphoneCounts ? iphoneCounts.equipmentDue : "--"}
-          note={iphoneCounts ? `${iphoneCounts.equipmentDueSoon} due soon` : "iPhone-only until asset sync API"}
-          icon={<AlertTriangle size={22} />}
-          disabled={!iphoneCounts}
-        />
-        <MetricCard
-          title="Asset Data"
-          value={iphoneCounts ? iphoneCounts.assetDataMissing : "--"}
-          note={iphoneCounts ? "Missing fields" : "iPhone-only until asset sync API"}
-          icon={<DatabaseZap size={22} />}
-          disabled={!iphoneCounts}
+          title="Received today"
+          value={receivedToday.length}
+          note="Ready to confirm, close, or rework"
+          icon={<CalendarCheck size={22} />}
+          tone={receivedToday.length ? "good" : "default"}
+          actionLabel="Open received queue"
+          ariaLabel="Open received today queue"
+          onClick={() => onOpenCaseQueue("received-today")}
         />
       </section>
 
@@ -364,6 +344,7 @@ export function DashboardPage({
         />
         <QueueShortcut
           label="Review"
+          ariaLabel="Open review shortcut"
           count={needsReview.length}
           note="Missing or inconsistent fields"
           filter="review"
@@ -382,6 +363,7 @@ export function DashboardPage({
         />
         <QueueShortcut
           label="Received today"
+          ariaLabel="Open received today shortcut"
           count={receivedToday.length}
           note="Ready to confirm or close"
           filter="received-today"
@@ -405,7 +387,7 @@ export function DashboardPage({
           <h2>CDL Workboard</h2>
           <div className="section-heading-meta">
             <span>{openCases.length} active cases</span>
-            <span>{overdue.length} report-ready overdue</span>
+            <span>{overdue.length} daily-report rows</span>
           </div>
         </div>
         <div className="queue-grid queue-grid--workboard">
@@ -432,7 +414,7 @@ export function DashboardPage({
             onOpenCaseQueue={onOpenCaseQueue}
           />
           <QueuePreview
-            title="Report-ready"
+            title="Daily report queue"
             count={overdue.length}
             summary="Late rows grouped for daily reporting"
             tone={overdue.length ? "danger" : "default"}
@@ -445,6 +427,69 @@ export function DashboardPage({
         </div>
       </section>
 
+      <section className="content-band snapshot-reference-band" aria-label="iPhone operations reference">
+        <div className="section-heading">
+          <h2>iPhone Operations Reference</h2>
+          <div className="section-heading-meta">
+            <span>{iphoneCounts ? `Snapshot ${formatDate(iphoneDashboardSnapshot?.capturedAt)}` : "No iPhone snapshot yet"}</span>
+            <span>Reference counts only</span>
+          </div>
+        </div>
+        <div className="metric-grid reference-metrics">
+          <MetricCard
+            title="Patients"
+            value={iphoneCounts ? iphoneCounts.patients : "--"}
+            note={iphoneCounts ? "Active records on iPhone" : "Waiting for snapshot"}
+            icon={<Users size={22} />}
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="Open Tasks"
+            value={iphoneCounts ? iphoneCounts.openTasks : "--"}
+            note={iphoneCounts ? `${iphoneCounts.dueTodayTasks} due today on iPhone` : "Waiting for task snapshot"}
+            icon={<CheckCircle2 size={22} />}
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="iPhone Cases Open"
+            value={operationsCasesOpen}
+            note={iphoneCounts ? `${rowCountLabel(openCases.length)} on web` : `${overdue.length} overdue - synced CDL rows`}
+            icon={<Package size={22} />}
+            tone={operationsOverdueCases ? "warn" : "default"}
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="iPhone Reports"
+            value={operationsReports}
+            note={iphoneCounts ? `${overdue.length} synced overdue CDL ${overdue.length === 1 ? "row" : "rows"}` : "Daily report-ready overdue rows"}
+            icon={<FileText size={22} />}
+            tone={operationsReports ? "danger" : "default"}
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="In-House Lab"
+            value={iphoneCounts ? iphoneCounts.inHouseLab : "--"}
+            note={iphoneCounts ? `${iphoneCounts.overdueLab} overdue on iPhone` : "Waiting for lab snapshot"}
+            icon={<Stethoscope size={22} />}
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="Equipment Due"
+            value={iphoneCounts ? iphoneCounts.equipmentDue : "--"}
+            note={iphoneCounts ? `${iphoneCounts.equipmentDueSoon} due soon` : "Waiting for asset snapshot"}
+            icon={<AlertTriangle size={22} />}
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="Asset Data"
+            value={iphoneCounts ? iphoneCounts.assetDataMissing : "--"}
+            note={iphoneCounts ? "Missing fields on iPhone" : "Waiting for asset snapshot"}
+            icon={<DatabaseZap size={22} />}
+            disabled={!iphoneCounts}
+          />
+        </div>
+      </section>
+
       <section className="metric-grid compact-metrics" aria-label="CDL sync reconciliation">
         <MetricCard
           title="Synced CDL records"
@@ -452,14 +497,23 @@ export function DashboardPage({
           note={`${openCases.length} open, ${completedSyncedRows.length} completed/history`}
           icon={<History size={22} />}
           actionLabel="Open all rows"
+          ariaLabel="Open all synced CDL records"
           onClick={() => onOpenCaseQueue("all")}
         />
-        <MetricCard title="At CDL" value={atCdl.length} note="Synced active CDL rows" icon={<Clock3 size={22} />} onClick={() => onOpenCaseQueue("at-cdl")} />
+        <MetricCard
+          title="At CDL"
+          value={atCdl.length}
+          note="Synced active CDL rows"
+          icon={<Clock3 size={22} />}
+          ariaLabel="Open at CDL queue"
+          onClick={() => onOpenCaseQueue("at-cdl")}
+        />
         <MetricCard
           title="Completed synced rows"
           value={completedSyncedRows.length}
           note="Completed rows still present in the active web list"
           icon={<CheckCircle2 size={22} />}
+          ariaLabel="Open completed synced rows"
           onClick={() => onOpenCaseQueue("all")}
         />
       </section>
@@ -476,9 +530,11 @@ export function DashboardPage({
         <div className="recent-list">
           {recent.length ? (
             recent.map((item) => (
-              <button key={item.record.id} onClick={() => onOpenCase(item.record.id)}>
-                <span>{item.record.patientIdentifier}</span>
-                <small>{item.record.providerName}</small>
+              <button key={item.record.id} onClick={() => onOpenCase(item.record.id)} aria-label="Open recently updated case">
+                <span>{item.record.providerName}</span>
+                <small>
+                  {item.record.caseType} - updated {formatCompactDate(item.sync.updatedAt)}
+                </small>
                 <StatusPill tone={item.record.status === "completed" ? "good" : hasCdlQualityIssues(item) ? "danger" : "neutral"}>
                   {item.record.status}
                 </StatusPill>

@@ -516,11 +516,18 @@ struct WebCDLSyncConflictResolutionService {
         let localUpdatedAt = localRows[key]?.updatedAt
 
         if let serverCase = serverCases[key] {
-            return newerSideChoice(
+            if let choice = newerSideChoice(
                 localUpdatedAt: localUpdatedAt,
                 serverUpdatedAt: serverCase.sync.updatedAt,
                 localMissingChoice: .useWebVersion
-            )
+            ) {
+                return choice
+            }
+            if canSafelyRetryRejectedIPhoneVersion(pending: pending, state: state, key: key),
+               localUpdatedAt != nil {
+                return .useIPhoneVersion
+            }
+            return nil
         }
 
         if let tombstone = tombstones[key] {

@@ -487,6 +487,57 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertTrue(store.load().pendingItems.isEmpty)
     }
 
+    func testAutomaticResolutionRetriesSafeInvalidToothRejectionWhenFreshServerTimestampTies() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        local.tooth = String(repeating: "synthetic-tooth-value-", count: 3)
+        local.updatedAt = makeConflictResolutionDate(10)
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(invalidToothRejectedState(for: local, lastSyncedAt: makeConflictResolutionDate(10)))
+        let server = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        server.updatedAt = makeConflictResolutionDate(10)
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(11),
+                nextCursor: "after-fresh-pull",
+                hasMore: false,
+                cases: [envelope(for: server, syncVersion: 5, baseSyncVersion: 4)],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(12),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: local.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 6,
+                    caseRecord: envelope(for: local, syncVersion: 6, baseSyncVersion: 5),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "after-resolution"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+
+        XCTAssertEqual(result.resolvedUsingIPhone, 1)
+        XCTAssertEqual(result.skipped, 0)
+        XCTAssertEqual(result.pendingItemsRemaining, 0)
+        XCTAssertEqual(client.pullRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.tooth)
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+    }
+
     func testAutomaticResolutionDoesNotAutoRetryGenericValidationRejection() async throws {
         let container = try makeConflictResolutionContainer()
         let context = ModelContext(container)

@@ -346,8 +346,11 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         let html = report?.htmlBody ?? ""
         XCTAssertTrue(html.contains(DoctorDailyReportService.consolidatedReportTitle))
         XCTAssertTrue(html.contains("Doctor Index"))
-        XCTAssertTrue(html.contains("data-label=\"Doctor\""))
+        XCTAssertTrue(html.contains("Click Your Name"))
+        XCTAssertTrue(html.contains("Jump to Dr Alpha"))
+        XCTAssertTrue(html.contains("data-label=\"Click Your Name\""))
         XCTAssertTrue(html.contains("href=\"#doctor-"))
+        XCTAssertTrue(html.contains("name=\"doctor-"))
         XCTAssertTrue(html.contains("Dr Alpha"))
         XCTAssertTrue(html.contains("Dr Beta"))
         XCTAssertTrue(html.contains("SMITH, J1234"))

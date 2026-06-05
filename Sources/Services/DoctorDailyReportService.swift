@@ -859,6 +859,7 @@ enum DoctorDailyReportService {
               .panel h2, .doctor-section h2 { margin: 0; font-size: 20px; color: #162E51; }
               .section-title { margin: 18px 0 4px 0; font-size: 16px; color: #1B1B1B; }
               .subtitle { margin: 6px 0 12px 0; font-size: 13px; color: #565C65; }
+              .jump-link { display: inline-block; background: #005EA8; color: #ffffff; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; }
               .doctor-heading { border-left: 5px solid #005EA8; padding-left: 12px; margin-bottom: 12px; }
               .eyebrow { margin: 0 0 2px 0; font-size: 11px; color: #565C65; text-transform: uppercase; letter-spacing: 0; font-weight: 700; }
               .empty-line { margin: 10px 0; padding: 10px 12px; background: #F8F9FA; border: 1px solid #DFE1E2; border-radius: 8px; color: #565C65; font-size: 13px; }
@@ -937,7 +938,7 @@ enum DoctorDailyReportService {
             let anchor = consolidatedAnchor(for: snapshot)
             return """
             <tr>
-              <td data-label="Doctor"><a href="#\(anchor)">\(htmlEscaped(snapshot.doctor.name))</a></td>
+              <td data-label="Click Your Name"><a class="jump-link" href="#\(anchor)">Jump to \(htmlEscaped(snapshot.doctor.name))</a></td>
               <td data-label="Received Today">\(snapshot.receivedToday.count)</td>
               <td data-label="At CDL">\(snapshot.atCDL.count)</td>
               <td data-label="Late">\(snapshot.lateCases.count + snapshot.labOverdueItems.count)</td>
@@ -949,11 +950,11 @@ enum DoctorDailyReportService {
         return """
         <div class="panel" id="doctor-index">
           <h2>Doctor Index</h2>
-          <p class="subtitle">Doctor names are listed here and repeated as large section headers below for quick search.</p>
+          <p class="subtitle">Click a doctor's name below to jump directly to that doctor's section in this report.</p>
           <table class="data compact">
             <thead>
               <tr>
-                <th>Doctor</th>
+                <th>Click Your Name</th>
                 <th>Received Today</th>
                 <th>At CDL</th>
                 <th>Late</th>
@@ -997,6 +998,7 @@ enum DoctorDailyReportService {
             : cdlSections.joined(separator: "\n")
 
         return """
+        <a name="\(anchor)"></a>
         <div class="doctor-section" id="\(anchor)">
           <div class="doctor-heading">
             <p class="eyebrow">Doctor Section</p>

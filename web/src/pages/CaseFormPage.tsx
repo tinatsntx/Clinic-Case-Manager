@@ -13,7 +13,7 @@ function emptyRecord(): CDLCaseRecord {
     direction: "Outgoing",
     status: "intake",
     providerName: "",
-    patientIdentifier: "SYNTHETIC, S0000",
+    patientIdentifier: "",
     caseType: "",
     priority: "routine",
     labName: "CDL",
@@ -135,7 +135,7 @@ export function CaseFormPage({
       <header className="page-header">
         <div>
           <h1>{existing ? "Edit CDL Case" : "New CDL Case"}</h1>
-          <p>{existing ? `Base version ${existing.sync.syncVersion}` : "Synthetic/local workflow ready"}</p>
+          <p>{existing ? `Base version ${existing.sync.syncVersion}` : "Enter CDL case details."}</p>
         </div>
       </header>
 

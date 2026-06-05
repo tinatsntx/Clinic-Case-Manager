@@ -55,6 +55,18 @@ function backupFormData(files: File[]): FormData {
   return formData;
 }
 
+function isRootMetadataFile(file: File): boolean {
+  const relativePath = typeof file.webkitRelativePath === "string" && file.webkitRelativePath
+    ? file.webkitRelativePath.replace(/\\/gu, "/")
+    : file.name;
+  const pathParts = relativePath.split("/").filter(Boolean);
+  return (
+    file.name.toLowerCase() === "metadata.json" &&
+    pathParts[pathParts.length - 1]?.toLowerCase() === "metadata.json" &&
+    pathParts.length <= 2
+  );
+}
+
 function sourceLabel(summary: IPhoneBackupImportSummary): string {
   return summary.sourceType === "ccmbackup_package" ? "Source: iPhone .ccmbackup" : "Source: metadata.json";
 }
@@ -233,7 +245,7 @@ export function ImportPage({
       setError("This .ccmbackup package has unsupported file paths.");
       return;
     }
-    const metadataFiles = fileList.filter((file) => file.name.toLowerCase() === "metadata.json");
+    const metadataFiles = fileList.filter(isRootMetadataFile);
     if (metadataFiles.length === 0) {
       setError("No metadata.json was found. Choose the exported backup folder that contains metadata.json, or select metadata.json directly.");
       return;
@@ -242,7 +254,7 @@ export function ImportPage({
       setError("More than one metadata.json file was found. Choose the original .ccmbackup package.");
       return;
     }
-    setBackupPayload(backupFormData(fileList));
+    setBackupPayload(backupFormData(metadataFiles));
   }
 
   async function runDryRun() {

@@ -321,6 +321,11 @@ export function DashboardPage({
   const operationsCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : "--";
   const operationsOverdueCases = iphoneCounts ? iphoneCounts.overdueCases : 0;
   const operationsReports = iphoneCounts ? iphoneCounts.reports : "--";
+  const topCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : openCases.length;
+  const topCasesOpenNote = iphoneCounts
+    ? `${openCases.length} synced web rows; ${iphoneCounts.overdueCases} overdue on iPhone`
+    : `${atCdl.length} at CDL; ${overdue.length} overdue`;
+  const topCasesOpenTone = (iphoneCounts ? iphoneCounts.overdueCases : overdue.length) ? "warn" : "default";
   const snapshotNote = iphoneCounts
     ? `iPhone snapshot captured ${formatDate(iphoneDashboardSnapshot?.capturedAt)}. CDL queues below use synced backend rows; iPhone-only counts stay clearly marked as reference.`
     : "No iPhone dashboard snapshot yet. The command center below shows synced backend rows only.";
@@ -367,12 +372,13 @@ export function DashboardPage({
 
       <section className="metric-grid executive-metrics" aria-label="Executive CDL queues">
         <MetricCard
-          title="Open CDL cases"
-          value={openCases.length}
-          note={`${atCdl.length} at CDL; ${overdue.length} overdue`}
+          title="Cases Open"
+          value={topCasesOpen}
+          note={topCasesOpenNote}
           icon={<Package size={22} />}
-          badge="Synced web"
-          tone={overdue.length ? "warn" : "default"}
+          badge={iphoneCounts ? "iPhone snapshot" : "Synced web"}
+          badgeTone={iphoneCounts ? "warn" : "neutral"}
+          tone={topCasesOpenTone}
           actionLabel="Open active queue"
           ariaLabel="Open active queue"
           onClick={() => onOpenCaseQueue("open")}

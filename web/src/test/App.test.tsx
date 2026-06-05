@@ -515,8 +515,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Active records on iPhone")).toBeInTheDocument();
     expect(screen.getByText("453")).toBeInTheDocument();
     const casesOpenCard = screen.getByRole("button", { name: "Open active queue" });
-    expect(within(casesOpenCard).getByText("1")).toBeInTheDocument();
-    expect(within(casesOpenCard).getByText("1 at CDL; 1 overdue")).toBeInTheDocument();
+    expect(within(casesOpenCard).getByText("67")).toBeInTheDocument();
+    expect(within(casesOpenCard).getByText("1 synced web rows; 9 overdue on iPhone")).toBeInTheDocument();
+    expect(within(casesOpenCard).getByText("iPhone snapshot")).toBeInTheDocument();
     const reviewCard = screen.getByRole("button", { name: "Open review queue" });
     expect(within(reviewCard).getByText("1")).toBeInTheDocument();
     expect(within(reviewCard).getByText("Synced rows needing quality check")).toBeInTheDocument();
@@ -868,6 +869,9 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
     await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+    expect(screen.getByText("Enter CDL case details.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Patient identifier")).toHaveValue("");
+    expect(screen.queryByDisplayValue("SYNTHETIC, S0000")).not.toBeInTheDocument();
     expect(screen.getByText("Provider is required.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Save/i })).toBeDisabled();
   });
@@ -970,7 +974,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByLabelText(/iPhone metadata JSON file/i)).toBeInTheDocument();
   });
 
-  it("lets admins choose a .ccmbackup package folder and sends the package files", async () => {
+  it("lets admins choose a .ccmbackup package folder and sends only root metadata", async () => {
     const api = makeApi({
       dryRunIphoneBackup: vi.fn().mockResolvedValue({
         source: "iphone_backup",
@@ -1011,6 +1015,10 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText(/Source: iPhone \.ccmbackup/)).toBeInTheDocument();
     const submitted = vi.mocked(api.dryRunIphoneBackup).mock.calls[0][0];
     expect(submitted).toBeInstanceOf(FormData);
+    const submittedFiles = Array.from((submitted as FormData).getAll("backup")) as File[];
+    expect(submittedFiles).toHaveLength(1);
+    expect(submittedFiles[0]?.name).toContain("metadata.json");
+    expect(submittedFiles[0]?.name).not.toContain("images/");
     expect(screen.queryByText("SYNTHETIC, S9998")).not.toBeInTheDocument();
   });
 

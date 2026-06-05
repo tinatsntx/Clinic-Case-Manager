@@ -669,11 +669,14 @@ struct WebCDLSyncSettingsView: View {
                 if !settings.completeSnapshotSyncApproved {
                     throw WebCDLSyncManualActionError.missingCompleteSnapshotApproval
                 }
+                let hadPendingReviewsBeforeRecovery = !storedPendingItems.isEmpty
                 refreshStoredPendingItems()
                 let hasPendingReviews = !storedPendingItems.isEmpty
                 guard storedRetrySnapshot.retriablePending > 0 || hasPendingReviews else {
                     statusIsError = false
-                    statusMessage = "No retriable pending changes."
+                    statusMessage = hadPendingReviewsBeforeRecovery
+                        ? "Safe pending review items were cleared. Sync Now and automatic sync can continue."
+                        : "No retriable pending changes."
                     refreshStoredPendingItems()
                     refreshSyncStatus()
                     AppHaptics.selection()
@@ -695,7 +698,7 @@ struct WebCDLSyncSettingsView: View {
                     completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
                 )
                 let summary = try await syncRunGate.run {
-                    try await runner.syncNow(in: modelContext)
+                    try await runner.retryTrackedPendingChangesOnly(in: modelContext)
                 }
                 statusIsError = false
                 statusMessage = "Retry complete: accepted \(summary.accepted), conflicts \(summary.conflicts), rejected \(summary.rejected), still waiting \(summary.retriablePending), needs review \(summary.nonRetriablePending)."

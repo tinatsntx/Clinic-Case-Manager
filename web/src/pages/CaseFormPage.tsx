@@ -88,6 +88,7 @@ export function CaseFormPage({
     if (!record.caseType.trim()) return "Case type is required.";
     return null;
   }, [record]);
+  const showValidation = Boolean(validation && dirty);
 
   function update<K extends keyof CDLCaseRecord>(key: K, value: CDLCaseRecord[K]) {
     setRecord((current) => ({ ...current, [key]: value }));
@@ -297,7 +298,7 @@ export function CaseFormPage({
           Needs review
         </label>
       </section>
-      {validation ? <div className="form-error">{validation}</div> : null}
+      {showValidation ? <div className="form-error">{validation}</div> : null}
       <div className="form-actions">
         <button onClick={onCancel}>Cancel</button>
         <button className="primary-button" disabled={Boolean(validation) || saving} onClick={submit}>

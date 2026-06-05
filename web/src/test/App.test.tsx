@@ -903,10 +903,13 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
     await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+    expect(screen.getByRole("button", { name: /New Case/i })).toHaveClass("active");
     expect(screen.getByText("Enter CDL case details.")).toBeInTheDocument();
     expect(screen.getByLabelText("Patient identifier")).toHaveValue("");
     expect(screen.queryByDisplayValue("SYNTHETIC, S0000")).not.toBeInTheDocument();
-    expect(screen.getByText("Provider is required.")).toBeInTheDocument();
+    expect(screen.queryByText("Provider is required.")).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Provider"), "Synthetic Provider Draft");
+    expect(screen.getByText("Patient identifier must match LAST, I####.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Save/i })).toBeDisabled();
   });
 

@@ -1,4 +1,4 @@
-import { Search, Stethoscope } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Package, Search, Stethoscope } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
@@ -83,23 +83,38 @@ export function DoctorsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
         </div>
       </header>
 
-      <section className="metric-grid" aria-label="Doctor metrics">
-        <article className="metric-card">
-          <Stethoscope size={22} />
-          <span>Doctors</span>
+      <section className="metric-grid doctor-metrics" aria-label="Doctor metrics">
+        <article className="metric-card doctor-metric-card">
+          <div className="metric-card-top">
+            <Stethoscope size={22} />
+            <span>Doctors</span>
+          </div>
           <strong>{totals.doctors}</strong>
+          <small>Provider queues</small>
         </article>
-        <article className="metric-card">
-          <span>Open cases</span>
+        <article className="metric-card doctor-metric-card">
+          <div className="metric-card-top">
+            <Package size={22} />
+            <span>Open cases</span>
+          </div>
           <strong>{totals.open}</strong>
+          <small>Active CDL work</small>
         </article>
-        <article className="metric-card">
-          <span>Overdue</span>
+        <article className={`metric-card doctor-metric-card metric-card--${totals.overdue ? "danger" : "good"}`}>
+          <div className="metric-card-top">
+            <AlertTriangle size={22} />
+            <span>Overdue</span>
+          </div>
           <strong>{totals.overdue}</strong>
+          <small>Past return date</small>
         </article>
-        <article className="metric-card">
-          <span>Needs review</span>
+        <article className={`metric-card doctor-metric-card metric-card--${totals.review ? "warn" : "good"}`}>
+          <div className="metric-card-top">
+            <CheckCircle2 size={22} />
+            <span>Needs review</span>
+          </div>
           <strong>{totals.review}</strong>
+          <small>Quality checks</small>
         </article>
       </section>
 

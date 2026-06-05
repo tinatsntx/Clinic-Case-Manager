@@ -69,7 +69,7 @@ export function Shell({
             onRefresh={onRefresh}
           />
           {canCreate ? (
-            <button title="Create case" onClick={() => setRoute({ name: "new" })}>
+            <button className={route.name === "new" ? "active" : ""} title="Create case" onClick={() => setRoute({ name: "new" })}>
               <Plus size={18} /> New Case
             </button>
           ) : null}

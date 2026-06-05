@@ -204,6 +204,7 @@ struct WebCDLSyncConflictResolutionService {
             }
             let choice = Self.automaticResolutionChoice(
                 for: pending,
+                state: state,
                 localRows: localRows,
                 serverCases: serverCases,
                 tombstones: tombstones
@@ -505,6 +506,7 @@ struct WebCDLSyncConflictResolutionService {
 
     private static func automaticResolutionChoice(
         for pending: WebCDLSyncPendingItem,
+        state: WebCDLSyncState,
         localRows: [String: CDLCaseLog],
         serverCases: [String: WebCDLCaseSyncEnvelope],
         tombstones: [String: WebCDLSyncTombstone]
@@ -529,7 +531,32 @@ struct WebCDLSyncConflictResolutionService {
             )
         }
 
+        if canSafelyRetryRejectedIPhoneVersion(pending: pending, state: state, key: key),
+           let localUpdatedAt,
+           let lastSyncedAt = state.perCaseLastSyncedAt[key],
+           localUpdatedAt > lastSyncedAt {
+            return .useIPhoneVersion
+        }
+
         return nil
+    }
+
+    private static func canSafelyRetryRejectedIPhoneVersion(
+        pending: WebCDLSyncPendingItem,
+        state: WebCDLSyncState,
+        key: String
+    ) -> Bool {
+        guard pending.operation == .upsert,
+              pending.reason == "invalid_case_record_tooth",
+              let entry = state.changeLedger[key],
+              entry.conflictState == .rejected,
+              entry.pendingOperation == .upsert,
+              entry.lastErrorReason == "invalid_case_record_tooth" else {
+            return false
+        }
+        return pending.serverSyncVersion != nil ||
+            entry.lastKnownServerSyncVersion != nil ||
+            state.perCaseServerSyncVersion[key] != nil
     }
 
     private static func newerSideChoice(

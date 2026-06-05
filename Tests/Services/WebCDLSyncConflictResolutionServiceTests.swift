@@ -386,6 +386,113 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "completed")
         XCTAssertTrue(store.load().pendingItems.isEmpty)
     }
+
+    func testAutomaticResolutionRetriesSafeInvalidToothRejectionWhenLocalTimestampIsNewer() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        local.tooth = String(repeating: "synthetic-tooth-value-", count: 3)
+        local.updatedAt = makeConflictResolutionDate(30)
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(invalidToothRejectedState(for: local, lastSyncedAt: makeConflictResolutionDate(10)))
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(31),
+                nextCursor: "after-empty-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(32),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: local.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 6,
+                    caseRecord: envelope(for: local, syncVersion: 6, baseSyncVersion: 5),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "after-resolution"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+
+        XCTAssertEqual(result.resolvedUsingIPhone, 1)
+        XCTAssertEqual(result.resolvedUsingWeb, 0)
+        XCTAssertEqual(result.pendingItemsRemaining, 0)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [Optional("before-conflict")])
+        XCTAssertEqual(client.pushRequests.count, 1)
+        let pushedRecord = client.pushRequests.first?.changes.first?.caseRecord?.record
+        XCTAssertNil(pushedRecord?.tooth)
+        XCTAssertEqual(local.tooth, String(repeating: "synthetic-tooth-value-", count: 3))
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+    }
+
+    func testAutomaticResolutionLeavesInvalidToothRejectionPendingWhenTimestampTies() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        local.tooth = String(repeating: "synthetic-tooth-value-", count: 3)
+        local.updatedAt = makeConflictResolutionDate(10)
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(invalidToothRejectedState(for: local, lastSyncedAt: makeConflictResolutionDate(10)))
+        let client = ConflictResolutionFakeClient()
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+
+        XCTAssertEqual(result.resolved, 0)
+        XCTAssertEqual(result.skipped, 1)
+        XCTAssertEqual(result.pendingItemsRemaining, 1)
+        XCTAssertEqual(client.pullRequests.count, 1)
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(store.load().pendingItems.first?.reason, "invalid_case_record_tooth")
+    }
+
+    func testAutomaticResolutionDoesNotAutoRetryGenericValidationRejection() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        local.updatedAt = makeConflictResolutionDate(30)
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var state = invalidToothRejectedState(for: local, lastSyncedAt: makeConflictResolutionDate(10))
+        state.pendingItems = [
+            WebCDLSyncPendingItem(
+                stableId: local.id,
+                operation: .upsert,
+                reason: "invalid_case_record_status",
+                serverSyncVersion: nil,
+                localBaseSyncVersion: nil
+            )
+        ]
+        state.changeLedger[local.id.uuidString.lowercased()]?.lastErrorReason = "invalid_case_record_status"
+        try store.save(state)
+        let client = ConflictResolutionFakeClient()
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+
+        XCTAssertEqual(result.resolved, 0)
+        XCTAssertEqual(result.skipped, 1)
+        XCTAssertEqual(result.pendingItemsRemaining, 1)
+        XCTAssertEqual(client.pullRequests.count, 1)
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(store.load().pendingItems.first?.reason, "invalid_case_record_status")
+    }
 }
 
 private final class ConflictResolutionFakeClient: WebCDLSyncClienting {
@@ -469,6 +576,46 @@ private func conflictState(
                 serverSyncVersion: 5,
                 localBaseSyncVersion: 4,
                 fieldNamesChanged: fieldNames
+            )
+        ]
+    )
+}
+
+private func invalidToothRejectedState(
+    for local: CDLCaseLog,
+    lastSyncedAt: Date
+) -> WebCDLSyncState {
+    let key = local.id.uuidString.lowercased()
+    let original = makeConflictResolutionCase(id: 1, status: "at-CDL")
+    let originalEnvelope = envelope(for: original, syncVersion: 4, baseSyncVersion: 4)
+    return WebCDLSyncState(
+        lastPullCursor: "before-conflict",
+        lastSuccessfulSyncAt: makeConflictResolutionDate(10),
+        lastSyncSummary: nil,
+        perCaseServerSyncVersion: [key: 5],
+        perCaseLastSyncedAt: [key: lastSyncedAt],
+        perCaseProjectionFingerprint: [key: WebCDLSyncProjection.fingerprint(for: originalEnvelope.record)],
+        perCaseLocalOnlyFingerprint: [key: WebCDLSyncLocalOnlyProjection.fingerprint(for: local)],
+        changeLedger: [
+            key: WebCDLSyncChangeLedgerEntry(
+                stableId: local.id,
+                dirtySince: makeConflictResolutionDate(11),
+                lastKnownLocalUpdatedAt: local.updatedAt,
+                lastKnownServerSyncVersion: 5,
+                pendingOperation: .upsert,
+                lastAttemptedAt: makeConflictResolutionDate(12),
+                lastErrorReason: "invalid_case_record_tooth",
+                conflictState: .rejected,
+                retryCount: 1
+            )
+        ],
+        pendingItems: [
+            WebCDLSyncPendingItem(
+                stableId: local.id,
+                operation: .upsert,
+                reason: "invalid_case_record_tooth",
+                serverSyncVersion: nil,
+                localBaseSyncVersion: nil
             )
         ]
     )

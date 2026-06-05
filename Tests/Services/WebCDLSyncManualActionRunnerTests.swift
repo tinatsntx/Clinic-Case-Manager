@@ -822,7 +822,7 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(client.pushRequests.first?.changes.map(\.stableId), [localRow.id])
         XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)
         XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.casesOpen, 1)
-        XCTAssertEqual(factory.makeClientCallCount, 1)
+        XCTAssertEqual(factory.makeClientCallCount, 2)
         XCTAssertGreaterThan(tokenCounter.callCount, 0)
     }
 

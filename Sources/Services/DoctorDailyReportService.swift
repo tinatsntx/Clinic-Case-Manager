@@ -834,9 +834,10 @@ enum DoctorDailyReportService {
     fileprivate static func htmlDocument(for report: ConsolidatedDoctorDailyReport) -> String {
         let generatedAt = Date()
         let generatedLabel = timestampLabel(generatedAt, timeZone: report.timeZone)
-        let doctorIndex = htmlConsolidatedDoctorIndex(report)
-        let doctorSections = report.snapshots
-            .map { htmlConsolidatedDoctorSection(snapshot: $0) }
+        let anchoredSnapshots = anchoredSnapshots(for: report.snapshots)
+        let doctorIndex = htmlConsolidatedDoctorIndex(anchoredSnapshots)
+        let doctorSections = anchoredSnapshots
+            .map { htmlConsolidatedDoctorSection(snapshot: $0.snapshot, anchor: $0.anchor) }
             .joined(separator: "\n")
 
         return """
@@ -859,7 +860,8 @@ enum DoctorDailyReportService {
               .panel h2, .doctor-section h2 { margin: 0; font-size: 20px; color: #162E51; }
               .section-title { margin: 18px 0 4px 0; font-size: 16px; color: #1B1B1B; }
               .subtitle { margin: 6px 0 12px 0; font-size: 13px; color: #565C65; }
-              .jump-link { display: inline-block; background: #005EA8; color: #ffffff; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; }
+              .jump-link { color: #005EA8; text-decoration: underline; font-weight: 700; }
+              .doctor-target { color: #162E51; text-decoration: none; font-weight: 700; }
               .doctor-heading { border-left: 5px solid #005EA8; padding-left: 12px; margin-bottom: 12px; }
               .eyebrow { margin: 0 0 2px 0; font-size: 11px; color: #565C65; text-transform: uppercase; letter-spacing: 0; font-weight: 700; }
               .empty-line { margin: 10px 0; padding: 10px 12px; background: #F8F9FA; border: 1px solid #DFE1E2; border-radius: 8px; color: #565C65; font-size: 13px; }
@@ -933,12 +935,15 @@ enum DoctorDailyReportService {
         """
     }
 
-    private static func htmlConsolidatedDoctorIndex(_ report: ConsolidatedDoctorDailyReport) -> String {
-        let rows = report.snapshots.map { snapshot in
-            let anchor = consolidatedAnchor(for: snapshot)
+    private static func htmlConsolidatedDoctorIndex(
+        _ entries: [(snapshot: DoctorDailyReportSnapshot, anchor: String)]
+    ) -> String {
+        let rows = entries.map { entry in
+            let snapshot = entry.snapshot
+            let anchor = entry.anchor
             return """
             <tr>
-              <td data-label="Click Your Name"><a class="jump-link" href="#\(anchor)">Jump to \(htmlEscaped(snapshot.doctor.name))</a></td>
+              <td data-label="Doctor"><a class="jump-link" href="#\(anchor)">\(htmlEscaped(snapshot.doctor.name))</a></td>
               <td data-label="Received Today">\(snapshot.receivedToday.count)</td>
               <td data-label="At CDL">\(snapshot.atCDL.count)</td>
               <td data-label="Late">\(snapshot.lateCases.count + snapshot.labOverdueItems.count)</td>
@@ -950,11 +955,11 @@ enum DoctorDailyReportService {
         return """
         <div class="panel" id="doctor-index">
           <h2>Doctor Index</h2>
-          <p class="subtitle">Click a doctor's name below to jump directly to that doctor's section in this report.</p>
+          <p class="subtitle">Doctor names link to their sections.</p>
           <table class="data compact">
             <thead>
               <tr>
-                <th>Click Your Name</th>
+                <th>Doctor</th>
                 <th>Received Today</th>
                 <th>At CDL</th>
                 <th>Late</th>
@@ -969,8 +974,10 @@ enum DoctorDailyReportService {
         """
     }
 
-    private static func htmlConsolidatedDoctorSection(snapshot: DoctorDailyReportSnapshot) -> String {
-        let anchor = consolidatedAnchor(for: snapshot)
+    private static func htmlConsolidatedDoctorSection(
+        snapshot: DoctorDailyReportSnapshot,
+        anchor: String
+    ) -> String {
         let cdlSections = [
             htmlConsolidatedCDLSection(
                 title: "Received Today",
@@ -998,11 +1005,10 @@ enum DoctorDailyReportService {
             : cdlSections.joined(separator: "\n")
 
         return """
-        <a name="\(anchor)"></a>
-        <div class="doctor-section" id="\(anchor)">
+        <div class="doctor-section">
           <div class="doctor-heading">
             <p class="eyebrow">Doctor Section</p>
-            <h2>\(htmlEscaped(snapshot.doctor.name))</h2>
+            <h2><a class="doctor-target" id="\(anchor)" name="\(anchor)">\(htmlEscaped(snapshot.doctor.name))</a></h2>
             <p class="subtitle">Report date \(htmlEscaped(snapshot.dateLabel)) in \(htmlEscaped(snapshot.timeZone.identifier)).</p>
           </div>
 
@@ -1021,6 +1027,30 @@ enum DoctorDailyReportService {
           <p class="backlink"><a href="#doctor-index">Back to doctor index</a></p>
         </div>
         """
+    }
+
+    private static func anchoredSnapshots(
+        for snapshots: [DoctorDailyReportSnapshot]
+    ) -> [(snapshot: DoctorDailyReportSnapshot, anchor: String)] {
+        var countsByBase: [String: Int] = [:]
+
+        return snapshots.map { snapshot in
+            let base = consolidatedAnchorBase(for: snapshot.doctor.name)
+            let nextCount = (countsByBase[base] ?? 0) + 1
+            countsByBase[base] = nextCount
+            let anchor = nextCount == 1 ? base : "\(base)-\(nextCount)"
+            return (snapshot: snapshot, anchor: anchor)
+        }
+    }
+
+    private static func consolidatedAnchorBase(for doctorName: String) -> String {
+        let cleaned = doctorIdentityKey(doctorName)
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+
+        guard !cleaned.isEmpty else { return "doctor-section" }
+        return "doctor-\(cleaned)"
     }
 
     private static func htmlConsolidatedCDLSection(
@@ -1125,10 +1155,6 @@ enum DoctorDailyReportService {
           </tbody>
         </table>
         """
-    }
-
-    private static func consolidatedAnchor(for snapshot: DoctorDailyReportSnapshot) -> String {
-        "doctor-\(snapshot.doctor.id.uuidString)"
     }
 
     private static func uniqueItems(_ items: [DoctorReportCaseItem]) -> [DoctorReportCaseItem] {

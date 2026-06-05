@@ -754,6 +754,28 @@ describe("Clinic Case Manager web app", () => {
     expect(filteredPreviewValue).toContain("No CDL cases to report");
   });
 
+  it("keeps date-only report due dates on the selected local day", async () => {
+    const dateOnlyCases = [
+      {
+        ...cases[0],
+        record: {
+          ...cases[0].record,
+          requestedReturnDate: "2026-06-05"
+        }
+      }
+    ];
+    render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue(dateOnlyCases) })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Reports" }));
+    await userEvent.clear(screen.getByLabelText("Report date"));
+    await userEvent.type(screen.getByLabelText("Report date"), "2026-06-05");
+
+    const previewValue = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
+    expect(previewValue).toContain("due Jun 5, 2026");
+    expect(previewValue).not.toContain("due Jun 4");
+    expect(screen.getByText("0 late")).toBeInTheDocument();
+  });
+
   it("opens detail and displays sync activity metadata", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
@@ -1050,8 +1072,10 @@ describe("Clinic Case Manager web app", () => {
     await user.click(screen.getByRole("button", { name: /Create session/i }));
 
     expect(await screen.findByText("ABCD-1234")).toBeInTheDocument();
-    expect(screen.getByText("Session ID")).toBeInTheDocument();
-    expect(screen.getByText("00000000-0000-0000-0000-00000000abcd")).toBeInTheDocument();
+    expect(screen.getAllByText("Session ID").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("00000000-0000-0000-0000-00000000abcd").length).toBeGreaterThan(0);
+    expect(screen.getByText("Backend API URL")).toBeInTheDocument();
+    expect(screen.getByText("http://localhost:8788")).toBeInTheDocument();
     expect(screen.getByText(/shown only after session creation/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Copy iPhone Setup/i }));
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Clinic Case Manager iPhone Upload Session"));

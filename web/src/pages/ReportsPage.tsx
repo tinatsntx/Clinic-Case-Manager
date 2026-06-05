@@ -4,6 +4,7 @@ import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
+import { dueComparisonTime, formatDisplayDate } from "../utils/dateFormat";
 
 interface DoctorReport {
   doctorName: string;
@@ -27,6 +28,7 @@ function toDateInputValue(date: Date): string {
 
 function sameLocalDay(value: string | null, dateValue: string): boolean {
   if (!value) return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value === dateValue;
   return toDateInputValue(new Date(value)) === dateValue;
 }
 
@@ -35,8 +37,10 @@ function endOfLocalDay(dateValue: string): Date {
 }
 
 function formatDate(value: string | null): string {
-  if (!value) return "Not set";
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  return formatDisplayDate(value, {
+    dateOnly: { dateStyle: "medium" },
+    dateTime: { dateStyle: "medium", timeStyle: "short" }
+  });
 }
 
 function isActive(item: CDLCaseSyncEnvelope): boolean {
@@ -48,7 +52,8 @@ function isAtCdl(item: CDLCaseSyncEnvelope): boolean {
 }
 
 function isLate(item: CDLCaseSyncEnvelope, reportDate: string): boolean {
-  return isAtCdl(item) && item.record.requestedReturnDate !== null && new Date(item.record.requestedReturnDate) < endOfLocalDay(reportDate);
+  const dueTime = dueComparisonTime(item.record.requestedReturnDate);
+  return isAtCdl(item) && dueTime !== null && dueTime < endOfLocalDay(reportDate).getTime();
 }
 
 function sortByDueThenUpdated(a: CDLCaseSyncEnvelope, b: CDLCaseSyncEnvelope): number {

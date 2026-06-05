@@ -1460,6 +1460,21 @@ label {
   letter-spacing: 0;
 }
 
+.iphone-setup-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.iphone-setup-fields div {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+  padding: 10px 12px;
+}
+
 .setup-copy-button {
   justify-self: start;
 }
@@ -1613,9 +1628,41 @@ label {
     gap: 6px;
   }
 
-  .signed-in,
-  .live-refresh-panel {
+  .signed-in {
     display: none;
+  }
+
+  .live-refresh-panel {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) 38px;
+    gap: 8px;
+    padding: 0;
+    border-top: 0;
+  }
+
+  .live-refresh-panel span {
+    min-height: 36px;
+    display: grid;
+    align-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 6px;
+    padding: 7px 9px;
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 0.78rem;
+  }
+
+  .live-refresh-panel button {
+    width: 38px;
+    padding: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .live-refresh-panel button svg {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
   }
 
   .sidebar-footer button {
@@ -1623,6 +1670,10 @@ label {
     justify-content: center;
     padding: 7px 8px;
     font-size: 0.8rem;
+  }
+
+  .sidebar-footer .live-refresh-panel button {
+    font-size: 0;
   }
 
   .page-header,

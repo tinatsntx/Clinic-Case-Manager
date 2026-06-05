@@ -418,11 +418,8 @@ export function ImportPage({
           </div>
         </div>
         <p className="muted-note">
-          Use this code on the iPhone to upload its backup. The code expires and can be used once. Do not share this
-          code outside the import window.
-        </p>
-        <p className="muted-note">
-          Copy these details to the iPhone upload screen. The code expires and can be used once.
+          Copy these details to the iPhone upload screen. The code expires, can be used once, and should not be shared
+          outside the import window.
         </p>
         <div className="form-actions">
           <button className="primary-button" type="button" onClick={() => void createUploadSession()} disabled={sessionLoading !== null}>
@@ -468,6 +465,16 @@ export function ImportPage({
           <div className="upload-code-panel">
             <span>One-time upload code</span>
             <strong>{uploadCode}</strong>
+            <div className="iphone-setup-fields" aria-label="iPhone setup details">
+              <div>
+                <span>Backend API URL</span>
+                <code className="session-id-value">{webConfig.apiBaseUrl}</code>
+              </div>
+              <div>
+                <span>Session ID</span>
+                <code className="session-id-value">{importSession?.id}</code>
+              </div>
+            </div>
             <p className="muted-note">This code is shown only after session creation. Refreshing later will not return it.</p>
             <button className="primary-button setup-copy-button" type="button" onClick={() => void copyIphoneSetup()}>
               <Copy size={18} /> Copy iPhone Setup

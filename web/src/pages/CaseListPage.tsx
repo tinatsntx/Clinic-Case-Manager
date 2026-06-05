@@ -186,27 +186,11 @@ export function CaseListPage({
           </button>
         ))}
       </section>
-      <section className="toolbar">
+      <section className="toolbar cases-toolbar">
         <label className="search-box">
           <Search size={18} />
           <input placeholder="Search cases" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <div className="segmented-control" aria-label="Case filters">
-          {quickFilters.map((filter) => (
-            <button
-              key={filter}
-              type="button"
-              className={quickFilter === filter ? "active" : ""}
-              onClick={() => setQuickFilter(filter)}
-              aria-label={quickFilterLabel(filter)}
-            >
-              <span className="segment-label">{quickFilterLabel(filter)}</span>
-              <span className="segment-count" aria-hidden="true">
-                {queueCounts[filter]}
-              </span>
-            </button>
-          ))}
-        </div>
         <select aria-label="Status filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
           <option value="all">All statuses</option>
           <option value="intake">{statusDisplayLabel("intake")}</option>
@@ -226,6 +210,22 @@ export function CaseListPage({
           <option value="updated">Sort by updated</option>
           <option value="due">Sort by due date</option>
         </select>
+        <div className="segmented-control" aria-label="Case filters">
+          {quickFilters.map((filter) => (
+            <button
+              key={filter}
+              type="button"
+              className={quickFilter === filter ? "active" : ""}
+              onClick={() => setQuickFilter(filter)}
+              aria-label={quickFilterLabel(filter)}
+            >
+              <span className="segment-label">{quickFilterLabel(filter)}</span>
+              <span className="segment-count" aria-hidden="true">
+                {queueCounts[filter]}
+              </span>
+            </button>
+          ))}
+        </div>
       </section>
       <section className="case-list-results" aria-label="Case results">
         <div className="case-list-result-bar">

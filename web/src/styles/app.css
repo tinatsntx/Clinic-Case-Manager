@@ -860,6 +860,10 @@ label {
   align-items: center;
 }
 
+.cases-toolbar {
+  grid-template-columns: minmax(220px, 1.2fr) repeat(3, minmax(150px, 1fr));
+}
+
 .doctors-toolbar {
   grid-template-columns: minmax(240px, 420px);
 }
@@ -875,6 +879,14 @@ label {
 
   .toolbar:not(.doctors-toolbar):not(.reports-toolbar) .segmented-control {
     grid-column: span 2;
+  }
+
+  .toolbar.cases-toolbar:not(.doctors-toolbar):not(.reports-toolbar) {
+    grid-template-columns: repeat(4, minmax(150px, 1fr));
+  }
+
+  .toolbar.cases-toolbar:not(.doctors-toolbar):not(.reports-toolbar) .segmented-control {
+    grid-column: 1 / -1;
   }
 }
 
@@ -900,6 +912,12 @@ label {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   overflow: hidden;
+}
+
+.cases-toolbar .segmented-control {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(164px, 1fr));
+  width: 100%;
 }
 
 .segmented-control button {
@@ -1728,6 +1746,10 @@ label {
   }
 
   .toolbar:not(.doctors-toolbar):not(.reports-toolbar) {
+    grid-template-columns: 1fr;
+  }
+
+  .toolbar.cases-toolbar:not(.doctors-toolbar):not(.reports-toolbar) {
     grid-template-columns: 1fr;
   }
 

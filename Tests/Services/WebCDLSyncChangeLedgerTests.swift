@@ -431,7 +431,10 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         )
 
         XCTAssertTrue(recoveredState.pendingItems.isEmpty)
-        XCTAssertEqual(recoveredState.changeLedger[key]?.conflictState, .none)
+        XCTAssertEqual(
+            recoveredState.changeLedger[key]?.conflictState,
+            WebCDLSyncChangeLedgerEntry.ConflictState.none
+        )
         XCTAssertEqual(recoveredState.changeLedger[key]?.retryCount, 3)
         XCTAssertNil(recoveredState.changeLedger[key]?.lastErrorReason)
         XCTAssertEqual(row.tooth, String(repeating: "synthetic-tooth-value-", count: 3))

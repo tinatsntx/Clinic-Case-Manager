@@ -1126,7 +1126,10 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(localRow.tooth, "  \(overlongTooth)  ")
         XCTAssertTrue(state.pendingItems.isEmpty)
         XCTAssertNil(state.changeLedger[key]?.pendingOperation)
-        XCTAssertEqual(state.changeLedger[key]?.conflictState, .none)
+        XCTAssertEqual(
+            state.changeLedger[key]?.conflictState,
+            WebCDLSyncChangeLedgerEntry.ConflictState.none
+        )
         XCTAssertNil(state.changeLedger[key]?.lastErrorReason)
     }
 }

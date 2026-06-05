@@ -286,6 +286,9 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
 
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertTrue(client.pushRequests.first?.changes.isEmpty ?? false)
+        XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)
+        XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.casesOpen, 1)
+        XCTAssertEqual(client.dashboardSnapshotRequests.first?.deviceId, "iphone-device-under-test")
         XCTAssertEqual(summary.localCasesScanned, 1)
         XCTAssertEqual(summary.preparedLocalChanges, 0)
         XCTAssertEqual(summary.unchangedLocalCasesNotSent, 1)
@@ -972,7 +975,7 @@ private final class ManualRunnerFakeClientFactory: WebCDLSyncManualClientMaking 
     func makeClient(
         baseURLString: String,
         authTokenProvider: @escaping () async throws -> String?
-    ) throws -> WebCDLSyncClienting {
+    ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
         makeClientCallCount += 1
         _ = try WebCDLSyncClient.validatedBaseURL(baseURLString)
         client.authTokenProvider = authTokenProvider

@@ -303,7 +303,7 @@ private final class SyntheticSmokeFakeClientFactory: WebCDLSyncManualClientMakin
     func makeClient(
         baseURLString: String,
         authTokenProvider: @escaping () async throws -> String?
-    ) throws -> WebCDLSyncClienting {
+    ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
         makeClientCallCount += 1
         _ = try WebCDLSyncClient.validatedBaseURL(baseURLString)
         client.authTokenProvider = authTokenProvider
@@ -311,10 +311,11 @@ private final class SyntheticSmokeFakeClientFactory: WebCDLSyncManualClientMakin
     }
 }
 
-private final class SyntheticSmokeFakeClient: WebCDLSyncClienting {
+private final class SyntheticSmokeFakeClient: WebCDLSyncClienting, WebCDLSyncDashboardSnapshotClienting {
     var authTokenProvider: (() async throws -> String?)?
     var pullRequests: [WebCDLSyncPullRequest] = []
     var pushRequests: [WebCDLSyncPushRequest] = []
+    var dashboardSnapshotRequests: [WebCDLDashboardSnapshotRequest] = []
     var pullResponses: [WebCDLSyncPullResponse] = []
     var pushResponses: [WebCDLSyncPushResponse] = []
     var pullErrors: [Error?] = []
@@ -342,6 +343,12 @@ private final class SyntheticSmokeFakeClient: WebCDLSyncClienting {
             return pushResponses.removeFirst()
         }
         return pushResponse()
+    }
+
+    func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse {
+        _ = try await authTokenProvider?()
+        dashboardSnapshotRequests.append(request)
+        return WebCDLDashboardSnapshotResponse(snapshot: nil)
     }
 }
 

@@ -31,14 +31,14 @@ protocol WebCDLSyncManualClientMaking {
     func makeClient(
         baseURLString: String,
         authTokenProvider: @escaping () async throws -> String?
-    ) throws -> WebCDLSyncClienting
+    ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting
 }
 
 struct WebCDLSyncManualClientFactory: WebCDLSyncManualClientMaking {
     func makeClient(
         baseURLString: String,
         authTokenProvider: @escaping () async throws -> String?
-    ) throws -> WebCDLSyncClienting {
+    ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
         try WebCDLSyncClient(
             baseURLString: baseURLString,
             authTokenProvider: authTokenProvider
@@ -359,7 +359,7 @@ struct WebCDLSyncManualActionRunner {
         return try await service.resolve(choice, stableId: stableId, in: context)
     }
 
-    private func makeClient(token: String) throws -> WebCDLSyncClienting {
+    private func makeClient(token: String) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
         try clientFactory.makeClient(baseURLString: backendURLString) {
             token
         }

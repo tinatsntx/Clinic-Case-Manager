@@ -347,6 +347,8 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         resume()
         clearStoredSyncStatus()
         setForegroundAutoSyncEnabled(true)
+        setBackgroundPullRefreshEnabled(true)
+        setBackgroundUploadRetryEnabled(true)
         return actor
     }
 

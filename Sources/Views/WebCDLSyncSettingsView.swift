@@ -598,31 +598,16 @@ struct WebCDLSyncSettingsView: View {
 
     private func runManualAction(previewOnly: Bool) {
         guard !isRunningManualSync else { return }
-        if !previewOnly && !settings.completeSnapshotSyncApproved {
-            statusIsError = true
-            statusMessage = WebCDLSyncManualActionError.missingCompleteSnapshotApproval.userMessage
-            AppHaptics.error()
-            return
-        }
-        do {
-            try settings.saveSettings()
-        } catch let error as WebCDLSyncConnectionError {
-            statusIsError = true
-            statusMessage = error.userMessage
-            AppHaptics.error()
-            return
-        } catch {
-            statusIsError = true
-            statusMessage = "Could not save web sync settings: \(error.localizedDescription)"
-            AppHaptics.error()
-            return
-        }
-
         isRunningManualSync = true
         statusIsError = false
-        statusMessage = previewOnly ? "Preview sync is running..." : "Manual sync is running..."
+        statusMessage = previewOnly ? "Preparing preview sync..." : "Preparing manual sync..."
         Task { @MainActor in
             do {
+                try await recoverAndSaveSettingsForSyncAction()
+                if !previewOnly && !settings.completeSnapshotSyncApproved {
+                    throw WebCDLSyncManualActionError.missingCompleteSnapshotApproval
+                }
+                statusMessage = previewOnly ? "Preview sync is running..." : "Manual sync is running..."
                 let runner = WebCDLSyncManualActionRunner(
                     isEnabled: settings.syncFeatureEnabled,
                     backendURLString: settings.backendURL,
@@ -645,6 +630,10 @@ struct WebCDLSyncSettingsView: View {
                 refreshSyncStatus()
                 AppHaptics.success()
             } catch let error as WebCDLSyncRunGateError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch let error as WebCDLSyncConnectionError {
                 statusIsError = true
                 statusMessage = error.userMessage
                 AppHaptics.error()
@@ -671,41 +660,29 @@ struct WebCDLSyncSettingsView: View {
 
     private func runRetryPendingChanges() {
         guard !isRunningManualSync else { return }
-        refreshStoredPendingItems()
-        let hasPendingReviews = !storedPendingItems.isEmpty
-        guard storedRetrySnapshot.retriablePending > 0 || hasPendingReviews else {
-            statusIsError = false
-            statusMessage = "No retriable pending changes."
-            AppHaptics.selection()
-            return
-        }
-        if !settings.completeSnapshotSyncApproved {
-            statusIsError = true
-            statusMessage = WebCDLSyncManualActionError.missingCompleteSnapshotApproval.userMessage
-            AppHaptics.error()
-            return
-        }
-        do {
-            try settings.saveSettings()
-        } catch let error as WebCDLSyncConnectionError {
-            statusIsError = true
-            statusMessage = error.userMessage
-            AppHaptics.error()
-            return
-        } catch {
-            statusIsError = true
-            statusMessage = "Could not save web sync settings before retrying pending changes: \(error.localizedDescription)"
-            AppHaptics.error()
-            return
-        }
-
         isRunningManualSync = true
         statusIsError = false
-        statusMessage = hasPendingReviews
-            ? "Retrying pending sync changes and resolving safe review items..."
-            : "Retrying pending sync changes..."
+        statusMessage = "Preparing pending sync retry..."
         Task { @MainActor in
             do {
+                try await recoverAndSaveSettingsForSyncAction()
+                if !settings.completeSnapshotSyncApproved {
+                    throw WebCDLSyncManualActionError.missingCompleteSnapshotApproval
+                }
+                refreshStoredPendingItems()
+                let hasPendingReviews = !storedPendingItems.isEmpty
+                guard storedRetrySnapshot.retriablePending > 0 || hasPendingReviews else {
+                    statusIsError = false
+                    statusMessage = "No retriable pending changes."
+                    refreshStoredPendingItems()
+                    refreshSyncStatus()
+                    AppHaptics.selection()
+                    isRunningManualSync = false
+                    return
+                }
+                statusMessage = hasPendingReviews
+                    ? "Retrying pending sync changes and resolving safe review items..."
+                    : "Retrying pending sync changes..."
                 let runner = WebCDLSyncManualActionRunner(
                     isEnabled: settings.syncFeatureEnabled,
                     backendURLString: settings.backendURL,
@@ -726,6 +703,11 @@ struct WebCDLSyncSettingsView: View {
                 refreshSyncStatus()
                 AppHaptics.success()
             } catch let error as WebCDLSyncRunGateError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                refreshStoredPendingItems()
+                AppHaptics.error()
+            } catch let error as WebCDLSyncConnectionError {
                 statusIsError = true
                 statusMessage = error.userMessage
                 refreshStoredPendingItems()
@@ -757,25 +739,13 @@ struct WebCDLSyncSettingsView: View {
 
     private func runSyntheticSmoke() {
         guard !isRunningSyntheticSmoke else { return }
-        do {
-            try settings.saveSettings()
-        } catch let error as WebCDLSyncConnectionError {
-            statusIsError = true
-            statusMessage = error.userMessage
-            AppHaptics.error()
-            return
-        } catch {
-            statusIsError = true
-            statusMessage = "Could not save web sync settings: \(error.localizedDescription)"
-            AppHaptics.error()
-            return
-        }
-
         isRunningSyntheticSmoke = true
         statusIsError = false
-        statusMessage = "Synthetic sync smoke is running..."
+        statusMessage = "Preparing synthetic sync smoke..."
         Task { @MainActor in
             do {
+                try await recoverAndSaveSettingsForSyncAction()
+                statusMessage = "Synthetic sync smoke is running..."
                 let runner = WebCDLSyncSyntheticSmokeRunner(
                     isEnabled: settings.syncFeatureEnabled,
                     backendURLString: settings.backendURL,
@@ -801,6 +771,10 @@ struct WebCDLSyncSettingsView: View {
                 statusIsError = true
                 statusMessage = error.userMessage
                 AppHaptics.error()
+            } catch let error as WebCDLSyncConnectionError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
             } catch {
                 statusIsError = true
                 statusMessage = "Synthetic sync smoke failed."
@@ -823,26 +797,14 @@ struct WebCDLSyncSettingsView: View {
 
     private func runConflictResolution(_ pending: PendingConflictResolution) {
         guard !isResolvingSyncConflict else { return }
-        do {
-            try settings.saveSettings()
-        } catch let error as WebCDLSyncConnectionError {
-            statusIsError = true
-            statusMessage = error.userMessage
-            AppHaptics.error()
-            return
-        } catch {
-            statusIsError = true
-            statusMessage = "Could not save web sync settings before resolving conflict: \(error.localizedDescription)"
-            AppHaptics.error()
-            return
-        }
-
         isResolvingSyncConflict = true
         resolvingConflictResolution = pending
         statusIsError = false
-        statusMessage = "\(pending.choice.actionTitle) is being applied..."
+        statusMessage = "Preparing \(pending.choice.actionTitle.lowercased())..."
         Task { @MainActor in
             do {
+                try await recoverAndSaveSettingsForSyncAction()
+                statusMessage = "\(pending.choice.actionTitle) is being applied..."
                 let runner = WebCDLSyncManualActionRunner(
                     isEnabled: settings.syncFeatureEnabled,
                     backendURLString: settings.backendURL,
@@ -867,6 +829,10 @@ struct WebCDLSyncSettingsView: View {
                     AppHaptics.success()
                 }
             } catch let error as WebCDLSyncRunGateError {
+                statusIsError = true
+                statusMessage = error.userMessage
+                AppHaptics.error()
+            } catch let error as WebCDLSyncConnectionError {
                 statusIsError = true
                 statusMessage = error.userMessage
                 AppHaptics.error()
@@ -948,8 +914,8 @@ struct WebCDLSyncSettingsView: View {
                 self.deviceCodeChallenge = nil
                 statusIsError = false
                 statusMessage = snapshotUploaded
-                    ? "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account, foreground auto-sync is on, and the web dashboard snapshot was updated."
-                    : "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account and foreground auto-sync is on, but the web dashboard snapshot could not be uploaded yet. Run Sync Now after the backend is healthy."
+                    ? "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account, automatic sync is on, and the web dashboard snapshot was updated."
+                    : "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account and automatic sync is on, but the web dashboard snapshot could not be uploaded yet. Run Sync Now after the backend is healthy."
                 refreshStoredPendingItems()
                 refreshSyncStatus()
                 AppHaptics.success()
@@ -1166,6 +1132,13 @@ struct WebCDLSyncSettingsView: View {
     private func recoverOIDCScopeFromStoredSessionIfPossible() async {
         let recovered = await settings.recoverOIDCSyncScopeIfPossible()
         guard recovered else { return }
+        refreshStoredPendingItems()
+        refreshSyncStatus()
+    }
+
+    private func recoverAndSaveSettingsForSyncAction() async throws {
+        _ = await settings.recoverOIDCSyncScopeIfPossible()
+        try settings.saveSettings()
         refreshStoredPendingItems()
         refreshSyncStatus()
     }

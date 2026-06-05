@@ -224,6 +224,10 @@ export function DashboardPage({
   const overdueFocus = [...overdue].sort(sortByDueThenUpdated);
   const reportFocus = [...overdue].sort((a, b) => a.record.providerName.localeCompare(b.record.providerName) || sortByDueThenUpdated(a, b));
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
+  const dashboardCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : openCases.length;
+  const dashboardOverdueCases = iphoneCounts ? iphoneCounts.overdueCases : overdue.length;
+  const dashboardReviewQueue = iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length;
+  const dashboardReports = iphoneCounts ? iphoneCounts.reports : overdue.length;
   const cdlSnapshotMismatch =
     iphoneCounts !== null &&
     (iphoneCounts.casesOpen !== openCases.length ||
@@ -290,18 +294,22 @@ export function DashboardPage({
         />
         <MetricCard
           title="Cases Open"
-          value={openCases.length}
-          note={`${overdue.length} overdue - synced CDL rows`}
+          value={dashboardCasesOpen}
+          note={
+            iphoneCounts
+              ? `${dashboardOverdueCases} overdue from iPhone - ${openCases.length} synced web rows`
+              : `${overdue.length} overdue - synced CDL rows`
+          }
           icon={<Package size={22} />}
-          tone={overdue.length ? "warn" : "default"}
+          tone={dashboardOverdueCases ? "warn" : "default"}
           onClick={() => onOpenCaseQueue("open")}
         />
         <MetricCard
           title="Review Queue"
-          value={needsReview.length}
-          note="Synced CDL rows needing quality check"
+          value={dashboardReviewQueue}
+          note={iphoneCounts ? `${needsReview.length} synced web rows needing quality check` : "Synced CDL rows needing quality check"}
           icon={<CheckCircle2 size={22} />}
-          tone={needsReview.length ? "danger" : "default"}
+          tone={dashboardReviewQueue ? "danger" : "default"}
           onClick={() => onOpenCaseQueue("review")}
         />
         <MetricCard
@@ -313,11 +321,11 @@ export function DashboardPage({
         />
         <MetricCard
           title="Reports"
-          value={overdue.length}
-          note="Daily report-ready overdue rows"
+          value={dashboardReports}
+          note={iphoneCounts ? "Open reporting + risk view from iPhone" : "Daily report-ready overdue rows"}
           icon={<FileText size={22} />}
-          tone={overdue.length ? "danger" : "default"}
-          actionLabel="Open report queue"
+          tone={dashboardReports ? "danger" : "default"}
+          actionLabel={iphoneCounts ? "Open synced report queue" : "Open report queue"}
           onClick={() => onOpenCaseQueue("overdue")}
         />
         <MetricCard

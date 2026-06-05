@@ -490,10 +490,14 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Active records from iPhone")).toBeInTheDocument();
     expect(screen.getByText("453")).toBeInTheDocument();
     const casesOpenCard = screen.getByRole("button", { name: "Open Cases Open queue" });
-    expect(within(casesOpenCard).getByText("1")).toBeInTheDocument();
-    expect(within(casesOpenCard).getByText("1 overdue - synced CDL rows")).toBeInTheDocument();
+    expect(within(casesOpenCard).getByText("67")).toBeInTheDocument();
+    expect(within(casesOpenCard).getByText("9 overdue from iPhone - 1 synced web rows")).toBeInTheDocument();
     const reviewCard = screen.getByRole("button", { name: "Open Review Queue queue" });
-    expect(within(reviewCard).getByText("1")).toBeInTheDocument();
+    expect(within(reviewCard).getByText("0")).toBeInTheDocument();
+    expect(within(reviewCard).getByText("1 synced web rows needing quality check")).toBeInTheDocument();
+    const reportsCard = screen.getByRole("button", { name: "Open Reports queue" });
+    expect(within(reportsCard).getByText("9")).toBeInTheDocument();
+    expect(within(reportsCard).getByText("Open reporting + risk view from iPhone")).toBeInTheDocument();
     expect(screen.getByText("iPhone and web CDL counts are not fully caught up")).toBeInTheDocument();
     expect(screen.getByText(/iPhone has 66 more open case rows/)).toBeInTheDocument();
     expect(screen.getByText(/Run Sync Now or Retry Pending Changes on the iPhone/)).toBeInTheDocument();

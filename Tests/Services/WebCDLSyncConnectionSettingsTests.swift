@@ -580,6 +580,10 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.pausedDefaultsKey))
         XCTAssertTrue(settings.foregroundAutoSyncEnabled)
         XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.foregroundAutoSyncEnabledDefaultsKey))
+        XCTAssertTrue(settings.backgroundPullRefreshEnabled)
+        XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.backgroundPullRefreshEnabledDefaultsKey))
+        XCTAssertTrue(settings.backgroundUploadRetryEnabled)
+        XCTAssertTrue(defaults.bool(forKey: WebCDLSyncConnectionSettings.backgroundUploadRetryEnabledDefaultsKey))
         XCTAssertTrue(settings.completeSnapshotSyncApproved)
         XCTAssertEqual(WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).outcome, .none)
         XCTAssertEqual(WebCDLSyncBackgroundRefreshScheduler.statusSnapshot(defaults: defaults).outcome, .none)
@@ -664,6 +668,8 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(tokenStore.token, "entra-access-token")
         XCTAssertFalse(settings.isPaused)
         XCTAssertTrue(settings.foregroundAutoSyncEnabled)
+        XCTAssertTrue(settings.backgroundPullRefreshEnabled)
+        XCTAssertTrue(settings.backgroundUploadRetryEnabled)
         XCTAssertTrue(settings.completeSnapshotSyncApproved)
         XCTAssertEqual(
             defaults.string(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalBackendDefaultsKey),

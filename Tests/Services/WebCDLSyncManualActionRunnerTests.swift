@@ -736,7 +736,7 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(tokenCounter.callCount, 0)
     }
 
-    func testRetryTrackedPendingChangesOnlyRecoversLegacyValidationRejectedReviewBeforeSkip() async throws {
+    func testRetryTrackedPendingChangesOnlyDrainsRecoveredLegacyValidationReview() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)
         let localRow = makeManualRunnerCase(id: 1)
@@ -773,7 +773,29 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
                 )
             ]
         ))
-        let factory = ManualRunnerFakeClientFactory(client: ManualRunnerFakeWebCDLSyncClient())
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeManualRunnerDate(12),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: localRow.id,
+                    operation: .upsert,
+                    status: "updated",
+                    syncVersion: 5,
+                    caseRecord: WebCDLCaseSyncEnvelope(
+                        row: localRow,
+                        sourceDeviceId: "iphone-device-under-test",
+                        syncVersion: 5,
+                        baseSyncVersion: 4
+                    ),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "retry-push-cursor"
+        )
+        let factory = ManualRunnerFakeClientFactory(client: client)
         let tokenCounter = ManualRunnerTokenRequestCounter()
         let runner = makeManualRunner(
             clientFactory: factory,
@@ -785,12 +807,15 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
 
         let state = store.load()
         XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(summary.accepted, 1)
         XCTAssertTrue(state.pendingItems.isEmpty)
-        XCTAssertEqual(state.changeLedger[key]?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
-        XCTAssertNil(state.changeLedger[key]?.lastErrorReason)
-        XCTAssertEqual(state.changeLedger[key]?.retryCount, 2)
-        XCTAssertEqual(factory.makeClientCallCount, 0)
-        XCTAssertEqual(tokenCounter.callCount, 0)
+        XCTAssertNil(state.changeLedger[key]?.pendingOperation)
+        XCTAssertEqual(client.pushRequests.first?.changes.map(\.stableId), [localRow.id])
+        XCTAssertEqual(client.dashboardSnapshotRequests.count, 1)
+        XCTAssertEqual(client.dashboardSnapshotRequests.first?.counts.casesOpen, 1)
+        XCTAssertEqual(factory.makeClientCallCount, 1)
+        XCTAssertGreaterThan(tokenCounter.callCount, 0)
     }
 
     func testRetryTrackedPendingChangesOnlyRequiresSuccessfulBaselineBeforeNetwork() async throws {

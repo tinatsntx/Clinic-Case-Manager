@@ -248,7 +248,8 @@ struct WebCDLSyncCoordinator {
     }
 
     func syncTrackedPendingChanges(
-        localCasesByStableId: [String: CDLCaseLog]
+        localCasesByStableId: [String: CDLCaseLog],
+        additionalDueUpsertStableIds: Set<String> = []
     ) async throws -> WebCDLSyncSummary {
         guard isEnabled else {
             return .disabled()
@@ -317,7 +318,8 @@ struct WebCDLSyncCoordinator {
 
         let localChangePlan = makeTrackedPendingPushChangePlan(
             localCasesByStableId: localCasesByStableId,
-            state: state
+            state: state,
+            additionalDueUpsertStableIds: additionalDueUpsertStableIds
         )
         state.changeLedger = localChangePlan.changeLedger
 
@@ -498,7 +500,8 @@ struct WebCDLSyncCoordinator {
 
     func makeTrackedPendingPushChangePlan(
         localCasesByStableId: [String: CDLCaseLog],
-        state: WebCDLSyncState
+        state: WebCDLSyncState,
+        additionalDueUpsertStableIds: Set<String> = []
     ) -> WebCDLSyncChangeLedgerPlan {
         WebCDLSyncChangeLedger.prepareTrackedPendingPushChanges(
             localCasesByStableId: localCasesByStableId,
@@ -509,6 +512,7 @@ struct WebCDLSyncCoordinator {
             now: now,
             honorRetryBackoff: true,
             requireRetriableFailure: true,
+            additionalDueUpsertStableIds: additionalDueUpsertStableIds,
             isSyncable: isSyncable
         )
     }

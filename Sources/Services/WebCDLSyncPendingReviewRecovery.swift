@@ -1,17 +1,27 @@
 import Foundation
 import SwiftData
 
+struct WebCDLSyncPendingReviewRecoveryResult: Equatable {
+    var recoveredLegacyValidationStableIds: [UUID] = []
+    var automaticResolution: WebCDLSyncAutomaticConflictResolutionResult?
+
+    var recoveredLegacyValidationStableIdKeys: Set<String> {
+        Set(recoveredLegacyValidationStableIds.map { $0.uuidString.lowercased() })
+    }
+}
+
 enum WebCDLSyncPendingReviewRecovery {
     @MainActor
+    @discardableResult
     static func recoverAndResolveIfPossible(
         in context: ModelContext,
         settings: WebCDLSyncConnectionSettings,
         at date: Date
-    ) async {
+    ) async -> WebCDLSyncPendingReviewRecoveryResult {
         let accountIdentifier = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !accountIdentifier.isEmpty else { return }
+        guard !accountIdentifier.isEmpty else { return WebCDLSyncPendingReviewRecoveryResult() }
 
-        await recoverAndResolveIfPossible(
+        return await recoverAndResolveIfPossible(
             in: context,
             settings: settings,
             stateStore: WebCDLSyncStateStore(
@@ -24,16 +34,17 @@ enum WebCDLSyncPendingReviewRecovery {
     }
 
     @MainActor
+    @discardableResult
     static func recoverAndResolveIfPossible(
         in context: ModelContext,
         settings: WebCDLSyncConnectionSettings,
         stateStore: WebCDLSyncStateStore,
         at date: Date
-    ) async {
+    ) async -> WebCDLSyncPendingReviewRecoveryResult {
         let accountIdentifier = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !accountIdentifier.isEmpty else { return }
+        guard !accountIdentifier.isEmpty else { return WebCDLSyncPendingReviewRecoveryResult() }
 
-        await recoverAndResolveIfPossible(
+        return await recoverAndResolveIfPossible(
             in: context,
             settings: settings,
             stateStore: stateStore,
@@ -43,14 +54,15 @@ enum WebCDLSyncPendingReviewRecovery {
     }
 
     @MainActor
+    @discardableResult
     private static func recoverAndResolveIfPossible(
         in context: ModelContext,
         settings: WebCDLSyncConnectionSettings,
         stateStore: WebCDLSyncStateStore,
         accountIdentifier: String,
         at date: Date
-    ) async {
-        await recoverAndResolveIfPossible(
+    ) async -> WebCDLSyncPendingReviewRecoveryResult {
+        return await recoverAndResolveIfPossible(
             in: context,
             stateStore: stateStore,
             accountIdentifier: accountIdentifier,
@@ -68,6 +80,7 @@ enum WebCDLSyncPendingReviewRecovery {
     }
 
     @MainActor
+    @discardableResult
     static func recoverAndResolveIfPossible(
         in context: ModelContext,
         stateStore: WebCDLSyncStateStore,
@@ -75,12 +88,17 @@ enum WebCDLSyncPendingReviewRecovery {
         sourceDeviceId: String?,
         at date: Date,
         clientProvider: @escaping () async throws -> WebCDLSyncClienting
-    ) async {
-        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+    ) async -> WebCDLSyncPendingReviewRecoveryResult {
+        let recoveredStableIds = WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntryIds(
             in: context,
             stateStore: stateStore
         )
-        guard !stateStore.load().pendingItems.isEmpty else { return }
+        guard !stateStore.load().pendingItems.isEmpty else {
+            return WebCDLSyncPendingReviewRecoveryResult(
+                recoveredLegacyValidationStableIds: recoveredStableIds,
+                automaticResolution: nil
+            )
+        }
 
         do {
             let client = try await clientProvider()
@@ -91,9 +109,16 @@ enum WebCDLSyncPendingReviewRecovery {
                 stateStore: stateStore,
                 now: { date }
             )
-            _ = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
+            let automaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
+            return WebCDLSyncPendingReviewRecoveryResult(
+                recoveredLegacyValidationStableIds: recoveredStableIds,
+                automaticResolution: automaticResolution
+            )
         } catch {
-            return
+            return WebCDLSyncPendingReviewRecoveryResult(
+                recoveredLegacyValidationStableIds: recoveredStableIds,
+                automaticResolution: nil
+            )
         }
     }
 }

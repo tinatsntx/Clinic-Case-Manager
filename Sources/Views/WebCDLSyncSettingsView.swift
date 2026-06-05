@@ -665,12 +665,12 @@ struct WebCDLSyncSettingsView: View {
         statusMessage = "Preparing pending sync retry..."
         Task { @MainActor in
             do {
-                try await recoverAndSaveSettingsForSyncAction()
+                let hadPendingReviewsBeforeRecovery = !storedPendingItems.isEmpty
+                try await recoverAndSaveSettingsForSyncAction(recoverLegacyValidationRejectedEntries: false)
                 if !settings.completeSnapshotSyncApproved {
                     throw WebCDLSyncManualActionError.missingCompleteSnapshotApproval
                 }
-                let hadPendingReviewsBeforeRecovery = !storedPendingItems.isEmpty
-                refreshStoredPendingItems()
+                refreshStoredPendingItems(recoverLegacyValidationRejectedEntries: false)
                 let hasPendingReviews = !storedPendingItems.isEmpty
                 guard storedRetrySnapshot.retriablePending > 0 || hasPendingReviews else {
                     statusIsError = false
@@ -1110,7 +1110,7 @@ struct WebCDLSyncSettingsView: View {
         messages.append("\(count) \(count == 1 ? singular : plural).")
     }
 
-    private func refreshStoredPendingItems() {
+    private func refreshStoredPendingItems(recoverLegacyValidationRejectedEntries: Bool = false) {
         let account = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !account.isEmpty else {
             storedPendingItems = []
@@ -1123,10 +1123,12 @@ struct WebCDLSyncSettingsView: View {
             backendIdentifier: settings.backendURL,
             accountIdentifier: account
         )
-        WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
-            in: modelContext,
-            stateStore: stateStore
-        )
+        if recoverLegacyValidationRejectedEntries {
+            WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
+                in: modelContext,
+                stateStore: stateStore
+            )
+        }
         let state = stateStore.load()
         storedPendingItems = state.pendingItems
         storedRetrySnapshot = WebCDLSyncRetryQueue.snapshot(state: state, now: Date())
@@ -1144,10 +1146,10 @@ struct WebCDLSyncSettingsView: View {
         refreshSyncStatus()
     }
 
-    private func recoverAndSaveSettingsForSyncAction() async throws {
+    private func recoverAndSaveSettingsForSyncAction(recoverLegacyValidationRejectedEntries: Bool = false) async throws {
         _ = await settings.recoverOIDCSyncScopeIfPossible()
         try settings.saveSettings()
-        refreshStoredPendingItems()
+        refreshStoredPendingItems(recoverLegacyValidationRejectedEntries: recoverLegacyValidationRejectedEntries)
         refreshSyncStatus()
     }
 

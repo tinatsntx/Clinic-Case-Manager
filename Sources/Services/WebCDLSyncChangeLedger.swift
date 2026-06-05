@@ -236,13 +236,14 @@ enum WebCDLSyncChangeLedger {
         )
     }
 
-    static func recoverLegacyValidationRejectedEntries(
+    static func recoverLegacyValidationRejectedEntriesWithStableIds(
         localCases: [CDLCaseLog],
         in state: WebCDLSyncState,
         isSyncable: (CDLCaseLog) -> Bool
-    ) -> WebCDLSyncState {
+    ) -> (state: WebCDLSyncState, recoveredStableIds: [UUID]) {
         var nextState = state
         var recoveredStableIds = Set<String>()
+        var recoveredUUIDs: [UUID] = []
 
         for row in localCases {
             let stableId = key(for: row.id)
@@ -262,6 +263,7 @@ enum WebCDLSyncChangeLedger {
             entry.lastRetryCategory = nil
             nextState.changeLedger[stableId] = entry
             recoveredStableIds.insert(stableId)
+            recoveredUUIDs.append(row.id)
         }
 
         if !recoveredStableIds.isEmpty {
@@ -272,7 +274,46 @@ enum WebCDLSyncChangeLedger {
             }
         }
 
-        return nextState
+        return (nextState, recoveredUUIDs)
+    }
+
+    static func recoverLegacyValidationRejectedEntries(
+        localCases: [CDLCaseLog],
+        in state: WebCDLSyncState,
+        isSyncable: (CDLCaseLog) -> Bool
+    ) -> WebCDLSyncState {
+        recoverLegacyValidationRejectedEntriesWithStableIds(
+            localCases: localCases,
+            in: state,
+            isSyncable: isSyncable
+        ).state
+    }
+
+    @MainActor
+    @discardableResult
+    static func recoverLegacyValidationRejectedEntryIds(
+        in context: ModelContext,
+        stateStore: WebCDLSyncStateStore,
+        isSyncable: (CDLCaseLog) -> Bool = WebCDLSyncCanonicalCaseValues.caseIsSyncable
+    ) -> [UUID] {
+        let state = stateStore.load()
+        guard state.changeLedger.values.contains(where: { entry in
+            entry.conflictState == .rejected && entry.pendingOperation == .upsert
+        }) else {
+            return []
+        }
+
+        guard let localCases = try? context.fetch(FetchDescriptor<CDLCaseLog>()) else {
+            return []
+        }
+        let recovery = recoverLegacyValidationRejectedEntriesWithStableIds(
+            localCases: localCases,
+            in: state,
+            isSyncable: isSyncable
+        )
+        guard recovery.state != state else { return [] }
+        try? stateStore.save(recovery.state)
+        return recovery.recoveredStableIds
     }
 
     @MainActor
@@ -282,24 +323,11 @@ enum WebCDLSyncChangeLedger {
         stateStore: WebCDLSyncStateStore,
         isSyncable: (CDLCaseLog) -> Bool = WebCDLSyncCanonicalCaseValues.caseIsSyncable
     ) -> Bool {
-        let state = stateStore.load()
-        guard state.changeLedger.values.contains(where: { entry in
-            entry.conflictState == .rejected && entry.pendingOperation == .upsert
-        }) else {
-            return false
-        }
-
-        guard let localCases = try? context.fetch(FetchDescriptor<CDLCaseLog>()) else {
-            return false
-        }
-        let nextState = recoverLegacyValidationRejectedEntries(
-            localCases: localCases,
-            in: state,
+        !recoverLegacyValidationRejectedEntryIds(
+            in: context,
+            stateStore: stateStore,
             isSyncable: isSyncable
-        )
-        guard nextState != state else { return false }
-        try? stateStore.save(nextState)
-        return true
+        ).isEmpty
     }
 
     static func pendingRetryUpsertStableIds(
@@ -327,6 +355,7 @@ enum WebCDLSyncChangeLedger {
         now: () -> Date,
         honorRetryBackoff: Bool = true,
         requireRetriableFailure: Bool = true,
+        additionalDueUpsertStableIds: Set<String> = [],
         isSyncable: (CDLCaseLog) -> Bool
     ) -> WebCDLSyncChangeLedgerPlan {
         var ledger = state.changeLedger
@@ -343,7 +372,7 @@ enum WebCDLSyncChangeLedger {
                 continue
             }
             if requireRetriableFailure {
-                guard entry.lastRetryCategory?.isRetriable == true else {
+                guard entry.lastRetryCategory?.isRetriable == true || additionalDueUpsertStableIds.contains(stableId) else {
                     continue
                 }
             }

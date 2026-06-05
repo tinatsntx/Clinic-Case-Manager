@@ -178,7 +178,7 @@ struct WebCDLSyncManualActionRunner {
         let localConfig = try validatedLocalStateConfig()
         let stateStore = stateStoreFactory(localConfig.backendURLString, localConfig.accountIdentifier)
         let currentDate = now()
-        await WebCDLSyncPendingReviewRecovery.recoverAndResolveIfPossible(
+        let recovery = await WebCDLSyncPendingReviewRecovery.recoverAndResolveIfPossible(
             in: context,
             stateStore: stateStore,
             accountIdentifier: localConfig.accountIdentifier,
@@ -190,7 +190,9 @@ struct WebCDLSyncManualActionRunner {
         }
         let state = stateStore.load()
         let retrySnapshot = WebCDLSyncRetryQueue.snapshot(state: state, now: currentDate)
-        guard retrySnapshot.retriablePending == 0 || state.lastSuccessfulSyncAt != nil else {
+        let recoveredUpsertIds = recovery.recoveredLegacyValidationStableIds
+        let recoveredUpsertIdKeys = recovery.recoveredLegacyValidationStableIdKeys
+        guard (retrySnapshot.retriablePending == 0 && recoveredUpsertIds.isEmpty) || state.lastSuccessfulSyncAt != nil else {
             throw WebCDLSyncManualActionError.requiresManualSyncBaseline
         }
         if !state.pendingItems.isEmpty {
@@ -223,7 +225,7 @@ struct WebCDLSyncManualActionRunner {
             try stateStore.save(nextState)
             return summary
         }
-        guard retrySnapshot.dueNow > 0 else {
+        guard retrySnapshot.dueNow > 0 || !recoveredUpsertIds.isEmpty else {
             let summary = WebCDLSyncSummary(
                 status: .synced,
                 pulledCases: 0,
@@ -241,10 +243,12 @@ struct WebCDLSyncManualActionRunner {
             try stateStore.save(nextState)
             return summary
         }
-        let retryUpsertIds = WebCDLSyncChangeLedger.pendingRetryUpsertStableIds(
-            state: state,
-            now: currentDate
-        )
+        let retryUpsertIds = Array(Set(
+            WebCDLSyncChangeLedger.pendingRetryUpsertStableIds(
+                state: state,
+                now: currentDate
+            ) + recoveredUpsertIds
+        )).sorted { $0.uuidString < $1.uuidString }
         let localCasesByStableId = try fetchLocalCasesByStableId(
             retryUpsertIds,
             in: context
@@ -263,7 +267,8 @@ struct WebCDLSyncManualActionRunner {
         )
         do {
             let summary = try await coordinator.syncTrackedPendingChanges(
-                localCasesByStableId: localCasesByStableId
+                localCasesByStableId: localCasesByStableId,
+                additionalDueUpsertStableIds: recoveredUpsertIdKeys
             )
             try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,

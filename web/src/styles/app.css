@@ -1897,6 +1897,16 @@ label {
     grid-column: 2;
   }
 
+  .case-table td:first-child .link-button {
+    min-width: 0;
+    max-width: 100%;
+    width: auto;
+    justify-self: start;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .case-table td[data-label="Sync"] {
     display: none;
   }

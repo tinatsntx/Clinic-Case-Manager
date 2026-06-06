@@ -1,0 +1,81 @@
+import { StatusPill } from "./StatusPill";
+import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
+
+function formatSidebarDate(value: string | null | undefined): string {
+  if (!value) {
+    return "Not synced";
+  }
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(
+    new Date(value)
+  );
+}
+
+function signedCountDelta(label: string, sourceValue: number, webValue: number): string | null {
+  const delta = sourceValue - webValue;
+  if (delta === 0) return null;
+  const direction = delta > 0 ? "more" : "fewer";
+  return `${Math.abs(delta)} ${direction} ${label}`;
+}
+
+export function DataStatusPanel({
+  cases,
+  health,
+  stale,
+  lastRefreshedAt,
+  iphoneDashboardSnapshot
+}: {
+  cases: CDLCaseSyncEnvelope[];
+  health: HealthResponse | null;
+  stale: boolean;
+  lastRefreshedAt: string | null;
+  iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
+}) {
+  const openCases = cases.filter(isOpenCdlCase);
+  const overdue = openCases.filter((item) => isOverdueAtCdl(item));
+  const needsReview = openCases.filter(hasCdlQualityIssues);
+  const newestCaseUpdate = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))[0]?.sync.updatedAt ?? null;
+  const iphoneCounts = iphoneDashboardSnapshot?.counts ?? null;
+  const cdlDeltas = iphoneCounts
+    ? [
+        signedCountDelta("open", iphoneCounts.casesOpen, openCases.length),
+        signedCountDelta("overdue", iphoneCounts.overdueCases, overdue.length),
+        signedCountDelta("review", iphoneCounts.reviewQueue, needsReview.length)
+      ].filter((item): item is string => item !== null)
+    : [];
+  const syncSummary = !iphoneCounts
+    ? "Phone capture pending"
+    : cdlDeltas.length
+      ? cdlDeltas.slice(0, 2).join("; ")
+      : "Counts aligned";
+
+  return (
+    <aside className="sidebar-data-status" aria-label="Data status">
+      <div className="sidebar-data-status-heading">
+        <strong>Data status</strong>
+        <small>{stale ? "Refresh recommended" : "Current view"}</small>
+      </div>
+      <dl className="sidebar-data-status-list">
+        <div>
+          <dt>Backend</dt>
+          <dd>
+            <StatusPill tone={health?.ok ? "good" : "danger"}>{health?.ok ? "Online" : "Unavailable"}</StatusPill>
+          </dd>
+        </div>
+        <div>
+          <dt>Web</dt>
+          <dd>{formatSidebarDate(lastRefreshedAt)}</dd>
+        </div>
+        <div>
+          <dt>Phone capture</dt>
+          <dd>{formatSidebarDate(iphoneDashboardSnapshot?.capturedAt)}</dd>
+        </div>
+        <div>
+          <dt>CDL row</dt>
+          <dd>{formatSidebarDate(newestCaseUpdate)}</dd>
+        </div>
+      </dl>
+      <small className="sidebar-data-status-note">Sync: {syncSummary}</small>
+    </aside>
+  );
+}

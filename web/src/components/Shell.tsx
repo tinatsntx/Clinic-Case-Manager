@@ -1,6 +1,8 @@
 import { Activity, ClipboardList, FileText, LogOut, Plus, Stethoscope, Upload } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
+import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
+import { DataStatusPanel } from "./DataStatusPanel";
 import { LiveRefreshStatus, type LiveRefreshState } from "./LiveRefreshStatus";
 
 export function Shell({
@@ -10,6 +12,10 @@ export function Shell({
   onRefresh,
   canCreate,
   canImport,
+  cases,
+  health,
+  stale,
+  iphoneDashboardSnapshot,
   lastRefreshedAt,
   refreshState,
   pollingEnabled,
@@ -21,6 +27,10 @@ export function Shell({
   onRefresh: () => void;
   canCreate: boolean;
   canImport: boolean;
+  cases: CDLCaseSyncEnvelope[];
+  health: HealthResponse | null;
+  stale: boolean;
+  iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
   lastRefreshedAt: string | null;
   refreshState: LiveRefreshState;
   pollingEnabled: boolean;
@@ -56,6 +66,13 @@ export function Shell({
             </button>
           ) : null}
         </nav>
+        <DataStatusPanel
+          cases={cases}
+          health={health}
+          stale={stale}
+          lastRefreshedAt={lastRefreshedAt}
+          iphoneDashboardSnapshot={iphoneDashboardSnapshot}
+        />
         <div className="sidebar-footer">
           <div className="signed-in">
             <span>{session?.email ?? session?.userId}</span>

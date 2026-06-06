@@ -496,7 +496,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText("Backend online").length).toBeGreaterThan(0);
     expect(screen.queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
     expect(screen.getByText(/Web data fetched:/i)).toBeInTheDocument();
-    expect(screen.getByText(/Newest CDL row/i)).toBeInTheDocument();
+    expect(screen.getByText("CDL row")).toBeInTheDocument();
     expect(screen.getByText("Live web refresh on")).toBeInTheDocument();
   });
 
@@ -537,8 +537,8 @@ describe("Clinic Case Manager web app", () => {
     expect(within(reportsCard).getByText("Reports + risk")).toBeInTheDocument();
     expect(within(snapshotCard("Equipment Due")).getByText("0")).toBeInTheDocument();
     expect(within(snapshotCard("Asset Data")).getByText("7")).toBeInTheDocument();
-    expect(screen.getByText("Sync check")).toBeInTheDocument();
-    expect(screen.getByText(/Phone data has 66 more open case rows/)).toBeInTheDocument();
+    expect(screen.getByText(/Sync:/)).toBeInTheDocument();
+    expect(screen.getByText(/66 more open/)).toBeInTheDocument();
     expect(screen.queryByText(/Foreground Auto-Sync on/)).not.toBeInTheDocument();
     expect(screen.getByText("Missing fields")).toBeInTheDocument();
     expect(screen.queryByText(/iPhone snapshot/i)).not.toBeInTheDocument();

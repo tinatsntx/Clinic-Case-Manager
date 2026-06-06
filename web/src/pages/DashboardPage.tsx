@@ -45,13 +45,6 @@ function sortByDueThenUpdated(a: CDLCaseSyncEnvelope, b: CDLCaseSyncEnvelope): n
   return dueDelta === 0 ? b.sync.updatedAt.localeCompare(a.sync.updatedAt) : dueDelta;
 }
 
-function signedCountDelta(label: string, sourceValue: number, webValue: number): string | null {
-  const delta = sourceValue - webValue;
-  if (delta === 0) return null;
-  const direction = delta > 0 ? "more" : "fewer";
-  return `Phone data has ${Math.abs(delta)} ${direction} ${label}`;
-}
-
 function focusQueueLabel(filter: CaseRouteFilter): string {
   const labels: Record<CaseRouteFilter, string> = {
     attention: "Attention",
@@ -69,57 +62,6 @@ function focusQueueLabel(filter: CaseRouteFilter): string {
 function queueActionLabel(title: string): string {
   const normalized = title.toLowerCase();
   return normalized.endsWith("queue") || normalized.endsWith("cases") ? `Open all ${normalized}` : `Open all ${normalized} cases`;
-}
-
-function DataStatusRail({
-  health,
-  stale,
-  lastRefreshedAt,
-  iphoneDashboardSnapshot,
-  newestCaseUpdate,
-  cdlSnapshotMismatch,
-  cdlCountDeltas
-}: {
-  health: HealthResponse | null;
-  stale: boolean;
-  lastRefreshedAt: string | null;
-  iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
-  newestCaseUpdate: string | null;
-  cdlSnapshotMismatch: boolean;
-  cdlCountDeltas: string[];
-}) {
-  return (
-    <aside className="dashboard-source-rail" aria-label="Data status">
-      <div className="source-rail-heading">
-        <strong>Data status</strong>
-        <small>{stale ? "Refresh recommended" : "Current view"}</small>
-      </div>
-      <dl className="source-rail-list">
-        <div>
-          <dt>Backend</dt>
-          <dd>
-            <StatusPill tone={health?.ok ? "good" : "danger"}>{health?.ok ? "Online" : "Unavailable"}</StatusPill>
-          </dd>
-        </div>
-        <div>
-          <dt>Web refresh</dt>
-          <dd>{formatDate(lastRefreshedAt)}</dd>
-        </div>
-        <div>
-          <dt>Phone capture</dt>
-          <dd>{iphoneDashboardSnapshot ? formatDate(iphoneDashboardSnapshot.capturedAt) : "Pending"}</dd>
-        </div>
-        <div>
-          <dt>Newest CDL row</dt>
-          <dd>{formatDate(newestCaseUpdate)}</dd>
-        </div>
-      </dl>
-      <div className={`source-rail-note${cdlSnapshotMismatch ? " source-rail-note--warn" : ""}`}>
-        <span>Sync check</span>
-        <small>{cdlSnapshotMismatch ? cdlCountDeltas.join("; ") : "Phone counts and synced queue counts are aligned."}</small>
-      </div>
-    </aside>
-  );
 }
 
 function MetricCard({
@@ -323,18 +265,6 @@ export function DashboardPage({
     selectedFocus === "overdue" || selectedFocus === "review" ? (focusedQueue.length ? "danger" : "good") :
     selectedFocus === "due-today" || selectedFocus === "at-cdl" ? (focusedQueue.length ? "warn" : "default") :
     focusedQueue.length ? "default" : "good";
-  const cdlSnapshotMismatch =
-    iphoneCounts !== null &&
-    (iphoneCounts.casesOpen !== openCases.length ||
-      iphoneCounts.overdueCases !== overdue.length ||
-      iphoneCounts.reviewQueue !== needsReview.length);
-  const cdlCountDeltas = iphoneCounts
-    ? [
-        signedCountDelta("open case rows", iphoneCounts.casesOpen, openCases.length),
-        signedCountDelta("overdue rows", iphoneCounts.overdueCases, overdue.length),
-        signedCountDelta("review rows", iphoneCounts.reviewQueue, needsReview.length)
-      ].filter((item): item is string => item !== null)
-    : [];
   const topCasesOpen = iphoneCounts ? iphoneCounts.casesOpen : openCases.length;
   const topCasesOpenNote = iphoneCounts
     ? `${iphoneCounts.overdueCases} overdue`
@@ -354,178 +284,166 @@ export function DashboardPage({
         </div>
       </header>
 
-      <section className="dashboard-command-layout" aria-label="Dashboard command center">
-        <DataStatusRail
-          health={health}
-          stale={stale}
-          lastRefreshedAt={lastRefreshedAt}
-          iphoneDashboardSnapshot={iphoneDashboardSnapshot}
-          newestCaseUpdate={newestCaseUpdate}
-          cdlSnapshotMismatch={cdlSnapshotMismatch}
-          cdlCountDeltas={cdlCountDeltas}
-        />
+      <section className="dashboard-command-main" aria-label="Dashboard command center">
+        <section className="metric-grid executive-metrics" aria-label="Operations snapshot">
+          <MetricCard
+            title="Patients"
+            value={iphoneCounts ? iphoneCounts.patients : "--"}
+            note={iphoneCounts ? "Active records" : "Pending"}
+            icon={<Users size={22} />}
+            tone="default"
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="Open Tasks"
+            value={iphoneCounts ? iphoneCounts.openTasks : "--"}
+            note={iphoneCounts ? `${iphoneCounts.dueTodayTasks} due today` : "Pending"}
+            icon={<CheckCircle2 size={22} />}
+            tone={iphoneCounts && iphoneCounts.openTasks ? "warn" : "default"}
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="Cases Open"
+            value={topCasesOpen}
+            note={topCasesOpenNote}
+            icon={<Package size={22} />}
+            tone={topCasesOpenTone}
+            actionLabel="Open active queue"
+            ariaLabel="Open active queue"
+            onClick={() => onOpenCaseQueue("open")}
+          />
+          <MetricCard
+            title="Review Queue"
+            value={iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length}
+            note="Needs quality check"
+            icon={<AlertTriangle size={22} />}
+            tone={(iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length) ? "danger" : "good"}
+            actionLabel="Open review queue"
+            ariaLabel="Open review queue"
+            onClick={() => onOpenCaseQueue("review")}
+          />
+          <MetricCard
+            title="In-House Lab"
+            value={iphoneCounts ? iphoneCounts.inHouseLab : "--"}
+            note={iphoneCounts ? `${iphoneCounts.overdueLab} overdue` : "Pending"}
+            icon={<Stethoscope size={22} />}
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="Reports"
+            value={iphoneCounts ? iphoneCounts.reports : overdue.length}
+            note="Reports + risk"
+            icon={<FileText size={22} />}
+            tone={(iphoneCounts ? iphoneCounts.reports : overdue.length) ? "danger" : "good"}
+            actionLabel="Open report queue"
+            ariaLabel="Open daily report queue"
+            onClick={() => onOpenCaseQueue("overdue")}
+          />
+          <MetricCard
+            title="Equipment Due"
+            value={iphoneCounts ? iphoneCounts.equipmentDue : "--"}
+            note={iphoneCounts ? `${iphoneCounts.equipmentDueSoon} due soon` : "Pending"}
+            icon={<AlertTriangle size={22} />}
+            tone={iphoneCounts && iphoneCounts.equipmentDue ? "warn" : "default"}
+            disabled={!iphoneCounts}
+          />
+          <MetricCard
+            title="Asset Data"
+            value={iphoneCounts ? iphoneCounts.assetDataMissing : "--"}
+            note="Missing fields"
+            icon={<DatabaseZap size={22} />}
+            tone={iphoneCounts && iphoneCounts.assetDataMissing ? "warn" : "default"}
+            disabled={!iphoneCounts}
+          />
+        </section>
 
-        <div className="dashboard-command-main">
-          <section className="metric-grid executive-metrics" aria-label="Operations snapshot">
-            <MetricCard
-              title="Patients"
-              value={iphoneCounts ? iphoneCounts.patients : "--"}
-              note={iphoneCounts ? "Active records" : "Pending"}
-              icon={<Users size={22} />}
-              tone="default"
-              disabled={!iphoneCounts}
-            />
-            <MetricCard
-              title="Open Tasks"
-              value={iphoneCounts ? iphoneCounts.openTasks : "--"}
-              note={iphoneCounts ? `${iphoneCounts.dueTodayTasks} due today` : "Pending"}
-              icon={<CheckCircle2 size={22} />}
-              tone={iphoneCounts && iphoneCounts.openTasks ? "warn" : "default"}
-              disabled={!iphoneCounts}
-            />
-            <MetricCard
-              title="Cases Open"
-              value={topCasesOpen}
-              note={topCasesOpenNote}
-              icon={<Package size={22} />}
-              tone={topCasesOpenTone}
-              actionLabel="Open active queue"
-              ariaLabel="Open active queue"
-              onClick={() => onOpenCaseQueue("open")}
-            />
-            <MetricCard
-              title="Review Queue"
-              value={iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length}
-              note="Needs quality check"
-              icon={<AlertTriangle size={22} />}
-              tone={(iphoneCounts ? iphoneCounts.reviewQueue : needsReview.length) ? "danger" : "good"}
-              actionLabel="Open review queue"
-              ariaLabel="Open review queue"
-              onClick={() => onOpenCaseQueue("review")}
-            />
-            <MetricCard
-              title="In-House Lab"
-              value={iphoneCounts ? iphoneCounts.inHouseLab : "--"}
-              note={iphoneCounts ? `${iphoneCounts.overdueLab} overdue` : "Pending"}
-              icon={<Stethoscope size={22} />}
-              disabled={!iphoneCounts}
-            />
-            <MetricCard
-              title="Reports"
-              value={iphoneCounts ? iphoneCounts.reports : overdue.length}
-              note="Reports + risk"
-              icon={<FileText size={22} />}
-              tone={(iphoneCounts ? iphoneCounts.reports : overdue.length) ? "danger" : "good"}
-              actionLabel="Open report queue"
-              ariaLabel="Open daily report queue"
-              onClick={() => onOpenCaseQueue("overdue")}
-            />
-            <MetricCard
-              title="Equipment Due"
-              value={iphoneCounts ? iphoneCounts.equipmentDue : "--"}
-              note={iphoneCounts ? `${iphoneCounts.equipmentDueSoon} due soon` : "Pending"}
-              icon={<AlertTriangle size={22} />}
-              tone={iphoneCounts && iphoneCounts.equipmentDue ? "warn" : "default"}
-              disabled={!iphoneCounts}
-            />
-            <MetricCard
-              title="Asset Data"
-              value={iphoneCounts ? iphoneCounts.assetDataMissing : "--"}
-              note="Missing fields"
-              icon={<DatabaseZap size={22} />}
-              tone={iphoneCounts && iphoneCounts.assetDataMissing ? "warn" : "default"}
-              disabled={!iphoneCounts}
-            />
-          </section>
+        <section className="queue-shortcut-grid dashboard-shortcut-grid" aria-label="CDL queue shortcuts">
+          <QueueShortcut
+            label="Active"
+            count={openCases.length}
+            note={`${atCdl.length} at CDL`}
+            filter="open"
+            icon={<ClipboardList size={18} />}
+            tone={openCases.length ? "warn" : "good"}
+            selected={selectedFocus === "open"}
+            onSelect={setSelectedFocus}
+          />
+          <QueueShortcut
+            label="Overdue"
+            count={overdue.length}
+            note="Past requested return"
+            filter="overdue"
+            icon={<AlertTriangle size={18} />}
+            tone={overdue.length ? "danger" : "good"}
+            selected={selectedFocus === "overdue"}
+            onSelect={setSelectedFocus}
+          />
+          <QueueShortcut
+            label="Review"
+            ariaLabel="Open review shortcut"
+            count={needsReview.length}
+            note="Missing or inconsistent fields"
+            filter="review"
+            icon={<CheckCircle2 size={18} />}
+            tone={needsReview.length ? "warn" : "good"}
+            selected={selectedFocus === "review"}
+            onSelect={setSelectedFocus}
+          />
+          <QueueShortcut
+            label="Due today"
+            count={dueToday.length}
+            note="Open CDL returns"
+            filter="due-today"
+            icon={<CalendarCheck size={18} />}
+            tone={dueToday.length ? "warn" : "default"}
+            selected={selectedFocus === "due-today"}
+            onSelect={setSelectedFocus}
+          />
+          <QueueShortcut
+            label="Received today"
+            ariaLabel="Open received today shortcut"
+            count={receivedToday.length}
+            note="Ready to confirm or close"
+            filter="received-today"
+            icon={<Package size={18} />}
+            tone={receivedToday.length ? "good" : "default"}
+            selected={selectedFocus === "received-today"}
+            onSelect={setSelectedFocus}
+          />
+          <QueueShortcut
+            label="At CDL"
+            count={atCdl.length}
+            note="Currently out with lab"
+            filter="at-cdl"
+            icon={<Clock3 size={18} />}
+            tone={atCdl.length ? "warn" : "default"}
+            selected={selectedFocus === "at-cdl"}
+            onSelect={setSelectedFocus}
+          />
+        </section>
 
-          <section className="queue-shortcut-grid" aria-label="CDL queue shortcuts">
-            <QueueShortcut
-              label="Active"
-              count={openCases.length}
-              note={`${atCdl.length} at CDL`}
-              filter="open"
-              icon={<ClipboardList size={18} />}
-              tone={openCases.length ? "warn" : "good"}
-              selected={selectedFocus === "open"}
-              onSelect={setSelectedFocus}
-            />
-            <QueueShortcut
-              label="Overdue"
-              count={overdue.length}
-              note="Past requested return"
-              filter="overdue"
-              icon={<AlertTriangle size={18} />}
-              tone={overdue.length ? "danger" : "good"}
-              selected={selectedFocus === "overdue"}
-              onSelect={setSelectedFocus}
-            />
-            <QueueShortcut
-              label="Review"
-              ariaLabel="Open review shortcut"
-              count={needsReview.length}
-              note="Missing or inconsistent fields"
-              filter="review"
-              icon={<CheckCircle2 size={18} />}
-              tone={needsReview.length ? "warn" : "good"}
-              selected={selectedFocus === "review"}
-              onSelect={setSelectedFocus}
-            />
-            <QueueShortcut
-              label="Due today"
-              count={dueToday.length}
-              note="Open CDL returns"
-              filter="due-today"
-              icon={<CalendarCheck size={18} />}
-              tone={dueToday.length ? "warn" : "default"}
-              selected={selectedFocus === "due-today"}
-              onSelect={setSelectedFocus}
-            />
-            <QueueShortcut
-              label="Received today"
-              ariaLabel="Open received today shortcut"
-              count={receivedToday.length}
-              note="Ready to confirm or close"
-              filter="received-today"
-              icon={<Package size={18} />}
-              tone={receivedToday.length ? "good" : "default"}
-              selected={selectedFocus === "received-today"}
-              onSelect={setSelectedFocus}
-            />
-            <QueueShortcut
-              label="At CDL"
-              count={atCdl.length}
-              note="Currently out with lab"
-              filter="at-cdl"
-              icon={<Clock3 size={18} />}
-              tone={atCdl.length ? "warn" : "default"}
-              selected={selectedFocus === "at-cdl"}
-              onSelect={setSelectedFocus}
-            />
-          </section>
-
-          <section className="content-band dashboard-focus-panel" aria-label="Focused queue preview">
-            <div className="section-heading">
-              <h2>Focused Queue: {focusQueueLabel(selectedFocus)}</h2>
-              <div className="section-heading-meta">
-                <span>{focusedQueue.length} synced rows</span>
-                <button type="button" className="link-button" onClick={() => onOpenCaseQueue(selectedFocus)}>
-                  Open full queue
-                </button>
-              </div>
+        <section className="content-band dashboard-focus-panel" aria-label="Focused queue preview">
+          <div className="section-heading">
+            <h2>Focused Queue: {focusQueueLabel(selectedFocus)}</h2>
+            <div className="section-heading-meta">
+              <span>{focusedQueue.length} synced rows</span>
+              <button type="button" className="link-button" onClick={() => onOpenCaseQueue(selectedFocus)}>
+                Open full queue
+              </button>
             </div>
-            <QueuePreview
-              title={focusQueueLabel(selectedFocus)}
-              count={focusedQueue.length}
-              summary={focusedQueue.length ? "Tap any row to inspect the case" : "No rows need attention in this queue"}
-              tone={focusedQueueTone}
-              filter={selectedFocus}
-              icon={<ClipboardList size={18} />}
-              items={focusedQueueItems}
-              onOpenCase={onOpenCase}
-              onOpenCaseQueue={onOpenCaseQueue}
-            />
-          </section>
-        </div>
+          </div>
+          <QueuePreview
+            title={focusQueueLabel(selectedFocus)}
+            count={focusedQueue.length}
+            summary={focusedQueue.length ? "Tap any row to inspect the case" : "No rows need attention in this queue"}
+            tone={focusedQueueTone}
+            filter={selectedFocus}
+            icon={<ClipboardList size={18} />}
+            items={focusedQueueItems}
+            onOpenCase={onOpenCase}
+            onOpenCaseQueue={onOpenCaseQueue}
+          />
+        </section>
       </section>
 
       <section className="content-band attention-band operations-board" aria-label="CDL workboard">

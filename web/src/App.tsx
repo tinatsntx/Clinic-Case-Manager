@@ -149,10 +149,15 @@ function AppContent({
 
   useLayoutEffect(() => {
     if (typeof document === "undefined") return;
+    const mainSurface = document.querySelector(".main-surface");
     document.documentElement.scrollTop = 0;
     document.documentElement.scrollLeft = 0;
     document.body.scrollTop = 0;
     document.body.scrollLeft = 0;
+    if (mainSurface) {
+      mainSurface.scrollTop = 0;
+      mainSurface.scrollLeft = 0;
+    }
   }, [routeScrollKey]);
 
   useEffect(() => {
@@ -495,6 +500,10 @@ function AppContent({
       onRefresh={liveRefresh.refreshNow}
       canCreate={canEdit}
       canImport={canArchive}
+      cases={cases}
+      health={health}
+      stale={stale}
+      iphoneDashboardSnapshot={iphoneDashboardSnapshot}
       lastRefreshedAt={lastRefreshedAt}
       refreshState={refreshState}
       pollingEnabled={liveRefresh.pollingEnabled}

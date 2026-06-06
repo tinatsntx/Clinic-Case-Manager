@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
@@ -128,6 +128,10 @@ function AppContent({
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+  const routeScrollKey =
+    route.name === "detail" || route.name === "edit" ? `${route.name}:${route.id}` :
+    route.name === "cases" ? `${route.name}:${route.filter ?? ""}` :
+    route.name;
 
   useEffect(() => {
     casesRef.current = cases;
@@ -136,6 +140,20 @@ function AppContent({
   useEffect(() => {
     routeRef.current = route;
   }, [route]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.scrollTop = 0;
+    document.documentElement.scrollLeft = 0;
+    document.body.scrollTop = 0;
+    document.body.scrollLeft = 0;
+  }, [routeScrollKey]);
 
   useEffect(() => {
     selectedCaseRef.current = selectedCase;

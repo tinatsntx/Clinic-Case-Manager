@@ -1349,14 +1349,29 @@ label {
 }
 
 .checkbox-row {
-  grid-template-columns: auto 1fr;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
   align-content: center;
+  gap: 10px;
   min-height: 68px;
+  padding: 10px 12px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-selected-field);
+  color: var(--ccm-text);
 }
 
 .checkbox-row input {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  justify-self: center;
+  accent-color: var(--ccm-primary-blue);
+}
+
+.checkbox-row:focus-within {
+  border-color: var(--ccm-primary-blue);
+  box-shadow: 0 0 0 3px rgba(0, 94, 162, 0.12);
 }
 
 .primary-button {
@@ -1599,7 +1614,11 @@ label {
     display: none;
   }
 
-  .live-refresh-panel span,
+  .live-refresh-panel span {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .signed-in span {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1704,6 +1723,9 @@ label {
     padding: 7px 9px;
     color: rgba(255, 255, 255, 0.9);
     font-size: 0.78rem;
+    line-height: 1.2;
+    overflow: visible;
+    white-space: normal;
   }
 
   .live-refresh-panel button {

@@ -8,6 +8,8 @@ Clinic Case Manager (CCM) exists to make clinic dental-lab case work visible, fa
 
 A technician can log or update a case in seconds. A doctor can see what is at CDL, what returned today, what is late, and what needs review without asking the lab for a manual status check. Leadership can see throughput, backlog, late returns, and workflow risk without hand-building a report. Implementation agents can improve the system without guessing because the desired loops, safety gates, and stop conditions are written down.
 
+The web app should become a phone-ready, cross-platform command center that can eventually perform every owner-approved iOS app workflow from Chrome, Safari, Edge, or another supported browser. If the native iPhone app is unavailable, or if the owner moves to Android, the web app should keep clinic/lab work moving with the same operational capabilities, subject to browser/device limits and the same PHI, sync, audit, and safety gates.
+
 ## Product Promise
 
 CCM turns case tracking into a closed loop:
@@ -22,6 +24,7 @@ A feature is not complete just because a screen exists. A feature is complete wh
 - Doctors and dentists who need timely case status, late-case awareness, and clear return/rework signals.
 - Schedulers and assistants who need dependable status context while keeping the official scheduling system as the source of truth.
 - Clinic leadership who need trend-level visibility across open backlog, turnaround, late returns, and quality-review load.
+- Staff using iPhone, Android, desktop, or shared clinic devices who need the web app to be a dependable fallback when the native iOS app is unavailable or not desired.
 - Codex and other implementation agents that need a durable product charter, not only one-off prompts.
 
 ## Core Jobs To Be Done
@@ -30,7 +33,7 @@ A feature is not complete just because a screen exists. A feature is complete wh
 2. **CDL case tracking.** Track sent, due, received, completed, rework, late, and review states clearly enough that daily action is obvious.
 3. **In-House Lab tracking.** Treat in-house lab work as first-class work, not a generic bench placeholder. Use visible language like `Lab` and `In-House Lab`.
 4. **Doctor daily reports.** Generate doctor-specific status reports with completed/received work, currently-at-CDL items, open items, and late cases.
-5. **Web/iPhone parity.** The web app and iPhone app should converge on the same operational truth while respecting feature gates, sync safety, and local-device constraints.
+5. **Web/iOS capability parity.** Make the web app the cross-platform priority surface. It should eventually support every owner-approved iOS app workflow, including phone-browser use on iPhone and Android, while respecting browser limits, feature gates, sync safety, and local-device constraints.
 6. **Safe import and sync.** Import and sync should be count-first, metadata-minimized, idempotent where possible, conflict-aware, and disabled by default until proven with synthetic data.
 7. **Executive reporting.** Produce leadership-level summaries that show completion rate, backlog, overdue work, on-time return performance, workflow mix, quality review load, and recommended actions.
 8. **Security by default.** PHI, credentials, tokens, logs, screenshots, and backups must be treated as sensitive. Safety and privacy gates are product features, not implementation overhead.
@@ -56,6 +59,12 @@ Designing the loop is half the product. Every high-value workflow needs somethin
 - **Goal:** Give doctors a reliable daily status without manual formatting.
 - **Loop:** Group cases by doctor/date -> generate report draft -> review recipients -> send or copy/download -> audit delivery status.
 - **Can say no:** recipient validation, duplicate-send guard, report preview tests, and no automatic email sending until intentionally enabled and proven safe.
+
+### Mobile Web Parity Loop
+
+- **Goal:** Make the web app a phone-ready fallback that can eventually perform every owner-approved iOS workflow.
+- **Loop:** Pick an iOS workflow -> define web data/safety contract -> build responsive web flow -> test desktop/mobile browsers -> prove fallback on phone -> document gaps.
+- **Can say no:** missing mobile UX proof, unsupported browser API, unsafe PHI handling, offline gap, weak auth, untested Android/iPhone browser behavior, or missing parity checklist.
 
 ### Web Sync Loop
 
@@ -87,6 +96,7 @@ Designing the loop is half the product. Every high-value workflow needs somethin
 - Do not ask for or store more PHI than the workflow truly needs.
 - Do not make a giant shared spreadsheet the operational source of truth.
 - Do not enable real PHI sync, import, background sync, or production data entry until the explicit owner GO and recorded safety gates are satisfied.
+- Do not assume web parity means copying every iOS implementation detail. The web app must match the operational capability, while adapting to browser/mobile constraints and keeping safety gates intact.
 - Do not log secrets, bearer tokens, JWTs, credentialed URLs, raw payloads, screenshots with sensitive data, or real patient identifiers.
 - Do not treat a prompt as done until there is a durable loop, test, gate, or handoff entry that keeps the behavior from regressing.
 
@@ -94,11 +104,12 @@ Designing the loop is half the product. Every high-value workflow needs somethin
 
 1. **Fast beats fancy.** The best UI is the one that gets the lab back to work.
 2. **One operational truth.** Separate views are fine; conflicting status sources are not.
-3. **Count first, details only when needed.** Especially for imports, reports, and admin tools, show safe summaries before exposing sensitive details.
-4. **Feature flags are safety tools.** Risky sync/import/production paths start disabled and stay gated until evidence says otherwise.
-5. **Audit without oversharing.** Record what happened and who/what initiated it, but do not put sensitive payloads in logs.
-6. **Official systems stay official.** CCM should augment scheduling and clinical workflows, not pretend to replace the VA source of truth.
-7. **Every loop needs pushback.** Tests, type checks, validation, role gates, conflict handling, and preflights are how agents avoid agreeing with themselves on repeat.
+3. **Web as universal fallback.** The web app is the priority cross-platform surface for iPhone browser, Android browser, desktop, and shared-device use. Native iOS can remain best for device-native capture, but web must close capability gaps.
+4. **Count first, details only when needed.** Especially for imports, reports, and admin tools, show safe summaries before exposing sensitive details.
+5. **Feature flags are safety tools.** Risky sync/import/production paths start disabled and stay gated until evidence says otherwise.
+6. **Audit without oversharing.** Record what happened and who/what initiated it, but do not put sensitive payloads in logs.
+7. **Official systems stay official.** CCM should augment scheduling and clinical workflows, not pretend to replace the VA source of truth.
+8. **Every loop needs pushback.** Tests, type checks, validation, role gates, conflict handling, and preflights are how agents avoid agreeing with themselves on repeat.
 
 ## Success Metrics
 
@@ -106,17 +117,20 @@ Designing the loop is half the product. Every high-value workflow needs somethin
 - Fewer cases depend on memory, handwritten cards, or chat/email status chasing.
 - Daily doctor reports are accurate, doctor-specific, and fast to review.
 - Open backlog, late cases, rework cases, and quality-review items are visible without manual spreadsheet work.
+- Every owner-approved iOS workflow has a web parity status: complete, partial, blocked by browser/device constraints, or intentionally iOS-only.
+- Phone-browser smoke tests prove the web app can support core clinic operations on iPhone and Android browsers.
 - Sync/import paths are idempotent or conflict-aware and preserve unresolved work.
 - Restore drills, production preflights, audits, builds, tests, and secret/PII scans pass before risky changes ship.
 - Real PHI use begins only after owner GO and recorded production-safety evidence.
 
 ## Current Priority Themes
 
-1. Keep web/iPhone CDL workflow parity moving in small safe slices.
-2. Keep the clean PHI production path separate from rehearsal/synthetic systems.
-3. Finish pilot-safe iPhone/web sync UX only behind explicit gates.
-4. Improve doctor, report, receive, rework, lab, and leadership workflows before adding broad new modules.
-5. Maintain `CHATGPT_CODEX_HANDOFF.md` as the implementation audit trail and `VISION.md` as the product compass.
+1. Make the web app mobile/PWA-ready and close every owner-approved iOS capability gap so Chrome/Safari on iPhone and Android can serve as a dependable fallback.
+2. Keep web/iPhone CDL workflow parity moving in small safe slices.
+3. Keep the clean PHI production path separate from rehearsal/synthetic systems.
+4. Finish pilot-safe iPhone/web sync UX only behind explicit gates.
+5. Improve doctor, report, receive, rework, lab, and leadership workflows before adding broad new modules.
+6. Maintain `CHATGPT_CODEX_HANDOFF.md` as the implementation audit trail and `VISION.md` as the product compass.
 
 ## Definition Of Done
 
@@ -127,4 +141,5 @@ A CCM change is done when it is useful, safe, and durable:
 - It has the smallest practical scope.
 - It includes tests, docs, gates, or validation appropriate to the risk.
 - It updates the handoff when it changes current state or next steps.
+- For user-facing workflows, it states whether web, iOS, and phone-browser parity are complete, partial, blocked, or intentionally out of scope.
 - It can be explained clearly to the owner, a doctor, a scheduler, and the next implementation agent.

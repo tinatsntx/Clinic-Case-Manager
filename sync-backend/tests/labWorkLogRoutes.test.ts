@@ -115,4 +115,31 @@ describe("LabWorkLog disabled runtime route stubs", () => {
 
     await app.close();
   });
+
+  it("returns disabled 404 before parsing malformed or oversized lab payloads", async () => {
+    const app = appWithConfig({ maxBodyBytes: 32 });
+
+    const malformed = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/dry-run",
+      headers: { ...adminHeaders, "content-type": "application/json" },
+      payload: "{"
+    });
+
+    expect(malformed.statusCode).toBe(404);
+    expect(malformed.json()).toEqual({ error: "not_found" });
+
+    const oversized = await app.inject({
+      method: "POST",
+      url: "/v1/sync/lab-work-logs/push",
+      headers: { ...operatorHeaders, "content-type": "application/json" },
+      payload: JSON.stringify({ labWorkLogs: "x".repeat(2048) })
+    });
+
+    expect(oversized.statusCode).toBe(404);
+    expect(oversized.json()).toEqual({ error: "not_found" });
+    expect(oversized.body).not.toContain("request_failed");
+
+    await app.close();
+  });
 });

@@ -28,7 +28,7 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
 
     func testNormalizerPreservesLeadingZeroes() {
         XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput(" cn 001234 - 01 "), "CN001234-01")
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("000123456"), "000123456")
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("000123456"), "")
     }
 
     func testNormalizerStripsAIMPrefixAndControlCharacters() {

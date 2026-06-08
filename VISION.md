@@ -127,6 +127,7 @@ Designing the loop is half the product. Every high-value workflow needs somethin
 - Open backlog, late cases, rework cases, and quality-review items are visible without manual spreadsheet work.
 - Every owner-approved iOS workflow has a web parity status: complete, partial, blocked by browser/device constraints, or intentionally iOS-only.
 - Phone-browser smoke tests prove the web app can support core clinic operations on iPhone and Android browsers.
+- `docs/vision-goal-loop-status.md` records the current web/iOS/phone-browser parity matrix, phone smoke checklist, blockers, and next safe slice after every pushed commit.
 - Codex progress reports name the next unmet vision goal and continue the loop after each pushed commit unless blocked.
 - Sync/import paths are idempotent or conflict-aware and preserve unresolved work.
 - Restore drills, production preflights, audits, builds, tests, and secret/PII scans pass before risky changes ship.

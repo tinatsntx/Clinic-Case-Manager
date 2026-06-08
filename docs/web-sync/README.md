@@ -35,3 +35,5 @@ Do not enter PHI until the owner go/no-go package is signed, BAA/HIPAA/vendor po
 - Backup/restore evidence exists for rehearsal; PHI production restore ownership and final owner signoff still matter before clinic data entry.
 
 Google Sheets must not become the authoritative production database for PHI. It can remain an optional export/reporting integration only if privacy, security, BAA/HIPAA, and outbound URL controls are satisfied.
+
+Use `../vision-goal-loop-status.md` as the live web/iOS/phone-browser parity scoreboard, including the mobile smoke checklist and the next smallest safe slice.

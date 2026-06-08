@@ -2,7 +2,7 @@
 
 Generated: 2026-06-08
 
-This contract defines the first-class In-House Lab workflow target for `VISION.md`. It is documentation only: it does not change SwiftData schema, backend storage, web routes, sync behavior, production gates, or PHI handling.
+This contract defines the first-class In-House Lab workflow target for `VISION.md`. It is documentation only: it does not change SwiftData schema, backend storage, web routes, sync behavior, production gates, or PHI handling. The row-level web/backend projection is defined separately in `docs/in-house-lab-row-sync-contract.md`.
 
 ## Existing iOS Capability
 
@@ -44,7 +44,7 @@ These fields are required for the first operational web/iOS parity contract:
 | Task types | `taskTypeKeys`, `primaryTaskTypeKey` | yes | Required for workload and report grouping. |
 | Workload count | `workUnitCount`, `batchWorkCount` | yes | Required for timing estimates. |
 | Due date | `dueAt` | yes | Required for overdue lab queue. |
-| Timing | `startedAt`, `pausedAt`, `completedAt`, pause records, step records | yes | Required for throughput and turnaround summaries. |
+| Timing | `startedAt`, `pausedAt`, `completedAt`, normalized timing summaries | yes | Required for throughput and turnaround summaries; raw encoded pause/step records stay out of the first web contract. |
 | Linked CDL case number | `linkedCDLCaseNumber` | yes | Optional value, but the field must exist for reconciliation. |
 | Technician | `createdByTech`, `completedByTech` | yes | Operational owner field; use role/name policy already accepted in iOS. |
 | Note | `instructionNote` | no | Free text remains iOS-only until PHI/logging policy is approved. |
@@ -67,7 +67,7 @@ The first safe runtime sequence is:
 1. Add a read-only web `In-House Lab` operations view fed by `IPhoneDashboardSnapshot.counts.inHouseLab` and `overdueLab`.
 2. Link the dashboard `In-House Lab` metric to that view and keep it disabled or clearly pending when no iPhone dashboard snapshot is available.
 3. Prove desktop and mobile layout with synthetic snapshot counts only.
-4. Only after that, define a row-level `LabWorkLog` sync/import contract before adding backend storage or web editing.
+4. Only after that, follow the row-level `LabWorkLog` sync/import contract in `docs/in-house-lab-row-sync-contract.md` before adding backend storage or web editing.
 
 This keeps the web useful without prematurely syncing lab notes, card photos, or raw scan data.
 
@@ -87,4 +87,4 @@ The first web MVP must not:
 
 ## Next Slice
 
-The next implementation slice is a row-level `LabWorkLog` web/backend sync or import contract. Do not add lab row storage, editing, notes, card photos, raw scan text, image payloads, or backup-package import until that contract is documented and tested.
+The row-level `LabWorkLog` web/backend sync or import contract now exists in `docs/in-house-lab-row-sync-contract.md`. The next implementation slice should add disabled-by-default backend/web validation for that projection without adding lab row storage, editing, notes, card photos, raw scan text, image payloads, or backup-package import.

@@ -23,6 +23,8 @@ describe("iPhone backup import docs", () => {
     expect(doc).toContain("admin-only");
     expect(doc).toContain("It is not live iPhone sync");
     expect(doc).toContain("IPHONE_SYNC_ENABLED=false");
+    expect(doc).toContain("docs/in-house-lab-row-sync-contract.md");
+    expect(doc).toContain("the current iPhone upload metadata path remains CDL-only");
   });
 
   it("documents count-only previews and excluded PHI-heavy backup fields", () => {

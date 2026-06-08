@@ -26,7 +26,7 @@ For the web import, either choose the `.ccmbackup` package folder directly or ch
 
 ## Imported Scope
 
-The first web import imports CDL case records only.
+The first web import imports CDL case records only. Future row-level in-house lab import or sync must follow `docs/in-house-lab-row-sync-contract.md`; the current iPhone upload metadata path remains CDL-only and does not send lab rows.
 
 Imported fields are limited to the web sync case projection, including:
 

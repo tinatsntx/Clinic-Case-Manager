@@ -211,6 +211,47 @@ describe("iPhone backup import", () => {
     await app.close();
   });
 
+  it("keeps non-empty lab work logs outside the current CDL-only import", async () => {
+    const app = appWithStore();
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/dry-run",
+      headers: adminHeaders,
+      payload: backupPayload([], {
+        labWorkLogs: [
+          {
+            id: "00000000-0000-0000-0000-000000009001",
+            doctorName: "Synthetic Lab Doctor",
+            patientDisplayKey: "SYNTHETIC, S9001",
+            taskTypeKeys: ["customTray"],
+            instructionNote: "Synthetic lab note excluded",
+            cardPhotoRelativePath: "synthetic-lab-card.jpg",
+            receivedAt: "2026-05-20T14:00:00Z",
+            updatedAt: "2026-05-20T14:10:00Z"
+          }
+        ]
+      })
+    });
+    const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
+    const bodyText = response.body;
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      source: "iphone_backup",
+      sourceType: "metadata_json",
+      schemaVersion: 5,
+      recordsFound: 0,
+      newCases: 0,
+      committed: false
+    });
+    expect(response.json().warnings).toContain("Backup contained no CDL cases.");
+    expect(bodyText).not.toContain("SYNTHETIC, S9001");
+    expect(bodyText).not.toContain("Synthetic Lab Doctor");
+    expect(bodyText).not.toContain("synthetic-lab-card.jpg");
+    expect(list.json().data).toHaveLength(0);
+    await app.close();
+  });
+
   it("imports a .ccmbackup package upload by extracting root metadata.json and ignoring images", async () => {
     const app = appWithStore();
     const packageFiles = multipartPayload([

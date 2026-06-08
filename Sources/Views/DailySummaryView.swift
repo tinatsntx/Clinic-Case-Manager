@@ -69,6 +69,7 @@ struct DailySummaryView: View {
     @State private var dailyLabMailRecipient: String = DailyLabReportDeliveryService.defaultRecipientEmail
     @State private var showLateCaseMailComposer: Bool = false
     @State private var lateCaseMailDraft: CDLLateCaseMailDraft?
+    @State private var lateFollowUpEditorRow: CDLCaseLog?
     @State private var showDoctorReportDispatch: Bool = false
     @State private var doctorReportAutoStart: Bool = false
     @State private var doctorReportAutoStartMode: DoctorDailyReportAutoStartMode = .consolidated
@@ -448,10 +449,19 @@ struct DailySummaryView: View {
 
                     if !cdlLateRequestRows.isEmpty {
                         ForEach(cdlLateRequestRows.prefix(6)) { row in
-                            NavigationLink {
-                                CDLCaseDetailView(row: row)
-                            } label: {
-                                lateCaseReportRow(row, asOf: cdlLateRequestAsOf)
+                            VStack(alignment: .leading, spacing: 8) {
+                                NavigationLink {
+                                    CDLCaseDetailView(row: row)
+                                } label: {
+                                    lateCaseReportRow(row, asOf: cdlLateRequestAsOf)
+                                }
+                                Button {
+                                    lateFollowUpEditorRow = row
+                                } label: {
+                                    Label("Record CDL response / ETA", systemImage: "calendar")
+                                }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(.bordered)
                             }
                         }
                     }
@@ -459,10 +469,19 @@ struct DailySummaryView: View {
                     if !cdlLateFollowUpHoldRows.isEmpty {
                         DisclosureGroup("Waiting on CDL responses") {
                             ForEach(cdlLateFollowUpHoldRows.prefix(8)) { row in
-                                NavigationLink {
-                                    CDLCaseDetailView(row: row)
-                                } label: {
-                                    followUpHoldReportRow(row)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    NavigationLink {
+                                        CDLCaseDetailView(row: row)
+                                    } label: {
+                                        followUpHoldReportRow(row)
+                                    }
+                                    Button {
+                                        lateFollowUpEditorRow = row
+                                    } label: {
+                                        Label("Update CDL response / ETA", systemImage: "calendar")
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .buttonStyle(.bordered)
                                 }
                             }
                         }
@@ -642,6 +661,19 @@ struct DailySummaryView: View {
                     dismissWhenFinished: doctorReportAutoStart,
                     autoStartMode: doctorReportAutoStartMode
                 )
+            }
+            .sheet(item: $lateFollowUpEditorRow) { row in
+                CDLLateCaseFollowUpEditorSheet(
+                    row: row,
+                    defaultDate: selectedDay
+                ) { responseSummary, promisedReturnDate, followUpAfterDate in
+                    saveLateCaseFollowUp(
+                        row: row,
+                        responseSummary: responseSummary,
+                        promisedReturnDate: promisedReturnDate,
+                        followUpAfterDate: followUpAfterDate
+                    )
+                }
             }
             .onAppear {
                 guard !didLoadStoredExecutivePeriod else { return }
@@ -946,6 +978,41 @@ No case activity recorded this week.
         }
     }
 
+    private func saveLateCaseFollowUp(
+        row: CDLCaseLog,
+        responseSummary: String?,
+        promisedReturnDate: Date?,
+        followUpAfterDate: Date?
+    ) {
+        let before = CDLCaseSnapshot(row: row)
+        let recordedAt = Date()
+        CDLLateCaseFollowUpService.recordResponse(
+            on: row,
+            responseSummary: responseSummary,
+            promisedReturnDate: promisedReturnDate,
+            followUpAfterDate: followUpAfterDate,
+            recordedAt: recordedAt
+        )
+        row.updatedAt = recordedAt
+        CDLCaseQualityService.applyReviewFlag(to: row)
+
+        do {
+            try modelContext.save()
+            WebCDLSyncChangeTracker.recordUpsert(row: row)
+            let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
+            CDLCaseAuditService.log(
+                action: summary.isEmpty ? "cdl-follow-up-reviewed" : "cdl-follow-up-updated",
+                row: row,
+                details: summary.isEmpty ? "Reviewed CDL follow-up response without field changes" : summary
+            )
+            lateFollowUpEditorRow = nil
+            AppHaptics.success()
+        } catch {
+            reportErrorMessage = "Could not save CDL follow-up response: \(error.localizedDescription)"
+            AppHaptics.error()
+        }
+    }
+
     private func doctorCaseNumber(_ row: CDLCaseLog) -> String {
         DoctorDailyReportService.caseNumber(row)
     }
@@ -1149,6 +1216,83 @@ private struct DailyLabReportMailComposeView: UIViewControllerRepresentable {
         ) {
             onFinish(result, error)
             controller.dismiss(animated: true)
+        }
+    }
+}
+
+private struct CDLLateCaseFollowUpEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let row: CDLCaseLog
+    let defaultDate: Date
+    let onSave: (_ responseSummary: String?, _ promisedReturnDate: Date?, _ followUpAfterDate: Date?) -> Void
+
+    @State private var responseSummary: String
+    @State private var hasPromisedReturnDate: Bool
+    @State private var promisedReturnDate: Date
+    @State private var hasFollowUpAfterDate: Bool
+    @State private var followUpAfterDate: Date
+
+    init(
+        row: CDLCaseLog,
+        defaultDate: Date,
+        onSave: @escaping (_ responseSummary: String?, _ promisedReturnDate: Date?, _ followUpAfterDate: Date?) -> Void
+    ) {
+        self.row = row
+        self.defaultDate = defaultDate
+        self.onSave = onSave
+        _responseSummary = State(initialValue: row.cdlFollowUpResponseSummary ?? "")
+        _hasPromisedReturnDate = State(initialValue: row.cdlPromisedReturnDate != nil)
+        _promisedReturnDate = State(initialValue: row.cdlPromisedReturnDate ?? row.requestedReturnDate ?? defaultDate)
+        _hasFollowUpAfterDate = State(initialValue: row.cdlFollowUpAfterDate != nil)
+        _followUpAfterDate = State(initialValue: row.cdlFollowUpAfterDate ?? row.cdlPromisedReturnDate ?? row.requestedReturnDate ?? defaultDate)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Case") {
+                    LabeledContent("Case #", value: DoctorDailyReportService.caseNumber(row))
+                    LabeledContent("Provider", value: row.provider)
+                    LabeledContent("Patient", value: DoctorDailyReportService.patientInfo(row))
+                    if let status = CDLLateCaseFollowUpService.followUpStatusLabel(for: row, asOf: defaultDate) {
+                        LabeledContent("Current hold", value: status)
+                    }
+                }
+
+                Section("CDL response") {
+                    TextEditor(text: $responseSummary)
+                        .frame(minHeight: 96)
+                }
+
+                Section("ETA") {
+                    Toggle("CDL gave return ETA", isOn: $hasPromisedReturnDate)
+                    if hasPromisedReturnDate {
+                        DatePicker("Promised return", selection: $promisedReturnDate, displayedComponents: .date)
+                    }
+                    Toggle("Recheck on a later date", isOn: $hasFollowUpAfterDate)
+                    if hasFollowUpAfterDate {
+                        DatePicker("Recheck on/after", selection: $followUpAfterDate, displayedComponents: .date)
+                    }
+                }
+            }
+            .navigationTitle("CDL Response")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        onSave(
+                            responseSummary,
+                            hasPromisedReturnDate ? promisedReturnDate : nil,
+                            hasFollowUpAfterDate ? followUpAfterDate : nil
+                        )
+                    }
+                }
+            }
         }
     }
 }

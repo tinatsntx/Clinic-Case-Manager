@@ -15,7 +15,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 | 1 | Autonomous Codex completion loop | partial | None | Keep this scoreboard and `CHATGPT_CODEX_HANDOFF.md` updated after every pushed slice. | `git diff --check`; changed-file secret/PII scan | partial | partial | partial |
 | 2 | Mobile web/PWA fallback | partial | Phone-browser proof and true PWA install/offline support are missing. | Run mobile-width browser QA on quick case capture and CDL report routes, then record metadata-only evidence here. | Web tests/build if runtime changes; browser overflow probe when UI changes | partial | complete | partial |
 | 3 | Quick case capture | partial | Mobile web touch/overflow proof is incomplete. | Audit quick-add case flow at 390x844, 430x932, and 360x800 using synthetic data only. | `cd web && npm test`; mobile browser smoke if UI changes | partial | complete | partial |
-| 4 | CDL case tracking | partial | Full create/edit/receive/rework/report flow is not yet proven on phone browsers. | Prove create, edit, receive, rework, late report, and report-builder navigation at mobile width. | Web tests/build; mobile browser smoke | partial | complete | partial |
+| 4 | CDL case tracking | partial | Full create/edit/receive/rework/report flow is not yet proven on phone browsers. | Prove the new Reports -> CDL late-case request -> Record CDL response / ETA flow on device, then map web parity with a deliberate iPhone sync contract decision. | iOS Tests; Build iOS IPA; mobile browser smoke when web parity changes | partial | partial | partial |
 | 5 | In-House Lab tracking | partial | First-class lab states, fields, and reporting scope are not defined. | Define in-house lab states, required fields, and report placement before runtime changes. | Docs checks first; runtime tests after implementation | partial | partial | partial |
 | 6 | Doctor daily reports | partial | Phone copy/download and mobile review proof are missing. | Prove doctor report draft review, late-case sections, and copy/download controls on phone browser. | `cd web && npm test`; mobile browser smoke | partial | complete | partial |
 | 7 | Safe import and sync | partial | PHI/device/backend/account gates remain safety-sensitive. | Keep sync changes behind explicit gates and record device/backend/account scope for every proof. | Affected backend/web/iOS tests; log/secret scans | partial | partial | partial |
@@ -82,9 +82,10 @@ await navigator.serviceWorker?.getRegistrations?.()
 
 - True PWA install/offline support is not proven in this scoreboard.
 - Phone-browser proof is incomplete for quick case capture, CDL receive/rework, doctor reports, executive reporting, and in-house lab workflows.
+- CDL late-case follow-up now has an iOS report-screen editor slice in progress; web/backend parity still needs a deliberate contract decision because iOS follow-up response details are local-only today.
 - In-house lab tracking needs a first-class state and reporting definition before runtime work.
 - Production PHI readiness remains blocked until owner/business GO and final safety evidence are recorded.
 
 ## Next Slice
 
-Start with the highest-priority incomplete owner-independent goal: run or automate mobile-width proof for quick case capture and CDL report routes, then record metadata-only evidence in this file and the handoff.
+After iOS CI proves the CDL follow-up editor slice, return to the highest-priority incomplete owner-independent goal: run or automate mobile-width proof for quick case capture and CDL report routes, then record metadata-only evidence in this file and the handoff.

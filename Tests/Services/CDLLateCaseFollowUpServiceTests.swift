@@ -61,6 +61,61 @@ final class CDLLateCaseFollowUpServiceTests: XCTestCase {
         XCTAssertNil(row.cdlFollowUpRecordedAt)
     }
 
+    func testRecordResponseStoresEtaAndHoldDateWithDeterministicRecordedAt() {
+        let row = makeLateCase()
+        let recordedAt = makeDate(2026, 6, 8)
+
+        CDLLateCaseFollowUpService.recordResponse(
+            on: row,
+            responseSummary: "  Framework delayed; CDL expects return Friday.  ",
+            promisedReturnDate: makeDate(2026, 6, 12),
+            followUpAfterDate: makeDate(2026, 6, 15),
+            recordedAt: recordedAt
+        )
+
+        XCTAssertEqual(row.cdlFollowUpResponseSummary, "Framework delayed; CDL expects return Friday.")
+        XCTAssertEqual(row.cdlPromisedReturnDate, makeDate(2026, 6, 12))
+        XCTAssertEqual(row.cdlFollowUpAfterDate, makeDate(2026, 6, 15))
+        XCTAssertEqual(row.cdlFollowUpRecordedAt, recordedAt)
+        XCTAssertTrue(CDLLateCaseFollowUpService.isOnFollowUpHold(row: row, asOf: makeDate(2026, 6, 12)))
+        XCTAssertFalse(CDLLateCaseFollowUpService.shouldIncludeInLateRequest(
+            row: row,
+            lateBusinessDays: 5,
+            asOf: makeDate(2026, 6, 12)
+        ))
+        XCTAssertTrue(CDLLateCaseFollowUpService.shouldIncludeInLateRequest(
+            row: row,
+            lateBusinessDays: 6,
+            asOf: makeDate(2026, 6, 15)
+        ))
+    }
+
+    func testRecordResponseClearsRecordedAtWhenAllFollowUpFieldsAreBlank() {
+        let row = makeLateCase(
+            cdlFollowUpResponseSummary: "CDL ETA moved.",
+            cdlPromisedReturnDate: makeDate(2026, 6, 9),
+            cdlFollowUpRecordedAt: makeDate(2026, 6, 4)
+        )
+
+        CDLLateCaseFollowUpService.recordResponse(
+            on: row,
+            responseSummary: "  ",
+            promisedReturnDate: nil,
+            followUpAfterDate: nil,
+            recordedAt: makeDate(2026, 6, 8)
+        )
+
+        XCTAssertNil(row.cdlFollowUpResponseSummary)
+        XCTAssertNil(row.cdlPromisedReturnDate)
+        XCTAssertNil(row.cdlFollowUpAfterDate)
+        XCTAssertNil(row.cdlFollowUpRecordedAt)
+        XCTAssertTrue(CDLLateCaseFollowUpService.shouldIncludeInLateRequest(
+            row: row,
+            lateBusinessDays: 5,
+            asOf: makeDate(2026, 6, 8)
+        ))
+    }
+
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = DoctorDailyReportService.defaultTimeZone

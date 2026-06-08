@@ -1,6 +1,24 @@
 import Foundation
 
 enum CDLLateCaseFollowUpService {
+    static func recordResponse(
+        on row: CDLCaseLog,
+        responseSummary: String?,
+        promisedReturnDate: Date?,
+        followUpAfterDate: Date?,
+        recordedAt: Date = Date()
+    ) {
+        row.cdlFollowUpResponseSummary = responseSummary
+        row.cdlPromisedReturnDate = promisedReturnDate
+        row.cdlFollowUpAfterDate = followUpAfterDate
+        normalizeFollowUpFields(on: row)
+        if row.cdlFollowUpResponseSummary != nil
+            || row.cdlPromisedReturnDate != nil
+            || row.cdlFollowUpAfterDate != nil {
+            row.cdlFollowUpRecordedAt = recordedAt
+        }
+    }
+
     static func nextRequestEligibleDate(for row: CDLCaseLog, calendar: Calendar = defaultCalendar()) -> Date? {
         if let followUpAfterDate = row.cdlFollowUpAfterDate {
             return BusinessDayCalendar.nextBusinessDay(onOrAfter: followUpAfterDate, calendar: calendar)

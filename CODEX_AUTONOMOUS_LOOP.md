@@ -16,10 +16,16 @@ Work directly on `main` tracking `origin/main`. Pull latest `origin/main` before
 
 Use multiple agents where useful: planner, implementer, reviewer, tester, security/privacy reviewer, and docs/handoff updater. Only one writer commits at a time.
 
+## Required Goal Backlog
+
+Before feature work, create or update `docs/vision-goal-loop-status.md`. It must list every goal from `VISION.md`, current status, blocker, next smallest safe slice, tests needed, and parity status for web/iOS/phone browser.
+
+After every commit, update `docs/vision-goal-loop-status.md` and `CHATGPT_CODEX_HANDOFF.md`. The next slice must come from the highest-priority incomplete or blocked-by-owner goal in the backlog.
+
 ## Required Repeat Loop
 
 - Goal: Continue until all vision goals are complete or blocked.
-- Loop: Read vision -> find unmet goal -> pick smallest safe slice -> implement -> test -> commit/push -> update handoff -> report next goal -> repeat.
+- Loop: Read vision -> update backlog -> pick top unmet goal -> implement slice -> test -> commit/push -> update handoff/backlog -> start next slice.
 - Can say no: failed tests, unsafe PHI path, unclear owner decision, missing credential/device/vendor action, direct-main block, or no safe next slice.
 
 ## After Every Pushed Commit
@@ -32,7 +38,11 @@ Report:
 - Skipped checks with reason.
 - Whether web/iOS/phone-browser parity changed.
 - The next unmet `VISION.md` goal.
-- The next smallest safe slice Codex will start.
+- The next smallest safe slice Codex is starting.
+
+Then continue the loop. Do not treat the report as completion unless all goals are complete or a hard blocker prevents every safe next slice.
+
+If the Codex product forces the session to stop after one slice, end with `NEXT LOOP PROMPT:` followed by the exact prompt needed to restart from `VISION.md`, `CODEX_AUTONOMOUS_LOOP.md`, and `docs/vision-goal-loop-status.md`.
 
 ## Goal And Loop Length Rule
 
@@ -41,11 +51,12 @@ Every `Goal` and `Loop` line must stay under 400 characters.
 ## Current Priority Order
 
 1. Make Codex loop continuously from `VISION.md` instead of stopping after one shipped slice.
-2. Make the web app mobile/PWA-ready and close every owner-approved iOS capability gap.
-3. Keep web/iPhone CDL workflow parity moving in small safe slices.
-4. Keep clean PHI production separate from rehearsal/synthetic systems.
-5. Finish pilot-safe iPhone/web sync UX only behind explicit gates.
-6. Improve doctor, report, receive, rework, lab, and leadership workflows before broad new modules.
+2. Create and maintain `docs/vision-goal-loop-status.md` as the live scoreboard for all vision goals.
+3. Make the web app mobile/PWA-ready and close every owner-approved iOS capability gap.
+4. Keep web/iPhone CDL workflow parity moving in small safe slices.
+5. Keep clean PHI production separate from rehearsal/synthetic systems.
+6. Finish pilot-safe iPhone/web sync UX only behind explicit gates.
+7. Improve doctor, report, receive, rework, lab, and leadership workflows before broad new modules.
 
 ## Stop Conditions
 

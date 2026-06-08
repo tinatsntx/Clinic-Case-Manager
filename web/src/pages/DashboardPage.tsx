@@ -226,6 +226,7 @@ export function DashboardPage({
   stale,
   onOpenCase,
   onOpenCaseQueue,
+  onOpenLab,
   onOpenReports
 }: {
   cases: CDLCaseSyncEnvelope[];
@@ -235,6 +236,7 @@ export function DashboardPage({
   stale: boolean;
   onOpenCase: (id: string) => void;
   onOpenCaseQueue: (filter: CaseRouteFilter) => void;
+  onOpenLab: () => void;
   onOpenReports: () => void;
 }) {
   const [selectedFocus, setSelectedFocus] = useState<CaseRouteFilter>("overdue");
@@ -329,7 +331,10 @@ export function DashboardPage({
             value={iphoneCounts ? iphoneCounts.inHouseLab : "--"}
             note={iphoneCounts ? `${iphoneCounts.overdueLab} overdue` : "Pending"}
             icon={<Stethoscope size={22} />}
-            disabled={!iphoneCounts}
+            tone={iphoneCounts && iphoneCounts.overdueLab ? "danger" : iphoneCounts && iphoneCounts.inHouseLab ? "warn" : "default"}
+            actionLabel="Open lab view"
+            ariaLabel="Open In-House Lab operations"
+            onClick={onOpenLab}
           />
           <MetricCard
             title="Reports"

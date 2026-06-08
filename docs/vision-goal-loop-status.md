@@ -16,7 +16,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 | 2 | Mobile web/PWA fallback | partial | Local production-preview PWA app-shell proof exists; physical install prompt/device proof and full offline operations are not claimed. | Repeat manifest/service-worker/offline proof on deployed custom domain or owner-approved phone if true-device PWA evidence is required. | Web tests/build if runtime changes; browser overflow probe when UI changes | partial | complete | partial |
 | 3 | Quick case capture | partial | True physical-device browser proof is not recorded beyond local phone-width automation. | Repeat quick-capture create/edit/archive on owner-approved phone browser if true-device evidence is required. | `cd web && npm test`; mobile browser smoke if UI changes | partial | complete | partial |
 | 4 | CDL case tracking | partial | Hosted CI proof passed for the follow-up hold sync slice; live deploy proof and true physical phone-browser proof are still not claimed. | Repeat the follow-up hold report/detail/form proof on the live site after deploy, then on an owner-approved phone browser if true-device evidence is required. | iOS Tests; Build iOS IPA; mobile browser smoke when web parity changes | partial | partial | partial |
-| 5 | In-House Lab tracking | partial | Web row-level lab tracking and phone-browser proof are not implemented. | Add a read-only web In-House Lab operations view using existing dashboard snapshot counts, then prove it at phone widths. | `cd sync-backend && npm test -- inHouseLabWorkflowDocs`; web tests/build and mobile browser smoke after runtime changes | partial | partial | partial |
+| 5 | In-House Lab tracking | partial | Row-level lab sync/import contract, web editing, and true physical phone proof are not implemented. | Define a row-level `LabWorkLog` web/backend sync or import contract before adding lab row storage/editing. | `cd sync-backend && npm test -- inHouseLabWorkflowDocs`; web tests/build and mobile browser smoke after runtime changes | partial | partial | partial |
 | 6 | Doctor daily reports | partial | True device/browser coverage is not recorded beyond local mobile-width browser proof. | If required, repeat doctor report review/copy/download proof on owner-approved iPhone Safari or Android Chrome. | `cd web && npm test`; mobile browser smoke | partial | complete | partial |
 | 7 | Safe import and sync | partial | PHI/device/backend/account gates remain safety-sensitive. | Keep sync changes behind explicit gates and record device/backend/account scope for every proof. | Affected backend/web/iOS tests; log/secret scans | partial | partial | partial |
 | 8 | Executive reporting | partial | Web parity and phone proof are unclear. | Map executive summary fields to web/iOS/phone parity and identify missing report routes. | Docs checks first; web tests after UI changes | partial | partial | partial |
@@ -40,7 +40,7 @@ Use this matrix to make "web fallback" measurable. Operational parity means the 
 | iPhone backup import and one-time upload bridge | Runbooks and synthetic smoke paths exist, with owner/device proof constraints documented. | partial | partial | blocked by owner/safety gate | Keep proof owner-approved, non-PHI, and metadata-only. |
 | Two-way iPhone/web sync | Physical iPhone synthetic sync proof exists; production enablement remains scoped by owner approval and gates. | partial | partial | blocked by owner/safety gate | Record each device/backend/account approval separately before any real-data claim. |
 | True PWA install/offline fallback | 2026-06-08 production-preview proof passed: manifest linked/fetched, service worker active and controlling the page, offline navigation loaded the app shell, and cache inspection showed no `/v1/` or `/auth/` entries. | partial | partial | partial | Repeat on deployed custom domain or owner-approved phone if true-device install prompt evidence is required. |
-| In-House Lab tracking | `docs/in-house-lab-workflow-contract.md` now defines the first-class iOS state model, required fields, queues/reports, safety exclusions, and the first safe web MVP. Existing web proof is limited to dashboard snapshot counts. | partial | partial | partial | Add a read-only web In-House Lab operations view using snapshot counts, then prove it at phone widths. |
+| In-House Lab tracking | `docs/in-house-lab-workflow-contract.md` defines the iOS state model, required fields, queues/reports, and safety exclusions. The web now has a read-only `In-House Lab` operations view linked from sidebar/dashboard and fed only by existing iPhone dashboard snapshot counts; Playwright proof passed at 360x800, 390x844, 430x932, and 1280x900 with zero horizontal overflow. | partial | partial | partial | Define a row-level `LabWorkLog` web/backend sync or import contract before storage/editing. |
 
 ## Phone-Browser Smoke Checklist
 
@@ -146,14 +146,27 @@ Metadata-only local implementation proof passed against web `http://127.0.0.1:51
 
 Validation paired with the proof: `cd web && npm test`, `cd web && npm run build`, `cd sync-backend && npm test`, `cd sync-backend && npm run build`, `npm audit --audit-level=high` in both web/backend, `git diff --check`, added-line sensitive-pattern scan, and in-app browser DOM/overflow probes all passed. Hosted runs on implementation SHA `19d4cc5f870707345f966eb8a7c87703921ed599` also passed: Web Sync CI `27158071046`, iOS Tests `27158070847`, and Build iOS IPA (unsigned) `27158070902`.
 
+### 2026-06-08 In-House Lab Web Operations Proof
+
+Metadata-only local browser proof passed against web `http://127.0.0.1:5181` and backend `http://127.0.0.1:8789` using dev operator access and synthetic dashboard snapshot counts only.
+
+| Viewport | Routes proven | Functional checks | Overflow result |
+|---|---|---|---|
+| 360x800 | Dashboard, In-House Lab | Dashboard `In-House Lab` metric opened the read-only lab operations view; open lab count `4`, overdue lab count `2`, `Lab Workboard`, and `Row-level lab sync pending` were visible; no synthetic patient identifiers appeared. | `documentOverflowPx=0`, `bodyOverflowPx=-15`, visible offscreen count `0`. |
+| 390x844 | Dashboard, In-House Lab | Same snapshot-backed lab view checks passed. | `documentOverflowPx=0`, `bodyOverflowPx=-15`, visible offscreen count `0`. |
+| 430x932 | Dashboard, In-House Lab | Same snapshot-backed lab view checks passed. | `documentOverflowPx=0`, `bodyOverflowPx=-15`, visible offscreen count `0`; Playwright console warning check returned zero warnings/errors. |
+| 1280x900 | Dashboard, In-House Lab | Same snapshot-backed lab view checks passed. | `documentOverflowPx=0`, `bodyOverflowPx=-15`, visible offscreen count `0`. |
+
+Validation paired with the proof: `cd web && npm test`, `cd web && npm run build`, `cd sync-backend && npm test -- inHouseLabWorkflowDocs`, `git diff --check`, added-line sensitive-pattern scan, and browser DOM/overflow probes all passed.
+
 ## Known Gaps
 
 - PWA app-shell install/offline capability is locally proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.
-- Phone-browser proof is still incomplete for executive reporting, in-house lab workflows, and true physical-device browser coverage.
+- Phone-browser proof is still incomplete for executive reporting and true physical-device browser coverage; In-House Lab has local phone-width browser proof but not owner-approved physical-phone proof.
 - CDL late-case follow-up now has local and hosted CI web/backend/iOS sync-contract proof, but live deploy proof and true physical phone-browser proof are not claimed yet.
-- In-house lab tracking now has a first-class state and reporting contract, but the web runtime still needs a read-only In-House Lab operations view and phone-width proof.
+- In-house lab tracking now has a first-class state/reporting contract and a read-only web operations view, but row-level lab sync/import/storage/editing is not defined or implemented.
 - Production PHI readiness remains blocked until owner/business GO and final safety evidence are recorded.
 
 ## Next Slice
 
-Return to the highest-priority incomplete owner-independent goal: implement the read-only web In-House Lab operations view from `docs/in-house-lab-workflow-contract.md`, unless live-site or owner-approved physical phone-browser proof for CDL follow-up holds is required first.
+Return to the highest-priority incomplete owner-independent goal: define the row-level `LabWorkLog` web/backend sync or import contract, unless live-site or owner-approved physical phone-browser proof for CDL follow-up holds is required first.

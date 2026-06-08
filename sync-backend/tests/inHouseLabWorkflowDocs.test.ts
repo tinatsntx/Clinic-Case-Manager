@@ -34,10 +34,11 @@ describe("in-house lab workflow contract docs", () => {
     expect(contract).toContain("Dashboard: show `In-House Lab` open count");
     expect(contract).toContain("Doctor daily report: include lab work only after owner approval");
     expect(contract).toContain("Executive reporting: include lab backlog");
-    expect(contract).toContain("Add a read-only web `In-House Lab` operations view");
+    expect(contract).toContain("The read-only web `In-House Lab` operations view now exists");
     expect(contract).toContain("Only after that, define a row-level `LabWorkLog` sync/import contract");
     expect(contract).toContain("The first web MVP must not:");
     expect(contract).toContain("Sync or import lab notes, card photos, raw scan text");
+    expect(contract).toContain("The next implementation slice is a row-level `LabWorkLog` web/backend sync or import contract");
 
     expect(status).toContain("docs/in-house-lab-workflow-contract.md");
   });

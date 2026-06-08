@@ -541,7 +541,8 @@ describe("Clinic Case Manager web app", () => {
     const reviewCard = screen.getByRole("button", { name: "Open review queue" });
     expect(within(reviewCard).getByText("0")).toBeInTheDocument();
     expect(within(reviewCard).getByText("Needs quality check")).toBeInTheDocument();
-    expect(within(snapshotCard("In-House Lab")).getByText("1")).toBeInTheDocument();
+    const labCard = screen.getByRole("button", { name: "Open In-House Lab operations" });
+    expect(within(labCard).getByText("1")).toBeInTheDocument();
     const reportsCard = screen.getByRole("button", { name: "Open reports" });
     expect(within(reportsCard).getByText("9")).toBeInTheDocument();
     expect(within(reportsCard).getByText("Reports + risk")).toBeInTheDocument();
@@ -584,6 +585,50 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
     expect((screen.getByLabelText("Report preview") as HTMLTextAreaElement).value).toContain("CCM Daily Case Status Report");
     expect(screen.queryByRole("heading", { name: "CDL Cases" })).not.toBeInTheDocument();
+  });
+
+  it("opens the read-only In-House Lab operations view from dashboard counts", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          getIphoneDashboardSnapshot: vi.fn().mockResolvedValue({
+            ...iphoneDashboardSnapshot,
+            counts: {
+              ...iphoneDashboardSnapshot.counts,
+              inHouseLab: 4,
+              overdueLab: 2
+            }
+          })
+        })}
+        initialSession={operatorSession}
+      />
+    );
+
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open In-House Lab operations" }));
+
+    expect(await screen.findByRole("heading", { name: "In-House Lab" })).toBeInTheDocument();
+    const labSnapshot = screen.getByRole("region", { name: "In-House Lab snapshot" });
+    expect(within(labSnapshot).getByText("Open Lab Work")).toBeInTheDocument();
+    expect(within(labSnapshot).getByText("4")).toBeInTheDocument();
+    expect(within(labSnapshot).getByText("2")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "In-House Lab workboard" })).toBeInTheDocument();
+    expect(screen.getByText("Overdue lab work needs same-day review.")).toBeInTheDocument();
+    expect(screen.getByText("Row-level lab sync pending")).toBeInTheDocument();
+    expect(screen.queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
+  });
+
+  it("shows pending lab snapshot state without row-level lab details", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "In-House Lab" }));
+
+    expect(await screen.findByRole("heading", { name: "In-House Lab" })).toBeInTheDocument();
+    expect(screen.getByText("Snapshot pending")).toBeInTheDocument();
+    expect(screen.getAllByText("Waiting for phone snapshot").length).toBeGreaterThan(0);
+    expect(screen.getByText("Waiting for the next phone operations snapshot.")).toBeInTheDocument();
+    expect(screen.queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
   });
 
   it("previews dashboard queue shortcuts before opening the full case list", async () => {

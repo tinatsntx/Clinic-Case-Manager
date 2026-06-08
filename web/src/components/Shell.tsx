@@ -1,4 +1,4 @@
-import { Activity, ClipboardList, FileText, LogOut, Plus, Stethoscope, Upload } from "lucide-react";
+import { Activity, ClipboardList, FileText, LogOut, Microscope, Plus, Stethoscope, Upload } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
 import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
@@ -53,6 +53,9 @@ export function Shell({
           </button>
           <button className={route.name === "cases" ? "active" : ""} onClick={() => setRoute({ name: "cases" })}>
             <ClipboardList size={18} /> CDL Cases
+          </button>
+          <button className={route.name === "lab" ? "active" : ""} onClick={() => setRoute({ name: "lab" })}>
+            <Microscope size={18} /> In-House Lab
           </button>
           <button className={route.name === "doctors" ? "active" : ""} onClick={() => setRoute({ name: "doctors" })}>
             <Stethoscope size={18} /> Doctors

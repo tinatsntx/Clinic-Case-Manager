@@ -3,6 +3,7 @@ export type CaseRouteFilter = "attention" | "open" | "overdue" | "review" | "at-
 export type AppRoute =
   | { name: "dashboard" }
   | { name: "cases"; filter?: CaseRouteFilter }
+  | { name: "lab" }
   | { name: "doctors" }
   | { name: "reports" }
   | { name: "detail"; id: string }

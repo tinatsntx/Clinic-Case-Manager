@@ -12,6 +12,7 @@ import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseFormPage } from "./pages/CaseFormPage";
 import { DoctorsPage } from "./pages/DoctorsPage";
 import { ImportPage } from "./pages/ImportPage";
+import { LabOperationsPage } from "./pages/LabOperationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import type { AppRoute, CaseRouteFilter } from "./routes/routes";
 import type {
@@ -441,11 +442,21 @@ function AppContent({
         stale={stale}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
         onOpenCaseQueue={(filter: CaseRouteFilter) => setRoute({ name: "cases", filter })}
+        onOpenLab={() => setRoute({ name: "lab" })}
         onOpenReports={() => setRoute({ name: "reports" })}
       />
     );
   } else if (route.name === "cases") {
     page = <CaseListPage cases={cases} initialQuickFilter={route.filter} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
+  } else if (route.name === "lab") {
+    page = (
+      <LabOperationsPage
+        iphoneDashboardSnapshot={iphoneDashboardSnapshot}
+        lastRefreshedAt={lastRefreshedAt}
+        stale={stale}
+        onOpenReports={() => setRoute({ name: "reports" })}
+      />
+    );
   } else if (route.name === "doctors") {
     page = <DoctorsPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
   } else if (route.name === "reports") {

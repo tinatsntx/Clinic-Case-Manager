@@ -62,7 +62,7 @@ In-House Lab must appear as its own workflow, not as a generic bench placeholder
 
 ## Web Parity MVP
 
-The smallest safe runtime sequence is:
+The first safe runtime sequence is:
 
 1. Add a read-only web `In-House Lab` operations view fed by `IPhoneDashboardSnapshot.counts.inHouseLab` and `overdueLab`.
 2. Link the dashboard `In-House Lab` metric to that view and keep it disabled or clearly pending when no iPhone dashboard snapshot is available.
@@ -70,6 +70,10 @@ The smallest safe runtime sequence is:
 4. Only after that, define a row-level `LabWorkLog` sync/import contract before adding backend storage or web editing.
 
 This keeps the web useful without prematurely syncing lab notes, card photos, or raw scan data.
+
+### Completed Web MVP Evidence
+
+The read-only web `In-House Lab` operations view now exists and is linked from both the sidebar and dashboard metric. It shows only snapshot-backed open/overdue counts, snapshot freshness, web refresh freshness, lab workboard counts, and report-placement readiness. It does not expose row-level lab records.
 
 ## Safety Exclusions
 
@@ -83,4 +87,4 @@ The first web MVP must not:
 
 ## Next Slice
 
-The next implementation slice after this contract is a read-only web In-House Lab operations view based on existing dashboard snapshot counts, with tests and mobile-width browser proof. Row-level lab sync remains a later slice.
+The next implementation slice is a row-level `LabWorkLog` web/backend sync or import contract. Do not add lab row storage, editing, notes, card photos, raw scan text, image payloads, or backup-package import until that contract is documented and tested.

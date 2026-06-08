@@ -29,6 +29,8 @@ describe("web deployment security headers", () => {
     expect(nginxConfig).toContain('Cache-Control "no-store"');
     expect(nginxConfig).toContain('Cache-Control "public, max-age=31536000, immutable"');
     expect(nginxConfig).toContain("try_files $uri $uri/ /index.html;");
+    expect(nginxConfig).toContain("location = /manifest.webmanifest");
+    expect(nginxConfig).toContain("location = /sw.js");
   });
 
   it("defines matching Render static-site security headers", () => {
@@ -49,6 +51,8 @@ describe("web deployment security headers", () => {
     expect(renderBlueprint).toContain("name: X-Frame-Options");
     expect(renderBlueprint).toContain("value: DENY");
     expect(renderBlueprint).toContain("path: /assets/*");
+    expect(renderBlueprint).toContain("path: /manifest.webmanifest");
+    expect(renderBlueprint).toContain("path: /sw.js");
     expect(renderBlueprint).not.toMatch(/unsafe-inline|unsafe-eval|connect-src[^;]*\*/);
   });
 });

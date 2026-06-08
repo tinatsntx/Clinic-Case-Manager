@@ -13,7 +13,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 | Priority | Goal | Status | Blocker | Next smallest safe slice | Tests needed | Web parity | iOS parity | Phone-browser parity |
 |---:|---|---|---|---|---|---|---|---|
 | 1 | Autonomous Codex completion loop | partial | None | Keep this scoreboard and `CHATGPT_CODEX_HANDOFF.md` updated after every pushed slice. | `git diff --check`; changed-file secret/PII scan | partial | partial | partial |
-| 2 | Mobile web/PWA fallback | partial | True PWA install/offline support is not proven. | Inspect manifest/service-worker/offline fallback state, then record metadata-only capability evidence. | Web tests/build if runtime changes; browser overflow probe when UI changes | partial | complete | partial |
+| 2 | Mobile web/PWA fallback | partial | Local production-preview PWA app-shell proof exists; physical install prompt/device proof and full offline operations are not claimed. | Repeat manifest/service-worker/offline proof on deployed custom domain or owner-approved phone if true-device PWA evidence is required. | Web tests/build if runtime changes; browser overflow probe when UI changes | partial | complete | partial |
 | 3 | Quick case capture | partial | Edit/archive cleanup proof on phone browsers is not recorded. | Prove quick-capture edit and cleanup/archive on phone browser with synthetic data only. | `cd web && npm test`; mobile browser smoke if UI changes | partial | complete | partial |
 | 4 | CDL case tracking | partial | Receive/rework transitions and web parity for local-only CDL follow-up holds are not yet proven on phone browsers. | Prove receive/rework mobile behavior, then map web parity with a deliberate iPhone sync contract decision. | iOS Tests; Build iOS IPA; mobile browser smoke when web parity changes | partial | partial | partial |
 | 5 | In-House Lab tracking | partial | First-class lab states, fields, and reporting scope are not defined. | Define in-house lab states, required fields, and report placement before runtime changes. | Docs checks first; runtime tests after implementation | partial | partial | partial |
@@ -39,7 +39,7 @@ Use this matrix to make "web fallback" measurable. Operational parity means the 
 | Executive reporting | Leadership metrics exist in dashboard/report surfaces but parity is not fully mapped. | partial | partial | partial | Create an executive-report parity map before broad UI changes. |
 | iPhone backup import and one-time upload bridge | Runbooks and synthetic smoke paths exist, with owner/device proof constraints documented. | partial | partial | blocked by owner/safety gate | Keep proof owner-approved, non-PHI, and metadata-only. |
 | Two-way iPhone/web sync | Physical iPhone synthetic sync proof exists; production enablement remains scoped by owner approval and gates. | partial | partial | blocked by owner/safety gate | Record each device/backend/account approval separately before any real-data claim. |
-| True PWA install/offline fallback | Web has normal browser entry points, but no recorded manifest/service-worker/offline proof in this scoreboard. | partial | partial | partial | Inspect manifest/service worker state, then add install/offline support only if it is safe and useful. |
+| True PWA install/offline fallback | 2026-06-08 production-preview proof passed: manifest linked/fetched, service worker active and controlling the page, offline navigation loaded the app shell, and cache inspection showed no `/v1/` or `/auth/` entries. | partial | partial | partial | Repeat on deployed custom domain or owner-approved phone if true-device install prompt evidence is required. |
 | In-House Lab tracking | Vision names it, but first-class workflow scope is incomplete. | partial | partial | partial | Define states, fields, queues, and reports before implementation. |
 
 ## Phone-Browser Smoke Checklist
@@ -90,9 +90,22 @@ Metadata-only local browser proof passed against `http://localhost:5173` with th
 
 Validation paired with the proof: `cd web && npm test`, `cd web && npm run build`, `cd sync-backend && npm test -- api cdlCaseSync`, `cd sync-backend && npm test -- docs`, `git diff --check`, and added-line sensitive-pattern scan all passed.
 
+### 2026-06-08 PWA Capability Proof
+
+Metadata-only local production-preview proof passed against `http://localhost:4173` after `cd web && npm run build`.
+
+| Capability | Result |
+|---|---|
+| Manifest | `/manifest.webmanifest` linked from built `index.html`, fetched with HTTP success, app name `Clinic Case Manager`, display `standalone`, start URL `/`, scope `/`, one 1024x1024 icon. |
+| Service worker | `/sw.js` registered in production preview with scope `http://localhost:4173/`, active worker present, page controlled after reload. |
+| Offline app shell | With browser network offline, navigation to `/pwa-offline-probe` loaded the Clinic Case Manager app shell from cached `/index.html` with no navigation error. |
+| Sensitive cache boundary | Cache inspection found `ccm-app-shell-v1` entries for shell/static assets only and `hasApiOrAuthCache=false`; `/v1/` and `/auth/` are bypassed by the worker. |
+
+Validation paired with the proof: `cd web && npm test`, `cd web && npm run build`, built artifact checks for `dist/manifest.webmanifest` and `dist/sw.js`, Playwright production-preview PWA probe, and cache-entry inspection all passed.
+
 ## Known Gaps
 
-- True PWA install/offline support is not proven in this scoreboard.
+- PWA app-shell install/offline capability is locally proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.
 - Phone-browser proof is still incomplete for quick-capture edit/cleanup, CDL receive/rework, executive reporting, in-house lab workflows, and true physical-device browser coverage.
 - CDL late-case follow-up has an iOS report-screen editor slice; web/backend parity still needs a deliberate contract decision because iOS follow-up response details are local-only today.
 - In-house lab tracking needs a first-class state and reporting definition before runtime work.
@@ -100,4 +113,4 @@ Validation paired with the proof: `cd web && npm test`, `cd web && npm run build
 
 ## Next Slice
 
-Return to the highest-priority incomplete owner-independent goal: inspect web manifest, service-worker registration, and offline fallback behavior, then record metadata-only PWA capability evidence in this file and the handoff.
+Return to the highest-priority incomplete owner-independent goal: prove quick-capture edit plus cleanup/archive on phone browser with synthetic data only, then record metadata-only evidence in this file and the handoff.

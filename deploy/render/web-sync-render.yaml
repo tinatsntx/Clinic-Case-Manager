@@ -115,6 +115,12 @@ services:
       - path: /favicon.svg
         name: Cache-Control
         value: public, max-age=86400
+      - path: /manifest.webmanifest
+        name: Cache-Control
+        value: no-store
+      - path: /sw.js
+        name: Cache-Control
+        value: no-store
     routes:
       - type: rewrite
         source: /*

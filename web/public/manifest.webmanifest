@@ -1,0 +1,18 @@
+{
+  "name": "Clinic Case Manager",
+  "short_name": "CCM",
+  "description": "Clinic Case Manager CDL case operations.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F7FAFC",
+  "theme_color": "#162E51",
+  "icons": [
+    {
+      "src": "/ccm-logo.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

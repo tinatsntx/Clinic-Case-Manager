@@ -1,11 +1,14 @@
 import { Pool } from "pg";
 import type { AuditEvent, CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../types";
+import type { LabPauseInterval, LabTaskStepTiming, LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type {
   CaseStore,
   ImportSessionUpdate,
   ImportSessionUpdateOptions,
   IPhoneImportSessionRecord,
-  SaveCaseOptions
+  LabWorkLogStore,
+  SaveCaseOptions,
+  SaveLabWorkLogOptions
 } from "./types";
 
 type CaseRow = Record<string, unknown>;
@@ -74,6 +77,103 @@ function rowToEnvelope(row: CaseRow): CDLCaseSyncEnvelope {
   };
 }
 
+function jsonValue<T>(value: unknown, fallback: T): T {
+  if (value === null || value === undefined) {
+    return fallback;
+  }
+  if (typeof value === "string") {
+    return JSON.parse(value) as T;
+  }
+  return value as T;
+}
+
+const LAB_WORK_LOG_COLUMNS = [
+  "stable_id",
+  "status",
+  "doctor_name",
+  "patient_display_key",
+  "task_type_keys",
+  "primary_task_type_key",
+  "work_unit_count",
+  "batch_work_count",
+  "received_at",
+  "due_at",
+  "started_at",
+  "paused_at",
+  "completed_at",
+  "paused_duration_seconds",
+  "pause_intervals",
+  "active_task_step_key",
+  "active_task_step_started_at",
+  "auto_resume_at",
+  "task_step_timings",
+  "linked_cdl_case_number",
+  "created_by_tech",
+  "completed_by_tech",
+  "created_at",
+  "updated_at",
+  "is_archived",
+  "deleted_at",
+  "last_synced_at",
+  "sync_version",
+  "base_sync_version",
+  "update_source",
+  "source_device_id",
+  "updated_by_user_id",
+  "conflict_metadata"
+].join(", ");
+
+export function rowToLabWorkLogEnvelope(row: CaseRow): LabWorkLogEnvelope {
+  const stableId = String(row.stable_id);
+  return {
+    contractVersion: 1,
+    recordType: "labWorkLog",
+    record: {
+      id: stableId,
+      source: "inHouseLab",
+      status: row.status as LabWorkLogEnvelope["record"]["status"],
+      doctorName: String(row.doctor_name),
+      patientDisplayKey: String(row.patient_display_key),
+      taskTypeKeys: row.task_type_keys as string[],
+      primaryTaskTypeKey: (row.primary_task_type_key as string | null) ?? null,
+      workUnitCount: row.work_unit_count === null || row.work_unit_count === undefined ? null : Number(row.work_unit_count),
+      batchWorkCount: row.batch_work_count === null || row.batch_work_count === undefined ? null : Number(row.batch_work_count),
+      receivedAt: new Date(row.received_at as string).toISOString(),
+      dueAt: nullableIso(row.due_at),
+      startedAt: nullableIso(row.started_at),
+      pausedAt: nullableIso(row.paused_at),
+      completedAt: nullableIso(row.completed_at),
+      pausedDurationSeconds: row.paused_duration_seconds === null || row.paused_duration_seconds === undefined
+        ? null
+        : Number(row.paused_duration_seconds),
+      pauseIntervals: jsonValue<LabPauseInterval[]>(row.pause_intervals, []),
+      activeTaskStepKey: (row.active_task_step_key as string | null) ?? null,
+      activeTaskStepStartedAt: nullableIso(row.active_task_step_started_at),
+      autoResumeAt: nullableIso(row.auto_resume_at),
+      taskStepTimings: jsonValue<LabTaskStepTiming[]>(row.task_step_timings, []),
+      linkedCDLCaseNumber: (row.linked_cdl_case_number as string | null) ?? null,
+      createdByTech: (row.created_by_tech as string | null) ?? null,
+      completedByTech: (row.completed_by_tech as string | null) ?? null,
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString(),
+      isArchived: Boolean(row.is_archived)
+    },
+    sync: {
+      stableId,
+      syncVersion: Number(row.sync_version),
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString(),
+      deletedAt: nullableIso(row.deleted_at),
+      lastSyncedAt: nullableIso(row.last_synced_at),
+      baseSyncVersion: row.base_sync_version === null || row.base_sync_version === undefined ? null : Number(row.base_sync_version),
+      updateSource: row.update_source as LabWorkLogEnvelope["sync"]["updateSource"],
+      sourceDeviceId: (row.source_device_id as string | null) ?? null,
+      updatedByUserId: (row.updated_by_user_id as string | null) ?? null,
+      conflict: jsonValue<LabWorkLogEnvelope["sync"]["conflict"]>(row.conflict_metadata, null)
+    }
+  };
+}
+
 function rowToAuditEvent(row: CaseRow): AuditEvent {
   return {
     id: String(row.id),
@@ -130,7 +230,7 @@ function rowToIPhoneDashboardSnapshot(row: CaseRow): StoredIPhoneDashboardSnapsh
   };
 }
 
-export class PostgresCaseStore implements CaseStore {
+export class PostgresCaseStore implements CaseStore, LabWorkLogStore {
   private readonly pool: QueryablePool;
 
   constructor(databaseUrl: string, pool?: QueryablePool) {
@@ -318,6 +418,166 @@ export class PostgresCaseStore implements CaseStore {
       [boundary]
     );
     return result.rows.map(rowToEnvelope);
+  }
+
+  async getLabWorkLog(stableId: string): Promise<LabWorkLogEnvelope | null> {
+    const result = await this.pool.query(
+      `SELECT ${LAB_WORK_LOG_COLUMNS} FROM lab_work_logs WHERE stable_id = $1`,
+      [stableId]
+    );
+    return result.rows[0] ? rowToLabWorkLogEnvelope(result.rows[0]) : null;
+  }
+
+  async saveLabWorkLog(
+    envelope: LabWorkLogEnvelope,
+    options: SaveLabWorkLogOptions = {}
+  ): Promise<LabWorkLogEnvelope | null> {
+    const record = envelope.record;
+    const sync = envelope.sync;
+    const values = [
+      sync.stableId,
+      record.status,
+      record.doctorName,
+      record.patientDisplayKey,
+      record.taskTypeKeys,
+      record.primaryTaskTypeKey,
+      record.workUnitCount,
+      record.batchWorkCount,
+      record.receivedAt,
+      record.dueAt,
+      record.startedAt,
+      record.pausedAt,
+      record.completedAt,
+      record.pausedDurationSeconds,
+      JSON.stringify(record.pauseIntervals),
+      record.activeTaskStepKey,
+      record.activeTaskStepStartedAt,
+      record.autoResumeAt,
+      JSON.stringify(record.taskStepTimings),
+      record.linkedCDLCaseNumber,
+      record.createdByTech,
+      record.completedByTech,
+      record.createdAt,
+      record.updatedAt,
+      record.isArchived,
+      sync.deletedAt,
+      sync.lastSyncedAt,
+      sync.syncVersion,
+      sync.baseSyncVersion,
+      sync.updateSource,
+      sync.sourceDeviceId,
+      sync.updatedByUserId,
+      sync.conflict ? JSON.stringify(sync.conflict) : null
+    ];
+
+    if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+      const result = await this.pool.query(
+        `UPDATE lab_work_logs SET
+          status = $2,
+          doctor_name = $3,
+          patient_display_key = $4,
+          task_type_keys = $5,
+          primary_task_type_key = $6,
+          work_unit_count = $7,
+          batch_work_count = $8,
+          received_at = $9,
+          due_at = $10,
+          started_at = $11,
+          paused_at = $12,
+          completed_at = $13,
+          paused_duration_seconds = $14,
+          pause_intervals = $15,
+          active_task_step_key = $16,
+          active_task_step_started_at = $17,
+          auto_resume_at = $18,
+          task_step_timings = $19,
+          linked_cdl_case_number = $20,
+          created_by_tech = $21,
+          completed_by_tech = $22,
+          created_at = $23,
+          updated_at = $24,
+          is_archived = $25,
+          deleted_at = $26,
+          last_synced_at = $27,
+          sync_version = $28,
+          base_sync_version = $29,
+          update_source = $30,
+          source_device_id = $31,
+          updated_by_user_id = $32,
+          conflict_metadata = $33
+        WHERE stable_id = $1 AND sync_version = $34
+        RETURNING ${LAB_WORK_LOG_COLUMNS}`,
+        [...values, options.expectedSyncVersion]
+      );
+      return result.rows[0] ? rowToLabWorkLogEnvelope(result.rows[0]) : null;
+    }
+
+    const conflictClause = options.allowIdempotentUpsert
+      ? `ON CONFLICT (stable_id) DO UPDATE SET
+        status = EXCLUDED.status,
+        doctor_name = EXCLUDED.doctor_name,
+        patient_display_key = EXCLUDED.patient_display_key,
+        task_type_keys = EXCLUDED.task_type_keys,
+        primary_task_type_key = EXCLUDED.primary_task_type_key,
+        work_unit_count = EXCLUDED.work_unit_count,
+        batch_work_count = EXCLUDED.batch_work_count,
+        received_at = EXCLUDED.received_at,
+        due_at = EXCLUDED.due_at,
+        started_at = EXCLUDED.started_at,
+        paused_at = EXCLUDED.paused_at,
+        completed_at = EXCLUDED.completed_at,
+        paused_duration_seconds = EXCLUDED.paused_duration_seconds,
+        pause_intervals = EXCLUDED.pause_intervals,
+        active_task_step_key = EXCLUDED.active_task_step_key,
+        active_task_step_started_at = EXCLUDED.active_task_step_started_at,
+        auto_resume_at = EXCLUDED.auto_resume_at,
+        task_step_timings = EXCLUDED.task_step_timings,
+        linked_cdl_case_number = EXCLUDED.linked_cdl_case_number,
+        created_by_tech = EXCLUDED.created_by_tech,
+        completed_by_tech = EXCLUDED.completed_by_tech,
+        created_at = EXCLUDED.created_at,
+        updated_at = EXCLUDED.updated_at,
+        is_archived = EXCLUDED.is_archived,
+        deleted_at = EXCLUDED.deleted_at,
+        last_synced_at = EXCLUDED.last_synced_at,
+        sync_version = EXCLUDED.sync_version,
+        base_sync_version = EXCLUDED.base_sync_version,
+        update_source = EXCLUDED.update_source,
+        source_device_id = EXCLUDED.source_device_id,
+        updated_by_user_id = EXCLUDED.updated_by_user_id,
+        conflict_metadata = EXCLUDED.conflict_metadata`
+      : "ON CONFLICT (stable_id) DO NOTHING";
+
+    const result = await this.pool.query(
+      `INSERT INTO lab_work_logs (
+        stable_id, status, doctor_name, patient_display_key, task_type_keys,
+        primary_task_type_key, work_unit_count, batch_work_count, received_at,
+        due_at, started_at, paused_at, completed_at, paused_duration_seconds,
+        pause_intervals, active_task_step_key, active_task_step_started_at,
+        auto_resume_at, task_step_timings, linked_cdl_case_number, created_by_tech,
+        completed_by_tech, created_at, updated_at, is_archived, deleted_at,
+        last_synced_at, sync_version, base_sync_version, update_source, source_device_id,
+        updated_by_user_id, conflict_metadata
+      ) VALUES (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
+        $18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33
+      )
+      ${conflictClause}
+      RETURNING ${LAB_WORK_LOG_COLUMNS}`,
+      values
+    );
+    return result.rows[0] ? rowToLabWorkLogEnvelope(result.rows[0]) : null;
+  }
+
+  async labWorkLogsSince(since?: string): Promise<LabWorkLogEnvelope[]> {
+    const boundary = since ?? "1970-01-01T00:00:00.000Z";
+    const result = await this.pool.query(
+      `SELECT ${LAB_WORK_LOG_COLUMNS} FROM lab_work_logs
+       WHERE updated_at > $1 OR deleted_at > $1
+       ORDER BY updated_at DESC`,
+      [boundary]
+    );
+    return result.rows.map(rowToLabWorkLogEnvelope);
   }
 
   async addAuditEvent(event: AuditEvent): Promise<void> {

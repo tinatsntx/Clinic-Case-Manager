@@ -1,4 +1,5 @@
 import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../types";
+import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { IPhoneBackupImportSummary } from "../services/iphoneBackupImportService";
 
 export type IPhoneImportSessionStatus =
@@ -59,4 +60,15 @@ export interface CaseStore {
 export interface SaveCaseOptions {
   expectedSyncVersion?: number | null;
   allowIdempotentUpsert?: boolean;
+}
+
+export interface SaveLabWorkLogOptions {
+  expectedSyncVersion?: number | null;
+  allowIdempotentUpsert?: boolean;
+}
+
+export interface LabWorkLogStore {
+  getLabWorkLog(stableId: string): Promise<LabWorkLogEnvelope | null>;
+  saveLabWorkLog(envelope: LabWorkLogEnvelope, options?: SaveLabWorkLogOptions): Promise<LabWorkLogEnvelope | null>;
+  labWorkLogsSince(since?: string): Promise<LabWorkLogEnvelope[]>;
 }

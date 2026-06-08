@@ -13,9 +13,10 @@ The current product state remains:
 - The iPhone app owns row-level `LabWorkLog` data.
 - The web app shows only snapshot-backed in-house lab counts.
 - The iPhone upload/import path remains CDL-only.
-- `sync-backend/src/validation/labWorkLog.ts` validates the future lab row envelope but is inert and not imported by routes or stores.
+- `sync-backend/src/validation/labWorkLog.ts` validates the future lab row envelope and supplies types for isolated backend seams; lab routes remain disabled.
 - `sync-backend/src/routes/labWorkLogs.ts` registers lab sync/import route stubs that return `404` and do not parse, store, echo, or audit lab payloads.
-- `sync-backend/src/db/migrations/008_lab_work_logs.sql` creates the approved `lab_work_logs` table and indexes only; no service reads or writes it yet.
+- `sync-backend/src/db/migrations/008_lab_work_logs.sql` creates the approved `lab_work_logs` table and indexes only.
+- `sync-backend/src/db/postgres.ts` exposes an isolated `LabWorkLog` row mapper/store seam for approved projection fields only; no route, import, sync, web UI, or production path calls it yet.
 
 Do not add a lab row import commit path, enabled sync behavior, web row list, web edit action, or production enablement until the implementation slice covers the relevant gates and tests below.
 
@@ -166,7 +167,7 @@ The first row-level web implementation should be read-only:
 
 ## Test Plan
 
-Before any enabled lab route behavior or table writes land, add tests for:
+Before any enabled lab route behavior or wired table write path lands, add tests for:
 
 - Config defaults keep all `LAB_WORKLOG_*` flags disabled. Current coverage: `sync-backend/tests/labWorkLogRoutes.test.ts`.
 - Disabled sync/import routes return `404` without body parsing side effects. Current coverage: `sync-backend/tests/labWorkLogRoutes.test.ts`.
@@ -176,7 +177,7 @@ Before any enabled lab route behavior or table writes land, add tests for:
 - Payload and batch caps reject oversized requests.
 - `labWorkLogEnvelopeSchema` rejects excluded fields and unknown fields.
 - Storage migrations create only the approved columns and indexes. Current coverage: `sync-backend/tests/labWorkLogMigration.test.ts`.
-- Postgres row mapping round-trips only approved projection fields.
+- Postgres row mapping round-trips only approved projection fields. Current coverage: `sync-backend/tests/postgresStore.test.ts`.
 - Backup/restore drill docs and tests include the `lab_work_logs` table. Current coverage: `sync-backend/tests/dbRestoreDrill.test.ts`.
 - Import dry-run is count-only and does not echo raw lab values.
 - Audit events contain changed-field names only.

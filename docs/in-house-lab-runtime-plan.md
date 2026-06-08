@@ -14,8 +14,9 @@ The current product state remains:
 - The web app shows only snapshot-backed in-house lab counts.
 - The iPhone upload/import path remains CDL-only.
 - `sync-backend/src/validation/labWorkLog.ts` validates the future lab row envelope but is inert and not imported by routes or stores.
+- `sync-backend/src/routes/labWorkLogs.ts` registers lab sync/import route stubs that return `404` and do not parse, store, echo, or audit lab payloads.
 
-Do not add a lab row route, table, migration, import commit path, web row list, web edit action, or production enablement until the implementation slice covers the relevant gates and tests below.
+Do not add a lab row table, migration, import commit path, enabled sync behavior, web row list, web edit action, or production enablement until the implementation slice covers the relevant gates and tests below.
 
 ## Feature Flags
 
@@ -36,7 +37,7 @@ When disabled, lab row sync/import routes must return `404` with `{ "error": "no
 
 ## Planned Routes
 
-The first route slice should add disabled-by-default routes only, backed by tests. Storage or commit behavior can wait for a later slice.
+The first route slice added disabled-by-default routes only, backed by tests. Storage or commit behavior waits for a later slice.
 
 | Route | Required role | Flag | First enabled behavior |
 |---|---|---|---|
@@ -164,10 +165,10 @@ The first row-level web implementation should be read-only:
 
 ## Test Plan
 
-Before any lab route or table lands, add tests for:
+Before any enabled lab route behavior or table lands, add tests for:
 
-- Config defaults keep all `LAB_WORKLOG_*` flags disabled.
-- Disabled sync/import routes return `404` without body parsing side effects.
+- Config defaults keep all `LAB_WORKLOG_*` flags disabled. Current coverage: `sync-backend/tests/labWorkLogRoutes.test.ts`.
+- Disabled sync/import routes return `404` without body parsing side effects. Current coverage: `sync-backend/tests/labWorkLogRoutes.test.ts`.
 - Viewer can pull only when sync is enabled; viewer cannot push or import.
 - Operator/admin push roles match the planned route table.
 - Admin-only import dry-run and commit match the planned route table.
@@ -178,7 +179,7 @@ Before any lab route or table lands, add tests for:
 - Backup/restore drill docs and tests include the `lab_work_logs` table once storage exists.
 - Import dry-run is count-only and does not echo raw lab values.
 - Audit events contain changed-field names only.
-- Production preflight and PHI gate docs keep all lab row flags false unless a separate owner-approved lab window exists.
+- Production preflight and PHI gate docs keep all lab row flags false unless a separate owner-approved lab window exists. This remains the next safety slice.
 - Web row UI remains absent until a read-only lab row API exists.
 
 ## Production Gate

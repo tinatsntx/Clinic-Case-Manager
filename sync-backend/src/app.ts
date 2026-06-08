@@ -10,6 +10,7 @@ import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore } from "./db/types";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerImportRoutes } from "./routes/imports";
+import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
 import { registerSyncRoutes } from "./routes/sync";
 import { registerSyntheticOidcIdpRoutes } from "./routes/syntheticOidcIdp";
 import { CDLCaseService } from "./services/cdlCaseService";
@@ -99,6 +100,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
   registerCDLCaseRoutes(app, config, service);
   registerSyncRoutes(app, config, syncService);
   registerImportRoutes(app, config, importService, importSessionService);
+  registerLabWorkLogRoutes(app, config);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

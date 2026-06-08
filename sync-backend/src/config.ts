@@ -38,6 +38,12 @@ export interface AppConfig {
   iphoneBidirectionalSyncEnabled: boolean;
   iphoneBidirectionalSyncMaxBatch: number;
   iphoneBidirectionalSyncMaxBytes: number;
+  labWorkLogSyncEnabled: boolean;
+  labWorkLogImportEnabled: boolean;
+  labWorkLogImportSessionEnabled: boolean;
+  labWorkLogSyncMaxBatch: number;
+  labWorkLogSyncMaxBytes: number;
+  labWorkLogImportMaxBytes: number;
 }
 
 function boolEnv(value: string | undefined, defaultValue: boolean): boolean {
@@ -121,6 +127,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const iphoneBidirectionalSyncEnabled = boolEnv(env.IPHONE_BIDIRECTIONAL_SYNC_ENABLED, false);
   const iphoneBidirectionalSyncMaxBatch = intEnv(env.IPHONE_BIDIRECTIONAL_SYNC_MAX_BATCH, 100);
   const iphoneBidirectionalSyncMaxBytes = intEnv(env.IPHONE_BIDIRECTIONAL_SYNC_MAX_BYTES, 1_048_576);
+  const labWorkLogSyncEnabled = boolEnv(env.LAB_WORKLOG_SYNC_ENABLED, false);
+  const labWorkLogImportEnabled = boolEnv(env.LAB_WORKLOG_IMPORT_ENABLED, false);
+  const labWorkLogImportSessionEnabled = boolEnv(env.LAB_WORKLOG_IMPORT_SESSION_ENABLED, false);
+  const labWorkLogSyncMaxBatch = intEnv(env.LAB_WORKLOG_SYNC_MAX_BATCH, 100);
+  const labWorkLogSyncMaxBytes = intEnv(env.LAB_WORKLOG_SYNC_MAX_BYTES, 1_048_576);
+  const labWorkLogImportMaxBytes = intEnv(env.LAB_WORKLOG_IMPORT_MAX_BYTES, 5_242_880);
 
   if (authMode === "oidc") {
     requiredOidcValue("OIDC_ISSUER", oidcIssuer);
@@ -201,7 +213,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     iphoneImportSessionCodeBytes,
     iphoneBidirectionalSyncEnabled,
     iphoneBidirectionalSyncMaxBatch,
-    iphoneBidirectionalSyncMaxBytes
+    iphoneBidirectionalSyncMaxBytes,
+    labWorkLogSyncEnabled,
+    labWorkLogImportEnabled,
+    labWorkLogImportSessionEnabled,
+    labWorkLogSyncMaxBatch,
+    labWorkLogSyncMaxBytes,
+    labWorkLogImportMaxBytes
   };
 }
 
@@ -234,6 +252,12 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     iphoneBidirectionalSyncEnabled: false,
     iphoneBidirectionalSyncMaxBatch: 100,
     iphoneBidirectionalSyncMaxBytes: 1_048_576,
+    labWorkLogSyncEnabled: false,
+    labWorkLogImportEnabled: false,
+    labWorkLogImportSessionEnabled: false,
+    labWorkLogSyncMaxBatch: 100,
+    labWorkLogSyncMaxBytes: 1_048_576,
+    labWorkLogImportMaxBytes: 5_242_880,
     ...overrides
   };
 }

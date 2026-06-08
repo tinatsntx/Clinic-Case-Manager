@@ -108,6 +108,19 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Implementation Log
 
+### 2026-06-08 - Web CDL Late Request Outbound Hold Split
+
+- Added a dedicated `CDL Late Request` panel to the web Reports page.
+- The outbound copy/download body lists only recheck-eligible late CDL cases. Cases with an active CDL response/ETA hold are counted but omitted from the outgoing request body until the hold expires.
+- Held late cases remain visible internally in the `Follow-up holds` queue so the clinic can track them without asking CDL to research them again too early.
+- Local validation passed:
+  - `cd web && npm test -- App`
+  - `cd web && npm test`
+  - `cd web && npm run build`
+  - `cd web && npm audit --audit-level=high`
+  - `git diff --check`
+- Local browser proof used synthetic rows only: eligible case `SYN-ASK-104` appeared in the CDL request body, held case `SYN-HOLD-105` did not appear in that body, `SYN-HOLD-105` remained visible in `Follow-up holds`, and DOM overflow checks were zero at `1281x926`, `390x844`, and `360x800`.
+
 ### Step 1 - PHI Production Resource Gate
 
 - Added `scripts/web-sync-phi-production-gate.mjs`.

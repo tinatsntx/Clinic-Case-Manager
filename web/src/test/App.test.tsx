@@ -846,6 +846,74 @@ describe("Clinic Case Manager web app", () => {
     expect(recheckPreview).toContain("ready to recheck since Jun 8, 2026");
   });
 
+  it("builds a CDL late request that excludes held cases from the outbound copy", async () => {
+    const eligibleLateCase: CDLCaseSyncEnvelope = {
+      ...cases[0],
+      record: {
+        ...cases[0].record,
+        id: "00000000-0000-0000-0000-000000000104",
+        patientIdentifier: "SYNTHETIC, S0104",
+        doctorCaseId: "SYN-ASK-104",
+        requestedReturnDate: "2026-06-01T20:00:00.000Z",
+        cdlFollowUpResponseSummary: null,
+        cdlPromisedReturnDate: null,
+        cdlFollowUpAfterDate: null,
+        cdlFollowUpRecordedAt: null,
+        needsReview: false
+      },
+      sync: {
+        ...cases[0].sync,
+        stableId: "00000000-0000-0000-0000-000000000104",
+        syncVersion: 4,
+        updatedAt: "2026-06-03T12:00:00.000Z"
+      }
+    };
+    const heldLateCase: CDLCaseSyncEnvelope = {
+      ...cases[0],
+      record: {
+        ...cases[0].record,
+        id: "00000000-0000-0000-0000-000000000105",
+        patientIdentifier: "SYNTHETIC, S0105",
+        doctorCaseId: "SYN-HOLD-105",
+        requestedReturnDate: "2026-06-01T20:00:00.000Z",
+        cdlFollowUpResponseSummary: "CDL reported remake in progress.",
+        cdlPromisedReturnDate: "2026-06-12T20:00:00.000Z",
+        cdlFollowUpAfterDate: null,
+        cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z",
+        needsReview: false
+      },
+      sync: {
+        ...cases[0].sync,
+        stableId: "00000000-0000-0000-0000-000000000105",
+        syncVersion: 5,
+        updatedAt: "2026-06-03T14:00:00.000Z"
+      }
+    };
+
+    render(
+      <App
+        apiClient={makeApi({ listCases: vi.fn().mockResolvedValue([eligibleLateCase, heldLateCase]) })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Reports" }));
+    await userEvent.clear(screen.getByLabelText("Report date"));
+    await userEvent.type(screen.getByLabelText("Report date"), "2026-06-04");
+
+    const cdlPreview = screen.getByLabelText("CDL late request preview") as HTMLTextAreaElement;
+    expect(cdlPreview.value).toContain("CDL Late Cases Status Request");
+    expect(cdlPreview.value).toContain("- Late cases to research: 1");
+    expect(cdlPreview.value).toContain("- Follow-up holds not included in CDL request: 1");
+    expect(cdlPreview.value).toContain("SYN-ASK-104");
+    expect(cdlPreview.value).not.toContain("SYN-HOLD-105");
+    expect(screen.getByText("1 request now, 1 held internally")).toBeInTheDocument();
+
+    const holdSection = screen.getByRole("heading", { name: "Follow-up holds" }).closest("section");
+    expect(holdSection).not.toBeNull();
+    expect(within(holdSection as HTMLElement).getByText("SYNTHETIC, S0105")).toBeInTheDocument();
+  });
+
   it("separates completed receipts from rework receipts in the daily report", async () => {
     const reworkReceipt: CDLCaseSyncEnvelope = {
       ...cases[0],

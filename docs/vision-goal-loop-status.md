@@ -88,4 +88,4 @@ await navigator.serviceWorker?.getRegistrations?.()
 
 ## Next Slice
 
-After iOS CI proves the CDL follow-up editor slice, return to the highest-priority incomplete owner-independent goal: run or automate mobile-width proof for quick case capture and CDL report routes, then record metadata-only evidence in this file and the handoff.
+Return to the highest-priority incomplete owner-independent goal: run or automate mobile-width proof for quick case capture and CDL report routes, then record metadata-only evidence in this file and the handoff.

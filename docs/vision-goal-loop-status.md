@@ -101,7 +101,7 @@ Metadata-only local production-preview proof passed against `http://localhost:41
 | Offline app shell | With browser network offline, navigation to `/pwa-offline-probe` loaded the Clinic Case Manager app shell from cached `/index.html` with no navigation error. |
 | Sensitive cache boundary | Cache inspection found `ccm-app-shell-v1` entries for shell/static assets only and `hasApiOrAuthCache=false`; `/v1/` and `/auth/` are bypassed by the worker. |
 
-Validation paired with the proof: `cd web && npm test`, `cd web && npm run build`, built artifact checks for `dist/manifest.webmanifest` and `dist/sw.js`, Playwright production-preview PWA probe, and cache-entry inspection all passed.
+Validation paired with the proof: `cd web && npm test`, `cd web && npm run build`, built artifact checks for `dist/manifest.webmanifest` and `dist/sw.js`, Playwright production-preview PWA probe, cache-entry inspection, and Web Sync CI run `27155091635` all passed.
 
 ## Known Gaps
 

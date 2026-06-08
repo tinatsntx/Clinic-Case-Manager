@@ -18,6 +18,8 @@ CCM turns case tracking into a closed loop:
 
 A feature is not complete just because a screen exists. A feature is complete when the workflow has a clear owner, a fast entry path, a reliable status model, a safe sync/reporting path, an audit trail where appropriate, and a test or gate that can push back when the loop is wrong.
 
+Codex completion is not a one-ticket handoff. Codex should keep looping back to this vision, selecting the next unmet goal, shipping the smallest safe step, updating state, and repeating until all goals are complete or a hard blocker is recorded.
+
 ## Who CCM Serves
 
 - The in-house lab technician who needs the fastest possible way to record work while staying focused on actual lab output.
@@ -41,6 +43,12 @@ A feature is not complete just because a screen exists. A feature is complete wh
 ## Goal Loops
 
 Designing the loop is half the product. Every high-value workflow needs something inside the loop that can say no.
+
+### Autonomous Completion Loop
+
+- **Goal:** Keep Codex working through the vision until every goal is complete or a hard blocker is recorded.
+- **Loop:** Read vision -> find unmet goal -> choose smallest safe slice -> implement -> test -> commit/push -> update handoff -> re-read vision -> repeat.
+- **Can say no:** branch/PR drift, failed tests, unclear owner decision, PHI/compliance block, blocked credential/device/vendor action, or no safe next slice.
 
 ### Case Capture Loop
 
@@ -86,8 +94,8 @@ Designing the loop is half the product. Every high-value workflow needs somethin
 
 ### Agent Implementation Loop
 
-- **Goal:** Let Codex move quickly without drifting from the product.
-- **Loop:** read `VISION.md` and `CHATGPT_CODEX_HANDOFF.md` -> choose the next smallest high-value step -> implement behind gates -> run targeted checks -> fix failures -> update handoff/docs -> commit/push -> report status.
+- **Goal:** Let Codex move quickly without drifting or stopping after one commit.
+- **Loop:** Use planner/reviewer/tester/docs agents -> ship next safe slice -> test -> push -> update state -> choose next unmet goal -> continue.
 - **Can say no:** failing tests, CI, secret/PII scan, PHI gate, unclear production safety, missing credentials, paid actions, destructive data changes, or force-push/rewrite-history risk.
 
 ## Non-Goals
@@ -119,18 +127,20 @@ Designing the loop is half the product. Every high-value workflow needs somethin
 - Open backlog, late cases, rework cases, and quality-review items are visible without manual spreadsheet work.
 - Every owner-approved iOS workflow has a web parity status: complete, partial, blocked by browser/device constraints, or intentionally iOS-only.
 - Phone-browser smoke tests prove the web app can support core clinic operations on iPhone and Android browsers.
+- Codex progress reports name the next unmet vision goal and continue the loop after each pushed commit unless blocked.
 - Sync/import paths are idempotent or conflict-aware and preserve unresolved work.
 - Restore drills, production preflights, audits, builds, tests, and secret/PII scans pass before risky changes ship.
 - Real PHI use begins only after owner GO and recorded production-safety evidence.
 
 ## Current Priority Themes
 
-1. Make the web app mobile/PWA-ready and close every owner-approved iOS capability gap so Chrome/Safari on iPhone and Android can serve as a dependable fallback.
-2. Keep web/iPhone CDL workflow parity moving in small safe slices.
-3. Keep the clean PHI production path separate from rehearsal/synthetic systems.
-4. Finish pilot-safe iPhone/web sync UX only behind explicit gates.
-5. Improve doctor, report, receive, rework, lab, and leadership workflows before adding broad new modules.
-6. Maintain `CHATGPT_CODEX_HANDOFF.md` as the implementation audit trail and `VISION.md` as the product compass.
+1. Make Codex loop continuously from `VISION.md`: identify the next unmet goal, ship it safely, update handoff, then repeat until complete or blocked.
+2. Make the web app mobile/PWA-ready and close every owner-approved iOS capability gap so Chrome/Safari on iPhone and Android can serve as a dependable fallback.
+3. Keep web/iPhone CDL workflow parity moving in small safe slices.
+4. Keep the clean PHI production path separate from rehearsal/synthetic systems.
+5. Finish pilot-safe iPhone/web sync UX only behind explicit gates.
+6. Improve doctor, report, receive, rework, lab, and leadership workflows before adding broad new modules.
+7. Maintain `CHATGPT_CODEX_HANDOFF.md` as the implementation audit trail and `VISION.md` as the product compass.
 
 ## Definition Of Done
 
@@ -141,5 +151,6 @@ A CCM change is done when it is useful, safe, and durable:
 - It has the smallest practical scope.
 - It includes tests, docs, gates, or validation appropriate to the risk.
 - It updates the handoff when it changes current state or next steps.
+- It names the next unmet vision goal so Codex continues looping instead of stopping after one commit.
 - For user-facing workflows, it states whether web, iOS, and phone-browser parity are complete, partial, blocked, or intentionally out of scope.
 - It can be explained clearly to the owner, a doctor, a scheduler, and the next implementation agent.

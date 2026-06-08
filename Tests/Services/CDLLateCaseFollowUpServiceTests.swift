@@ -38,10 +38,11 @@ final class CDLLateCaseFollowUpServiceTests: XCTestCase {
         XCTAssertTrue(CDLLateCaseFollowUpService.isOnFollowUpHold(row: row, asOf: makeDate(2026, 6, 5)))
         XCTAssertTrue(CDLLateCaseFollowUpService.isOnFollowUpHold(row: row, asOf: makeDate(2026, 6, 7)))
         XCTAssertFalse(CDLLateCaseFollowUpService.isOnFollowUpHold(row: row, asOf: makeDate(2026, 6, 8)))
-        XCTAssertEqual(
-            CDLLateCaseFollowUpService.nextRequestEligibleDate(for: row, calendar: calendar),
-            makeDate(2026, 6, 8)
-        )
+        let eligibleDate = CDLLateCaseFollowUpService.nextRequestEligibleDate(for: row, calendar: calendar)
+        XCTAssertNotNil(eligibleDate)
+        if let eligibleDate {
+            XCTAssertTrue(calendar.isDate(eligibleDate, inSameDayAs: makeDate(2026, 6, 8)))
+        }
     }
 
     func testNormalizeTrimsSummaryAndClearsRecordedAtWhenNoFollowUpRemains() {

@@ -10,6 +10,7 @@ describe("in-house lab workflow contract docs", () => {
   it("defines first-class lab states, fields, reporting placement, and safe web scope", () => {
     const contract = readRepoFile("docs/in-house-lab-workflow-contract.md");
     const rowContract = readRepoFile("docs/in-house-lab-row-sync-contract.md");
+    const runtimePlan = readRepoFile("docs/in-house-lab-runtime-plan.md");
     const importRunbook = readRepoFile("docs/web-sync/iphone-backup-import.md");
     const overview = readRepoFile("docs/web-sync/README.md");
     const status = readRepoFile("docs/vision-goal-loop-status.md");
@@ -81,12 +82,33 @@ describe("in-house lab workflow contract docs", () => {
     expect(rowContract).toContain("do not reuse CDL sync/import flags");
     expect(rowContract).toContain("`sync.stableId` must match `record.id`");
     expect(rowContract).toContain("unknown fields must fail");
+    expect(rowContract).toContain("docs/in-house-lab-runtime-plan.md");
+
+    expect(runtimePlan).toContain("LAB_WORKLOG_SYNC_ENABLED=false");
+    expect(runtimePlan).toContain("LAB_WORKLOG_IMPORT_ENABLED=false");
+    expect(runtimePlan).toContain("LAB_WORKLOG_IMPORT_SESSION_ENABLED=false");
+    expect(runtimePlan).toContain("When disabled, lab row sync/import routes must return `404`");
+    expect(runtimePlan).toContain("POST /v1/sync/lab-work-logs/pull");
+    expect(runtimePlan).toContain("POST /v1/sync/lab-work-logs/push");
+    expect(runtimePlan).toContain("POST /v1/imports/lab-work-logs/dry-run");
+    expect(runtimePlan).toContain("lab_work_logs");
+    expect(runtimePlan).toContain("Explicitly excluded storage columns");
+    expect(runtimePlan).toContain("instruction_note");
+    expect(runtimePlan).toContain("card_photo_relative_path");
+    expect(runtimePlan).toContain("lab_work_log_sync_push");
+    expect(runtimePlan).toContain("changed field names only");
+    expect(runtimePlan).toContain("Keep the current web `In-House Lab` page snapshot-only");
+    expect(runtimePlan).toContain("Config defaults keep all `LAB_WORKLOG_*` flags disabled");
+    expect(runtimePlan).toContain("Backup/restore drill docs and tests include the `lab_work_logs` table");
+    expect(runtimePlan).toContain("Production preflight and PHI gate docs keep all lab row flags false");
 
     expect(importRunbook).toContain("docs/in-house-lab-row-sync-contract.md");
     expect(importRunbook).toContain("the current iPhone upload metadata path remains CDL-only");
     expect(overview).toContain("../in-house-lab-row-sync-contract.md");
+    expect(overview).toContain("../in-house-lab-runtime-plan.md");
 
     expect(status).toContain("docs/in-house-lab-workflow-contract.md");
     expect(status).toContain("docs/in-house-lab-row-sync-contract.md");
+    expect(status).toContain("docs/in-house-lab-runtime-plan.md");
   });
 });

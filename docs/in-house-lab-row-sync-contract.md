@@ -10,6 +10,8 @@ The existing iPhone app is the source of truth for row-level in-house lab work. 
 
 The local `.ccmbackup` package can contain full `BackupPayload.LabWorkRecord` rows, but that backup shape is not the web contract. A future lab import or sync implementation must project lab rows into the smaller contract below before validation, storage, audit, or display. Do not import the full backup lab row into the web backend.
 
+For the safe route, storage, import, and audit sequence that follows this projection, use `docs/in-house-lab-runtime-plan.md` before any code creates lab row routes or backend storage.
+
 ## Transport Shape
 
 Use the same stable-envelope pattern as CDL sync so import and sync can share validation:

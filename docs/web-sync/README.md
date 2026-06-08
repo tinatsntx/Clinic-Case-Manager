@@ -36,4 +36,4 @@ Do not enter PHI until the owner go/no-go package is signed, BAA/HIPAA/vendor po
 
 Google Sheets must not become the authoritative production database for PHI. It can remain an optional export/reporting integration only if privacy, security, BAA/HIPAA, and outbound URL controls are satisfied.
 
-Use `../vision-goal-loop-status.md` as the live web/iOS/phone-browser parity scoreboard, including the mobile smoke checklist and the next smallest safe slice. For in-house lab row-level parity, start with `../in-house-lab-workflow-contract.md` and `../in-house-lab-row-sync-contract.md` before adding storage, import, sync, or editing.
+Use `../vision-goal-loop-status.md` as the live web/iOS/phone-browser parity scoreboard, including the mobile smoke checklist and the next smallest safe slice. For in-house lab row-level parity, start with `../in-house-lab-workflow-contract.md`, `../in-house-lab-row-sync-contract.md`, and `../in-house-lab-runtime-plan.md` before adding storage, import, sync, or editing.

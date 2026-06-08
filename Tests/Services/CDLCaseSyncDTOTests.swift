@@ -87,6 +87,11 @@ final class CDLCaseSyncDTOTests: XCTestCase {
         XCTAssertNil(dto.record.sentToCdlAt)
         XCTAssertNil(dto.record.receivedFromCdlAt)
         XCTAssertNil(dto.record.completedAt)
+        XCTAssertNil(dto.record.cdlLastStatusRequestSentAt)
+        XCTAssertNil(dto.record.cdlFollowUpResponseSummary)
+        XCTAssertNil(dto.record.cdlPromisedReturnDate)
+        XCTAssertNil(dto.record.cdlFollowUpAfterDate)
+        XCTAssertNil(dto.record.cdlFollowUpRecordedAt)
         XCTAssertTrue(json.contains("\"doctorCaseId\":null"))
         XCTAssertTrue(json.contains("\"digitalCase\":null"))
         XCTAssertTrue(json.contains("\"deliveryMode\":null"))
@@ -94,6 +99,11 @@ final class CDLCaseSyncDTOTests: XCTestCase {
         XCTAssertTrue(json.contains("\"estimatedArrivalAtCdl\":null"))
         XCTAssertTrue(json.contains("\"requestedReturnDate\":null"))
         XCTAssertTrue(json.contains("\"nextWalkoverDate\":null"))
+        XCTAssertTrue(json.contains("\"cdlLastStatusRequestSentAt\":null"))
+        XCTAssertTrue(json.contains("\"cdlFollowUpResponseSummary\":null"))
+        XCTAssertTrue(json.contains("\"cdlPromisedReturnDate\":null"))
+        XCTAssertTrue(json.contains("\"cdlFollowUpAfterDate\":null"))
+        XCTAssertTrue(json.contains("\"cdlFollowUpRecordedAt\":null"))
         XCTAssertTrue(json.contains("\"deletedAt\":null"))
         XCTAssertTrue(json.contains("\"conflict\":null"))
     }
@@ -106,7 +116,7 @@ final class CDLCaseSyncDTOTests: XCTestCase {
             attachments: ["synthetic-case-photo.jpg"],
             handoffNote: "Synthetic handoff note that stays local.",
             handoffProofAttachments: ["synthetic-proof-photo.jpg"],
-            cdlFollowUpResponseSummary: "Synthetic CDL response that stays local.",
+            cdlFollowUpResponseSummary: "Synthetic CDL response that syncs safely.",
             cdlPromisedReturnDate: makeDate(2026, 6, 2, 9, 0),
             cdlFollowUpAfterDate: makeDate(2026, 6, 3, 9, 0),
             cdlFollowUpRecordedAt: makeDate(2026, 6, 1, 15, 0),
@@ -124,11 +134,12 @@ final class CDLCaseSyncDTOTests: XCTestCase {
         XCTAssertFalse(json.contains("rxInstructionsRaw"))
         XCTAssertFalse(json.contains("chartingNotesRaw"))
         XCTAssertFalse(json.contains("handoffNote"))
-        XCTAssertFalse(json.contains("cdlFollowUpResponseSummary"))
-        XCTAssertFalse(json.contains("cdlPromisedReturnDate"))
-        XCTAssertFalse(json.contains("cdlFollowUpAfterDate"))
-        XCTAssertFalse(json.contains("cdlFollowUpRecordedAt"))
-        XCTAssertFalse(json.contains("cdlLastStatusRequestSentAt"))
+        XCTAssertTrue(json.contains("cdlFollowUpResponseSummary"))
+        XCTAssertTrue(json.contains("Synthetic CDL response that syncs safely."))
+        XCTAssertTrue(json.contains("cdlPromisedReturnDate"))
+        XCTAssertTrue(json.contains("cdlFollowUpAfterDate"))
+        XCTAssertTrue(json.contains("cdlFollowUpRecordedAt"))
+        XCTAssertTrue(json.contains("cdlLastStatusRequestSentAt"))
         XCTAssertFalse(json.contains("U3ludGhldGlj"))
     }
 

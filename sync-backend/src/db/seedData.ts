@@ -27,6 +27,11 @@ export const syntheticSeedCases: CDLCaseSyncEnvelope[] = [
       sentToCdlAt: "2026-05-20T15:30:00.000Z",
       receivedFromCdlAt: null,
       completedAt: null,
+      cdlLastStatusRequestSentAt: "2026-05-25T15:00:00.000Z",
+      cdlFollowUpResponseSummary: "Synthetic CDL response: remake in progress after shade confirmation.",
+      cdlPromisedReturnDate: "2026-05-30T20:00:00.000Z",
+      cdlFollowUpAfterDate: null,
+      cdlFollowUpRecordedAt: "2026-05-25T15:10:00.000Z",
       needsReview: true
     },
     sync: {
@@ -69,6 +74,11 @@ export const syntheticSeedCases: CDLCaseSyncEnvelope[] = [
       sentToCdlAt: "2026-05-21T16:00:00.000Z",
       receivedFromCdlAt: null,
       completedAt: null,
+      cdlLastStatusRequestSentAt: null,
+      cdlFollowUpResponseSummary: null,
+      cdlPromisedReturnDate: null,
+      cdlFollowUpAfterDate: null,
+      cdlFollowUpRecordedAt: null,
       needsReview: false
     },
     sync: {
@@ -111,6 +121,11 @@ export const syntheticSeedCases: CDLCaseSyncEnvelope[] = [
       sentToCdlAt: "2026-05-22T17:00:00.000Z",
       receivedFromCdlAt: "2026-05-25T15:00:00.000Z",
       completedAt: "2026-05-25T16:00:00.000Z",
+      cdlLastStatusRequestSentAt: null,
+      cdlFollowUpResponseSummary: null,
+      cdlPromisedReturnDate: null,
+      cdlFollowUpAfterDate: null,
+      cdlFollowUpRecordedAt: null,
       needsReview: false
     },
     sync: {

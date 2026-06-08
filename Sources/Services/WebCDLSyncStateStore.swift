@@ -168,11 +168,6 @@ enum WebCDLSyncLocalOnlyProjection {
         var handoffBoxCount: Int?
         var handoffNote: String?
         var handoffProofAttachments: [String]?
-        var cdlLastStatusRequestSentAt: Date?
-        var cdlFollowUpResponseSummary: String?
-        var cdlPromisedReturnDate: Date?
-        var cdlFollowUpAfterDate: Date?
-        var cdlFollowUpRecordedAt: Date?
 
         init(row: CDLCaseLog) {
             notes = row.notes
@@ -186,11 +181,6 @@ enum WebCDLSyncLocalOnlyProjection {
             handoffBoxCount = row.handoffBoxCount
             handoffNote = row.handoffNote
             handoffProofAttachments = row.handoffProofAttachments
-            cdlLastStatusRequestSentAt = row.cdlLastStatusRequestSentAt
-            cdlFollowUpResponseSummary = row.cdlFollowUpResponseSummary
-            cdlPromisedReturnDate = row.cdlPromisedReturnDate
-            cdlFollowUpAfterDate = row.cdlFollowUpAfterDate
-            cdlFollowUpRecordedAt = row.cdlFollowUpRecordedAt
         }
 
         var hasValues: Bool {
@@ -204,12 +194,7 @@ enum WebCDLSyncLocalOnlyProjection {
                 hasText(handoffDeliveredTo) ||
                 handoffBoxCount != nil ||
                 hasText(handoffNote) ||
-                !(handoffProofAttachments ?? []).isEmpty ||
-                cdlLastStatusRequestSentAt != nil ||
-                hasText(cdlFollowUpResponseSummary) ||
-                cdlPromisedReturnDate != nil ||
-                cdlFollowUpAfterDate != nil ||
-                cdlFollowUpRecordedAt != nil
+                !(handoffProofAttachments ?? []).isEmpty
         }
 
         private func hasText(_ value: String?) -> Bool {

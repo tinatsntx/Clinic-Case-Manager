@@ -353,6 +353,11 @@ private struct WebImportMetadataPayload: Codable {
         var tooth: String?
         var shade: String?
         var requestedReturnDate: Date?
+        var cdlLastStatusRequestSentAt: Date?
+        var cdlFollowUpResponseSummary: String?
+        var cdlPromisedReturnDate: Date?
+        var cdlFollowUpAfterDate: Date?
+        var cdlFollowUpRecordedAt: Date?
         var needsReview: Bool
         var createdAt: Date
         var updatedAt: Date
@@ -375,6 +380,11 @@ private struct WebImportMetadataPayload: Codable {
             tooth = model.tooth
             shade = model.shade
             requestedReturnDate = model.requestedReturnDate
+            cdlLastStatusRequestSentAt = model.cdlLastStatusRequestSentAt
+            cdlFollowUpResponseSummary = model.cdlFollowUpResponseSummary
+            cdlPromisedReturnDate = model.cdlPromisedReturnDate
+            cdlFollowUpAfterDate = model.cdlFollowUpAfterDate
+            cdlFollowUpRecordedAt = model.cdlFollowUpRecordedAt
             needsReview = model.needsReview
             createdAt = model.createdAt
             updatedAt = model.updatedAt

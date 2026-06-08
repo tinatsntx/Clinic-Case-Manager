@@ -399,6 +399,11 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
                 sentToCdlAt: nil,
                 receivedFromCdlAt: nil,
                 completedAt: nil,
+                cdlLastStatusRequestSentAt: nil,
+                cdlFollowUpResponseSummary: nil,
+                cdlPromisedReturnDate: nil,
+                cdlFollowUpAfterDate: nil,
+                cdlFollowUpRecordedAt: nil,
                 needsReview: false
             ),
             sync: SyncMetadata(
@@ -440,6 +445,11 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         var sentToCdlAt: Date?
         var receivedFromCdlAt: Date?
         var completedAt: Date?
+        var cdlLastStatusRequestSentAt: Date?
+        var cdlFollowUpResponseSummary: String?
+        var cdlPromisedReturnDate: Date?
+        var cdlFollowUpAfterDate: Date?
+        var cdlFollowUpRecordedAt: Date?
         var needsReview: Bool
 
         init(
@@ -465,6 +475,11 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             sentToCdlAt: Date?,
             receivedFromCdlAt: Date?,
             completedAt: Date?,
+            cdlLastStatusRequestSentAt: Date?,
+            cdlFollowUpResponseSummary: String?,
+            cdlPromisedReturnDate: Date?,
+            cdlFollowUpAfterDate: Date?,
+            cdlFollowUpRecordedAt: Date?,
             needsReview: Bool
         ) {
             self.id = id
@@ -489,6 +504,11 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             self.sentToCdlAt = sentToCdlAt
             self.receivedFromCdlAt = receivedFromCdlAt
             self.completedAt = completedAt
+            self.cdlLastStatusRequestSentAt = cdlLastStatusRequestSentAt
+            self.cdlFollowUpResponseSummary = CDLCaseLog.trimmedValue(cdlFollowUpResponseSummary)
+            self.cdlPromisedReturnDate = cdlPromisedReturnDate
+            self.cdlFollowUpAfterDate = cdlFollowUpAfterDate
+            self.cdlFollowUpRecordedAt = cdlFollowUpRecordedAt
             self.needsReview = needsReview
         }
 
@@ -515,6 +535,11 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             sentToCdlAt = row.sentToCdlAt
             receivedFromCdlAt = row.receivedFromCdlAt
             completedAt = row.completedAt
+            cdlLastStatusRequestSentAt = row.cdlLastStatusRequestSentAt
+            cdlFollowUpResponseSummary = CDLCaseLog.trimmedValue(row.cdlFollowUpResponseSummary)
+            cdlPromisedReturnDate = row.cdlPromisedReturnDate
+            cdlFollowUpAfterDate = row.cdlFollowUpAfterDate
+            cdlFollowUpRecordedAt = row.cdlFollowUpRecordedAt
             needsReview = row.needsReview
         }
 
@@ -541,6 +566,11 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             case sentToCdlAt
             case receivedFromCdlAt
             case completedAt
+            case cdlLastStatusRequestSentAt
+            case cdlFollowUpResponseSummary
+            case cdlPromisedReturnDate
+            case cdlFollowUpAfterDate
+            case cdlFollowUpRecordedAt
             case needsReview
         }
 
@@ -568,6 +598,11 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             try encodeNullable(sentToCdlAt, forKey: .sentToCdlAt, into: &container)
             try encodeNullable(receivedFromCdlAt, forKey: .receivedFromCdlAt, into: &container)
             try encodeNullable(completedAt, forKey: .completedAt, into: &container)
+            try encodeNullable(cdlLastStatusRequestSentAt, forKey: .cdlLastStatusRequestSentAt, into: &container)
+            try encodeNullable(cdlFollowUpResponseSummary, forKey: .cdlFollowUpResponseSummary, into: &container)
+            try encodeNullable(cdlPromisedReturnDate, forKey: .cdlPromisedReturnDate, into: &container)
+            try encodeNullable(cdlFollowUpAfterDate, forKey: .cdlFollowUpAfterDate, into: &container)
+            try encodeNullable(cdlFollowUpRecordedAt, forKey: .cdlFollowUpRecordedAt, into: &container)
             try container.encode(needsReview, forKey: .needsReview)
         }
     }

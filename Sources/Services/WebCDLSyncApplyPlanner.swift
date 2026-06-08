@@ -252,6 +252,11 @@ struct WebCDLSyncApplyPlanner {
         appendChangedField(&fields, "sentToCdlAt", localRecord.sentToCdlAt, serverRecord.sentToCdlAt)
         appendChangedField(&fields, "receivedFromCdlAt", localRecord.receivedFromCdlAt, serverRecord.receivedFromCdlAt)
         appendChangedField(&fields, "completedAt", localRecord.completedAt, serverRecord.completedAt)
+        appendChangedField(&fields, "cdlLastStatusRequestSentAt", localRecord.cdlLastStatusRequestSentAt, serverRecord.cdlLastStatusRequestSentAt)
+        appendChangedField(&fields, "cdlFollowUpResponseSummary", localRecord.cdlFollowUpResponseSummary, serverRecord.cdlFollowUpResponseSummary)
+        appendChangedField(&fields, "cdlPromisedReturnDate", localRecord.cdlPromisedReturnDate, serverRecord.cdlPromisedReturnDate)
+        appendChangedField(&fields, "cdlFollowUpAfterDate", localRecord.cdlFollowUpAfterDate, serverRecord.cdlFollowUpAfterDate)
+        appendChangedField(&fields, "cdlFollowUpRecordedAt", localRecord.cdlFollowUpRecordedAt, serverRecord.cdlFollowUpRecordedAt)
         appendChangedField(&fields, "needsReview", localRecord.needsReview, serverRecord.needsReview)
         return fields.sorted()
     }

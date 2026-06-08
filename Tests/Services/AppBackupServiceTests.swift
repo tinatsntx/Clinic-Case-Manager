@@ -116,7 +116,7 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
-    func testWebImportMetadataExportsOnlyMinimalCDLCaseFields() throws {
+    func testWebImportMetadataExportsMinimalCDLCaseFieldsWithFollowUpHold() throws {
         let sourceContainer = try makeContainer()
         let sourceContext = ModelContext(sourceContainer)
         let patient = Patient(firstName: "Synthetic", lastName: "Tester", last4: "9201")
@@ -138,7 +138,7 @@ final class AppBackupServiceTests: XCTestCase {
             shade: "A2",
             requestedReturnDate: makeDate(year: 2026, month: 5, day: 29, hour: 9, minute: 0),
             cdlLastStatusRequestSentAt: makeDate(year: 2026, month: 5, day: 29, hour: 10, minute: 0),
-            cdlFollowUpResponseSummary: "excluded CDL response",
+            cdlFollowUpResponseSummary: "CDL response preserved for web follow-up hold",
             cdlPromisedReturnDate: makeDate(year: 2026, month: 6, day: 2, hour: 9, minute: 0),
             cdlFollowUpAfterDate: makeDate(year: 2026, month: 6, day: 3, hour: 9, minute: 0),
             cdlFollowUpRecordedAt: makeDate(year: 2026, month: 5, day: 29, hour: 13, minute: 0),
@@ -183,11 +183,11 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertNil(exported["attachments"])
         XCTAssertNil(exported["handoffNote"])
         XCTAssertNil(exported["handoffProofAttachments"])
-        XCTAssertNil(exported["cdlLastStatusRequestSentAt"])
-        XCTAssertNil(exported["cdlFollowUpResponseSummary"])
-        XCTAssertNil(exported["cdlPromisedReturnDate"])
-        XCTAssertNil(exported["cdlFollowUpAfterDate"])
-        XCTAssertNil(exported["cdlFollowUpRecordedAt"])
+        XCTAssertNotNil(exported["cdlLastStatusRequestSentAt"])
+        XCTAssertEqual(exported["cdlFollowUpResponseSummary"] as? String, "CDL response preserved for web follow-up hold")
+        XCTAssertNotNil(exported["cdlPromisedReturnDate"])
+        XCTAssertNotNil(exported["cdlFollowUpAfterDate"])
+        XCTAssertNotNil(exported["cdlFollowUpRecordedAt"])
     }
 
     func testBackupRoundTripsCDLFollowUpFields() throws {

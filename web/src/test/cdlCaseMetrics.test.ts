@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import {
+  hasCdlQualityIssues,
+  isCdlFollowUpOnHold,
+  isLateCdlFollowUpEligible,
+  isOpenCdlCase,
+  isOverdueAtCdl,
+  nextCdlFollowUpEligibleDate
+} from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 function makeCase(overrides: Partial<CDLCaseSyncEnvelope["record"]> = {}): CDLCaseSyncEnvelope {
@@ -29,6 +36,11 @@ function makeCase(overrides: Partial<CDLCaseSyncEnvelope["record"]> = {}): CDLCa
       sentToCdlAt: "2026-05-20T15:00:00.000Z",
       receivedFromCdlAt: null,
       completedAt: null,
+      cdlLastStatusRequestSentAt: null,
+      cdlFollowUpResponseSummary: null,
+      cdlPromisedReturnDate: null,
+      cdlFollowUpAfterDate: null,
+      cdlFollowUpRecordedAt: null,
       needsReview: false,
       ...overrides
     },
@@ -89,6 +101,55 @@ describe("CDL case metrics", () => {
 
     expect(isOverdueAtCdl(row, new Date(2026, 5, 10, 12))).toBe(false);
     expect(isOverdueAtCdl(row, new Date(2026, 5, 11, 12))).toBe(true);
+  });
+
+  it("keeps overdue cases eligible when no CDL follow-up hold is recorded", () => {
+    const now = new Date(2026, 5, 3, 12);
+    const item = makeCase({ requestedReturnDate: "2026-06-01T20:00:00.000Z" });
+
+    expect(isCdlFollowUpOnHold(item, now)).toBe(false);
+    expect(isLateCdlFollowUpEligible(item, now)).toBe(true);
+  });
+
+  it("suppresses late follow-up until an explicit recheck date arrives", () => {
+    const item = makeCase({
+      requestedReturnDate: "2026-06-01T20:00:00.000Z",
+      cdlFollowUpResponseSummary: "CDL is waiting on a remake.",
+      cdlFollowUpAfterDate: "2026-06-05T14:00:00.000Z",
+      cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z"
+    });
+
+    expect(nextCdlFollowUpEligibleDate(item)?.toDateString()).toBe(new Date(2026, 5, 5).toDateString());
+    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 4, 12))).toBe(true);
+    expect(isLateCdlFollowUpEligible(item, new Date(2026, 5, 4, 12))).toBe(false);
+    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 5, 9))).toBe(false);
+    expect(isLateCdlFollowUpEligible(item, new Date(2026, 5, 5, 9))).toBe(true);
+  });
+
+  it("holds promised returns through the promise and reopens the next business day", () => {
+    const item = makeCase({
+      requestedReturnDate: "2026-06-01T20:00:00.000Z",
+      cdlFollowUpResponseSummary: "CDL promised Friday return.",
+      cdlPromisedReturnDate: "2026-06-05T20:00:00.000Z",
+      cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z"
+    });
+
+    expect(nextCdlFollowUpEligibleDate(item)?.toDateString()).toBe(new Date(2026, 5, 8).toDateString());
+    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 7, 12))).toBe(true);
+    expect(isLateCdlFollowUpEligible(item, new Date(2026, 5, 7, 12))).toBe(false);
+    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 8, 9))).toBe(false);
+    expect(isLateCdlFollowUpEligible(item, new Date(2026, 5, 8, 9))).toBe(true);
+  });
+
+  it("moves weekend recheck dates to the next business day", () => {
+    const item = makeCase({
+      requestedReturnDate: "2026-06-01T20:00:00.000Z",
+      cdlFollowUpAfterDate: "2026-06-06T14:00:00.000Z"
+    });
+
+    expect(nextCdlFollowUpEligibleDate(item)?.toDateString()).toBe(new Date(2026, 5, 8).toDateString());
+    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 7, 12))).toBe(true);
+    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 8, 9))).toBe(false);
   });
 
   it("matches the iPhone explicit review flag", () => {

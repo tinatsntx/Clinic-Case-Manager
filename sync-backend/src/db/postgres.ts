@@ -51,6 +51,11 @@ function rowToEnvelope(row: CaseRow): CDLCaseSyncEnvelope {
       sentToCdlAt: nullableIso(row.sent_to_cdl_at),
       receivedFromCdlAt: nullableIso(row.received_from_cdl_at),
       completedAt: nullableIso(row.completed_at),
+      cdlLastStatusRequestSentAt: nullableIso(row.cdl_last_status_request_sent_at),
+      cdlFollowUpResponseSummary: (row.cdl_follow_up_response_summary as string | null) ?? null,
+      cdlPromisedReturnDate: nullableIso(row.cdl_promised_return_date),
+      cdlFollowUpAfterDate: nullableIso(row.cdl_follow_up_after_date),
+      cdlFollowUpRecordedAt: nullableIso(row.cdl_follow_up_recorded_at),
       needsReview: Boolean(row.needs_review)
     },
     sync: {
@@ -176,6 +181,11 @@ export class PostgresCaseStore implements CaseStore {
       record.sentToCdlAt,
       record.receivedFromCdlAt,
       record.completedAt,
+      record.cdlLastStatusRequestSentAt,
+      record.cdlFollowUpResponseSummary,
+      record.cdlPromisedReturnDate,
+      record.cdlFollowUpAfterDate,
+      record.cdlFollowUpRecordedAt,
       record.needsReview,
       sync.createdAt,
       sync.updatedAt,
@@ -213,18 +223,23 @@ export class PostgresCaseStore implements CaseStore {
           sent_to_cdl_at = $20,
           received_from_cdl_at = $21,
           completed_at = $22,
-          needs_review = $23,
-          created_at = $24,
-          updated_at = $25,
-          deleted_at = $26,
-          last_synced_at = $27,
-          sync_version = $28,
-          base_sync_version = $29,
-          update_source = $30,
-          source_device_id = $31,
-          updated_by_user_id = $32,
-          conflict_metadata = $33
-        WHERE stable_id = $1 AND sync_version = $34
+          cdl_last_status_request_sent_at = $23,
+          cdl_follow_up_response_summary = $24,
+          cdl_promised_return_date = $25,
+          cdl_follow_up_after_date = $26,
+          cdl_follow_up_recorded_at = $27,
+          needs_review = $28,
+          created_at = $29,
+          updated_at = $30,
+          deleted_at = $31,
+          last_synced_at = $32,
+          sync_version = $33,
+          base_sync_version = $34,
+          update_source = $35,
+          source_device_id = $36,
+          updated_by_user_id = $37,
+          conflict_metadata = $38
+        WHERE stable_id = $1 AND sync_version = $39
         RETURNING *`,
         [...values, options.expectedSyncVersion]
       );
@@ -254,6 +269,11 @@ export class PostgresCaseStore implements CaseStore {
         sent_to_cdl_at = EXCLUDED.sent_to_cdl_at,
         received_from_cdl_at = EXCLUDED.received_from_cdl_at,
         completed_at = EXCLUDED.completed_at,
+        cdl_last_status_request_sent_at = EXCLUDED.cdl_last_status_request_sent_at,
+        cdl_follow_up_response_summary = EXCLUDED.cdl_follow_up_response_summary,
+        cdl_promised_return_date = EXCLUDED.cdl_promised_return_date,
+        cdl_follow_up_after_date = EXCLUDED.cdl_follow_up_after_date,
+        cdl_follow_up_recorded_at = EXCLUDED.cdl_follow_up_recorded_at,
         needs_review = EXCLUDED.needs_review,
         created_at = EXCLUDED.created_at,
         updated_at = EXCLUDED.updated_at,
@@ -273,12 +293,14 @@ export class PostgresCaseStore implements CaseStore {
         case_type, priority, lab_name, doctor_case_id, digital_case, delivery_mode,
         product, tooth, shade, ship_date, estimated_arrival_at_cdl,
         requested_return_date, next_walkover_date, sent_to_cdl_at, received_from_cdl_at, completed_at,
-        needs_review, created_at, updated_at, deleted_at, last_synced_at,
+        cdl_last_status_request_sent_at, cdl_follow_up_response_summary, cdl_promised_return_date,
+        cdl_follow_up_after_date, cdl_follow_up_recorded_at, needs_review, created_at, updated_at, deleted_at, last_synced_at,
         sync_version, base_sync_version, update_source, source_device_id,
         updated_by_user_id, conflict_metadata
       ) VALUES (
         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
-        $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33
+        $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,
+        $35,$36,$37,$38
       )
       ${conflictClause}
       RETURNING *`,

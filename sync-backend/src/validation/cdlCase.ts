@@ -5,6 +5,7 @@ const isoDateTime = z.string().refine((value) => !Number.isNaN(Date.parse(value)
 });
 
 const nullableIsoDateTime = isoDateTime.nullable();
+const nullableFollowUpText = z.string().max(2000).nullable().default(null);
 
 const patientIdentifier = z
   .string()
@@ -36,6 +37,11 @@ export const cdlCaseRecordSchema = z
     sentToCdlAt: nullableIsoDateTime,
     receivedFromCdlAt: nullableIsoDateTime,
     completedAt: nullableIsoDateTime,
+    cdlLastStatusRequestSentAt: nullableIsoDateTime.default(null),
+    cdlFollowUpResponseSummary: nullableFollowUpText,
+    cdlPromisedReturnDate: nullableIsoDateTime.default(null),
+    cdlFollowUpAfterDate: nullableIsoDateTime.default(null),
+    cdlFollowUpRecordedAt: nullableIsoDateTime.default(null),
     needsReview: z.boolean()
   })
   .strict();

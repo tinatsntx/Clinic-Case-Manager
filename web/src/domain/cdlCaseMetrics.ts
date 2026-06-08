@@ -41,6 +41,32 @@ export function isOverdueAtCdl(item: CDLCaseSyncEnvelope, now: Date = new Date()
   return sent ? elapsedBusinessDays(sent, now) > 7 : false;
 }
 
+export function nextCdlFollowUpEligibleDate(item: CDLCaseSyncEnvelope): Date | null {
+  if (item.record.cdlFollowUpAfterDate) {
+    const followUpAfter = parseDate(item.record.cdlFollowUpAfterDate);
+    return followUpAfter ? nextBusinessDayOnOrAfter(followUpAfter) : null;
+  }
+
+  if (item.record.cdlPromisedReturnDate) {
+    const promisedReturn = parseDate(item.record.cdlPromisedReturnDate);
+    return promisedReturn ? nextBusinessDayAfter(promisedReturn) : null;
+  }
+
+  return null;
+}
+
+export function isCdlFollowUpOnHold(item: CDLCaseSyncEnvelope, now: Date = new Date()): boolean {
+  const eligibleDate = nextCdlFollowUpEligibleDate(item);
+  if (!eligibleDate) {
+    return false;
+  }
+  return startOfLocalDay(now).getTime() < eligibleDate.getTime();
+}
+
+export function isLateCdlFollowUpEligible(item: CDLCaseSyncEnvelope, now: Date = new Date()): boolean {
+  return isOverdueAtCdl(item, now) && !isCdlFollowUpOnHold(item, now);
+}
+
 export function hasCdlQualityIssues(item: CDLCaseSyncEnvelope): boolean {
   if (item.record.needsReview) {
     return true;
@@ -99,6 +125,10 @@ function isWalkoverDeliveryMode(value: string | null): boolean {
 }
 
 function parseDate(value: string): Date | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split("-").map(Number);
+    return new Date(year, month - 1, day);
+  }
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
@@ -109,6 +139,14 @@ function startOfLocalDay(date: Date): Date {
 
 function nextBusinessDayOnOrAfter(date: Date): Date {
   let cursor = startOfLocalDay(date);
+  while (!isBusinessDay(cursor)) {
+    cursor = addDays(cursor, 1);
+  }
+  return cursor;
+}
+
+function nextBusinessDayAfter(date: Date): Date {
+  let cursor = addDays(startOfLocalDay(date), 1);
   while (!isBusinessDay(cursor)) {
     cursor = addDays(cursor, 1);
   }

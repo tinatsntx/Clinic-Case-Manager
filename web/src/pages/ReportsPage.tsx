@@ -2,7 +2,7 @@ import { Clipboard, Download, FileText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
-import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { isCdlFollowUpOnHold, nextCdlFollowUpEligibleDate, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
 import { dueComparisonTime, formatDisplayDate } from "../utils/dateFormat";
 
@@ -13,6 +13,7 @@ interface DoctorReport {
   completedToday: CDLCaseSyncEnvelope[];
   reworkReceivedToday: CDLCaseSyncEnvelope[];
   atCdl: CDLCaseSyncEnvelope[];
+  followUpHolds: CDLCaseSyncEnvelope[];
   lateCases: CDLCaseSyncEnvelope[];
   textBody: string;
 }
@@ -53,7 +54,7 @@ function isAtCdl(item: CDLCaseSyncEnvelope): boolean {
   return isActive(item) && item.record.status === "at-CDL";
 }
 
-function isLate(item: CDLCaseSyncEnvelope, reportDate: string): boolean {
+function isLateByDueDate(item: CDLCaseSyncEnvelope, reportDate: string): boolean {
   const dueTime = dueComparisonTime(item.record.requestedReturnDate);
   return isAtCdl(item) && dueTime !== null && dueTime < endOfLocalDay(reportDate).getTime();
 }
@@ -70,17 +71,29 @@ function sortByDueThenUpdated(a: CDLCaseSyncEnvelope, b: CDLCaseSyncEnvelope): n
   return b.sync.updatedAt.localeCompare(a.sync.updatedAt);
 }
 
-function caseLine(item: CDLCaseSyncEnvelope): string {
+function followUpHoldText(item: CDLCaseSyncEnvelope, reportDate: string): string | null {
+  const eligibleDate = nextCdlFollowUpEligibleDate(item);
+  if (!eligibleDate) return null;
+  const label = isCdlFollowUpOnHold(item, endOfLocalDay(reportDate)) ? "follow-up held until" : "ready to recheck since";
+  return `${label} ${formatDate(eligibleDate.toISOString())}`;
+}
+
+function caseLine(item: CDLCaseSyncEnvelope, reportDate?: string): string {
   const caseNumber = item.record.doctorCaseId?.trim() || "No doctor case ID";
   const product = item.record.product?.trim() || item.record.caseType;
-  return [
+  const parts = [
     item.record.patientIdentifier,
     item.record.caseType,
     product,
     caseNumber,
     `due ${formatDate(item.record.requestedReturnDate)}`,
     `status ${statusDisplayLabel(item.record.status)}`
-  ].join(" | ");
+  ];
+  if (reportDate) {
+    const holdText = followUpHoldText(item, reportDate);
+    if (holdText) parts.push(holdText);
+  }
+  return parts.join(" | ");
 }
 
 function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDate: string): DoctorReport {
@@ -91,7 +104,9 @@ function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDat
   const completedToday = doctorCases.filter((item) => completedOnReportDate(item, reportDate));
   const reworkReceivedToday = receivedToday.filter((item) => item.record.status === "rework" && !completedOnReportDate(item, reportDate));
   const atCdl = doctorCases.filter(isAtCdl).sort(sortByDueThenUpdated);
-  const lateCases = atCdl.filter((item) => isLate(item, reportDate));
+  const lateCandidates = atCdl.filter((item) => isLateByDueDate(item, reportDate));
+  const followUpHolds = lateCandidates.filter((item) => isCdlFollowUpOnHold(item, endOfLocalDay(reportDate)));
+  const lateCases = lateCandidates.filter((item) => !isCdlFollowUpOnHold(item, endOfLocalDay(reportDate)));
   const lines = [
     `CCM Daily Case Status Report (${reportDate})`,
     `Doctor: ${doctorName}`,
@@ -102,6 +117,7 @@ function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDat
     `- Completed today: ${completedToday.length}`,
     `- Rework returned today: ${reworkReceivedToday.length}`,
     `- Open at CDL: ${atCdl.length}`,
+    `- Follow-up holds: ${followUpHolds.length}`,
     `- Late cases: ${lateCases.length}`,
     ""
   ];
@@ -110,10 +126,13 @@ function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDat
     lines.push("Received Today", ...receivedToday.map((item) => `- ${caseLine(item)}`), "");
   }
   if (atCdl.length) {
-    lines.push("Currently at CDL", ...atCdl.map((item) => `- ${caseLine(item)}`), "");
+    lines.push("Currently at CDL", ...atCdl.map((item) => `- ${caseLine(item, reportDate)}`), "");
+  }
+  if (followUpHolds.length) {
+    lines.push("Follow-Up Holds", ...followUpHolds.map((item) => `- ${caseLine(item, reportDate)}`), "");
   }
   if (lateCases.length) {
-    lines.push("Late Cases", ...lateCases.map((item) => `- ${caseLine(item)}`), "");
+    lines.push("Late Cases", ...lateCases.map((item) => `- ${caseLine(item, reportDate)}`), "");
   }
   if (!receivedToday.length && !atCdl.length) {
     lines.push("No CDL cases to report for this date.", "");
@@ -127,6 +146,7 @@ function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDat
     completedToday,
     reworkReceivedToday,
     atCdl,
+    followUpHolds,
     lateCases,
     textBody: lines.join("\n")
   };
@@ -172,6 +192,7 @@ export function ReportsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
         </div>
         <div className="status-cluster">
           <StatusPill tone={report.lateCases.length ? "danger" : "good"}>{`${report.lateCases.length} late`}</StatusPill>
+          <StatusPill tone={report.followUpHolds.length ? "warn" : "good"}>{`${report.followUpHolds.length} held`}</StatusPill>
           <StatusPill tone={report.atCdl.length ? "neutral" : "good"}>{`${report.atCdl.length} at CDL`}</StatusPill>
         </div>
       </header>
@@ -201,7 +222,8 @@ export function ReportsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
                 <h2>{report.doctorName}</h2>
                 <span>
                   {report.receivedToday.length} received today, {report.completedToday.length} completed,{" "}
-                  {report.reworkReceivedToday.length} rework, {report.atCdl.length} open at CDL, {report.lateCases.length} late
+                  {report.reworkReceivedToday.length} rework, {report.atCdl.length} open at CDL, {report.followUpHolds.length} held,{" "}
+                  {report.lateCases.length} late
                 </span>
               </div>
               <FileText size={22} />

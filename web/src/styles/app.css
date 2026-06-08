@@ -46,7 +46,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 
@@ -71,6 +72,7 @@ button:hover {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 a:focus-visible {
   outline: 3px solid var(--ccm-focus);
   outline-offset: 2px;
@@ -83,7 +85,8 @@ button:disabled {
 }
 
 input,
-select {
+select,
+textarea {
   min-height: 38px;
   border: 1px solid var(--ccm-divider);
   border-radius: 6px;
@@ -985,6 +988,11 @@ label {
   width: 100%;
 }
 
+textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
 .segmented-control button {
   border: 0;
   border-right: 1px solid var(--ccm-divider);
@@ -1262,6 +1270,10 @@ label {
   background: linear-gradient(180deg, #ffffff, #f8fbfd);
 }
 
+.form-span-2 {
+  grid-column: span 2;
+}
+
 .detail-heading h2 {
   display: inline-flex;
   align-items: center;
@@ -1323,6 +1335,14 @@ label {
 .detail-field span {
   color: var(--ccm-secondary-text);
   font-size: 0.85rem;
+}
+
+.detail-field--wide {
+  grid-column: span 2;
+}
+
+.detail-field--wide strong {
+  white-space: pre-wrap;
 }
 
 .timeline-band {
@@ -1859,6 +1879,14 @@ label {
 
   .toolbar.cases-toolbar:not(.doctors-toolbar):not(.reports-toolbar) {
     grid-template-columns: 1fr;
+  }
+
+  .form-span-2 {
+    grid-column: 1;
+  }
+
+  .detail-field--wide {
+    grid-column: 1;
   }
 
   .segmented-control {

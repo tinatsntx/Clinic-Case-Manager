@@ -30,6 +30,11 @@ function emptyRecord(): CDLCaseRecord {
     sentToCdlAt: null,
     receivedFromCdlAt: null,
     completedAt: null,
+    cdlLastStatusRequestSentAt: null,
+    cdlFollowUpResponseSummary: null,
+    cdlPromisedReturnDate: null,
+    cdlFollowUpAfterDate: null,
+    cdlFollowUpRecordedAt: null,
     needsReview: false
   };
 }
@@ -47,6 +52,19 @@ function fromInputDate(value: string): string | null {
 function normalizeOptional(value: string): string | null {
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
+}
+
+function followUpFieldsChanged(
+  baseline: CDLCaseRecord,
+  cdlFollowUpResponseSummary: string | null,
+  cdlPromisedReturnDate: string | null,
+  cdlFollowUpAfterDate: string | null
+): boolean {
+  return (
+    normalizeOptional(baseline.cdlFollowUpResponseSummary ?? "") !== cdlFollowUpResponseSummary ||
+    baseline.cdlPromisedReturnDate !== cdlPromisedReturnDate ||
+    baseline.cdlFollowUpAfterDate !== cdlFollowUpAfterDate
+  );
 }
 
 export function CaseFormPage({
@@ -98,6 +116,15 @@ export function CaseFormPage({
     if (validation || saving) return;
     setSaving(true);
     const timestamp = new Date().toISOString();
+    const cdlFollowUpResponseSummary = normalizeOptional(record.cdlFollowUpResponseSummary ?? "");
+    const cdlPromisedReturnDate = record.cdlPromisedReturnDate ?? null;
+    const cdlFollowUpAfterDate = record.cdlFollowUpAfterDate ?? null;
+    const hasFollowUpHold = Boolean(cdlFollowUpResponseSummary || cdlPromisedReturnDate || cdlFollowUpAfterDate);
+    const cdlFollowUpRecordedAt = hasFollowUpHold
+      ? followUpFieldsChanged(baselineRecord, cdlFollowUpResponseSummary, cdlPromisedReturnDate, cdlFollowUpAfterDate)
+        ? timestamp
+        : record.cdlFollowUpRecordedAt ?? timestamp
+      : null;
     const payload: CDLCaseSyncEnvelope = {
       contractVersion: 1,
       recordType: "cdlCaseLog",
@@ -111,7 +138,11 @@ export function CaseFormPage({
         deliveryMode: normalizeOptional(record.deliveryMode ?? ""),
         product: normalizeOptional(record.product ?? ""),
         tooth: normalizeOptional(record.tooth ?? ""),
-        shade: normalizeOptional(record.shade ?? "")
+        shade: normalizeOptional(record.shade ?? ""),
+        cdlFollowUpResponseSummary,
+        cdlPromisedReturnDate,
+        cdlFollowUpAfterDate,
+        cdlFollowUpRecordedAt
       },
       sync: {
         stableId: record.id,
@@ -291,6 +322,38 @@ export function CaseFormPage({
             type="datetime-local"
             value={toInputDate(record.completedAt)}
             onChange={(event) => update("completedAt", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label>
+          Last CDL status request
+          <input
+            type="datetime-local"
+            value={toInputDate(record.cdlLastStatusRequestSentAt)}
+            onChange={(event) => update("cdlLastStatusRequestSentAt", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label className="form-span-2">
+          CDL response summary
+          <textarea
+            rows={3}
+            value={record.cdlFollowUpResponseSummary ?? ""}
+            onChange={(event) => update("cdlFollowUpResponseSummary", event.target.value)}
+          />
+        </label>
+        <label>
+          CDL promised return
+          <input
+            type="datetime-local"
+            value={toInputDate(record.cdlPromisedReturnDate)}
+            onChange={(event) => update("cdlPromisedReturnDate", fromInputDate(event.target.value))}
+          />
+        </label>
+        <label>
+          Recheck after
+          <input
+            type="datetime-local"
+            value={toInputDate(record.cdlFollowUpAfterDate)}
+            onChange={(event) => update("cdlFollowUpAfterDate", fromInputDate(event.target.value))}
           />
         </label>
         <label className="checkbox-row">

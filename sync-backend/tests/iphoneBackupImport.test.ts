@@ -54,6 +54,11 @@ function backupRecord(overrides: Record<string, unknown> = {}) {
     estimatedArrivalAtCdl: "2026-05-21T15:00:00Z",
     requestedReturnDate: "2026-05-27T20:00:00Z",
     nextWalkoverDate: "2026-05-20T18:00:00Z",
+    cdlLastStatusRequestSentAt: "2026-05-27T13:00:00Z",
+    cdlFollowUpResponseSummary: "Synthetic CDL response: waiting on remake.",
+    cdlPromisedReturnDate: "2026-05-30T20:00:00Z",
+    cdlFollowUpAfterDate: "2026-06-01T14:00:00Z",
+    cdlFollowUpRecordedAt: "2026-05-27T13:10:00Z",
     rxInstructionsRaw: null,
     chartingNotesRaw: null,
     needsReview: false,
@@ -113,6 +118,11 @@ function caseToBackup(item: CDLCaseSyncEnvelope, overrides: Record<string, unkno
     estimatedArrivalAtCdl: item.record.estimatedArrivalAtCdl,
     requestedReturnDate: item.record.requestedReturnDate,
     nextWalkoverDate: item.record.nextWalkoverDate,
+    cdlLastStatusRequestSentAt: item.record.cdlLastStatusRequestSentAt,
+    cdlFollowUpResponseSummary: item.record.cdlFollowUpResponseSummary,
+    cdlPromisedReturnDate: item.record.cdlPromisedReturnDate,
+    cdlFollowUpAfterDate: item.record.cdlFollowUpAfterDate,
+    cdlFollowUpRecordedAt: item.record.cdlFollowUpRecordedAt,
     needsReview: item.record.needsReview,
     createdAt: item.sync.createdAt,
     updatedAt: item.sync.updatedAt,
@@ -380,6 +390,11 @@ describe("iPhone backup import", () => {
     expect(imported.record.shipDate).toBe("2026-05-20T18:00:00.000Z");
     expect(imported.record.estimatedArrivalAtCdl).toBe("2026-05-21T15:00:00.000Z");
     expect(imported.record.nextWalkoverDate).toBe("2026-05-20T18:00:00.000Z");
+    expect(imported.record.cdlLastStatusRequestSentAt).toBe("2026-05-27T13:00:00.000Z");
+    expect(imported.record.cdlFollowUpResponseSummary).toBe("Synthetic CDL response: waiting on remake.");
+    expect(imported.record.cdlPromisedReturnDate).toBe("2026-05-30T20:00:00.000Z");
+    expect(imported.record.cdlFollowUpAfterDate).toBe("2026-06-01T14:00:00.000Z");
+    expect(imported.record.cdlFollowUpRecordedAt).toBe("2026-05-27T13:10:00.000Z");
     expect(imported.sync.updateSource).toBe("iphone");
     expect(imported.sync.sourceDeviceId).toBe("web-import");
     expect(audit.json().data[0]).toMatchObject({

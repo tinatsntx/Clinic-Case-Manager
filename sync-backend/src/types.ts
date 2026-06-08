@@ -65,6 +65,11 @@ export interface CDLCaseRecord {
   sentToCdlAt: string | null;
   receivedFromCdlAt: string | null;
   completedAt: string | null;
+  cdlLastStatusRequestSentAt: string | null;
+  cdlFollowUpResponseSummary: string | null;
+  cdlPromisedReturnDate: string | null;
+  cdlFollowUpAfterDate: string | null;
+  cdlFollowUpRecordedAt: string | null;
   needsReview: boolean;
 }
 

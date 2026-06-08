@@ -2,7 +2,7 @@ import { AlertCircle, Archive, CalendarClock, CheckCircle2, ClipboardList, Edit3
 import type { ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { StatusPill } from "../components/StatusPill";
-import { hasCdlQualityIssues, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isCdlFollowUpOnHold, nextCdlFollowUpEligibleDate, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
 import { dueComparisonTime, formatDisplayDate } from "../utils/dateFormat";
 
@@ -25,6 +25,15 @@ function Field({ label, value }: { label: string; value: string | number | boole
     <div className="detail-field">
       <span>{label}</span>
       <strong>{value === null ? "Not set" : String(value)}</strong>
+    </div>
+  );
+}
+
+function LongField({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div className="detail-field detail-field--wide">
+      <span>{label}</span>
+      <strong>{value === null ? "Not set" : value}</strong>
     </div>
   );
 }
@@ -131,6 +140,11 @@ function fieldLabel(value: string): string {
     sentToCdlAt: "sent to CDL",
     receivedFromCdlAt: "received from CDL",
     completedAt: "completed",
+    cdlLastStatusRequestSentAt: "last CDL status request",
+    cdlFollowUpResponseSummary: "CDL response summary",
+    cdlPromisedReturnDate: "CDL promised return",
+    cdlFollowUpAfterDate: "CDL recheck date",
+    cdlFollowUpRecordedAt: "CDL response recorded",
     needsReview: "review flag",
     deletedAt: "archive status",
     syncVersion: "sync version",
@@ -172,6 +186,21 @@ export function CaseDetailPage({
   const qualityIssue = hasCdlQualityIssues(item);
   const dueTime = dueComparisonTime(item.record.requestedReturnDate);
   const dueTone = item.record.status === "completed" ? "good" : dueTime && dueTime < Date.now() ? "danger" : "default";
+  const followUpEligibleDate = nextCdlFollowUpEligibleDate(item);
+  const followUpOnHold = isCdlFollowUpOnHold(item);
+  const followUpStatus = followUpEligibleDate
+    ? followUpOnHold
+      ? {
+          value: "Follow-up hold",
+          note: `Recheck CDL on ${formatDate(followUpEligibleDate.toISOString())}`,
+          tone: "warn" as const
+        }
+      : {
+          value: "Ready to recheck",
+          note: `Follow-up reopened ${formatDate(followUpEligibleDate.toISOString())}`,
+          tone: "danger" as const
+        }
+    : null;
   const nextAction = canReceive
     ? {
         value: "Receive from CDL",
@@ -179,17 +208,24 @@ export function CaseDetailPage({
         icon: <PackageCheck size={18} />,
         tone: "warn" as const
       }
-    : qualityIssue
-      ? {
-          value: "Review case",
-          note: "Check identity, dates, or required fields before closing",
-          icon: <AlertCircle size={18} />,
-          tone: "danger" as const
-        }
+      : qualityIssue
+        ? {
+            value: "Review case",
+            note: "Check identity, dates, or required fields before closing",
+            icon: <AlertCircle size={18} />,
+            tone: "danger" as const
+          }
+      : dueTone === "danger" && followUpOnHold && followUpStatus
+        ? {
+            value: followUpStatus.value,
+            note: followUpStatus.note,
+            icon: <CalendarClock size={18} />,
+            tone: followUpStatus.tone
+          }
       : dueTone === "danger"
         ? {
             value: "Escalate late case",
-            note: "Requested return is past due",
+            note: followUpStatus ? followUpStatus.note : "Requested return is past due",
             icon: <CalendarClock size={18} />,
             tone: "danger" as const
           }
@@ -320,6 +356,22 @@ export function CaseDetailPage({
           <Field label="Next walkover" value={formatDate(item.record.nextWalkoverDate)} />
           <Field label="Created" value={formatDate(item.sync.createdAt)} />
           <Field label="Updated" value={formatDate(item.sync.updatedAt)} />
+        </div>
+      </section>
+
+      <section className="detail-section" aria-label="CDL follow-up">
+        <DetailHeading
+          title="CDL Follow-Up"
+          icon={<CalendarClock size={18} />}
+          meta={followUpStatus ? followUpStatus.value : "No active hold"}
+        />
+        <div className="detail-grid">
+          <Field label="Hold status" value={followUpStatus ? followUpStatus.note : "No hold recorded"} />
+          <Field label="Last request sent" value={formatDate(item.record.cdlLastStatusRequestSentAt)} />
+          <Field label="Promised return" value={formatDate(item.record.cdlPromisedReturnDate)} />
+          <Field label="Recheck after" value={formatDate(item.record.cdlFollowUpAfterDate)} />
+          <Field label="Response recorded" value={formatDate(item.record.cdlFollowUpRecordedAt)} />
+          <LongField label="Prior CDL response" value={item.record.cdlFollowUpResponseSummary} />
         </div>
       </section>
 

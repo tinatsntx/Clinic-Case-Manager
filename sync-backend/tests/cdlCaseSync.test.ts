@@ -68,6 +68,11 @@ function envelope(number: number, overrides: Partial<CDLCaseSyncEnvelope> = {}):
       sentToCdlAt: iso(10),
       receivedFromCdlAt: null,
       completedAt: null,
+      cdlLastStatusRequestSentAt: null,
+      cdlFollowUpResponseSummary: null,
+      cdlPromisedReturnDate: null,
+      cdlFollowUpAfterDate: null,
+      cdlFollowUpRecordedAt: null,
       needsReview: false,
       ...recordOverrides
     },

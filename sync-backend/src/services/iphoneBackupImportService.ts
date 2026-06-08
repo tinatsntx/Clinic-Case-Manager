@@ -195,6 +195,11 @@ function recordFieldNames(): (keyof CDLCaseRecord)[] {
     "sentToCdlAt",
     "receivedFromCdlAt",
     "completedAt",
+    "cdlLastStatusRequestSentAt",
+    "cdlFollowUpResponseSummary",
+    "cdlPromisedReturnDate",
+    "cdlFollowUpAfterDate",
+    "cdlFollowUpRecordedAt",
     "needsReview"
   ];
 }
@@ -410,6 +415,11 @@ function prepareCase(raw: unknown, seenIds: Set<string>): PreparedCase | null {
       sentToCdlAt: optionalIsoDate(record, "sentToCdlAt"),
       receivedFromCdlAt: optionalIsoDate(record, "receivedFromCdlAt"),
       completedAt: optionalIsoDate(record, "completedAt"),
+      cdlLastStatusRequestSentAt: optionalIsoDate(record, "cdlLastStatusRequestSentAt"),
+      cdlFollowUpResponseSummary: optionalString(record, "cdlFollowUpResponseSummary"),
+      cdlPromisedReturnDate: optionalIsoDate(record, "cdlPromisedReturnDate"),
+      cdlFollowUpAfterDate: optionalIsoDate(record, "cdlFollowUpAfterDate"),
+      cdlFollowUpRecordedAt: optionalIsoDate(record, "cdlFollowUpRecordedAt"),
       needsReview: booleanField(record, "needsReview", false)
     },
     sync: {

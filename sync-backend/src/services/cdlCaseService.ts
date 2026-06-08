@@ -63,6 +63,11 @@ function recordFieldNames(): (keyof CDLCaseRecord)[] {
     "sentToCdlAt",
     "receivedFromCdlAt",
     "completedAt",
+    "cdlLastStatusRequestSentAt",
+    "cdlFollowUpResponseSummary",
+    "cdlPromisedReturnDate",
+    "cdlFollowUpAfterDate",
+    "cdlFollowUpRecordedAt",
     "needsReview"
   ];
 }

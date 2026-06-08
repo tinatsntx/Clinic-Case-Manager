@@ -53,6 +53,11 @@ const cases: CDLCaseSyncEnvelope[] = [
       sentToCdlAt: "2026-05-20T15:30:00.000Z",
       receivedFromCdlAt: null,
       completedAt: null,
+      cdlLastStatusRequestSentAt: null,
+      cdlFollowUpResponseSummary: null,
+      cdlPromisedReturnDate: null,
+      cdlFollowUpAfterDate: null,
+      cdlFollowUpRecordedAt: null,
       needsReview: true
     },
     sync: {
@@ -95,6 +100,11 @@ const cases: CDLCaseSyncEnvelope[] = [
       sentToCdlAt: "2026-05-21T15:00:00.000Z",
       receivedFromCdlAt: "2026-05-22T15:00:00.000Z",
       completedAt: "2026-05-22T16:00:00.000Z",
+      cdlLastStatusRequestSentAt: null,
+      cdlFollowUpResponseSummary: null,
+      cdlPromisedReturnDate: null,
+      cdlFollowUpAfterDate: null,
+      cdlFollowUpRecordedAt: null,
       needsReview: false
     },
     sync: {
@@ -754,6 +764,43 @@ describe("Clinic Case Manager web app", () => {
     expect(filteredPreviewValue).toContain("No CDL cases to report");
   });
 
+  it("holds documented late cases out of the CDL late request until recheck eligibility", async () => {
+    const heldLateCase: CDLCaseSyncEnvelope = {
+      ...cases[0],
+      record: {
+        ...cases[0].record,
+        requestedReturnDate: "2026-06-01T20:00:00.000Z",
+        cdlFollowUpResponseSummary: "CDL reported remake in progress.",
+        cdlPromisedReturnDate: "2026-06-05T20:00:00.000Z",
+        cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z",
+        needsReview: false
+      }
+    };
+    render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue([heldLateCase, cases[1]]) })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Reports" }));
+    await userEvent.clear(screen.getByLabelText("Report date"));
+    await userEvent.type(screen.getByLabelText("Report date"), "2026-06-04");
+
+    const heldPreview = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
+    expect(heldPreview).toContain("- Follow-up holds: 1");
+    expect(heldPreview).toContain("- Late cases: 0");
+    expect(heldPreview).toContain("Follow-Up Holds");
+    expect(heldPreview).toContain("follow-up held until Jun 8, 2026");
+    expect(heldPreview).not.toContain("\nLate Cases\n");
+    expect(screen.getByText("1 held")).toBeInTheDocument();
+    expect(screen.getByText("0 late")).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByLabelText("Report date"));
+    await userEvent.type(screen.getByLabelText("Report date"), "2026-06-08");
+
+    const recheckPreview = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
+    expect(recheckPreview).toContain("- Follow-up holds: 0");
+    expect(recheckPreview).toContain("- Late cases: 1");
+    expect(recheckPreview).toContain("\nLate Cases\n- SYNTHETIC, S0000");
+    expect(recheckPreview).toContain("ready to recheck since Jun 8, 2026");
+  });
+
   it("separates completed receipts from rework receipts in the daily report", async () => {
     const reworkReceipt: CDLCaseSyncEnvelope = {
       ...cases[0],
@@ -787,9 +834,10 @@ describe("Clinic Case Manager web app", () => {
     expect(previewValue).toContain("- Completed today: 1");
     expect(previewValue).toContain("- Rework returned today: 1");
     expect(previewValue).toContain("- Open at CDL: 0");
+    expect(previewValue).toContain("- Follow-up holds: 0");
     expect(previewValue).toContain("- Late cases: 0");
     expect(previewValue).not.toContain("- Completed today: 2");
-    expect(screen.getByText("2 received today, 1 completed, 1 rework, 0 open at CDL, 0 late")).toBeInTheDocument();
+    expect(screen.getByText("2 received today, 1 completed, 1 rework, 0 open at CDL, 0 held, 0 late")).toBeInTheDocument();
   });
 
   it("keeps date-only report due dates on the selected local day", async () => {
@@ -827,6 +875,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Case Overview")).toBeInTheDocument();
     expect(screen.getByText("Work Order")).toBeInTheDocument();
     expect(screen.getByText("CDL Timeline")).toBeInTheDocument();
+    expect(screen.getByText("CDL Follow-Up")).toBeInTheDocument();
+    expect(screen.getByText("No hold recorded")).toBeInTheDocument();
     expect(screen.getByText("Physical")).toBeInTheDocument();
     expect(screen.getByText("walk-over")).toBeInTheDocument();
     expect(screen.getByText("Ship date")).toBeInTheDocument();
@@ -838,6 +888,31 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Web user updated case")).toBeInTheDocument();
     expect(screen.getByText("Web app - operator")).toBeInTheDocument();
     expect(screen.getByText("status")).toBeInTheDocument();
+  });
+
+  it("shows documented CDL follow-up holds on case detail", async () => {
+    const heldCase: CDLCaseSyncEnvelope = {
+      ...cases[0],
+      record: {
+        ...cases[0].record,
+        requestedReturnDate: "2026-06-01T20:00:00.000Z",
+        cdlLastStatusRequestSentAt: "2026-06-03T13:00:00.000Z",
+        cdlFollowUpResponseSummary: "CDL reported remake in progress.",
+        cdlPromisedReturnDate: "2099-06-05T20:00:00.000Z",
+        cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z",
+        needsReview: false
+      }
+    };
+    render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue([heldCase]), getCase: vi.fn().mockResolvedValue(heldCase) })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
+
+    expect(await screen.findByText("CDL Follow-Up")).toBeInTheDocument();
+    expect(screen.getAllByText("Follow-up hold").length).toBeGreaterThan(0);
+    expect(screen.getByText("CDL reported remake in progress.")).toBeInTheDocument();
+    expect(screen.getAllByText(/Recheck CDL on/).length).toBeGreaterThan(0);
   });
 
   it("keeps case detail available when activity lookup fails", async () => {
@@ -876,6 +951,11 @@ describe("Clinic Case Manager web app", () => {
     await user.type(screen.getByLabelText("Estimated arrival at CDL"), "2026-05-24T11:00");
     await user.clear(screen.getByLabelText("Next walkover"));
     await user.type(screen.getByLabelText("Next walkover"), "2026-05-25T08:15");
+    await user.clear(screen.getByLabelText("Last CDL status request"));
+    await user.type(screen.getByLabelText("Last CDL status request"), "2026-05-26T09:00");
+    await user.type(screen.getByLabelText("CDL response summary"), "CDL says remake is in progress.");
+    await user.type(screen.getByLabelText("CDL promised return"), "2026-05-30T15:00");
+    await user.type(screen.getByLabelText("Recheck after"), "2026-06-01T08:00");
     await user.click(screen.getByRole("button", { name: /Save/i }));
 
     await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(1));
@@ -885,6 +965,11 @@ describe("Clinic Case Manager web app", () => {
     expect(payload.record.shipDate).toBe(new Date("2026-05-23T09:30").toISOString());
     expect(payload.record.estimatedArrivalAtCdl).toBe(new Date("2026-05-24T11:00").toISOString());
     expect(payload.record.nextWalkoverDate).toBe(new Date("2026-05-25T08:15").toISOString());
+    expect(payload.record.cdlLastStatusRequestSentAt).toBe(new Date("2026-05-26T09:00").toISOString());
+    expect(payload.record.cdlFollowUpResponseSummary).toBe("CDL says remake is in progress.");
+    expect(payload.record.cdlPromisedReturnDate).toBe(new Date("2026-05-30T15:00").toISOString());
+    expect(payload.record.cdlFollowUpAfterDate).toBe(new Date("2026-06-01T08:00").toISOString());
+    expect(payload.record.cdlFollowUpRecordedAt).toEqual(expect.any(String));
   });
 
   it("does not overwrite a dirty edit form when live updates arrive", async () => {

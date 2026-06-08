@@ -175,7 +175,7 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
         XCTAssertTrue(item.fieldNamesChanged.isEmpty)
     }
 
-    func testFollowUpFieldsCountAsLocalOnlyValues() {
+    func testFollowUpFieldsDoNotCountAsLocalOnlyValues() {
         let base = CDLCaseLog(
             direction: "Outgoing",
             status: "at-CDL",
@@ -197,8 +197,8 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
         )
 
         XCTAssertFalse(WebCDLSyncLocalOnlyProjection.hasValues(for: base))
-        XCTAssertTrue(WebCDLSyncLocalOnlyProjection.hasValues(for: followedUp))
-        XCTAssertNotEqual(
+        XCTAssertFalse(WebCDLSyncLocalOnlyProjection.hasValues(for: followedUp))
+        XCTAssertEqual(
             WebCDLSyncLocalOnlyProjection.fingerprint(for: base),
             WebCDLSyncLocalOnlyProjection.fingerprint(for: followedUp)
         )

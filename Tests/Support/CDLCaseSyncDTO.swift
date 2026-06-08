@@ -68,6 +68,11 @@ struct CDLCaseSyncDTO: Codable, Equatable {
         let sentToCdlAt: Date?
         let receivedFromCdlAt: Date?
         let completedAt: Date?
+        let cdlLastStatusRequestSentAt: Date?
+        let cdlFollowUpResponseSummary: String?
+        let cdlPromisedReturnDate: Date?
+        let cdlFollowUpAfterDate: Date?
+        let cdlFollowUpRecordedAt: Date?
         let needsReview: Bool
 
         init(row: CDLCaseLog) {
@@ -93,6 +98,11 @@ struct CDLCaseSyncDTO: Codable, Equatable {
             sentToCdlAt = row.sentToCdlAt
             receivedFromCdlAt = row.receivedFromCdlAt
             completedAt = row.completedAt
+            cdlLastStatusRequestSentAt = row.cdlLastStatusRequestSentAt
+            cdlFollowUpResponseSummary = CDLCaseLog.trimmedValue(row.cdlFollowUpResponseSummary)
+            cdlPromisedReturnDate = row.cdlPromisedReturnDate
+            cdlFollowUpAfterDate = row.cdlFollowUpAfterDate
+            cdlFollowUpRecordedAt = row.cdlFollowUpRecordedAt
             needsReview = row.needsReview
         }
 
@@ -119,6 +129,11 @@ struct CDLCaseSyncDTO: Codable, Equatable {
             case sentToCdlAt
             case receivedFromCdlAt
             case completedAt
+            case cdlLastStatusRequestSentAt
+            case cdlFollowUpResponseSummary
+            case cdlPromisedReturnDate
+            case cdlFollowUpAfterDate
+            case cdlFollowUpRecordedAt
             case needsReview
         }
 
@@ -146,6 +161,11 @@ struct CDLCaseSyncDTO: Codable, Equatable {
             try encodeOptional(sentToCdlAt, to: &container, forKey: .sentToCdlAt)
             try encodeOptional(receivedFromCdlAt, to: &container, forKey: .receivedFromCdlAt)
             try encodeOptional(completedAt, to: &container, forKey: .completedAt)
+            try encodeOptional(cdlLastStatusRequestSentAt, to: &container, forKey: .cdlLastStatusRequestSentAt)
+            try encodeOptional(cdlFollowUpResponseSummary, to: &container, forKey: .cdlFollowUpResponseSummary)
+            try encodeOptional(cdlPromisedReturnDate, to: &container, forKey: .cdlPromisedReturnDate)
+            try encodeOptional(cdlFollowUpAfterDate, to: &container, forKey: .cdlFollowUpAfterDate)
+            try encodeOptional(cdlFollowUpRecordedAt, to: &container, forKey: .cdlFollowUpRecordedAt)
             try container.encode(needsReview, forKey: .needsReview)
         }
     }

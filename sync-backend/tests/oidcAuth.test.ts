@@ -384,4 +384,28 @@ describe("OIDC auth", () => {
     expect(archived.statusCode).toBe(200);
     await app.close();
   });
+
+  it("rejects amr without required MFA value and requires configured value", async () => {
+    const app = oidcApp({
+      oidcMfaClaim: "amr",
+      oidcRequiredMfaValue: "mfa"
+    });
+
+    const pwdOnly = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ amr: ["pwd"], ccm_role: "viewer" })
+    });
+    expect(pwdOnly.statusCode).toBe(401);
+
+    const withMfa = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ amr: ["pwd", "mfa"], ccm_role: "viewer" })
+    });
+    expect(withMfa.statusCode).toBe(200);
+
+    await app.close();
+  });
+
 });

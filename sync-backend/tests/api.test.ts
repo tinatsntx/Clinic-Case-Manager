@@ -255,6 +255,23 @@ describe("sync backend API", () => {
     ).toThrow(/OIDC_ISSUER/);
   });
 
+
+  it("fails startup when OIDC MFA claim is set without required MFA value", () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        DEV_AUTH_ENABLED: "false",
+        AUTH_MODE: "oidc",
+        DATABASE_URL: "postgres://example.invalid/synthetic",
+        CORS_ORIGIN: "https://example.invalid",
+        OIDC_ISSUER: "https://idp.example.invalid/",
+        OIDC_AUDIENCE: "clinic-case-manager-web-sync",
+        OIDC_JWKS_URL: "https://idp.example.invalid/.well-known/jwks.json",
+        OIDC_MFA_CLAIM: "amr"
+      })
+    ).toThrow(/OIDC_REQUIRED_MFA_VALUE/);
+  });
+
   it("allows explicit dev auth mode", async () => {
     const app = appWithSeed();
     const response = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });

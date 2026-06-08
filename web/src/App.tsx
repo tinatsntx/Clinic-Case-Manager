@@ -556,8 +556,8 @@ function OidcCallbackPage({
       })
       .catch(() => {
         if (active) {
-          setMessage("Sign-in callback could not be verified.");
           setFailed(true);
+          setMessage("Sign-in callback could not be verified.");
         }
       });
     return () => {

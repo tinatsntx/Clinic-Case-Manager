@@ -36,9 +36,10 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertEqual(normalized, "CN870254-1")
     }
 
-    func testNormalizerNumericFallbackCanBeDisabled() {
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("8702541", allowNumericFallback: true), "8702541")
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("8702541", allowNumericFallback: false), "")
+    func testNormalizerRequiresCNPrefix() {
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("8702541", allowNumericFallback: true), "")
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("DOC870254-1"), "")
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("C895897-1"), "")
     }
 
     func testTimingHeuristicRecognizesRapidBurst() {
@@ -128,21 +129,22 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertEqual(diagnostics.reason, "suffix")
     }
 
-    func testCameraSelectorKeepsNumericFallbackValuesForManualSelection() {
+    func testCameraSelectorIgnoresNumericFallbackValues() {
         let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890", "CN870254-1"])
-        XCTAssertEqual(ranked.map(\.value), ["CN870254-1", "1234567890"])
+        XCTAssertEqual(ranked.map(\.value), ["CN870254-1"])
     }
 
     func testCameraSelectorPrefersVisibleCNTextOverNumericBarcodePayload() {
         let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890", "Case #: CN870254-1"])
 
-        XCTAssertEqual(ranked.map(\.value), ["CN870254-1", "1234567890"])
+        XCTAssertEqual(ranked.map(\.value), ["CN870254-1"])
         XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "CN870254-1")
     }
 
-    func testCameraSelectorAutoSelectsSingleNumericCandidate() {
+    func testCameraSelectorIgnoresSingleNumericCandidate() {
         let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890"])
-        XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "1234567890")
+        XCTAssertTrue(ranked.isEmpty)
+        XCTAssertNil(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked))
     }
 
     func testCameraSelectorAutoSelectsWhenSingleCandidate() {
@@ -157,6 +159,7 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
 
     func testCameraSelectorAutoSelectsWhenTopCandidateClearlyHigherPriority() {
         let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["CN870254-1", "AB123456"])
+        XCTAssertEqual(ranked.map(\.value), ["CN870254-1"])
         XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "CN870254-1")
     }
 }

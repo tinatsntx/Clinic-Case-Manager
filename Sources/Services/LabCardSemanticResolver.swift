@@ -10,9 +10,20 @@ struct LabCardStructuredScanResult {
 }
 
 enum LabCardSemanticResolver {
+    private enum PatientNameOrder: Hashable {
+        case explicitLastFirst
+        case inferredLastFirst
+        case inferredFirstLast
+    }
+
     private struct ParsedPatientName: Hashable {
         let lastName: String
         let firstInitial: String?
+        let order: PatientNameOrder
+
+        var canCreateUnknownPatient: Bool {
+            order != .inferredFirstLast
+        }
     }
 
     private struct IdentifierResolution {
@@ -94,21 +105,24 @@ enum LabCardSemanticResolver {
         }
 
         if let visibleLast4 = identifier.last4 {
+            let storedMatches = storedPatientMatches(
+                for: names,
+                visibleLast4: visibleLast4,
+                patients: patients
+            )
+            if storedMatches.count == 1, let patient = storedMatches.first {
+                return (
+                    matchedPatientResolution(for: patient, includeStoredIdentifier: true),
+                    nil,
+                    averageConfidence(patientNameEvidence + patientIdentifierEvidence)
+                )
+            } else if storedMatches.count > 1 {
+                return (nil, "Patient needs confirmation.", nil)
+            }
+
             for name in names {
-                let storedMatches = patients.filter { patient in
-                    normalizedNameToken(patient.lastName) == name.lastName
-                        && String(patient.last4.filter(\.isNumber).prefix(4)) == visibleLast4
-                }
-
-                if storedMatches.count == 1, let patient = storedMatches.first {
-                    return (
-                        matchedPatientResolution(for: patient, includeStoredIdentifier: true),
-                        nil,
-                        averageConfidence(patientNameEvidence + patientIdentifierEvidence)
-                    )
-                }
-
-                if isSafeUnknownPatientName(name, visibleLast4: visibleLast4, patients: patients),
+                if name.canCreateUnknownPatient,
+                   isSafeUnknownPatientName(name, visibleLast4: visibleLast4, patients: patients),
                    let firstInitial = name.firstInitial {
                     return (
                         unknownPatientResolution(lastName: name.lastName, firstInitial: firstInitial, last4: visibleLast4),
@@ -121,21 +135,48 @@ enum LabCardSemanticResolver {
             return (nil, "Patient needs confirmation.", nil)
         }
 
-        for name in names {
-            guard isSafePatientLastName(name.lastName), let firstInitial = name.firstInitial else { continue }
-            let matches = patients.filter { patient in
-                normalizedNameToken(patient.lastName) == name.lastName
-                    && normalizedFirstInitial(patient.firstName) == firstInitial
-            }
-            guard matches.count == 1, let patient = matches.first else { continue }
+        let storedMatches = storedPatientMatches(for: names, visibleLast4: nil, patients: patients)
+        if storedMatches.count == 1, let patient = storedMatches.first {
             return (
                 matchedPatientResolution(for: patient, includeStoredIdentifier: false),
                 "Patient ID still needs confirmation.",
                 averageConfidence(patientNameEvidence)
             )
+        } else if storedMatches.count > 1 {
+            return (nil, "Patient needs confirmation.", nil)
         }
 
         return (nil, "Patient needs confirmation.", nil)
+    }
+
+    private static func storedPatientMatches(
+        for names: [ParsedPatientName],
+        visibleLast4: String?,
+        patients: [Patient]
+    ) -> [Patient] {
+        var output: [Patient] = []
+        var seen: Set<UUID> = []
+
+        for name in names {
+            guard isSafePatientLastName(name.lastName) else { continue }
+            for patient in patients where normalizedNameToken(patient.lastName) == name.lastName {
+                if let visibleLast4 {
+                    guard String(patient.last4.filter(\.isNumber).prefix(4)) == visibleLast4 else {
+                        continue
+                    }
+                } else {
+                    guard let firstInitial = name.firstInitial,
+                          normalizedFirstInitial(patient.firstName) == firstInitial else {
+                        continue
+                    }
+                }
+
+                guard seen.insert(patient.id).inserted else { continue }
+                output.append(patient)
+            }
+        }
+
+        return output
     }
 
     private static func patientIdentifierLast4(
@@ -226,39 +267,57 @@ enum LabCardSemanticResolver {
         var output: [ParsedPatientName] = []
         var seen: Set<ParsedPatientName> = []
         for candidate in candidates {
-            guard let parsed = parsedPatientName(from: candidate),
-                  seen.insert(parsed).inserted else {
-                continue
+            for parsed in parsedPatientNamesFromCandidate(candidate) {
+                guard seen.insert(parsed).inserted else {
+                    continue
+                }
+                output.append(parsed)
             }
-            output.append(parsed)
         }
         return output
     }
 
-    private static func parsedPatientName(from rawText: String) -> ParsedPatientName? {
+    private static func parsedPatientNamesFromCandidate(_ rawText: String) -> [ParsedPatientName] {
         let upper = rawText
             .uppercased()
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !upper.isEmpty else { return nil }
+        guard !upper.isEmpty else { return [] }
 
         if upper.contains(",") {
             let pieces = upper.split(separator: ",", maxSplits: 1).map(String.init)
-            guard pieces.count == 2 else { return nil }
+            guard pieces.count == 2 else { return [] }
             let lastTokens = cleanedNameTokens(pieces[0])
             let firstTokens = cleanedNameTokens(pieces[1])
-            guard !lastTokens.isEmpty, !firstTokens.isEmpty else { return nil }
+            guard !lastTokens.isEmpty, !firstTokens.isEmpty else { return [] }
             let lastName = mergedCompoundLastName(from: lastTokens, startIndex: 0).lastName
             let firstInitial = firstTokens.first.map { String($0.prefix(1)) }
-            return ParsedPatientName(lastName: lastName, firstInitial: firstInitial)
+            return [ParsedPatientName(lastName: lastName, firstInitial: firstInitial, order: .explicitLastFirst)]
         }
 
         let tokens = cleanedNameTokens(upper)
-        guard tokens.count >= 2 else { return nil }
+        guard tokens.count >= 2 else { return [] }
         let merged = mergedCompoundLastName(from: tokens, startIndex: 0)
-        guard merged.nextIndex < tokens.count else { return nil }
+        guard merged.nextIndex < tokens.count else { return [] }
         let firstInitial = String(tokens[merged.nextIndex].prefix(1))
-        return ParsedPatientName(lastName: merged.lastName, firstInitial: firstInitial)
+        var parsed = [
+            ParsedPatientName(lastName: merged.lastName, firstInitial: firstInitial, order: .inferredLastFirst)
+        ]
+
+        if let firstToken = tokens.first,
+           let lastToken = tokens.last,
+           firstToken != lastToken,
+           lastToken.count >= 2 {
+            parsed.append(
+                ParsedPatientName(
+                    lastName: lastToken,
+                    firstInitial: String(firstToken.prefix(1)),
+                    order: .inferredFirstLast
+                )
+            )
+        }
+
+        return parsed
     }
 
     private static func cleanedNameTokens(_ value: String) -> [String] {

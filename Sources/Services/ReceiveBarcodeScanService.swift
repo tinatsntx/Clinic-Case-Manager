@@ -9,8 +9,7 @@ enum ReceiveCameraScanSelector {
     static func rankedCandidates(from rawValues: [String]) -> [ReceiveBarcodeCandidate] {
         var bestPriorityByValue: [String: Int] = [:]
         for raw in rawValues {
-            // Keep numeric fallback candidates available for manual selection.
-            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: raw, allowNumericFallback: true) else {
+            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: raw) else {
                 continue
             }
             let existing = bestPriorityByValue[candidate.value] ?? Int.min
@@ -54,19 +53,17 @@ enum ReceiveCameraScanSelector {
 }
 
 enum ReceiveBarcodeNormalizer {
-    static func normalizedScannedInput(_ raw: String, allowNumericFallback: Bool = true) -> String {
+    static func normalizedScannedInput(_ raw: String, allowNumericFallback: Bool = false) -> String {
         candidate(from: raw, allowNumericFallback: allowNumericFallback)?.value ?? ""
     }
 
-    static func candidate(from raw: String, allowNumericFallback: Bool = true) -> ReceiveBarcodeCandidate? {
+    static func candidate(from raw: String, allowNumericFallback: Bool = false) -> ReceiveBarcodeCandidate? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let upper = strippingAIMPrefix(from: trimmed).uppercased()
 
         let prioritizedPatterns: [(pattern: String, priority: Int)] = [
-            (#"(?i)\b(CN\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 400),
-            (#"(?i)\b(DOC\s*[A-Z0-9]{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 350),
-            (#"(?i)\b([A-Z]{1,4}\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 250)
+            (#"(?i)\b(CN\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 400)
         ]
 
         for entry in prioritizedPatterns {
@@ -77,11 +74,7 @@ enum ReceiveBarcodeNormalizer {
             }
         }
 
-        if allowNumericFallback,
-           let groups = firstMatchGroups(in: upper, pattern: #"(?i)\b(\d{6,}(?:-[A-Z0-9]{1,8})?)\b"#),
-           let match = groups.first {
-            return ReceiveBarcodeCandidate(value: compactCaseCode(match), priority: 100)
-        }
+        // Receive lookup is CN-only; accepting bare numbers creates false case IDs.
         return nil
     }
 
@@ -243,7 +236,7 @@ struct ReceiveKeyboardScanCapture {
             reason: reason
         )
         defer { reset() }
-        let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput(text, allowNumericFallback: true)
+        let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput(text)
         guard !normalized.isEmpty else {
             return .unknownBarcode(diagnostics: diagnostics)
         }

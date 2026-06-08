@@ -60,6 +60,29 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
+    func testScanResultPrefersSavedFirstLastPatientNameOverSyntheticIdentifier() {
+        let patient = Patient(firstName: "Jordan", lastName: "Vale", last4: "6398")
+        let ocrText = """
+        DENTAL LABORATORY CARD
+        Patient Name Jordan Vale
+        SSN 6398
+        Dentist TRAN
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [patient],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, patient.displayLabel)
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "VALE, J6398")
+        XCTAssertNotEqual(result.patientResolution?.canonicalPatientID, "JORDAN, V6398")
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
     func testScanResultUsesLastFourFromLongDodNumberOnCaseCard() {
         let ocrText = """
         DENTAL LABORATORY CARD

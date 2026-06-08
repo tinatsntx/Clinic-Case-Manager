@@ -8,7 +8,7 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         var previous = ""
         var current = ""
 
-        for character in "DOC01712" {
+        for character in "CN01712" {
             current.append(character)
             _ = engine.handleTextChange(previous: previous, current: current, now: now)
             previous = current
@@ -20,7 +20,7 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
             XCTFail("Expected recognized scan event, got \(recognized)")
             return
         }
-        XCTAssertEqual(value, "DOC01712")
+        XCTAssertEqual(value, "CN01712")
         XCTAssertEqual(diagnostics.reason, "submit")
 
         let duplicateFromSecondSuffix = engine.handleSubmit(current: current, now: now + 0.2)
@@ -36,8 +36,8 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
     func testTerminatedSequentialScansRecognizeDistinctValuesWithoutConcatenating() {
         var engine = ReceiveKeyboardScanCapture()
 
-        let first = engine.handleTextChange(previous: "", current: "DOC00001712\r", now: 600)
-        let second = engine.handleTextChange(previous: "", current: "DOC00001713\n", now: 600.2)
+        let first = engine.handleTextChange(previous: "", current: "CN00001712\r", now: 600)
+        let second = engine.handleTextChange(previous: "", current: "CN00001713\n", now: 600.2)
 
         guard case let .recognized(firstValue, firstDiagnostics) = first else {
             XCTFail("Expected first terminated scan to be recognized, got \(first)")
@@ -48,8 +48,8 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
             return
         }
 
-        XCTAssertEqual(firstValue, "DOC00001712")
-        XCTAssertEqual(secondValue, "DOC00001713")
+        XCTAssertEqual(firstValue, "CN00001712")
+        XCTAssertEqual(secondValue, "CN00001713")
         XCTAssertEqual(firstDiagnostics.reason, "suffix")
         XCTAssertEqual(secondDiagnostics.reason, "suffix")
     }
@@ -58,7 +58,7 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         var engine = ReceiveKeyboardScanCapture()
         var fieldText = ""
 
-        fieldText = "DOC00001712\t"
+        fieldText = "CN00001712\t"
         let first = engine.handleTextChange(previous: "", current: fieldText, now: 700)
         guard case let .recognized(firstValue, _) = first else {
             XCTFail("Expected first receive-screen scan to be recognized, got \(first)")
@@ -66,14 +66,14 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         }
         fieldText = ""
 
-        fieldText = "DOC00001713\t"
+        fieldText = "CN00001713\t"
         let second = engine.handleTextChange(previous: "", current: fieldText, now: 700.2)
         guard case let .recognized(secondValue, _) = second else {
             XCTFail("Expected second receive-screen scan to be recognized, got \(second)")
             return
         }
 
-        XCTAssertEqual(firstValue, "DOC00001712")
-        XCTAssertEqual(secondValue, "DOC00001713")
+        XCTAssertEqual(firstValue, "CN00001712")
+        XCTAssertEqual(secondValue, "CN00001713")
     }
 }

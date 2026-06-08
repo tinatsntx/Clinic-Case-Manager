@@ -2501,6 +2501,7 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private var matches: [CDLCaseLog] {
+        guard receiveInputHasCNPrefix(caseNumber) else { return [] }
         let key = normalizedCaseKey(caseNumber)
         let candidates = openRows.filter { row in
             guard let caseID = normalizedCaseKey(row.docCaseId), !caseID.isEmpty else { return false }
@@ -2641,6 +2642,9 @@ struct ReceiveCDLCaseSheet: View {
             if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Enter a case number to find and mark received.")
                     .foregroundStyle(.secondary)
+            } else if !receiveInputHasCNPrefix(caseNumber) {
+                Text("Case number must start with CN.")
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else if !receivedExactMatches(for: caseNumber).isEmpty {
                 Text("Case already received.")
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
@@ -2831,7 +2835,7 @@ struct ReceiveCDLCaseSheet: View {
         case let .unknownBarcode(diagnostics):
             logScanDiagnostics("unknown-barcode", diagnostics: diagnostics)
             caseNumber = ""
-            receiveAlertMessage = "Unknown case scan. Scan again or type the case number manually."
+            receiveAlertMessage = "Scan did not find a CN case number. Scan the CN label or type it manually."
             restoreScannerFocus()
         }
     }
@@ -2847,10 +2851,10 @@ struct ReceiveCDLCaseSheet: View {
     private func enqueueRecognizedScan(value: String, source: String) {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
-        let normalized = normalizedScannedCaseInput(value, allowNumericFallback: true)
+        let normalized = normalizedScannedCaseInput(value)
         guard !normalized.isEmpty else {
             caseNumber = ""
-            receiveAlertMessage = "Unknown case scan. Scan again or type the case number manually."
+            receiveAlertMessage = "Scan did not find a CN case number. Scan the CN label or type it manually."
             restoreScannerFocus()
             return
         }
@@ -2880,27 +2884,30 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     @discardableResult
-    private func handleRecognizedScan(rawValue: String, source: String, allowNumericFallback: Bool = true) -> Bool {
+    private func handleRecognizedScan(rawValue: String, source: String) -> Bool {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         keyboardScanCapture.reset()
-        let normalized = normalizedScannedCaseInput(rawValue, allowNumericFallback: allowNumericFallback)
+        let normalized = normalizedScannedCaseInput(rawValue)
         guard !normalized.isEmpty else {
-            receiveAlertMessage = "Unknown case scan. Scan again or type the case number manually."
+            receiveAlertMessage = "Scan did not find a CN case number. Scan the CN label or type it manually."
+            restoreScannerFocus()
+            return false
+        }
+        let openMatches = openResolvedMatches(for: normalized)
+        if openMatches.isEmpty {
+            if !receivedExactMatches(for: normalized).isEmpty {
+                caseNumber = normalized
+                receiveAlertMessage = "Case already received."
+            } else {
+                caseNumber = ""
+                receiveAlertMessage = "No open CN case found for \(normalized). Scan again or type the CN case number manually."
+            }
             restoreScannerFocus()
             return false
         }
         caseNumber = normalized
         restoreScannerFocus()
-        let openMatches = openResolvedMatches(for: normalized)
-        if openMatches.isEmpty {
-            if !receivedExactMatches(for: normalized).isEmpty {
-                receiveAlertMessage = "Case already received."
-            } else {
-                receiveAlertMessage = "No open case found for \(normalized)."
-            }
-            return false
-        }
         if openMatches.count > 1 {
             receiveAlertMessage = "Multiple open cases matched \(normalized). Select a row below."
             return false
@@ -3163,8 +3170,12 @@ private struct ReceiveScannerTextField: UIViewRepresentable {
     }
 }
 
-private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Bool = true) -> String {
+private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Bool = false) -> String {
     ReceiveBarcodeNormalizer.normalizedScannedInput(raw, allowNumericFallback: allowNumericFallback)
+}
+
+private func receiveInputHasCNPrefix(_ value: String) -> Bool {
+    compactCaseCode(value).hasPrefix("CN")
 }
 
 private func resolvedDeliveryMode(existingValue: String?, direction: String, digitalCase: Bool) -> String? {
@@ -3411,7 +3422,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             guard let rawValue = recognizedValue(from: item) else {
                 return false
             }
-            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: rawValue, allowNumericFallback: true),
+            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: rawValue),
                   !candidate.value.isEmpty else {
                 return false
             }

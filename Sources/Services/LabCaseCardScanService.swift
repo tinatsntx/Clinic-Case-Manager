@@ -71,6 +71,13 @@ enum LabCaseCardScanService {
         let score: Int
     }
 
+    private struct LocalImageScan {
+        let patientResolution: LabPatientResolution?
+        let doctorResolution: DoctorResolution?
+        let ocrText: String
+        let image: UIImage
+    }
+
     private struct PatientLast4Candidate: Equatable {
         let value: String
         let priority: Int
@@ -113,8 +120,11 @@ enum LabCaseCardScanService {
             )
         }
 
-        let text = try await OcrParser.recognizeText(in: normalizedImage.cardImage)
-        let local = seededScanResult(from: text, patients: patients, knownDoctors: knownDoctors)
+        let local = try await bestLocalImageScan(
+            from: normalizedImage.cardImage,
+            patients: patients,
+            knownDoctors: knownDoctors
+        )
 
         if shouldAttemptAIEnhancement(
             localPatientResolution: local.patientResolution,
@@ -124,13 +134,16 @@ enum LabCaseCardScanService {
         }
 
         let fallback = await aiEnhancedScanResult(
-            ocrText: text,
-            image: normalizedImage.cardImage,
+            ocrText: local.ocrText,
+            image: local.image,
             patients: patients,
             knownDoctors: knownDoctors,
             localPatientResolution: local.patientResolution,
             localDoctorResolution: local.doctorResolution
-        ) ?? local
+        ) ?? (
+            patientResolution: local.patientResolution,
+            doctorResolution: local.doctorResolution
+        )
 
         if structured.patientResolution != nil || structured.doctorName != nil {
             let mergedPatientResolution = structured.patientResolution ?? fallback.patientResolution
@@ -184,6 +197,7 @@ enum LabCaseCardScanService {
 
     static func patientResolution(from ocrText: String, patients: [Patient]) -> LabPatientResolution? {
         let candidates = candidateInputs(from: ocrText)
+        let existingPatient = existingPatientResolution(from: ocrText, patients: patients)
         let scored = candidates.compactMap { candidate -> ScoredCandidate? in
             guard let resolution = LabPatientLinkService.resolve(input: candidate, patients: patients) else {
                 return nil
@@ -205,10 +219,13 @@ enum LabCaseCardScanService {
             .sorted(by: sortPatientCandidates)
             .first?
             .resolution {
+            if !bestResolution.matchedExistingPatient, let existingPatient {
+                return existingPatient
+            }
             return bestResolution
         }
 
-        return existingPatientResolution(from: ocrText, patients: patients)
+        return existingPatient
     }
 
     static func preferredPatientFieldValue(from resolution: LabPatientResolution) -> String {
@@ -284,6 +301,85 @@ enum LabCaseCardScanService {
             patientResolution: parserPatientResolution(from: parsed, patients: patients),
             doctorResolution: parserDoctorResolution(from: parsed, knownDoctors: knownDoctors)
         )
+    }
+
+    private static func bestLocalImageScan(
+        from image: UIImage,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) async throws -> LocalImageScan {
+        var best = try await localImageScan(from: image, patients: patients, knownDoctors: knownDoctors)
+        guard best.patientResolution == nil || best.doctorResolution == nil else { return best }
+
+        for rotatedImage in rotatedCardImageCandidates(from: image) {
+            guard let candidate = try? await localImageScan(
+                from: rotatedImage,
+                patients: patients,
+                knownDoctors: knownDoctors
+            ) else {
+                continue
+            }
+
+            best = mergedLocalImageScan(best, candidate)
+            if best.patientResolution != nil, best.doctorResolution != nil {
+                break
+            }
+        }
+
+        return best
+    }
+
+    private static func localImageScan(
+        from image: UIImage,
+        patients: [Patient],
+        knownDoctors: [String]
+    ) async throws -> LocalImageScan {
+        let text = try await OcrParser.recognizeText(in: image)
+        let local = seededScanResult(from: text, patients: patients, knownDoctors: knownDoctors)
+        return LocalImageScan(
+            patientResolution: local.patientResolution,
+            doctorResolution: local.doctorResolution,
+            ocrText: text,
+            image: image
+        )
+    }
+
+    private static func mergedLocalImageScan(_ lhs: LocalImageScan, _ rhs: LocalImageScan) -> LocalImageScan {
+        let patientResolution = preferredPatientResolution([
+            lhs.patientResolution,
+            rhs.patientResolution
+        ])
+        let doctorResolution = preferredDoctorResolution([
+            lhs.doctorResolution,
+            rhs.doctorResolution
+        ])
+        let carrier = localImageScanQualityScore(rhs) > localImageScanQualityScore(lhs) ? rhs : lhs
+
+        return LocalImageScan(
+            patientResolution: patientResolution,
+            doctorResolution: doctorResolution,
+            ocrText: carrier.ocrText,
+            image: carrier.image
+        )
+    }
+
+    private static func localImageScanQualityScore(_ scan: LocalImageScan) -> Int {
+        var score = 0
+        if let patientResolution = scan.patientResolution {
+            score += 500 + patientResolutionQualityScore(patientResolution)
+        }
+        if let doctorResolution = scan.doctorResolution {
+            score += 250 + doctorResolutionQualityScore(doctorResolution)
+        }
+        return score
+    }
+
+    private static func rotatedCardImageCandidates(from image: UIImage) -> [UIImage] {
+        [
+            image.labCardImageRotated(by: .pi / 2),
+            image.labCardImageRotated(by: -.pi / 2)
+        ]
+        .compactMap { $0 }
     }
 
     private static func makeScanResult(
@@ -1621,5 +1717,28 @@ enum LabCaseCardScanService {
     ) async {
         guard let progress else { return }
         await progress(state)
+    }
+}
+
+private extension UIImage {
+    func labCardImageRotated(by radians: CGFloat) -> UIImage? {
+        guard size.width > 0, size.height > 0 else { return nil }
+
+        let rect = CGRect(origin: .zero, size: size)
+            .applying(CGAffineTransform(rotationAngle: radians))
+        let rotatedSize = CGSize(width: abs(rect.width), height: abs(rect.height))
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = scale
+
+        return UIGraphicsImageRenderer(size: rotatedSize, format: format).image { context in
+            context.cgContext.translateBy(x: rotatedSize.width / 2, y: rotatedSize.height / 2)
+            context.cgContext.rotate(by: radians)
+            draw(in: CGRect(
+                x: -size.width / 2,
+                y: -size.height / 2,
+                width: size.width,
+                height: size.height
+            ))
+        }
     }
 }

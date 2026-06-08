@@ -5,6 +5,8 @@
 - Build configuration is defined in `project.yml` (XcodeGen).
 - CI workflow: `.github/workflows/build-ios-ipa.yml`.
 - AI proxy CI workflow: `.github/workflows/ai-proxy-ci.yml`.
+- Web sync app lives in `web/`; sync backend lives in `sync-backend/`.
+- Web Sync CI workflow: `.github/workflows/web-sync-ci.yml`.
 
 ## Prerequisites
 - macOS with Xcode 15+ (iOS 17 SDK).
@@ -53,6 +55,16 @@
   - `npm start`
   - Verify health: `curl http://localhost:8787/health`
   - Verify extraction endpoint: `curl -X POST http://localhost:8787/v1/cdl/extract-fields -H "Content-Type: application/json" -d "{\"ocr_text\":\"Sample text\",\"image_base64\":\"\",\"draft_fields\":{},\"required_fields\":[\"patient_id\"],\"redaction_mode\":\"minimize\",\"retention\":\"none\",\"response_format\":\"strict_json\"}"`
+- Web sync checks:
+  - `cd sync-backend`
+  - `npm ci`
+  - `npm test`
+  - `npm run build`
+  - `cd ..\web`
+  - `npm ci`
+  - `npm test`
+  - `npm run build`
+  - `docker compose -f docker-compose.web-sync.yml config`
 
 ## Required Services
 - No local DB/Redis/external service required for core app usage.
@@ -70,6 +82,10 @@
   - `Sources/Services`: business logic/integration services.
   - `Sources/Utilities`: cross-cutting helpers.
 - Preserve existing patient identifier validation/display expectations (`LAST, I####`) and avoid silent format drift.
+- Lab-card/OCR patient matching should use labeled patient-name and patient-identifier evidence first; category numbers, dentist names, and short OCR fragments must not create or override patient identity.
+- Keep web sync production/rehearsal work synthetic-data first unless Tina explicitly authorizes PHI production actions; preserve Web Sync CI gates for backend, web, compose-config, security-scan, and artifact-guard.
+- For web sync staff auth, `AUTH_MODE=oidc` must derive actor ID and role from backend-verified JWT issuer/audience/JWKS/role claims; production issuer/JWKS URLs must be HTTPS, token mode is limited to synthetic staging or narrow service use, and an `OIDC_MFA_CLAIM` requires an exact `OIDC_REQUIRED_MFA_VALUE`.
+- When adding `.mjs` helpers that tests import through Vitest/vite-node, avoid shebangs in the imported module; put CLI entrypoints in a wrapper if needed.
 - Avoid committing secrets/tokens; document required env/config placeholders instead.
 - Prefer focused, low-risk diffs; avoid broad refactors that change behavior without tests.
 

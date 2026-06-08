@@ -40,6 +40,60 @@ final class LabCardSemanticResolverTests: XCTestCase {
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
+    func testNaturalOrderPatientNameMatchesSavedPatientWithoutVisibleIdentifier() {
+        let patient = Patient(firstName: "Jordan", lastName: "Vale", last4: "6398")
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "Jordan Vale"),
+                evidence(.dentist, "TRAN")
+            ],
+            patients: [patient],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "VALE J")
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testNaturalOrderPatientNameWithVisibleIdentifierUsesSavedPatientLastName() {
+        let patient = Patient(firstName: "Jordan", lastName: "Vale", last4: "6398")
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "Jordan Vale"),
+                evidence(.patientIdentifier, "6398"),
+                evidence(.dentist, "TRAN")
+            ],
+            patients: [patient],
+            knownDoctors: ["PHU TRAN"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, patient.displayLabel)
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "VALE, J6398")
+        XCTAssertNotEqual(result.patientResolution?.canonicalPatientID, "JORDAN, V6398")
+        XCTAssertEqual(result.doctorName, "PHU TRAN")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testReversibleTwoWordPatientNameNeedsConfirmationWhenBothOrdersMatchSavedPatients() {
+        let lastFirstPatient = Patient(firstName: "Vale", lastName: "Jordan", last4: "6398")
+        let firstLastPatient = Patient(firstName: "Jordan", lastName: "Vale", last4: "6398")
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [
+                evidence(.patientName, "Jordan Vale"),
+                evidence(.patientIdentifier, "6398")
+            ],
+            patients: [lastFirstPatient, firstLastPatient],
+            knownDoctors: []
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertTrue(result.warnings.contains("Patient needs confirmation."))
+    }
+
     func testDentistAloneDoesNotCreatePatient() {
         let result = LabCardSemanticResolver.resolve(
             evidence: [evidence(.dentist, "TRAN")],

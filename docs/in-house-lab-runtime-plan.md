@@ -14,10 +14,10 @@ The current product state remains:
 - The web app shows only snapshot-backed in-house lab counts.
 - The iPhone upload/import path remains CDL-only.
 - `sync-backend/src/validation/labWorkLog.ts` validates the future lab row envelope and supplies types for isolated backend seams; lab routes remain disabled.
-- `sync-backend/src/routes/labWorkLogs.ts` registers lab sync/import route stubs that return `404` and do not parse, store, echo, or audit lab payloads.
+- `sync-backend/src/routes/labWorkLogs.ts` registers lab sync/import routes. Sync, commit, and session routes still return `404` and do not parse, store, echo, or audit lab payloads. The dry-run route also returns pre-parse `404` unless `LAB_WORKLOG_IMPORT_ENABLED=true`; when explicitly enabled, it requires admin role and returns count-only planner output.
 - `sync-backend/src/db/migrations/008_lab_work_logs.sql` creates the approved `lab_work_logs` table and indexes only.
 - `sync-backend/src/db/postgres.ts` exposes an isolated `LabWorkLog` row mapper/store seam for approved projection fields only; no route, import, sync, web UI, or production path calls it yet.
-- `sync-backend/src/services/labWorkLogImportPlanner.ts` exposes an isolated dry-run planner that returns counts and rejection categories only; no route, import session, commit path, storage write, audit event, web UI, or production path calls it yet.
+- `sync-backend/src/services/labWorkLogImportPlanner.ts` exposes an isolated dry-run planner that returns counts and rejection categories only; only the gated admin dry-run route calls it. No import session, commit path, storage write, audit event, web UI, or production path calls it yet.
 
 Do not add a lab row import commit path, enabled sync behavior, web row list, web edit action, or production enablement until the implementation slice covers the relevant gates and tests below.
 

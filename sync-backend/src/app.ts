@@ -7,7 +7,7 @@ import Fastify from "fastify";
 import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
-import type { CaseStore } from "./db/types";
+import type { CaseStore, LabWorkLogStore } from "./db/types";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerImportRoutes } from "./routes/imports";
 import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
@@ -17,15 +17,22 @@ import { CDLCaseService } from "./services/cdlCaseService";
 import { CDLCaseSyncService } from "./services/cdlCaseSyncService";
 import { IPhoneBackupImportService } from "./services/iphoneBackupImportService";
 import { IPhoneImportSessionService } from "./services/importSessionService";
+import { LabWorkLogImportPlanner } from "./services/labWorkLogImportPlanner";
 
 export interface BuildAppOptions {
   config: AppConfig;
   store?: CaseStore;
+  labWorkLogStore?: Pick<LabWorkLogStore, "getLabWorkLog">;
 }
 
-export function buildApp({ config, store }: BuildAppOptions) {
+function hasLabWorkLogLookup(store: CaseStore): store is CaseStore & Pick<LabWorkLogStore, "getLabWorkLog"> {
+  return typeof (store as { getLabWorkLog?: unknown }).getLabWorkLog === "function";
+}
+
+export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
+  const labWorkLogLookup = labWorkLogStore ?? (hasLabWorkLogLookup(caseStore) ? caseStore : { getLabWorkLog: async () => null });
   const service = new CDLCaseService(caseStore);
   const syncService = new CDLCaseSyncService(
     caseStore,
@@ -39,6 +46,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
     config.iphoneImportSessionTtlMinutes,
     config.iphoneImportSessionCodeBytes
   );
+  const labWorkLogImportPlanner = new LabWorkLogImportPlanner(labWorkLogLookup);
 
   const app = Fastify({
     logger:
@@ -100,7 +108,7 @@ export function buildApp({ config, store }: BuildAppOptions) {
   registerCDLCaseRoutes(app, config, service);
   registerSyncRoutes(app, config, syncService);
   registerImportRoutes(app, config, importService, importSessionService);
-  registerLabWorkLogRoutes(app, config);
+  registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

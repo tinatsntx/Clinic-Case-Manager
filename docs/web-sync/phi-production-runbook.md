@@ -98,10 +98,15 @@ OIDC_REQUIRED_MFA_VALUE=<required if OIDC_MFA_CLAIM is set>
 OIDC_AUTH_DIAGNOSTICS_ENABLED=false
 SEED_SYNTHETIC_DATA=false
 RUN_MIGRATIONS_ON_START=false
+LAB_WORKLOG_SYNC_ENABLED=false
+LAB_WORKLOG_IMPORT_ENABLED=false
+LAB_WORKLOG_IMPORT_SESSION_ENABLED=false
 LOG_LEVEL=info
 ```
 
 Use `RUN_MIGRATIONS_ON_START=true` only during an approved first-deploy migration window, after backup/snapshot confirmation, and return it to `false` immediately afterward.
+
+Keep the lab row flags false unless a separate owner-approved lab row window is recorded with `LAB_WORKLOG_OWNER_APPROVED_WINDOW=true`. That approval is not implied by PHI GO, CDL import approval, or iPhone sync approval.
 
 ## Web Env
 
@@ -142,6 +147,9 @@ PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS=true
 PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true
 IPHONE_SYNC_ENABLED=false
 IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false
+LAB_WORKLOG_SYNC_ENABLED=false
+LAB_WORKLOG_IMPORT_ENABLED=false
+LAB_WORKLOG_IMPORT_SESSION_ENABLED=false
 PHI_BACKEND_SERVICE_NAME=clinic-case-manager-sync-backend-phi-production
 PHI_WEB_SERVICE_NAME=clinic-case-manager-web-phi-production
 PHI_DATABASE_NAME=clinic-case-manager-sync-phi-production-db
@@ -157,6 +165,8 @@ OIDC_AUTH_DIAGNOSTICS_ENABLED=false
 SEED_SYNTHETIC_DATA=false
 RUN_MIGRATIONS_ON_START=false
 ```
+
+Only set `LAB_WORKLOG_OWNER_APPROVED_WINDOW=true` when the owner has separately approved a lab row sync/import window for this exact backend/account/device scope. Do not put PHI, patient identifiers, notes, or case details in the approval variable.
 
 Run this only after production preflight, smoke, restore proof, log review, and owner evidence review are complete:
 

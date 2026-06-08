@@ -127,6 +127,10 @@ Backend:
 - `RUN_MIGRATIONS_ON_START=true` for first deploy, then review before leaving enabled
 - `ALLOW_AUTO_MIGRATIONS=true`: preflight-only acknowledgement required if `RUN_MIGRATIONS_ON_START=true`; prefer leaving auto migrations off after the first approved deploy
 - `SEED_SYNTHETIC_DATA=false`
+- `LAB_WORKLOG_SYNC_ENABLED=false` unless a separate owner-approved lab row window exists
+- `LAB_WORKLOG_IMPORT_ENABLED=false` unless a separate owner-approved lab row window exists
+- `LAB_WORKLOG_IMPORT_SESSION_ENABLED=false` unless a separate owner-approved lab row window exists
+- `LAB_WORKLOG_OWNER_APPROVED_WINDOW=true` only for a separate, scope-specific lab row sync/import window
 
 Web:
 
@@ -209,6 +213,10 @@ PHI_DATABASE_CLEAN_START_CONFIRMED=true
 PHI_DATABASE_HAS_NO_SYNTHETIC_REHEARSAL_ROWS=true
 PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS=true
 IPHONE_SYNC_ENABLED=false
+IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false
+LAB_WORKLOG_SYNC_ENABLED=false
+LAB_WORKLOG_IMPORT_ENABLED=false
+LAB_WORKLOG_IMPORT_SESSION_ENABLED=false
 PHI_BACKEND_SERVICE_NAME=<separate PHI backend service name>
 PHI_WEB_SERVICE_NAME=<separate PHI web/static service name>
 PHI_DATABASE_NAME=<separate clean PHI database name>
@@ -226,7 +234,7 @@ SEED_SYNTHETIC_DATA=false
 RUN_MIGRATIONS_ON_START=false
 ```
 
-The gate fails if any target service, database, or origin still references `prod-rehearsal`, `rehearsal`, `synthetic`, `synthetic-staging`, `staging`, `test`, or `dev`, if it matches known non-PHI resource names, if any PHI origin uses localhost or loopback, or if the Entra redirect URI is not exactly `<PHI web origin>/auth/callback`. `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` is the operator confirmation that the configured API origin is already cut over to the separate clean PHI backend service, not the rehearsal backend. If `RUN_MIGRATIONS_ON_START=true` is needed for a specific first PHI production deploy, add `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY=true` only for that approved migration window and record the reason.
+The gate fails if any target service, database, or origin still references `prod-rehearsal`, `rehearsal`, `synthetic`, `synthetic-staging`, `staging`, `test`, or `dev`, if it matches known non-PHI resource names, if any PHI origin uses localhost or loopback, or if the Entra redirect URI is not exactly `<PHI web origin>/auth/callback`. It also fails if any `LAB_WORKLOG_*` runtime flag is not explicitly false unless `LAB_WORKLOG_OWNER_APPROVED_WINDOW=true` records a separate owner-approved lab row sync/import window for this exact backend/account/device scope. `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` is the operator confirmation that the configured API origin is already cut over to the separate clean PHI backend service, not the rehearsal backend. If `RUN_MIGRATIONS_ON_START=true` is needed for a specific first PHI production deploy, add `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY=true` only for that approved migration window and record the reason.
 
 Do not proceed to PHI smoke or PHI data entry unless this gate prints `Status: PASS`. It prints only safe service names, hostnames, variable names, and remediation text; it must not print tokens, JWTs, database URLs, connection strings, client secrets, or authorization headers.
 

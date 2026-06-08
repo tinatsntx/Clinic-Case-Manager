@@ -21,6 +21,12 @@ const KNOWN_NON_PHI_RESOURCES = [
   "clinic-case-manager-sync-backend-synthetic-staging",
   "clinic-case-manager-sync-synthetic-staging-db"
 ];
+const LAB_WORKLOG_OWNER_WINDOW_FLAG = "LAB_WORKLOG_OWNER_APPROVED_WINDOW";
+const LAB_WORKLOG_RUNTIME_FLAGS = [
+  "LAB_WORKLOG_SYNC_ENABLED",
+  "LAB_WORKLOG_IMPORT_ENABLED",
+  "LAB_WORKLOG_IMPORT_SESSION_ENABLED"
+];
 const REQUIRED_TRUE_FLAGS = [
   [
     "PHI_PRODUCTION_RESOURCE_CONFIRMATION",
@@ -205,6 +211,18 @@ function validateFalseFlag(env, failures, name, action) {
   pushIf(failures, !isExplicitFalse(env[name]), name, action);
 }
 
+function validateLabWorkLogRuntimeFlags(env, failures) {
+  const approvedWindow = boolValue(env[LAB_WORKLOG_OWNER_WINDOW_FLAG], false);
+  for (const name of LAB_WORKLOG_RUNTIME_FLAGS) {
+    pushIf(
+      failures,
+      !isExplicitFalse(env[name]) && !approvedWindow,
+      name,
+      `Set ${name}=false unless ${LAB_WORKLOG_OWNER_WINDOW_FLAG}=true for a separate owner-approved lab row window.`
+    );
+  }
+}
+
 function validateUrlResource(env, failures, name) {
   const url = parseHttpsUrl(name, env[name], failures);
   const raw = trim(env[name]);
@@ -278,6 +296,7 @@ export function runPhiProductionGate(inputEnv = process.env) {
     "IPHONE_BIDIRECTIONAL_SYNC_ENABLED",
     "Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false; the backend iPhone sync API is not approved for this gate."
   );
+  validateLabWorkLogRuntimeFlags(env, failures);
 
   for (const name of REQUIRED_RESOURCE_NAMES) {
     const value = validateResourceValue(env, failures, name);

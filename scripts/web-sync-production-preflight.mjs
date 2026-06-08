@@ -5,6 +5,12 @@ import { fileURLToPath } from "node:url";
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 const FALSE_VALUES = new Set(["0", "false", "no", "off"]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"]);
+const LAB_WORKLOG_OWNER_WINDOW_FLAG = "LAB_WORKLOG_OWNER_APPROVED_WINDOW";
+const LAB_WORKLOG_RUNTIME_FLAGS = [
+  "LAB_WORKLOG_SYNC_ENABLED",
+  "LAB_WORKLOG_IMPORT_ENABLED",
+  "LAB_WORKLOG_IMPORT_SESSION_ENABLED"
+];
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -148,6 +154,18 @@ function pushIf(failures, condition, name, action) {
   }
 }
 
+function validateLabWorkLogRuntimeFlags(env, failures) {
+  const approvedWindow = boolValue(env[LAB_WORKLOG_OWNER_WINDOW_FLAG], false);
+  for (const name of LAB_WORKLOG_RUNTIME_FLAGS) {
+    pushIf(
+      failures,
+      !isExplicitFalse(env[name]) && !approvedWindow,
+      name,
+      `Set ${name}=false unless ${LAB_WORKLOG_OWNER_WINDOW_FLAG}=true for a separate owner-approved lab row window.`
+    );
+  }
+}
+
 export function runPreflight(inputEnv = process.env) {
   const env = { ...inputEnv };
   const failures = [];
@@ -169,6 +187,7 @@ export function runPreflight(inputEnv = process.env) {
     "OIDC_AUTH_DIAGNOSTICS_ENABLED",
     "Keep OIDC_AUTH_DIAGNOSTICS_ENABLED disabled for PHI production; use it only for temporary non-PHI rehearsal troubleshooting."
   );
+  validateLabWorkLogRuntimeFlags(env, failures);
 
   const corsOrigin = parseUrl("CORS_ORIGIN", env.CORS_ORIGIN, failures);
   if (trim(env.CORS_ORIGIN) === "*") {

@@ -21,6 +21,9 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     OIDC_ROLE_CLAIM: "ccm_role",
     RUN_MIGRATIONS_ON_START: "false",
     SYNC_API_ROLE: "viewer",
+    LAB_WORKLOG_SYNC_ENABLED: "false",
+    LAB_WORKLOG_IMPORT_ENABLED: "false",
+    LAB_WORKLOG_IMPORT_SESSION_ENABLED: "false",
     VITE_AUTH_MODE: "oidc",
     VITE_DEV_AUTH_ENABLED: "false",
     VITE_API_BASE_URL: "https://api.example.invalid",
@@ -68,6 +71,9 @@ describe("web sync production preflight", () => {
       DEV_AUTH_ENABLED: undefined,
       SYNTHETIC_OIDC_IDP_ENABLED: undefined,
       SEED_SYNTHETIC_DATA: undefined,
+      LAB_WORKLOG_SYNC_ENABLED: undefined,
+      LAB_WORKLOG_IMPORT_ENABLED: undefined,
+      LAB_WORKLOG_IMPORT_SESSION_ENABLED: undefined,
       VITE_DEV_AUTH_ENABLED: undefined
     });
 
@@ -76,8 +82,37 @@ describe("web sync production preflight", () => {
       "DEV_AUTH_ENABLED",
       "SYNTHETIC_OIDC_IDP_ENABLED",
       "SEED_SYNTHETIC_DATA",
+      "LAB_WORKLOG_SYNC_ENABLED",
+      "LAB_WORKLOG_IMPORT_ENABLED",
+      "LAB_WORKLOG_IMPORT_SESSION_ENABLED",
       "VITE_DEV_AUTH_ENABLED"
     ]));
+  });
+
+  it("fails when lab work log runtime flags are enabled without a separate owner window", async () => {
+    const result = await run({
+      LAB_WORKLOG_SYNC_ENABLED: "true",
+      LAB_WORKLOG_IMPORT_ENABLED: "true",
+      LAB_WORKLOG_IMPORT_SESSION_ENABLED: "true"
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(expect.arrayContaining([
+      "LAB_WORKLOG_SYNC_ENABLED",
+      "LAB_WORKLOG_IMPORT_ENABLED",
+      "LAB_WORKLOG_IMPORT_SESSION_ENABLED"
+    ]));
+  });
+
+  it("allows lab work log runtime flags only during a separate owner-approved lab row window", async () => {
+    const result = await run({
+      LAB_WORKLOG_SYNC_ENABLED: "true",
+      LAB_WORKLOG_IMPORT_ENABLED: "true",
+      LAB_WORKLOG_IMPORT_SESSION_ENABLED: "true",
+      LAB_WORKLOG_OWNER_APPROVED_WINDOW: "true"
+    });
+
+    expect(result.ok).toBe(true);
   });
 
   it("fails when the synthetic IdP is enabled", async () => {

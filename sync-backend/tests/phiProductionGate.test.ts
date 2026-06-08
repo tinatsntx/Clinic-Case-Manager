@@ -22,6 +22,9 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND: "true",
     IPHONE_SYNC_ENABLED: "false",
     IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false",
+    LAB_WORKLOG_SYNC_ENABLED: "false",
+    LAB_WORKLOG_IMPORT_ENABLED: "false",
+    LAB_WORKLOG_IMPORT_SESSION_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
     PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-db",
@@ -121,6 +124,47 @@ describe("PHI production resource gate", () => {
 
     expect(result.ok).toBe(false);
     expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+  });
+
+  it("fails if lab work log runtime flags are enabled without a separate owner window", async () => {
+    const result = await run({
+      LAB_WORKLOG_SYNC_ENABLED: "true",
+      LAB_WORKLOG_IMPORT_ENABLED: "true",
+      LAB_WORKLOG_IMPORT_SESSION_ENABLED: "true"
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(expect.arrayContaining([
+      "LAB_WORKLOG_SYNC_ENABLED",
+      "LAB_WORKLOG_IMPORT_ENABLED",
+      "LAB_WORKLOG_IMPORT_SESSION_ENABLED"
+    ]));
+  });
+
+  it("requires lab work log runtime flags to be explicitly disabled by default", async () => {
+    const result = await run({
+      LAB_WORKLOG_SYNC_ENABLED: undefined,
+      LAB_WORKLOG_IMPORT_ENABLED: undefined,
+      LAB_WORKLOG_IMPORT_SESSION_ENABLED: undefined
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(expect.arrayContaining([
+      "LAB_WORKLOG_SYNC_ENABLED",
+      "LAB_WORKLOG_IMPORT_ENABLED",
+      "LAB_WORKLOG_IMPORT_SESSION_ENABLED"
+    ]));
+  });
+
+  it("allows lab work log runtime flags only during a separate owner-approved lab row window", async () => {
+    const result = await run({
+      LAB_WORKLOG_SYNC_ENABLED: "true",
+      LAB_WORKLOG_IMPORT_ENABLED: "true",
+      LAB_WORKLOG_IMPORT_SESSION_ENABLED: "true",
+      LAB_WORKLOG_OWNER_APPROVED_WINDOW: "true"
+    });
+
+    expect(result.ok).toBe(true);
   });
 
   it("fails if OIDC diagnostics are enabled", async () => {

@@ -87,6 +87,7 @@ describe("in-house lab workflow contract docs", () => {
     expect(runtimePlan).toContain("LAB_WORKLOG_SYNC_ENABLED=false");
     expect(runtimePlan).toContain("LAB_WORKLOG_IMPORT_ENABLED=false");
     expect(runtimePlan).toContain("LAB_WORKLOG_IMPORT_SESSION_ENABLED=false");
+    expect(runtimePlan).toContain("LAB_WORKLOG_OWNER_APPROVED_WINDOW=true");
     expect(runtimePlan).toContain("When disabled, lab row sync/import routes must return `404`");
     expect(runtimePlan).toContain("POST /v1/sync/lab-work-logs/pull");
     expect(runtimePlan).toContain("POST /v1/sync/lab-work-logs/push");

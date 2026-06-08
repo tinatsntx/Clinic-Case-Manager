@@ -129,6 +129,7 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 | Production logging and log retention are not fully approved | Code redacts common secrets and audit avoids values, but the full Render/log pipeline must be treated as a PHI processor. | Review request/app/build logs, log drains, retention, access controls, and alerting. Confirm no request bodies, tokens, OCR, notes, attachments, database URLs, or patient identifiers are logged. |
 | Production Render env is not frozen | Incorrect mode/env values could start token auth, seed synthetic data, open wrong CORS, or auto-run migrations. | Run the PHI production preflight against the final untracked env file and require a `PASS` result before any PHI pilot. |
 | iPhone backup import is disabled and not owner-approved for PHI | The import bridge can bring existing iPhone CDL cases into the web backend, but real backup metadata is PHI-bearing and the target database must be clean PHI production. | Follow `docs/web-sync/iphone-backup-import.md`, enable `IPHONE_BACKUP_IMPORT_ENABLED` only during an approved import window, keep `IPHONE_SYNC_ENABLED=false`, review dry-run counts, verify metadata-only audit events, review logs, and disable the flag after import. |
+| Lab row sync/import is disabled and not owner-approved for PHI | Row-level `LabWorkLog` data can include doctor/patient context and timing details; accidental lab flag enablement must not piggyback on CDL import or iPhone sync approval. | Keep `LAB_WORKLOG_SYNC_ENABLED=false`, `LAB_WORKLOG_IMPORT_ENABLED=false`, and `LAB_WORKLOG_IMPORT_SESSION_ENABLED=false` unless a separate lab row window is recorded with `LAB_WORKLOG_OWNER_APPROVED_WINDOW=true` for the exact backend/account/device scope. |
 
 ### P2 Hardening
 
@@ -208,12 +209,13 @@ No active P0 requiring an immediate runtime hotfix was found during this audit.
 - Do not reuse the non-PHI prod-rehearsal database, restore database, or any database containing synthetic smoke cases, soft-deleted synthetic rows, or rehearsal audit rows.
 - Cut over `https://www.cliniccasemanager.app` and `https://api.cliniccasemanager.app` to the clean PHI production services, or create distinct PHI production domains and update Entra, CORS, CSP, and web env accordingly.
 - Populate an untracked `.env.phi-production.local` for the PHI production resource gate and keep it out of git. It must confirm separate PHI resource names, clean database state, BAA/vendor posture, backup/restore approval, log review approval, owner go/no-go, API origin cutover to the clean PHI backend, `IPHONE_SYNC_ENABLED=false`, and `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`.
-- Set backend env: `NODE_ENV=production`, `AUTH_MODE=oidc`, `DEV_AUTH_ENABLED=false`, `DATABASE_URL` from the approved database, exact `CORS_ORIGIN`, real OIDC issuer/audience/JWKS/role claim, `SEED_SYNTHETIC_DATA=false`, and `SYNTHETIC_OIDC_IDP_ENABLED=false`.
+- Set backend env: `NODE_ENV=production`, `AUTH_MODE=oidc`, `DEV_AUTH_ENABLED=false`, `DATABASE_URL` from the approved database, exact `CORS_ORIGIN`, real OIDC issuer/audience/JWKS/role claim, `SEED_SYNTHETIC_DATA=false`, `SYNTHETIC_OIDC_IDP_ENABLED=false`, `LAB_WORKLOG_SYNC_ENABLED=false`, `LAB_WORKLOG_IMPORT_ENABLED=false`, and `LAB_WORKLOG_IMPORT_SESSION_ENABLED=false`.
 - Set web env: `VITE_AUTH_MODE=oidc`, `VITE_DEV_AUTH_ENABLED=false`, production API base URL, production OIDC authority/client/redirect/scope/audience.
 - Decide whether `RUN_MIGRATIONS_ON_START` is allowed after initial deploy; prefer manual gated migrations once PHI exists.
 - Configure backup retention, restore ownership, monitoring, log retention, and alert routing.
 - Review public ingress, IP allow lists, private networking, and any gateway/WAF requirement.
 - Decide whether the first PHI pilot includes iPhone backup import. If yes, set `IPHONE_BACKUP_IMPORT_ENABLED=true` only for the approved import window and ensure `REQUEST_BODY_LIMIT_BYTES` is at least `IPHONE_BACKUP_IMPORT_MAX_BYTES`.
+- Decide whether a separate lab row sync/import window is in scope. If yes, record `LAB_WORKLOG_OWNER_APPROVED_WINDOW=true` only for that exact backend/account/device scope and keep the approval separate from iPhone sync or CDL import approval.
 
 ## Auth And IdP Work Needed
 

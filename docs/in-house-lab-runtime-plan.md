@@ -189,6 +189,6 @@ Do not enable lab row sync/import for clinic data until:
 - The clean PHI production gate and owner go/no-go requirements are satisfied.
 - Backup/restore ownership and rollback steps are documented.
 - Lab-specific flags are explicitly approved for the target backend/account/device.
-- Production preflight and PHI gate checks include the lab row flags and require them to be false unless a separate owner-approved lab window exists.
+- Production preflight and PHI gate checks include `LAB_WORKLOG_SYNC_ENABLED`, `LAB_WORKLOG_IMPORT_ENABLED`, and `LAB_WORKLOG_IMPORT_SESSION_ENABLED`, and require them to be explicitly false unless `LAB_WORKLOG_OWNER_APPROVED_WINDOW=true` records a separate owner-approved lab row window.
 - Log review proves no tokens, raw payloads, notes, photos, OCR text, patient display keys, backup JSON, or database URLs are emitted.
 - The web/iPhone target approval is recorded for that exact scope.

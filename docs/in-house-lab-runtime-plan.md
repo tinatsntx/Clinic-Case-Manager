@@ -2,7 +2,7 @@
 
 Generated: 2026-06-08
 
-This plan defines the safe runtime sequence for adding row-level `LabWorkLog` routes, import, storage, and audit. It is documentation only: it does not add routes, tables, migrations, web screens, import behavior, production flags, iPhone sync behavior, or PHI approval.
+This plan defines the safe runtime sequence for adding row-level `LabWorkLog` routes, import, storage, and audit. Current implementation is limited to inert validation, disabled route stubs, production flag gates, and a schema-only storage migration. It does not add enabled routes, import behavior, sync behavior, web row screens, iPhone sync behavior, or PHI approval.
 
 Use this plan after the projection contract in `docs/in-house-lab-row-sync-contract.md` and before any code creates lab row routes or backend storage.
 
@@ -15,8 +15,9 @@ The current product state remains:
 - The iPhone upload/import path remains CDL-only.
 - `sync-backend/src/validation/labWorkLog.ts` validates the future lab row envelope but is inert and not imported by routes or stores.
 - `sync-backend/src/routes/labWorkLogs.ts` registers lab sync/import route stubs that return `404` and do not parse, store, echo, or audit lab payloads.
+- `sync-backend/src/db/migrations/008_lab_work_logs.sql` creates the approved `lab_work_logs` table and indexes only; no service reads or writes it yet.
 
-Do not add a lab row table, migration, import commit path, enabled sync behavior, web row list, web edit action, or production enablement until the implementation slice covers the relevant gates and tests below.
+Do not add a lab row import commit path, enabled sync behavior, web row list, web edit action, or production enablement until the implementation slice covers the relevant gates and tests below.
 
 ## Feature Flags
 
@@ -51,7 +52,7 @@ Do not extend the current CDL import session to lab rows until the lab-specific 
 
 ## Storage Plan
 
-The first storage migration should create a separate `lab_work_logs` table. Do not store lab rows in `cdl_cases`, and do not store full backup payloads.
+The first storage migration creates a separate `lab_work_logs` table. Do not store lab rows in `cdl_cases`, and do not store full backup payloads.
 
 Required columns:
 
@@ -165,7 +166,7 @@ The first row-level web implementation should be read-only:
 
 ## Test Plan
 
-Before any enabled lab route behavior or table lands, add tests for:
+Before any enabled lab route behavior or table writes land, add tests for:
 
 - Config defaults keep all `LAB_WORKLOG_*` flags disabled. Current coverage: `sync-backend/tests/labWorkLogRoutes.test.ts`.
 - Disabled sync/import routes return `404` without body parsing side effects. Current coverage: `sync-backend/tests/labWorkLogRoutes.test.ts`.
@@ -174,12 +175,12 @@ Before any enabled lab route behavior or table lands, add tests for:
 - Admin-only import dry-run and commit match the planned route table.
 - Payload and batch caps reject oversized requests.
 - `labWorkLogEnvelopeSchema` rejects excluded fields and unknown fields.
-- Storage migrations create only the approved columns and indexes.
+- Storage migrations create only the approved columns and indexes. Current coverage: `sync-backend/tests/labWorkLogMigration.test.ts`.
 - Postgres row mapping round-trips only approved projection fields.
-- Backup/restore drill docs and tests include the `lab_work_logs` table once storage exists.
+- Backup/restore drill docs and tests include the `lab_work_logs` table. Current coverage: `sync-backend/tests/dbRestoreDrill.test.ts`.
 - Import dry-run is count-only and does not echo raw lab values.
 - Audit events contain changed-field names only.
-- Production preflight and PHI gate docs keep all lab row flags false unless a separate owner-approved lab window exists. This remains the next safety slice.
+- Production preflight and PHI gate docs keep all lab row flags false unless a separate owner-approved lab window exists. Current coverage: `sync-backend/tests/productionPreflight.test.ts` and `sync-backend/tests/phiProductionGate.test.ts`.
 - Web row UI remains absent until a read-only lab row API exists.
 
 ## Production Gate

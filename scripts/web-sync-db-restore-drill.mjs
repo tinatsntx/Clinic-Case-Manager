@@ -263,6 +263,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     captureKey: "sourceCaseCount"
   });
   commands.push({
+    label: "Record source lab work log count",
+    command: "psql",
+    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM lab_work_logs;"],
+    captureKey: "sourceLabWorkLogCount"
+  });
+  commands.push({
     label: "Record a known synthetic case identifier",
     command: "psql",
     args: [sourceUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC LIMIT 1;"],
@@ -293,6 +299,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     command: "psql",
     args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM cdl_cases;"],
     captureKey: "restoredCaseCount"
+  });
+  commands.push({
+    label: "Verify restored lab work log count",
+    command: "psql",
+    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM lab_work_logs;"],
+    captureKey: "restoredLabWorkLogCount"
   });
   commands.push({
     label: "Verify restored synthetic sample exists",
@@ -354,6 +366,8 @@ export function buildRunEnv(env, plan) {
 export function validateRestoreVerification(captures) {
   const sourceCaseCount = trim(captures.sourceCaseCount);
   const restoredCaseCount = trim(captures.restoredCaseCount);
+  const sourceLabWorkLogCount = trim(captures.sourceLabWorkLogCount);
+  const restoredLabWorkLogCount = trim(captures.restoredLabWorkLogCount);
   const sourceSampleStableId = trim(captures.sourceSampleStableId);
   const restoredSampleStableId = trim(captures.restoredSampleStableId);
   const failures = [];
@@ -364,14 +378,33 @@ export function validateRestoreVerification(captures) {
   if (!restoredCaseCount) {
     failures.push("Restored case count was empty.");
   }
+  if (!sourceLabWorkLogCount) {
+    failures.push("Source lab work log count was empty.");
+  }
+  if (!restoredLabWorkLogCount) {
+    failures.push("Restored lab work log count was empty.");
+  }
   if (sourceCaseCount && !/^\d+$/.test(sourceCaseCount)) {
     failures.push("Source case count was not numeric.");
   }
   if (restoredCaseCount && !/^\d+$/.test(restoredCaseCount)) {
     failures.push("Restored case count was not numeric.");
   }
+  if (sourceLabWorkLogCount && !/^\d+$/.test(sourceLabWorkLogCount)) {
+    failures.push("Source lab work log count was not numeric.");
+  }
+  if (restoredLabWorkLogCount && !/^\d+$/.test(restoredLabWorkLogCount)) {
+    failures.push("Restored lab work log count was not numeric.");
+  }
   if (/^\d+$/.test(sourceCaseCount) && /^\d+$/.test(restoredCaseCount) && sourceCaseCount !== restoredCaseCount) {
     failures.push(`Source/restored case counts differ (${sourceCaseCount} vs ${restoredCaseCount}).`);
+  }
+  if (
+    /^\d+$/.test(sourceLabWorkLogCount) &&
+    /^\d+$/.test(restoredLabWorkLogCount) &&
+    sourceLabWorkLogCount !== restoredLabWorkLogCount
+  ) {
+    failures.push(`Source/restored lab work log counts differ (${sourceLabWorkLogCount} vs ${restoredLabWorkLogCount}).`);
   }
   if (!sourceSampleStableId) {
     failures.push("Source sample stable_id was empty.");
@@ -388,6 +421,8 @@ export function validateRestoreVerification(captures) {
     failures,
     sourceCaseCount,
     restoredCaseCount,
+    sourceLabWorkLogCount,
+    restoredLabWorkLogCount,
     sourceSampleStableId,
     restoredSampleStableId
   };
@@ -395,7 +430,7 @@ export function validateRestoreVerification(captures) {
 
 export function formatRestoreVerificationResult(result) {
   if (result.ok) {
-    return `PASS: Restore verification matched source count ${result.sourceCaseCount} and sample stable_id.\n`;
+    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, and sample stable_id.\n`;
   }
 
   return [

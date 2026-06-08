@@ -88,6 +88,7 @@ Run these checks against the restored database:
 
 ```sql
 SELECT count(*) FROM cdl_cases;
+SELECT count(*) FROM lab_work_logs;
 SELECT count(*) FROM audit_events;
 SELECT stable_id, patient_identifier, status, updated_at
 FROM cdl_cases
@@ -98,6 +99,7 @@ LIMIT 5;
 Verification must confirm:
 
 - Restored case count matches the source count recorded before backup.
+- Restored lab work log count matches the source count recorded before backup, even when the schema-only table has zero rows.
 - A known synthetic case ID exists after restore.
 - Audit rows restore successfully.
 - Soft-deleted rows remain soft-deleted through `deleted_at`, not hard deleted.

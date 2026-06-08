@@ -10,6 +10,8 @@ interface DoctorReport {
   doctorName: string;
   reportDate: string;
   receivedToday: CDLCaseSyncEnvelope[];
+  completedToday: CDLCaseSyncEnvelope[];
+  reworkReceivedToday: CDLCaseSyncEnvelope[];
   atCdl: CDLCaseSyncEnvelope[];
   lateCases: CDLCaseSyncEnvelope[];
   textBody: string;
@@ -56,6 +58,11 @@ function isLate(item: CDLCaseSyncEnvelope, reportDate: string): boolean {
   return isAtCdl(item) && dueTime !== null && dueTime < endOfLocalDay(reportDate).getTime();
 }
 
+function completedOnReportDate(item: CDLCaseSyncEnvelope, reportDate: string): boolean {
+  if (item.record.status !== "completed") return false;
+  return sameLocalDay(item.record.completedAt ?? item.record.receivedFromCdlAt, reportDate);
+}
+
 function sortByDueThenUpdated(a: CDLCaseSyncEnvelope, b: CDLCaseSyncEnvelope): number {
   const dueA = a.record.requestedReturnDate ?? "9999-12-31T00:00:00.000Z";
   const dueB = b.record.requestedReturnDate ?? "9999-12-31T00:00:00.000Z";
@@ -81,6 +88,8 @@ function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDat
   const receivedToday = doctorCases
     .filter((item) => sameLocalDay(item.record.receivedFromCdlAt, reportDate))
     .sort((a, b) => (b.record.receivedFromCdlAt ?? "").localeCompare(a.record.receivedFromCdlAt ?? ""));
+  const completedToday = doctorCases.filter((item) => completedOnReportDate(item, reportDate));
+  const reworkReceivedToday = receivedToday.filter((item) => item.record.status === "rework" && !completedOnReportDate(item, reportDate));
   const atCdl = doctorCases.filter(isAtCdl).sort(sortByDueThenUpdated);
   const lateCases = atCdl.filter((item) => isLate(item, reportDate));
   const lines = [
@@ -89,7 +98,9 @@ function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDat
     "",
     "Summary",
     `- CDL requests: ${receivedToday.length + atCdl.length}`,
-    `- Completed today: ${receivedToday.length}`,
+    `- Received from CDL today: ${receivedToday.length}`,
+    `- Completed today: ${completedToday.length}`,
+    `- Rework returned today: ${reworkReceivedToday.length}`,
     `- Open at CDL: ${atCdl.length}`,
     `- Late cases: ${lateCases.length}`,
     ""
@@ -113,6 +124,8 @@ function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDat
     doctorName,
     reportDate,
     receivedToday,
+    completedToday,
+    reworkReceivedToday,
     atCdl,
     lateCases,
     textBody: lines.join("\n")
@@ -187,7 +200,8 @@ export function ReportsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
               <div>
                 <h2>{report.doctorName}</h2>
                 <span>
-                  {report.receivedToday.length} completed today, {report.atCdl.length} open at CDL, {report.lateCases.length} late
+                  {report.receivedToday.length} received today, {report.completedToday.length} completed,{" "}
+                  {report.reworkReceivedToday.length} rework, {report.atCdl.length} open at CDL, {report.lateCases.length} late
                 </span>
               </div>
               <FileText size={22} />

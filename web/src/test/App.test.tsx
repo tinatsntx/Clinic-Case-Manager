@@ -478,7 +478,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open daily report queue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
     expect(screen.getByText("Patients")).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Data status" })).toBeInTheDocument();
     expect(screen.getByText("Phone capture")).toBeInTheDocument();
@@ -532,7 +532,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(reviewCard).getByText("0")).toBeInTheDocument();
     expect(within(reviewCard).getByText("Needs quality check")).toBeInTheDocument();
     expect(within(snapshotCard("In-House Lab")).getByText("1")).toBeInTheDocument();
-    const reportsCard = screen.getByRole("button", { name: "Open daily report queue" });
+    const reportsCard = screen.getByRole("button", { name: "Open reports" });
     expect(within(reportsCard).getByText("9")).toBeInTheDocument();
     expect(within(reportsCard).getByText("Reports + risk")).toBeInTheDocument();
     expect(within(snapshotCard("Equipment Due")).getByText("0")).toBeInTheDocument();
@@ -565,16 +565,15 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
   });
 
-  it("opens dashboard queue shortcuts with matching case filters", async () => {
+  it("opens dashboard reports card to the report builder", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
 
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open daily report queue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Open reports" }));
 
-    expect(await screen.findByRole("heading", { name: "CDL Cases" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Overdue" })).toHaveClass("active");
-    expect(screen.getAllByText(/SYNTHETIC, S0000/).length).toBeGreaterThan(0);
-    expect(screen.queryByText("SYNTHETIC, S0001")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+    expect((screen.getByLabelText("Report preview") as HTMLTextAreaElement).value).toContain("CCM Daily Case Status Report");
+    expect(screen.queryByRole("heading", { name: "CDL Cases" })).not.toBeInTheDocument();
   });
 
   it("previews dashboard queue shortcuts before opening the full case list", async () => {
@@ -753,6 +752,44 @@ describe("Clinic Case Manager web app", () => {
     const filteredPreviewValue = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
     expect(filteredPreviewValue).toContain("Doctor: Synthetic Provider Beta");
     expect(filteredPreviewValue).toContain("No CDL cases to report");
+  });
+
+  it("separates completed receipts from rework receipts in the daily report", async () => {
+    const reworkReceipt: CDLCaseSyncEnvelope = {
+      ...cases[0],
+      record: {
+        ...cases[0].record,
+        id: "00000000-0000-0000-0000-000000000103",
+        direction: "Incoming",
+        status: "rework",
+        providerName: "Synthetic Provider Beta",
+        patientIdentifier: "SYNTHETIC, S0002",
+        doctorCaseId: "SYN-CASE-103",
+        receivedFromCdlAt: "2026-05-22T16:30:00.000Z",
+        completedAt: null
+      },
+      sync: {
+        ...cases[0].sync,
+        stableId: "00000000-0000-0000-0000-000000000103",
+        syncVersion: 4,
+        updatedAt: "2026-05-22T16:35:00.000Z"
+      }
+    };
+    render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue([...cases, reworkReceipt]) })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Reports" }));
+    await userEvent.selectOptions(screen.getByLabelText("Doctor"), "Synthetic Provider Beta");
+    await userEvent.clear(screen.getByLabelText("Report date"));
+    await userEvent.type(screen.getByLabelText("Report date"), "2026-05-22");
+
+    const previewValue = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
+    expect(previewValue).toContain("- Received from CDL today: 2");
+    expect(previewValue).toContain("- Completed today: 1");
+    expect(previewValue).toContain("- Rework returned today: 1");
+    expect(previewValue).toContain("- Open at CDL: 0");
+    expect(previewValue).toContain("- Late cases: 0");
+    expect(previewValue).not.toContain("- Completed today: 2");
+    expect(screen.getByText("2 received today, 1 completed, 1 rework, 0 open at CDL, 0 late")).toBeInTheDocument();
   });
 
   it("keeps date-only report due dates on the selected local day", async () => {

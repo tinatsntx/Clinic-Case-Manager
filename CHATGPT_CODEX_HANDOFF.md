@@ -233,6 +233,12 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Reuses the existing backend update/conflict path and does not add a new delete, auth, schema, or backend route.
 - Added web test coverage proving the receive + close payload updates direction, status, timestamps, base sync version, and web update source.
 
+### Step 10 - Web Report Route And Rework Receipt Summary
+
+- Wired the dashboard Reports metric to the existing Reports page instead of the overdue case queue.
+- Updated web daily report summaries to separate received-from-CDL, completed, and rework-returned counts so rework receipts are not labeled as completed.
+- Added web regression coverage for the dashboard Reports route and synthetic rework receipt report counts.
+
 ## Commands And Results
 
 - `git status --short --branch`
@@ -404,6 +410,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - 2026-06-02 update: User explicitly approved turning on production iPhone two-way sync for the clean PHI backend. Codex set `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` on `clinic-case-manager-sync-backend-phi-production` only, preserving `AUTH_MODE=oidc`, `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and `CORS_ORIGIN=https://www.cliniccasemanager.app`. Render deploy `dep-d8fe2tf40ujc738h81r0` went live from main `31620d4f225cfb49ed404a7d09f8ae8bc4883cc7`. Public checks passed: `https://api.cliniccasemanager.app/health` returned `ok: true`, `https://www.cliniccasemanager.app` returned HTTP `200`, and unauthenticated iPhone sync pull/push probes returned HTTP `401 authentication_required` instead of disabled-route `404`. No PHI was entered by Codex, no tokens/secrets were printed or committed, and one-time import/session flags were not enabled.
 - 2026-06-04 update: Direct-main iPhone sync stabilization continued after the owner reported successful iPhone sign-in/synthetic smoke but missing iPhone dashboard counts on the web dashboard. Codex added a dedicated counts-only dashboard snapshot upload path to `WebCDLSyncManualActionRunner`, called it immediately after backend-verified Microsoft Entra sign-in in Settings -> Web Sync, and added regression coverage proving the upload sends dashboard counts without pulling or pushing case payloads and still respects the approval gate. Local `git diff --check` and changed-file secret scan passed; Swift compile/tests require GitHub iOS Actions.
 - 2026-06-04 update: Follow-up dashboard parity/UX patch in progress after the owner showed that web counts and dashboard UX still did not match the iPhone. The iPhone dashboard snapshot now trims CDL statuses consistently and uses the same open-case rule as the iPhone dashboard; the explicit snapshot upload action surfaces backend failures, while normal case sync treats snapshot refresh as a best-effort follow-up so successful sync is not shown as failed. The web dashboard now clearly labels whether it is using the iPhone operations snapshot or synced-backend fallback counts, makes key dashboard cards actionable, adds attention queues, expands case-list filters, and improves the case-detail page into a summary-first layout. Local web `npm test`, `npm run build`, and `git diff --check` passed; Swift compile/tests require GitHub iOS Actions after push.
+- 2026-06-08 update: Direct-main web parity patch routes the dashboard Reports metric to the report builder and separates received-from-CDL, completed, and rework-returned counts in web daily reports. Local `cd web && npm test`, `npm run build`, `npm audit --audit-level=high`, and `git diff --check` passed. Browser QA on `http://127.0.0.1:5174` confirmed `Open reports` reaches the Reports page at desktop and mobile widths; backend-unavailable console errors were expected for the no-backend smoke.
 
 ## Manual Handoff Packet If Chrome Coordination Remains Blocked
 

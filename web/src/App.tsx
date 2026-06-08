@@ -441,6 +441,7 @@ function AppContent({
         stale={stale}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
         onOpenCaseQueue={(filter: CaseRouteFilter) => setRoute({ name: "cases", filter })}
+        onOpenReports={() => setRoute({ name: "reports" })}
       />
     );
   } else if (route.name === "cases") {

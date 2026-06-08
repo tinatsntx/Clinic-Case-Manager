@@ -225,7 +225,8 @@ export function DashboardPage({
   lastRefreshedAt,
   stale,
   onOpenCase,
-  onOpenCaseQueue
+  onOpenCaseQueue,
+  onOpenReports
 }: {
   cases: CDLCaseSyncEnvelope[];
   health: HealthResponse | null;
@@ -234,6 +235,7 @@ export function DashboardPage({
   stale: boolean;
   onOpenCase: (id: string) => void;
   onOpenCaseQueue: (filter: CaseRouteFilter) => void;
+  onOpenReports: () => void;
 }) {
   const [selectedFocus, setSelectedFocus] = useState<CaseRouteFilter>("overdue");
   const iphoneCounts = iphoneDashboardSnapshot?.counts ?? null;
@@ -335,9 +337,9 @@ export function DashboardPage({
             note="Reports + risk"
             icon={<FileText size={22} />}
             tone={(iphoneCounts ? iphoneCounts.reports : overdue.length) ? "danger" : "good"}
-            actionLabel="Open report queue"
-            ariaLabel="Open daily report queue"
-            onClick={() => onOpenCaseQueue("overdue")}
+            actionLabel="Open reports"
+            ariaLabel="Open reports"
+            onClick={onOpenReports}
           />
           <MetricCard
             title="Equipment Due"

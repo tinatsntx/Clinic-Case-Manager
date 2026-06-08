@@ -199,14 +199,42 @@ struct DailySummaryView: View {
         }
     }
 
-    private var cdlLateCases: [CDLLateCaseMailItem] {
-        let asOf = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: selectedDay))?.addingTimeInterval(-1)
+    private var cdlLateRequestAsOf: Date {
+        Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: selectedDay))?.addingTimeInterval(-1)
             ?? Date()
-        return rows
-            .filter {
-                isAtCDL($0)
-                    && $0.resolvedLabName.compare(CDLCaseLog.defaultLabName, options: .caseInsensitive) == .orderedSame
+    }
+
+    private var cdlLateRequestRows: [CDLCaseLog] {
+        cdlLateCandidateRows
+            .filter { row in
+                CDLLateCaseFollowUpService.shouldIncludeInLateRequest(
+                    row: row,
+                    lateBusinessDays: lateBusinessDays(for: row, asOf: cdlLateRequestAsOf),
+                    asOf: selectedDay
+                )
             }
+            .sorted(by: sortLateRequestRows)
+    }
+
+    private var cdlLateFollowUpHoldRows: [CDLCaseLog] {
+        cdlLateCandidateRows
+            .filter { row in
+                let lateDays = lateBusinessDays(for: row, asOf: cdlLateRequestAsOf)
+                guard (lateDays ?? 0) > 0 else { return false }
+                return CDLLateCaseFollowUpService.isOnFollowUpHold(row: row, asOf: selectedDay)
+            }
+            .sorted(by: sortFollowUpHoldRows)
+    }
+
+    private var cdlLateCandidateRows: [CDLCaseLog] {
+        rows.filter {
+            isAtCDL($0)
+                && $0.resolvedLabName.compare(CDLCaseLog.defaultLabName, options: .caseInsensitive) == .orderedSame
+        }
+    }
+
+    private var cdlLateCases: [CDLLateCaseMailItem] {
+        cdlLateRequestRows
             .map { row in
                 CDLLateCaseMailItem(
                     id: row.id,
@@ -216,15 +244,12 @@ struct DailySummaryView: View {
                     sentAt: row.sentToCdlAt,
                     dueAt: row.requestedReturnDate,
                     status: row.status.uppercased(),
-                    lateBusinessDays: lateBusinessDays(for: row, asOf: asOf)
+                    lateBusinessDays: lateBusinessDays(for: row, asOf: cdlLateRequestAsOf),
+                    lastStatusRequestSentAt: row.cdlLastStatusRequestSentAt,
+                    promisedReturnDate: row.cdlPromisedReturnDate,
+                    followUpStatus: CDLLateCaseFollowUpService.followUpStatusLabel(for: row, asOf: selectedDay),
+                    priorCdlResponse: CDLCaseLog.trimmedValue(row.cdlFollowUpResponseSummary)
                 )
-            }
-            .filter { ($0.lateBusinessDays ?? 0) > 0 }
-            .sorted { lhs, rhs in
-                if lhs.lateBusinessDays != rhs.lateBusinessDays {
-                    return (lhs.lateBusinessDays ?? 0) > (rhs.lateBusinessDays ?? 0)
-                }
-                return (lhs.dueAt ?? .distantFuture) < (rhs.dueAt ?? .distantFuture)
             }
     }
 
@@ -407,7 +432,7 @@ struct DailySummaryView: View {
 
                 Section("CDL late-case request") {
                     DatePicker("As-of date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Late cases found: \(cdlLateCases.count)")
+                    Text("Request now: \(cdlLateCases.count) | On CDL promise hold: \(cdlLateFollowUpHoldRows.count)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text("To: \(cdlLateCaseDelivery.resolvedToRecipients().joined(separator: ", "))")
@@ -419,6 +444,28 @@ struct DailySummaryView: View {
 
                     Button("Generate + Email CDL Late Case Request") {
                         presentLateCaseRequestEmailComposer()
+                    }
+
+                    if !cdlLateRequestRows.isEmpty {
+                        ForEach(cdlLateRequestRows.prefix(6)) { row in
+                            NavigationLink {
+                                CDLCaseDetailView(row: row)
+                            } label: {
+                                lateCaseReportRow(row, asOf: cdlLateRequestAsOf)
+                            }
+                        }
+                    }
+
+                    if !cdlLateFollowUpHoldRows.isEmpty {
+                        DisclosureGroup("Waiting on CDL responses") {
+                            ForEach(cdlLateFollowUpHoldRows.prefix(8)) { row in
+                                NavigationLink {
+                                    CDLCaseDetailView(row: row)
+                                } label: {
+                                    followUpHoldReportRow(row)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -573,9 +620,12 @@ struct DailySummaryView: View {
                 lateCaseMailDraft = nil
             }) {
                 if let lateCaseMailDraft {
-                    CDLLateCaseRequestMailComposeView(draft: lateCaseMailDraft) { _, error in
+                    CDLLateCaseRequestMailComposeView(draft: lateCaseMailDraft) { result, error in
                         if let error {
                             reportErrorMessage = "Could not open late-case request email: \(error.localizedDescription)"
+                        }
+                        if result == .sent {
+                            markLateCaseRequestSent(lateCaseMailDraft)
                         }
                     }
                 } else {
@@ -600,6 +650,39 @@ struct DailySummaryView: View {
             }
             .onChange(of: reportPeriod) { _, newValue in
                 storedExecutiveReportPeriodRawValue = newValue.rawValue
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func lateCaseReportRow(_ row: CDLCaseLog, asOf: Date) -> some View {
+        let lateDays = lateBusinessDays(for: row, asOf: asOf) ?? 0
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(doctorCaseNumber(row)) - \(doctorPatientInfo(row))")
+                .font(.subheadline.weight(.semibold))
+            Text("\(normalizeDoctor(row.provider)) | \(lateDays) workday\(lateDays == 1 ? "" : "s") late")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let sentAt = row.cdlLastStatusRequestSentAt {
+                Text("Last CDL request sent \(sentAt.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func followUpHoldReportRow(_ row: CDLCaseLog) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(doctorCaseNumber(row)) - \(doctorPatientInfo(row))")
+                .font(.subheadline.weight(.semibold))
+            Text("\(normalizeDoctor(row.provider)) | \(CDLLateCaseFollowUpService.followUpStatusLabel(for: row, asOf: selectedDay) ?? "Waiting")")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let summary = CDLCaseLog.trimmedValue(row.cdlFollowUpResponseSummary) {
+                Text(summarize(summary, max: 96))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -841,6 +924,28 @@ No case activity recorded this week.
         showLateCaseMailComposer = true
     }
 
+    private func markLateCaseRequestSent(_ draft: CDLLateCaseMailDraft) {
+        let sentAt = Date()
+        let caseIds = Set(draft.items.map(\.id))
+        for row in rows where caseIds.contains(row.id) {
+            row.cdlLastStatusRequestSentAt = sentAt
+            row.updatedAt = sentAt
+            CDLCaseAuditService.log(
+                action: "cdl-request-sent",
+                row: row,
+                details: "Included in CDL late-case status request"
+            )
+        }
+
+        do {
+            try modelContext.save()
+            AppHaptics.success()
+        } catch {
+            reportErrorMessage = "Sent email, but could not stamp CDL request date: \(error.localizedDescription)"
+            AppHaptics.error()
+        }
+    }
+
     private func doctorCaseNumber(_ row: CDLCaseLog) -> String {
         DoctorDailyReportService.caseNumber(row)
     }
@@ -860,6 +965,24 @@ No case activity recorded this week.
             return true
         }
         return false
+    }
+
+    private func sortLateRequestRows(_ lhs: CDLCaseLog, _ rhs: CDLCaseLog) -> Bool {
+        let lhsLateDays = lateBusinessDays(for: lhs, asOf: cdlLateRequestAsOf) ?? 0
+        let rhsLateDays = lateBusinessDays(for: rhs, asOf: cdlLateRequestAsOf) ?? 0
+        if lhsLateDays != rhsLateDays {
+            return lhsLateDays > rhsLateDays
+        }
+        return (lhs.requestedReturnDate ?? .distantFuture) < (rhs.requestedReturnDate ?? .distantFuture)
+    }
+
+    private func sortFollowUpHoldRows(_ lhs: CDLCaseLog, _ rhs: CDLCaseLog) -> Bool {
+        let lhsEligible = CDLLateCaseFollowUpService.nextRequestEligibleDate(for: lhs) ?? .distantFuture
+        let rhsEligible = CDLLateCaseFollowUpService.nextRequestEligibleDate(for: rhs) ?? .distantFuture
+        if lhsEligible != rhsEligible {
+            return lhsEligible < rhsEligible
+        }
+        return doctorCaseNumber(lhs) < doctorCaseNumber(rhs)
     }
 
     private func lateBusinessDays(for row: CDLCaseLog, asOf: Date) -> Int? {
@@ -1039,6 +1162,10 @@ private struct CDLLateCaseMailItem: Identifiable {
     let dueAt: Date?
     let status: String
     let lateBusinessDays: Int?
+    let lastStatusRequestSentAt: Date?
+    let promisedReturnDate: Date?
+    let followUpStatus: String?
+    let priorCdlResponse: String?
 }
 
 private struct CDLLateCaseMailDraft: Identifiable {
@@ -1065,7 +1192,10 @@ private struct CDLLateCaseMailDraft: Identifiable {
               <td data-label="Status">\(htmlEscaped(item.status))</td>
               <td data-label="Sent">\(htmlEscaped(dayLabel(item.sentAt)))</td>
               <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt)))</td>
+              <td data-label="Last Asked">\(htmlEscaped(dayLabel(item.lastStatusRequestSentAt)))</td>
+              <td data-label="Prior ETA">\(htmlEscaped(dayLabel(item.promisedReturnDate)))</td>
               <td data-label="Late">\(late > 0 ? "\(late) workday\(late == 1 ? "" : "s")" : "-")</td>
+              <td data-label="Prior CDL Response">\(htmlEscaped(item.priorCdlResponse ?? item.followUpStatus ?? "-"))</td>
             </tr>
             """
         }.joined(separator: "\n")
@@ -1129,7 +1259,7 @@ private struct CDLLateCaseMailDraft: Identifiable {
 
               <div class="panel">
                 <h3>Request</h3>
-                <p>Please research all late cases listed below and reply with each case's current status and ETA for return to our clinic.</p>
+                <p>Please research all late cases listed below and reply with each case's current status, ETA for return to our clinic, and the next date we should follow up if the case is still not back.</p>
                 <p><strong>Summary:</strong> \(htmlEscaped(summaryLine))</p>
                 <table class="data">
                   <thead>
@@ -1140,11 +1270,14 @@ private struct CDLLateCaseMailDraft: Identifiable {
                       <th>Status</th>
                       <th>Sent</th>
                       <th>Due</th>
+                      <th>Last Asked</th>
+                      <th>Prior ETA</th>
                       <th>Late</th>
+                      <th>Prior CDL Response</th>
                     </tr>
                   </thead>
                   <tbody>
-                    \(rowsHtml.isEmpty ? "<tr><td colspan=\"7\">No late cases found.</td></tr>" : rowsHtml)
+                    \(rowsHtml.isEmpty ? "<tr><td colspan=\"10\">No late cases found.</td></tr>" : rowsHtml)
                   </tbody>
                 </table>
               </div>

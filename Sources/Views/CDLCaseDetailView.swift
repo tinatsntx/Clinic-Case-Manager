@@ -123,6 +123,74 @@ struct CDLCaseDetailView: View {
                     Text(String(format: "Turnaround: %.1f workdays", t)).font(.caption).foregroundStyle(.secondary)
                 }
             }
+            Section("CDL follow-up") {
+                if let sentAt = row.cdlLastStatusRequestSentAt {
+                    LabeledContent(
+                        "Last request sent",
+                        value: sentAt.formatted(date: .abbreviated, time: .shortened)
+                    )
+                }
+                TextEditor(text: Binding($row.cdlFollowUpResponseSummary, default: ""))
+                    .frame(minHeight: 90)
+                Toggle("CDL gave return ETA", isOn: Binding(
+                    get: { row.cdlPromisedReturnDate != nil },
+                    set: { isEnabled in
+                        row.cdlPromisedReturnDate = isEnabled ? (row.cdlPromisedReturnDate ?? row.requestedReturnDate ?? Date()) : nil
+                        if isEnabled {
+                            row.cdlFollowUpRecordedAt = Date()
+                        }
+                    }
+                ))
+                if row.cdlPromisedReturnDate != nil {
+                    DatePicker(
+                        "Promised return",
+                        selection: Binding(
+                            get: { row.cdlPromisedReturnDate ?? Date() },
+                            set: {
+                                row.cdlPromisedReturnDate = $0
+                                row.cdlFollowUpRecordedAt = Date()
+                            }
+                        ),
+                        displayedComponents: .date
+                    )
+                }
+                Toggle("Recheck on a later date", isOn: Binding(
+                    get: { row.cdlFollowUpAfterDate != nil },
+                    set: { isEnabled in
+                        row.cdlFollowUpAfterDate = isEnabled ? (row.cdlFollowUpAfterDate ?? row.cdlPromisedReturnDate ?? Date()) : nil
+                        if isEnabled {
+                            row.cdlFollowUpRecordedAt = Date()
+                        }
+                    }
+                ))
+                if row.cdlFollowUpAfterDate != nil {
+                    DatePicker(
+                        "Recheck on/after",
+                        selection: Binding(
+                            get: { row.cdlFollowUpAfterDate ?? Date() },
+                            set: {
+                                row.cdlFollowUpAfterDate = $0
+                                row.cdlFollowUpRecordedAt = Date()
+                            }
+                        ),
+                        displayedComponents: .date
+                    )
+                }
+                if let status = CDLLateCaseFollowUpService.followUpStatusLabel(for: row, asOf: Date()) {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let recordedAt = row.cdlFollowUpRecordedAt {
+                    LabeledContent(
+                        "Response recorded",
+                        value: recordedAt.formatted(date: .abbreviated, time: .shortened)
+                    )
+                }
+                Button("Clear CDL follow-up response", role: .destructive) {
+                    clearCDLFollowUpResponse()
+                }
+            }
             Section("Privacy") {
                 Text("Stored OCR excerpts are retained for case-type repair. Operational case photos are retained.")
                     .font(.caption)
@@ -300,6 +368,7 @@ struct CDLCaseDetailView: View {
                     row.patientId = canonicalID
                     row.label = labelFromPatientId(row.patientId)
                     _ = normalizeCaseDatesForStatus()
+                    CDLLateCaseFollowUpService.normalizeFollowUpFields(on: row)
                     row.updatedAt = .now
                     _ = CDLPrivacyService.sanitizeCaseStorage(row)
                     CDLCaseQualityService.applyReviewFlag(to: row)
@@ -545,6 +614,13 @@ struct CDLCaseDetailView: View {
         row.shade = row.shade?.trimmingCharacters(in: .whitespacesAndNewlines)
         row.deliveryMode = row.deliveryMode?.trimmingCharacters(in: .whitespacesAndNewlines)
         row.labName = CDLCaseLog.normalizedLabName(row.labName)
+    }
+
+    private func clearCDLFollowUpResponse() {
+        row.cdlFollowUpResponseSummary = nil
+        row.cdlPromisedReturnDate = nil
+        row.cdlFollowUpAfterDate = nil
+        row.cdlFollowUpRecordedAt = nil
     }
 
     private func canonicalPatientId(_ value: String?) -> String? {

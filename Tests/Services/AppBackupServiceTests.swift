@@ -137,6 +137,11 @@ final class AppBackupServiceTests: XCTestCase {
             tooth: "8",
             shade: "A2",
             requestedReturnDate: makeDate(year: 2026, month: 5, day: 29, hour: 9, minute: 0),
+            cdlLastStatusRequestSentAt: makeDate(year: 2026, month: 5, day: 29, hour: 10, minute: 0),
+            cdlFollowUpResponseSummary: "excluded CDL response",
+            cdlPromisedReturnDate: makeDate(year: 2026, month: 6, day: 2, hour: 9, minute: 0),
+            cdlFollowUpAfterDate: makeDate(year: 2026, month: 6, day: 3, hour: 9, minute: 0),
+            cdlFollowUpRecordedAt: makeDate(year: 2026, month: 5, day: 29, hour: 13, minute: 0),
             rxInstructionsRaw: "excluded rx",
             chartingNotesRaw: "excluded charting",
             needsReview: true,
@@ -178,6 +183,54 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertNil(exported["attachments"])
         XCTAssertNil(exported["handoffNote"])
         XCTAssertNil(exported["handoffProofAttachments"])
+        XCTAssertNil(exported["cdlLastStatusRequestSentAt"])
+        XCTAssertNil(exported["cdlFollowUpResponseSummary"])
+        XCTAssertNil(exported["cdlPromisedReturnDate"])
+        XCTAssertNil(exported["cdlFollowUpAfterDate"])
+        XCTAssertNil(exported["cdlFollowUpRecordedAt"])
+    }
+
+    func testBackupRoundTripsCDLFollowUpFields() throws {
+        let sourceContainer = try makeContainer()
+        let sourceContext = ModelContext(sourceContainer)
+        let row = CDLCaseLog(
+            id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
+            date: makeDate(year: 2026, month: 5, day: 20, hour: 9, minute: 0),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Synthetic Provider",
+            patientId: "SYNTHETIC, S2202",
+            caseType: "Crown",
+            priority: "routine",
+            sentToCdlAt: makeDate(year: 2026, month: 5, day: 20, hour: 10, minute: 0),
+            labName: "CDL",
+            docCaseId: "SYN-2202",
+            requestedReturnDate: makeDate(year: 2026, month: 5, day: 22, hour: 9, minute: 0),
+            cdlLastStatusRequestSentAt: makeDate(year: 2026, month: 5, day: 27, hour: 10, minute: 0),
+            cdlFollowUpResponseSummary: "Framework issue. CDL ETA moved.",
+            cdlPromisedReturnDate: makeDate(year: 2026, month: 5, day: 29, hour: 9, minute: 0),
+            cdlFollowUpAfterDate: makeDate(year: 2026, month: 6, day: 1, hour: 9, minute: 0),
+            cdlFollowUpRecordedAt: makeDate(year: 2026, month: 5, day: 27, hour: 13, minute: 0),
+            createdAt: makeDate(year: 2026, month: 5, day: 20, hour: 8, minute: 0),
+            updatedAt: makeDate(year: 2026, month: 5, day: 27, hour: 13, minute: 0)
+        )
+        sourceContext.insert(row)
+        try sourceContext.save()
+
+        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
+
+        let restoreContainer = try makeContainer()
+        let restoreContext = ModelContext(restoreContainer)
+        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        let restoredRows = try restoreContext.fetch(FetchDescriptor<CDLCaseLog>())
+        let restored = try XCTUnwrap(restoredRows.first)
+
+        XCTAssertEqual(restored.cdlLastStatusRequestSentAt, makeDate(year: 2026, month: 5, day: 27, hour: 10, minute: 0))
+        XCTAssertEqual(restored.cdlFollowUpResponseSummary, "Framework issue. CDL ETA moved.")
+        XCTAssertEqual(restored.cdlPromisedReturnDate, makeDate(year: 2026, month: 5, day: 29, hour: 9, minute: 0))
+        XCTAssertEqual(restored.cdlFollowUpAfterDate, makeDate(year: 2026, month: 6, day: 1, hour: 9, minute: 0))
+        XCTAssertEqual(restored.cdlFollowUpRecordedAt, makeDate(year: 2026, month: 5, day: 27, hour: 13, minute: 0))
     }
 
     func testBackupRoundTripsPausedLabTimingFields() throws {

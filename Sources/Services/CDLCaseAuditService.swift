@@ -32,6 +32,11 @@ struct CDLCaseSnapshot {
     let deliveryMode: String?
     let requestedReturnDate: Date?
     let nextWalkoverDate: Date?
+    let cdlLastStatusRequestSentAt: Date?
+    let cdlFollowUpResponseSummary: String?
+    let cdlPromisedReturnDate: Date?
+    let cdlFollowUpAfterDate: Date?
+    let cdlFollowUpRecordedAt: Date?
     let sentToCdlAt: Date?
     let receivedFromCdlAt: Date?
     let handoffBatchCode: String?
@@ -57,6 +62,11 @@ struct CDLCaseSnapshot {
         deliveryMode = row.deliveryMode
         requestedReturnDate = row.requestedReturnDate
         nextWalkoverDate = row.nextWalkoverDate
+        cdlLastStatusRequestSentAt = row.cdlLastStatusRequestSentAt
+        cdlFollowUpResponseSummary = row.cdlFollowUpResponseSummary
+        cdlPromisedReturnDate = row.cdlPromisedReturnDate
+        cdlFollowUpAfterDate = row.cdlFollowUpAfterDate
+        cdlFollowUpRecordedAt = row.cdlFollowUpRecordedAt
         sentToCdlAt = row.sentToCdlAt
         receivedFromCdlAt = row.receivedFromCdlAt
         handoffBatchCode = row.handoffBatchCode
@@ -141,6 +151,11 @@ enum CDLCaseAuditService {
         add("deliveryMode", before.deliveryMode ?? "-", after.deliveryMode ?? "-")
         addDate("requestedReturn", before.requestedReturnDate, after.requestedReturnDate)
         addDate("nextWalkoverDate", before.nextWalkoverDate, after.nextWalkoverDate)
+        addDate("cdlLastStatusRequestSentAt", before.cdlLastStatusRequestSentAt, after.cdlLastStatusRequestSentAt)
+        add("cdlFollowUpResponse", summarize(before.cdlFollowUpResponseSummary), summarize(after.cdlFollowUpResponseSummary))
+        addDate("cdlPromisedReturnDate", before.cdlPromisedReturnDate, after.cdlPromisedReturnDate)
+        addDate("cdlFollowUpAfterDate", before.cdlFollowUpAfterDate, after.cdlFollowUpAfterDate)
+        addDate("cdlFollowUpRecordedAt", before.cdlFollowUpRecordedAt, after.cdlFollowUpRecordedAt)
         addDate("sentToCdlAt", before.sentToCdlAt, after.sentToCdlAt)
         addDate("receivedFromCdlAt", before.receivedFromCdlAt, after.receivedFromCdlAt)
         add("handoffBatchCode", before.handoffBatchCode ?? "-", after.handoffBatchCode ?? "-")

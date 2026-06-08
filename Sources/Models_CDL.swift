@@ -28,6 +28,11 @@ final class CDLCaseLog: Identifiable {
     var estimatedArrivalAtCdl: Date?
     var requestedReturnDate: Date?
     var nextWalkoverDate: Date?
+    var cdlLastStatusRequestSentAt: Date?
+    var cdlFollowUpResponseSummary: String?
+    var cdlPromisedReturnDate: Date?
+    var cdlFollowUpAfterDate: Date?
+    var cdlFollowUpRecordedAt: Date?
     var rxInstructionsRaw: String?
     var chartingNotesRaw: String?
     var needsReview: Bool
@@ -65,6 +70,11 @@ final class CDLCaseLog: Identifiable {
          estimatedArrivalAtCdl: Date? = nil,
          requestedReturnDate: Date? = nil,
          nextWalkoverDate: Date? = nil,
+         cdlLastStatusRequestSentAt: Date? = nil,
+         cdlFollowUpResponseSummary: String? = nil,
+         cdlPromisedReturnDate: Date? = nil,
+         cdlFollowUpAfterDate: Date? = nil,
+         cdlFollowUpRecordedAt: Date? = nil,
          rxInstructionsRaw: String? = nil,
          chartingNotesRaw: String? = nil,
          needsReview: Bool = false,
@@ -102,6 +112,11 @@ final class CDLCaseLog: Identifiable {
         self.estimatedArrivalAtCdl = estimatedArrivalAtCdl
         self.requestedReturnDate = requestedReturnDate
         self.nextWalkoverDate = nextWalkoverDate
+        self.cdlLastStatusRequestSentAt = cdlLastStatusRequestSentAt
+        self.cdlFollowUpResponseSummary = CDLCaseLog.trimmedValue(cdlFollowUpResponseSummary)
+        self.cdlPromisedReturnDate = cdlPromisedReturnDate
+        self.cdlFollowUpAfterDate = cdlFollowUpAfterDate
+        self.cdlFollowUpRecordedAt = cdlFollowUpRecordedAt
         self.rxInstructionsRaw = rxInstructionsRaw
         self.chartingNotesRaw = chartingNotesRaw
         self.needsReview = needsReview

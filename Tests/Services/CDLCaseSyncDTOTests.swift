@@ -105,7 +105,12 @@ final class CDLCaseSyncDTOTests: XCTestCase {
             chartingNotesRaw: "Synthetic charting text that stays local.",
             attachments: ["synthetic-case-photo.jpg"],
             handoffNote: "Synthetic handoff note that stays local.",
-            handoffProofAttachments: ["synthetic-proof-photo.jpg"]
+            handoffProofAttachments: ["synthetic-proof-photo.jpg"],
+            cdlFollowUpResponseSummary: "Synthetic CDL response that stays local.",
+            cdlPromisedReturnDate: makeDate(2026, 6, 2, 9, 0),
+            cdlFollowUpAfterDate: makeDate(2026, 6, 3, 9, 0),
+            cdlFollowUpRecordedAt: makeDate(2026, 6, 1, 15, 0),
+            cdlLastStatusRequestSentAt: makeDate(2026, 6, 1, 10, 0)
         )
 
         let dto = CDLCaseSyncDTO(row: row)
@@ -119,6 +124,11 @@ final class CDLCaseSyncDTOTests: XCTestCase {
         XCTAssertFalse(json.contains("rxInstructionsRaw"))
         XCTAssertFalse(json.contains("chartingNotesRaw"))
         XCTAssertFalse(json.contains("handoffNote"))
+        XCTAssertFalse(json.contains("cdlFollowUpResponseSummary"))
+        XCTAssertFalse(json.contains("cdlPromisedReturnDate"))
+        XCTAssertFalse(json.contains("cdlFollowUpAfterDate"))
+        XCTAssertFalse(json.contains("cdlFollowUpRecordedAt"))
+        XCTAssertFalse(json.contains("cdlLastStatusRequestSentAt"))
         XCTAssertFalse(json.contains("U3ludGhldGlj"))
     }
 
@@ -165,7 +175,12 @@ final class CDLCaseSyncDTOTests: XCTestCase {
         chartingNotesRaw: String? = nil,
         attachments: [String]? = nil,
         handoffNote: String? = nil,
-        handoffProofAttachments: [String]? = nil
+        handoffProofAttachments: [String]? = nil,
+        cdlFollowUpResponseSummary: String? = nil,
+        cdlPromisedReturnDate: Date? = nil,
+        cdlFollowUpAfterDate: Date? = nil,
+        cdlFollowUpRecordedAt: Date? = nil,
+        cdlLastStatusRequestSentAt: Date? = nil
     ) -> CDLCaseLog {
         CDLCaseLog(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
@@ -192,6 +207,11 @@ final class CDLCaseSyncDTOTests: XCTestCase {
             estimatedArrivalAtCdl: makeDate(2026, 5, 27, 9, 0),
             requestedReturnDate: makeDate(2026, 5, 30, 14, 0),
             nextWalkoverDate: makeDate(2026, 5, 29, 13, 0),
+            cdlLastStatusRequestSentAt: cdlLastStatusRequestSentAt,
+            cdlFollowUpResponseSummary: cdlFollowUpResponseSummary,
+            cdlPromisedReturnDate: cdlPromisedReturnDate,
+            cdlFollowUpAfterDate: cdlFollowUpAfterDate,
+            cdlFollowUpRecordedAt: cdlFollowUpRecordedAt,
             rxInstructionsRaw: rxInstructionsRaw,
             chartingNotesRaw: chartingNotesRaw,
             needsReview: false,

@@ -175,6 +175,35 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
         XCTAssertTrue(item.fieldNamesChanged.isEmpty)
     }
 
+    func testFollowUpFieldsCountAsLocalOnlyValues() {
+        let base = CDLCaseLog(
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Synthetic Provider",
+            patientId: "SYNTHETIC, S0000",
+            caseType: "Crown"
+        )
+        let followedUp = CDLCaseLog(
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Synthetic Provider",
+            patientId: "SYNTHETIC, S0000",
+            caseType: "Crown",
+            cdlLastStatusRequestSentAt: Date(timeIntervalSince1970: 1_780_000_010),
+            cdlFollowUpResponseSummary: "Synthetic CDL ETA moved.",
+            cdlPromisedReturnDate: Date(timeIntervalSince1970: 1_780_086_400),
+            cdlFollowUpAfterDate: Date(timeIntervalSince1970: 1_780_172_800),
+            cdlFollowUpRecordedAt: Date(timeIntervalSince1970: 1_780_000_020)
+        )
+
+        XCTAssertFalse(WebCDLSyncLocalOnlyProjection.hasValues(for: base))
+        XCTAssertTrue(WebCDLSyncLocalOnlyProjection.hasValues(for: followedUp))
+        XCTAssertNotEqual(
+            WebCDLSyncLocalOnlyProjection.fingerprint(for: base),
+            WebCDLSyncLocalOnlyProjection.fingerprint(for: followedUp)
+        )
+    }
+
     func testChangeLedgerEntryDecodesLegacyEntryWithoutRetryMetadata() throws {
         let data = Data("""
         {

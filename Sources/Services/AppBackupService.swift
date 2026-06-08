@@ -562,6 +562,11 @@ private struct BackupPayload: Codable {
         var estimatedArrivalAtCdl: Date?
         var requestedReturnDate: Date?
         var nextWalkoverDate: Date?
+        var cdlLastStatusRequestSentAt: Date?
+        var cdlFollowUpResponseSummary: String?
+        var cdlPromisedReturnDate: Date?
+        var cdlFollowUpAfterDate: Date?
+        var cdlFollowUpRecordedAt: Date?
         var rxInstructionsRaw: String?
         var chartingNotesRaw: String?
         var needsReview: Bool
@@ -601,6 +606,11 @@ private struct BackupPayload: Codable {
             estimatedArrivalAtCdl = model.estimatedArrivalAtCdl
             requestedReturnDate = model.requestedReturnDate
             nextWalkoverDate = model.nextWalkoverDate
+            cdlLastStatusRequestSentAt = model.cdlLastStatusRequestSentAt
+            cdlFollowUpResponseSummary = model.cdlFollowUpResponseSummary
+            cdlPromisedReturnDate = model.cdlPromisedReturnDate
+            cdlFollowUpAfterDate = model.cdlFollowUpAfterDate
+            cdlFollowUpRecordedAt = model.cdlFollowUpRecordedAt
             rxInstructionsRaw = model.rxInstructionsRaw
             chartingNotesRaw = model.chartingNotesRaw
             needsReview = model.needsReview
@@ -641,6 +651,11 @@ private struct BackupPayload: Codable {
                 estimatedArrivalAtCdl: estimatedArrivalAtCdl,
                 requestedReturnDate: requestedReturnDate,
                 nextWalkoverDate: nextWalkoverDate,
+                cdlLastStatusRequestSentAt: cdlLastStatusRequestSentAt,
+                cdlFollowUpResponseSummary: cdlFollowUpResponseSummary,
+                cdlPromisedReturnDate: cdlPromisedReturnDate,
+                cdlFollowUpAfterDate: cdlFollowUpAfterDate,
+                cdlFollowUpRecordedAt: cdlFollowUpRecordedAt,
                 rxInstructionsRaw: rxInstructionsRaw,
                 chartingNotesRaw: chartingNotesRaw,
                 needsReview: needsReview,

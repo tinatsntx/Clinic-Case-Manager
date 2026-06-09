@@ -456,7 +456,7 @@ enum ExecutiveReportPDFService {
             let completedRows = completedByProvider[provider] ?? []
             let openRows = openByProvider[provider] ?? []
             let overdue = openRows.filter {
-                isOverdue(row: $0, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows)
+                isOverdue(row: $0, referenceDate: snapshot.referenceDate, evaluationContext: snapshot.turnaroundContext)
             }.count
             let review = openRows.filter { needsReview($0) }.count
             return ProviderStat(
@@ -498,15 +498,15 @@ enum ExecutiveReportPDFService {
 
     private static func buildRiskCases(from snapshot: Snapshot, labRows: [LabWorkLog], interval: DateInterval) -> [RiskCase] {
         let cdlCases = snapshot.openRows
-            .filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows) || needsReview($0) }
+            .filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate, evaluationContext: snapshot.turnaroundContext) || needsReview($0) }
             .sorted { lhs, rhs in
-                let leftOverdue = isOverdue(row: lhs, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows)
-                let rightOverdue = isOverdue(row: rhs, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows)
+                let leftOverdue = isOverdue(row: lhs, referenceDate: snapshot.referenceDate, evaluationContext: snapshot.turnaroundContext)
+                let rightOverdue = isOverdue(row: rhs, referenceDate: snapshot.referenceDate, evaluationContext: snapshot.turnaroundContext)
                 if leftOverdue != rightOverdue { return leftOverdue && !rightOverdue }
                 return lhs.date < rhs.date
             }
             .map { row in
-                let overdue = isOverdue(row: row, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows)
+                let overdue = isOverdue(row: row, referenceDate: snapshot.referenceDate, evaluationContext: snapshot.turnaroundContext)
                 let review = needsReview(row)
                 let riskLabel: String
                 if overdue && review {
@@ -672,6 +672,19 @@ enum ExecutiveReportPDFService {
         )
     }
 
+    fileprivate static func isOverdue(
+        row: CDLCaseLog,
+        referenceDate: Date,
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
+    ) -> Bool {
+        CDLTurnaroundPolicyService.shared.isOverdueAtCDL(
+            row,
+            asOf: referenceDate,
+            calendar: Calendar.current,
+            evaluationContext: evaluationContext
+        )
+    }
+
     private static func trimmedCaseLabel(for row: CDLCaseLog) -> String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !doc.isEmpty { return doc }
@@ -699,9 +712,12 @@ private struct Snapshot {
     let onTimeSamples: Int
     let avgTurnaroundDays: Double?
     let rows: [CDLCaseLog]
+    let turnaroundContext: CDLTurnaroundPolicyEvaluationContext
 
     init(rows: [CDLCaseLog], interval: DateInterval) {
         self.rows = rows
+        let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: rows)
+        self.turnaroundContext = turnaroundContext
         let referenceDate = min(Date(), interval.end)
         let createdRows = rows.filter { $0.date >= interval.start && $0.date < interval.end }
         let completedRows = rows.filter {
@@ -717,7 +733,7 @@ private struct Snapshot {
         let completedCount = completedRows.count
         let openBacklogCount = openRows.count
         let overdueOpenCount = openRows.filter {
-            ExecutiveReportPDFService.isOverdue(row: $0, referenceDate: referenceDate, comparisonRows: rows)
+            ExecutiveReportPDFService.isOverdue(row: $0, referenceDate: referenceDate, evaluationContext: turnaroundContext)
         }.count
         let reviewOpenCount = openRows.filter { ExecutiveReportPDFService.needsReview($0) }.count
         let rushCount = createdRows.filter { $0.priority.lowercased() == "rush" }.count

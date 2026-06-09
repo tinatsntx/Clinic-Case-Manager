@@ -232,7 +232,7 @@ struct DoctorsView: View {
 
     private func overdueCaseCount(for normalizedName: String) -> Int {
         let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
-        casesMatching(normalizedName: normalizedName)
+        return casesMatching(normalizedName: normalizedName)
             .filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }
             .count
     }

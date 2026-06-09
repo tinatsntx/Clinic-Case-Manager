@@ -39,6 +39,36 @@ private struct CDLCaseListMetadata {
     let searchHaystack: String
     let patientLastName: String
     let patientFirstName: String
+    let isOverdue: Bool
+    let needsReview: Bool
+    let isReceivedToday: Bool
+    let sortPriority: Int
+}
+
+private struct CDLCaseTurnaroundAggregate {
+    var total: Double = 0
+    var count: Int = 0
+
+    mutating func add(_ value: Double) {
+        total += value
+        count += 1
+    }
+
+    var average: Double? {
+        guard count > 0 else { return nil }
+        return total / Double(count)
+    }
+}
+
+private struct CDLCasesListData {
+    let metadataByID: [UUID: CDLCaseListMetadata]
+    let filteredRows: [CDLCaseLog]
+    let openCount: Int
+    let overdueCount: Int
+    let reviewQueueCount: Int
+    let receivedTodayCount: Int
+    let dueTodayCount: Int
+    let walkoverCandidates: [CDLCaseLog]
 }
 
 struct CDLCasesView: View {
@@ -63,52 +93,19 @@ struct CDLCasesView: View {
     @State private var doctorReportAutoStartMode: DoctorDailyReportAutoStartMode = .consolidated
     @State private var listAlertMessage: String?
     @State private var syncStatusRefreshToken: Int = 0
+    @State private var currentSyncState: WebCDLSyncState = .empty
+    @State private var didScheduleCaseMaintenance: Bool = false
     @FocusState private var searchFieldFocused: Bool
 
-    private var openCount: Int {
-        rows.filter { $0.status.lowercased() != "completed" }.count
-    }
-
-    private var overdueCount: Int {
-        rows.filter(isOverdue).count
-    }
-
-    private var reviewQueueCount: Int {
-        rows.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }.count
-    }
-
-    private var dueTodayCount: Int {
-        rows.filter { row in
-            guard row.status.lowercased() != "completed" else { return false }
-            guard let due = row.requestedReturnDate else { return false }
-            return Calendar.current.isDateInToday(due)
-        }.count
-    }
-
-    private var receivedTodayCount: Int {
-        rows.filter(isReceivedToday).count
-    }
-
-    private var walkoverCandidates: [CDLCaseLog] {
-        rows.filter(CDLWalkoverBatchService.isEligibleForBatchSelection)
-    }
-
     private var filtered: [CDLCaseLog] {
-        let normalizedSearch = CDLCaseSearchService.normalizedSearchText(search)
-        let metadataByID = buildCaseListMetadata()
-        return rows.filter { row in
-            let textOK = normalizedSearch.isEmpty || (metadataByID[row.id]?.searchHaystack.contains(normalizedSearch) ?? false)
-            return textOK && matchesFilter(row)
-        }
-        .sorted { lhs, rhs in
-            sortRows(lhs, rhs, metadataByID: metadataByID)
-        }
+        buildCaseListData().filteredRows
     }
 
     var body: some View {
         let _ = syncStatusRefreshToken
-        let filteredRows = filtered
-        let syncState = WebCDLSyncStatusService.loadState(settings: syncSettings)
+        let listData = buildCaseListData()
+        let filteredRows = listData.filteredRows
+        let syncState = currentSyncState
 
         NavigationStack {
             List {
@@ -155,11 +152,11 @@ struct CDLCasesView: View {
                         GridItem(.flexible(), spacing: 10),
                         GridItem(.flexible(), spacing: 10)
                     ], spacing: 10) {
-                        statCardButton(filter: .open, title: "Open", value: openCount, tint: ClinicVAColor.primaryBlue)
-                        statCardButton(filter: .overdue, title: "Overdue", value: overdueCount, tint: ClinicVAColor.statusLate)
-                        statCardButton(filter: .review, title: "Review", value: reviewQueueCount, tint: ClinicVAColor.statusDueSoon)
-                        statCardButton(filter: .receivedToday, title: "Received Today", value: receivedTodayCount, tint: ClinicVAColor.statusCompleted)
-                        statCardButton(filter: .dueToday, title: "Due Today", value: dueTodayCount, tint: ClinicVAColor.healthAccent)
+                        statCardButton(filter: .open, title: "Open", value: listData.openCount, tint: ClinicVAColor.primaryBlue)
+                        statCardButton(filter: .overdue, title: "Overdue", value: listData.overdueCount, tint: ClinicVAColor.statusLate)
+                        statCardButton(filter: .review, title: "Review", value: listData.reviewQueueCount, tint: ClinicVAColor.statusDueSoon)
+                        statCardButton(filter: .receivedToday, title: "Received Today", value: listData.receivedTodayCount, tint: ClinicVAColor.statusCompleted)
+                        statCardButton(filter: .dueToday, title: "Due Today", value: listData.dueTodayCount, tint: ClinicVAColor.healthAccent)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
@@ -175,6 +172,7 @@ struct CDLCasesView: View {
                 } else {
                     Section("Cases") {
                         ForEach(filteredRows) { row in
+                            let metadata = listData.metadataByID[row.id]
                             NavigationLink {
                                 CDLCaseDetailView(row: row)
                             } label: {
@@ -212,13 +210,13 @@ struct CDLCasesView: View {
                                     }
 
                                      HStack(spacing: 8) {
-                                         if isReceivedToday(row) {
+                                         if metadata?.isReceivedToday == true {
                                              labelBadge("Received today", tint: ClinicVAColor.statusCompleted)
                                          }
-                                         if isOverdue(row) {
+                                         if metadata?.isOverdue == true {
                                              labelBadge("Overdue", tint: ClinicVAColor.statusLate)
                                          }
-                                         if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
+                                         if metadata?.needsReview == true {
                                              labelBadge("Needs review", tint: ClinicVAColor.statusDueSoon)
                                          }
                                          if row.isQueuedForWalkover {
@@ -281,7 +279,7 @@ struct CDLCasesView: View {
                 }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button { showWalkoverSheet = true } label: { Image(systemName: "shippingbox") }
-                        .disabled(walkoverCandidates.isEmpty)
+                        .disabled(listData.walkoverCandidates.isEmpty)
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
                     Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
                     Button { showAddSheet = true } label: { Image(systemName: "plus") }
@@ -294,36 +292,14 @@ struct CDLCasesView: View {
                 }
             }
             .onAppear {
-                _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
-                _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
-                var changed = false
-                let caseTypeRepairSummary = CDLCaseTypeRepairService.repairInvalidCaseTypes(in: rows)
-                if caseTypeRepairSummary.changedRows > 0 {
-                    changed = true
-                }
-                for row in rows {
-                    if CDLCaseWorkflowService.normalizeOperationalState(on: row) {
-                        changed = true
-                    }
-                    let prior = row.needsReview
-                    CDLCaseQualityService.applyReviewFlag(to: row)
-                    if row.needsReview != prior {
-                        changed = true
-                    }
-                }
-                if changed {
-                    do {
-                        try modelContext.save()
-                    } catch {
-                        listAlertMessage = "Failed to refresh case quality flags: \(error.localizedDescription)"
-                    }
-                }
+                refreshSyncState()
+                scheduleCaseMaintenanceIfNeeded()
             }
             .sheet(isPresented: $showAddSheet) {
                 AddCDLCaseSheet().presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showWalkoverSheet) {
-                CDLWalkoverBatchSheet(candidateRows: walkoverCandidates) { batchCode, caseCount in
+                CDLWalkoverBatchSheet(candidateRows: listData.walkoverCandidates) { batchCode, caseCount in
                     listAlertMessage = "Walkover batch \(batchCode) saved for \(caseCount) case\(caseCount == 1 ? "" : "s")."
                 }
             }
@@ -387,15 +363,70 @@ struct CDLCasesView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncLocalChangeRecorded)) { _ in
                 syncStatusRefreshToken += 1
+                refreshSyncState()
+            }
+            .onChange(of: syncSettings.backendURL) { _, _ in
+                refreshSyncState()
+            }
+            .onChange(of: syncSettings.accountIdentifier) { _, _ in
+                refreshSyncState()
             }
             .scrollDismissesKeyboard(.immediately)
         }
     }
 
+    private func refreshSyncState() {
+        currentSyncState = WebCDLSyncStatusService.loadState(settings: syncSettings)
+    }
+
+    @MainActor
+    private func scheduleCaseMaintenanceIfNeeded() {
+        guard !didScheduleCaseMaintenance else { return }
+        didScheduleCaseMaintenance = true
+
+        Task { @MainActor in
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await runCaseMaintenance()
+        }
+    }
+
+    @MainActor
+    private func runCaseMaintenance() async {
+        _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
+        _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
+        var changed = false
+        let caseTypeRepairSummary = CDLCaseTypeRepairService.repairInvalidCaseTypes(in: rows)
+        if caseTypeRepairSummary.changedRows > 0 {
+            changed = true
+        }
+        for (index, row) in rows.enumerated() {
+            if CDLCaseWorkflowService.normalizeOperationalState(on: row) {
+                changed = true
+            }
+            let prior = row.needsReview
+            CDLCaseQualityService.applyReviewFlag(to: row)
+            if row.needsReview != prior {
+                changed = true
+            }
+            if index.isMultiple(of: 25) {
+                await Task.yield()
+            }
+        }
+        if changed {
+            do {
+                try modelContext.save()
+            } catch {
+                listAlertMessage = "Failed to refresh case quality flags: \(error.localizedDescription)"
+            }
+        }
+    }
+
     private func delete(at offsets: IndexSet) {
+        let rowsToDelete = filtered
         var archivedStableIds: [UUID] = []
         for index in offsets {
-            let row = filtered[index]
+            let row = rowsToDelete[index]
             archivedStableIds.append(row.id)
             CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
             modelContext.delete(row)
@@ -455,26 +486,133 @@ struct CDLCasesView: View {
         }
     }
 
-    private func buildCaseListMetadata() -> [UUID: CDLCaseListMetadata] {
-        let patientLookup = buildPatientLookup()
+    private func buildCaseListData() -> CDLCasesListData {
+        let normalizedSearch = CDLCaseSearchService.normalizedSearchText(search)
+        let metadataByID = buildCaseListMetadata(includeSearchHaystack: !normalizedSearch.isEmpty)
+        var filteredRows: [CDLCaseLog] = []
+        var walkoverCandidates: [CDLCaseLog] = []
+        var openCount = 0
+        var overdueCount = 0
+        var reviewQueueCount = 0
+        var receivedTodayCount = 0
+        var dueTodayCount = 0
+
+        filteredRows.reserveCapacity(rows.count)
+        walkoverCandidates.reserveCapacity(min(rows.count, 12))
+
+        for row in rows {
+            guard let metadata = metadataByID[row.id] else { continue }
+            let isOpen = row.status.lowercased() != "completed"
+
+            if isOpen { openCount += 1 }
+            if metadata.isOverdue { overdueCount += 1 }
+            if metadata.needsReview { reviewQueueCount += 1 }
+            if metadata.isReceivedToday { receivedTodayCount += 1 }
+            if isOpen, let due = row.requestedReturnDate, Calendar.current.isDateInToday(due) {
+                dueTodayCount += 1
+            }
+            if CDLWalkoverBatchService.isEligibleForBatchSelection(row) {
+                walkoverCandidates.append(row)
+            }
+
+            let textOK = normalizedSearch.isEmpty || metadata.searchHaystack.contains(normalizedSearch)
+            if textOK && matchesFilter(row, metadata: metadata) {
+                filteredRows.append(row)
+            }
+        }
+
+        filteredRows.sort { lhs, rhs in
+            sortRows(lhs, rhs, metadataByID: metadataByID)
+        }
+
+        return CDLCasesListData(
+            metadataByID: metadataByID,
+            filteredRows: filteredRows,
+            openCount: openCount,
+            overdueCount: overdueCount,
+            reviewQueueCount: reviewQueueCount,
+            receivedTodayCount: receivedTodayCount,
+            dueTodayCount: dueTodayCount,
+            walkoverCandidates: walkoverCandidates
+        )
+    }
+
+    private func buildCaseListMetadata(includeSearchHaystack: Bool) -> [UUID: CDLCaseListMetadata] {
+        let needsPatientMetadata = includeSearchHaystack || selectedSortMode == .patientLastName
+        let patientLookup = needsPatientMetadata ? buildPatientLookup() : [:]
+        let effectiveWorkdaysByCaseType = buildEffectiveWorkdaysByCaseType()
+        let referenceDate = Date()
+        let calendar = Calendar.current
         var metadataByID: [UUID: CDLCaseListMetadata] = [:]
         metadataByID.reserveCapacity(rows.count)
 
         for row in rows {
-            let matchedPatient = matchedPatient(for: row, patientLookup: patientLookup)
-            let patientLastName = resolvedPatientLastName(for: row, matchedPatient: matchedPatient)
-            let patientFirstName = resolvedPatientFirstName(for: row, matchedPatient: matchedPatient)
-            let patientSearchText = resolvedPatientSearchText(for: row, matchedPatient: matchedPatient)
-            let haystack = CDLCaseSearchService.searchHaystack(for: row, patientSearchText: patientSearchText)
+            let matchedPatient = needsPatientMetadata ? matchedPatient(for: row, patientLookup: patientLookup) : nil
+            let patientLastName = needsPatientMetadata
+                ? resolvedPatientLastName(for: row, matchedPatient: matchedPatient)
+                : displayPatientIdentity(for: row)
+            let patientFirstName = needsPatientMetadata
+                ? resolvedPatientFirstName(for: row, matchedPatient: matchedPatient)
+                : row.patientId
+            let haystack: String
+            if includeSearchHaystack {
+                let patientSearchText = resolvedPatientSearchText(for: row, matchedPatient: matchedPatient)
+                haystack = CDLCaseSearchService.searchHaystack(for: row, patientSearchText: patientSearchText)
+            } else {
+                haystack = ""
+            }
+            let isOverdue = isOverdue(
+                row,
+                asOf: referenceDate,
+                calendar: calendar,
+                effectiveWorkdaysByCaseType: effectiveWorkdaysByCaseType
+            )
+            let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
+            let isReceivedToday = isReceivedToday(row, calendar: calendar)
 
             metadataByID[row.id] = CDLCaseListMetadata(
                 searchHaystack: haystack,
                 patientLastName: patientLastName,
-                patientFirstName: patientFirstName
+                patientFirstName: patientFirstName,
+                isOverdue: isOverdue,
+                needsReview: needsReview,
+                isReceivedToday: isReceivedToday,
+                sortPriority: sortPriority(for: row, isOverdue: isOverdue, needsReview: needsReview)
             )
         }
 
         return metadataByID
+    }
+
+    private func buildEffectiveWorkdaysByCaseType() -> [String: Int] {
+        var displayNameByKey: [String: String] = [:]
+        var aggregatesByKey: [String: CDLCaseTurnaroundAggregate] = [:]
+
+        for row in rows {
+            let displayName = CDLTurnaroundPolicyService.displayCaseType(row.caseType)
+            let key = CDLTurnaroundPolicyService.normalizedCaseTypeKey(displayName)
+            guard !key.isEmpty else { continue }
+
+            displayNameByKey[key] = displayNameByKey[key] ?? displayName
+            guard row.receivedFromCdlAt != nil || row.completedAt != nil,
+                  let turnaround = row.turnaroundDays else {
+                continue
+            }
+            aggregatesByKey[key, default: CDLCaseTurnaroundAggregate()].add(turnaround)
+        }
+
+        for override in turnaroundPolicy.caseTypeOverrides {
+            displayNameByKey[override.id] = override.caseType
+        }
+
+        return displayNameByKey.reduce(into: [:]) { result, entry in
+            let configured = turnaroundPolicy.configuredWorkdays(forCaseType: entry.value)
+            if let average = aggregatesByKey[entry.key]?.average {
+                result[entry.key] = max(configured, Int(ceil(average)))
+            } else {
+                result[entry.key] = configured
+            }
+        }
     }
 
     private func buildPatientLookup() -> [CDLCasePatientLookupKey: Patient] {
@@ -585,8 +723,8 @@ struct CDLCasesView: View {
 
         switch selectedSortMode {
         case .operational:
-            let leftPriority = sortPriority(lhs)
-            let rightPriority = sortPriority(rhs)
+            let leftPriority = metadataByID[lhs.id]?.sortPriority ?? 0
+            let rightPriority = metadataByID[rhs.id]?.sortPriority ?? 0
             if leftPriority != rightPriority { return leftPriority > rightPriority }
             return lhs.date > rhs.date
         case .patientLastName:
@@ -608,19 +746,18 @@ struct CDLCasesView: View {
         }
     }
 
-    private func matchesFilter(_ row: CDLCaseLog) -> Bool {
-        let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
+    private func matchesFilter(_ row: CDLCaseLog, metadata: CDLCaseListMetadata) -> Bool {
         switch selectedFilter {
         case .attention:
-            return isOverdue(row) || needsReview
+            return metadata.isOverdue || metadata.needsReview
         case .open:
             return row.status.lowercased() != "completed"
         case .overdue:
-            return isOverdue(row)
+            return metadata.isOverdue
         case .review:
-            return needsReview
+            return metadata.needsReview
         case .receivedToday:
-            return isReceivedToday(row)
+            return metadata.isReceivedToday
         case .dueToday:
             guard row.status.lowercased() != "completed", let due = row.requestedReturnDate else {
                 return false
@@ -630,20 +767,31 @@ struct CDLCasesView: View {
             return true
         }
     }
-    private func isReceivedToday(_ row: CDLCaseLog) -> Bool {
+
+    private func isReceivedToday(_ row: CDLCaseLog, calendar: Calendar) -> Bool {
         guard let receivedAt = row.receivedFromCdlAt else { return false }
-        return Calendar.current.isDateInToday(receivedAt)
+        return calendar.isDateInToday(receivedAt)
     }
 
-    private func sortPriority(_ row: CDLCaseLog) -> Int {
-        if isOverdue(row) { return 3 }
-        if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty { return 2 }
+    private func sortPriority(for row: CDLCaseLog, isOverdue: Bool, needsReview: Bool) -> Int {
+        if isOverdue { return 3 }
+        if needsReview { return 2 }
         if row.status.lowercased() != "completed" { return 1 }
         return 0
     }
 
-    private func isOverdue(_ row: CDLCaseLog) -> Bool {
-        turnaroundPolicy.isOverdueAtCDL(row, comparisonRows: rows)
+    private func isOverdue(
+        _ row: CDLCaseLog,
+        asOf: Date,
+        calendar: Calendar,
+        effectiveWorkdaysByCaseType: [String: Int]
+    ) -> Bool {
+        guard CDLTurnaroundPolicyService.isAwaitingCDLReturn(row, asOf: asOf) else { return false }
+        guard let sent = row.sentToCdlAt else { return false }
+        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
+        let key = CDLTurnaroundPolicyService.normalizedCaseTypeKey(row.caseType)
+        let threshold = effectiveWorkdaysByCaseType[key] ?? turnaroundPolicy.configuredWorkdays(forCaseType: row.caseType)
+        return elapsed > threshold
     }
 
     private func quickMarkReceived(_ row: CDLCaseLog) {

@@ -1253,6 +1253,59 @@ textarea {
   min-width: 0;
 }
 
+.turnaround-policy-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.turnaround-global-row,
+.turnaround-rule-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.45fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.turnaround-global-row {
+  grid-template-columns: minmax(180px, 0.45fr) minmax(0, 1fr);
+}
+
+.turnaround-global-row label,
+.turnaround-rule-row label {
+  display: grid;
+  gap: 6px;
+  color: var(--ccm-secondary-text);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.turnaround-global-row input,
+.turnaround-rule-row input {
+  max-width: 150px;
+}
+
+.turnaround-rule-list {
+  display: grid;
+  gap: 8px;
+}
+
+.turnaround-rule-row {
+  padding: 10px 12px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-selected-field);
+}
+
+.turnaround-rule-row > div {
+  display: grid;
+  gap: 4px;
+}
+
+.turnaround-rule-row span {
+  color: var(--ccm-secondary-text);
+  font-size: 0.9rem;
+}
+
 .case-hero-grid,
 .detail-grid,
 .form-grid {
@@ -1467,6 +1520,7 @@ textarea {
 
 .error-banner,
 .form-error,
+.form-warning,
 .conflict-panel,
 .update-available-panel {
   color: var(--ccm-status-late);
@@ -1478,8 +1532,18 @@ textarea {
 .empty-state,
 .conflict-panel,
 .update-available-panel,
-.form-error {
+.form-error,
+.form-warning {
   padding: 14px 16px;
+}
+
+.form-warning {
+  display: grid;
+  gap: 6px;
+  border: 1px solid rgba(229, 160, 0, 0.38);
+  border-radius: 8px;
+  background: rgba(229, 160, 0, 0.12);
+  color: #7a4d00;
 }
 
 .empty-state-action {
@@ -1729,6 +1793,8 @@ textarea {
   .case-timeline,
   .timeline-band,
   .form-grid,
+  .turnaround-global-row,
+  .turnaround-rule-row,
   .import-steps,
   .session-status {
     grid-template-columns: 1fr 1fr;

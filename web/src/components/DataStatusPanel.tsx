@@ -1,5 +1,6 @@
 import { StatusPill } from "./StatusPill";
 import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
 
 function formatSidebarDate(value: string | null | undefined): string {
@@ -23,16 +24,18 @@ export function DataStatusPanel({
   health,
   stale,
   lastRefreshedAt,
+  turnaroundSettings,
   iphoneDashboardSnapshot
 }: {
   cases: CDLCaseSyncEnvelope[];
   health: HealthResponse | null;
   stale: boolean;
   lastRefreshedAt: string | null;
+  turnaroundSettings: CdlTurnaroundRuleSettings;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
 }) {
   const openCases = cases.filter(isOpenCdlCase);
-  const overdue = openCases.filter((item) => isOverdueAtCdl(item));
+  const overdue = openCases.filter((item) => isOverdueAtCdl(item, new Date(), turnaroundSettings));
   const needsReview = openCases.filter(hasCdlQualityIssues);
   const newestCaseUpdate = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))[0]?.sync.updatedAt ?? null;
   const iphoneCounts = iphoneDashboardSnapshot?.counts ?? null;

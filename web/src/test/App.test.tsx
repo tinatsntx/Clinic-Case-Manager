@@ -1,8 +1,9 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
+import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, Session } from "../types";
 
 const operatorSession: Session = {
@@ -774,6 +775,34 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("SYNTHETIC, S0001")).toBeInTheDocument();
   });
 
+  it("finds a synced CN case from the default attention view", async () => {
+    const cnCase: CDLCaseSyncEnvelope = {
+      ...cases[1],
+      record: {
+        ...cases[1].record,
+        id: "00000000-0000-0000-0000-000000000911",
+        patientIdentifier: "SYNTHETIC, S0911",
+        doctorCaseId: "CN911468-1"
+      },
+      sync: {
+        ...cases[1].sync,
+        stableId: "00000000-0000-0000-0000-000000000911"
+      }
+    };
+    render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue([cases[0], cnCase]) })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+
+    expect(screen.getByText("Attention queue - 1 cases in view")).toBeInTheDocument();
+    expect(screen.queryByText("SYNTHETIC, S0911")).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByPlaceholderText("Search cases"), "CN 911468 1");
+
+    expect(screen.getByText("Search results - 1 cases in view")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 of 1 matching rows")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, S0911")).toBeInTheDocument();
+  });
+
   it("renders doctor queues and opens a doctor's cases", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
@@ -809,12 +838,29 @@ describe("Clinic Case Manager web app", () => {
     expect(filteredPreviewValue).toContain("No CDL cases to report");
   });
 
+  it("lets operators adjust the global CDL turnaround rule", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Reports" }));
+
+    const input = await screen.findByLabelText("Global overdue rule");
+    expect(input).toHaveValue(11);
+
+    fireEvent.change(input, { target: { value: "13" } });
+
+    expect(input).toHaveValue(13);
+    expect(JSON.parse(localStorage.getItem(CDL_TURNAROUND_SETTINGS_STORAGE_KEY) ?? "{}")).toMatchObject({
+      defaultWorkdays: 13
+    });
+  });
+
   it("holds documented late cases out of the CDL late request until recheck eligibility", async () => {
     const heldLateCase: CDLCaseSyncEnvelope = {
       ...cases[0],
       record: {
         ...cases[0].record,
         requestedReturnDate: "2026-06-01T20:00:00.000Z",
+        sentToCdlAt: "2026-05-14T15:30:00.000Z",
         cdlFollowUpResponseSummary: "CDL reported remake in progress.",
         cdlPromisedReturnDate: "2026-06-05T20:00:00.000Z",
         cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z",
@@ -824,8 +870,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue([heldLateCase, cases[1]]) })} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
     await userEvent.click(screen.getByRole("button", { name: "Reports" }));
-    await userEvent.clear(screen.getByLabelText("Report date"));
-    await userEvent.type(screen.getByLabelText("Report date"), "2026-06-04");
+    fireEvent.change(screen.getByLabelText("Report date"), { target: { value: "2026-06-04" } });
 
     const heldPreview = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
     expect(heldPreview).toContain("- Follow-up holds: 1");
@@ -836,8 +881,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("1 held")).toBeInTheDocument();
     expect(screen.getByText("0 late")).toBeInTheDocument();
 
-    await userEvent.clear(screen.getByLabelText("Report date"));
-    await userEvent.type(screen.getByLabelText("Report date"), "2026-06-08");
+    fireEvent.change(screen.getByLabelText("Report date"), { target: { value: "2026-06-08" } });
 
     const recheckPreview = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
     expect(recheckPreview).toContain("- Follow-up holds: 0");
@@ -855,6 +899,7 @@ describe("Clinic Case Manager web app", () => {
         patientIdentifier: "SYNTHETIC, S0104",
         doctorCaseId: "SYN-ASK-104",
         requestedReturnDate: "2026-06-01T20:00:00.000Z",
+        sentToCdlAt: "2026-05-14T15:30:00.000Z",
         cdlFollowUpResponseSummary: null,
         cdlPromisedReturnDate: null,
         cdlFollowUpAfterDate: null,
@@ -876,6 +921,7 @@ describe("Clinic Case Manager web app", () => {
         patientIdentifier: "SYNTHETIC, S0105",
         doctorCaseId: "SYN-HOLD-105",
         requestedReturnDate: "2026-06-01T20:00:00.000Z",
+        sentToCdlAt: "2026-05-14T15:30:00.000Z",
         cdlFollowUpResponseSummary: "CDL reported remake in progress.",
         cdlPromisedReturnDate: "2026-06-12T20:00:00.000Z",
         cdlFollowUpAfterDate: null,
@@ -898,8 +944,7 @@ describe("Clinic Case Manager web app", () => {
     );
     await screen.findByText("CDL Dashboard");
     await userEvent.click(screen.getByRole("button", { name: "Reports" }));
-    await userEvent.clear(screen.getByLabelText("Report date"));
-    await userEvent.type(screen.getByLabelText("Report date"), "2026-06-04");
+    fireEvent.change(screen.getByLabelText("Report date"), { target: { value: "2026-06-04" } });
 
     const cdlPreview = screen.getByLabelText("CDL late request preview") as HTMLTextAreaElement;
     expect(cdlPreview.value).toContain("CDL Late Cases Status Request");
@@ -939,8 +984,7 @@ describe("Clinic Case Manager web app", () => {
     await screen.findByText("CDL Dashboard");
     await userEvent.click(screen.getByRole("button", { name: "Reports" }));
     await userEvent.selectOptions(screen.getByLabelText("Doctor"), "Synthetic Provider Beta");
-    await userEvent.clear(screen.getByLabelText("Report date"));
-    await userEvent.type(screen.getByLabelText("Report date"), "2026-05-22");
+    fireEvent.change(screen.getByLabelText("Report date"), { target: { value: "2026-05-22" } });
 
     const previewValue = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
     expect(previewValue).toContain("- Received from CDL today: 2");
@@ -966,8 +1010,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue(dateOnlyCases) })} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
     await userEvent.click(screen.getByRole("button", { name: "Reports" }));
-    await userEvent.clear(screen.getByLabelText("Report date"));
-    await userEvent.type(screen.getByLabelText("Report date"), "2026-06-05");
+    fireEvent.change(screen.getByLabelText("Report date"), { target: { value: "2026-06-05" } });
 
     const previewValue = (screen.getByLabelText("Report preview") as HTMLTextAreaElement).value;
     expect(previewValue).toContain("due Jun 5, 2026");

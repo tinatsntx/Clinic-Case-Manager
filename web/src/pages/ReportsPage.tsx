@@ -1,10 +1,15 @@
-import { Clipboard, Download, FileText } from "lucide-react";
+import { Clipboard, Download, FileText, SlidersHorizontal } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
 import { isCdlFollowUpOnHold, isOverdueAtCdl, nextCdlFollowUpEligibleDate, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import {
+  DEFAULT_CDL_TURNAROUND_WORKDAYS,
+  caseTypeTurnaroundStats,
+  type CdlTurnaroundRuleSettings
+} from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseSyncEnvelope } from "../types";
-import { dueComparisonTime, formatDisplayDate } from "../utils/dateFormat";
+import { formatDisplayDate } from "../utils/dateFormat";
 
 interface DoctorReport {
   doctorName: string;
@@ -63,11 +68,6 @@ function isAtCdl(item: CDLCaseSyncEnvelope): boolean {
 
 function isCdlLabCase(item: CDLCaseSyncEnvelope): boolean {
   return item.record.labName.trim().toLowerCase() === "cdl";
-}
-
-function isLateByDueDate(item: CDLCaseSyncEnvelope, reportDate: string): boolean {
-  const dueTime = dueComparisonTime(item.record.requestedReturnDate);
-  return isAtCdl(item) && dueTime !== null && dueTime < endOfLocalDay(reportDate).getTime();
 }
 
 function completedOnReportDate(item: CDLCaseSyncEnvelope, reportDate: string): boolean {
@@ -134,7 +134,13 @@ function cdlRequestLine(item: CDLCaseSyncEnvelope, reportDate: string): string {
   return parts.join(" | ");
 }
 
-function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDate: string): DoctorReport {
+function buildReport(
+  cases: CDLCaseSyncEnvelope[],
+  doctorName: string,
+  reportDate: string,
+  turnaroundSettings: CdlTurnaroundRuleSettings
+): DoctorReport {
+  const asOf = endOfLocalDay(reportDate);
   const doctorCases = cases.filter((item) => doctorNameFor(item) === doctorName && item.sync.deletedAt === null);
   const receivedToday = doctorCases
     .filter((item) => sameLocalDay(item.record.receivedFromCdlAt, reportDate))
@@ -142,9 +148,9 @@ function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDat
   const completedToday = doctorCases.filter((item) => completedOnReportDate(item, reportDate));
   const reworkReceivedToday = receivedToday.filter((item) => item.record.status === "rework" && !completedOnReportDate(item, reportDate));
   const atCdl = doctorCases.filter(isAtCdl).sort(sortByDueThenUpdated);
-  const lateCandidates = atCdl.filter((item) => isLateByDueDate(item, reportDate));
-  const followUpHolds = lateCandidates.filter((item) => isCdlFollowUpOnHold(item, endOfLocalDay(reportDate)));
-  const lateCases = lateCandidates.filter((item) => !isCdlFollowUpOnHold(item, endOfLocalDay(reportDate)));
+  const lateCandidates = atCdl.filter((item) => isOverdueAtCdl(item, asOf, turnaroundSettings));
+  const followUpHolds = lateCandidates.filter((item) => isCdlFollowUpOnHold(item, asOf));
+  const lateCases = lateCandidates.filter((item) => !isCdlFollowUpOnHold(item, asOf));
   const lines = [
     `CCM Daily Case Status Report (${reportDate})`,
     `Doctor: ${doctorName}`,
@@ -190,10 +196,14 @@ function buildReport(cases: CDLCaseSyncEnvelope[], doctorName: string, reportDat
   };
 }
 
-function buildCdlLateRequestReport(cases: CDLCaseSyncEnvelope[], reportDate: string): CdlLateRequestReport {
+function buildCdlLateRequestReport(
+  cases: CDLCaseSyncEnvelope[],
+  reportDate: string,
+  turnaroundSettings: CdlTurnaroundRuleSettings
+): CdlLateRequestReport {
   const asOf = endOfLocalDay(reportDate);
   const lateCandidates = cases
-    .filter((item) => item.sync.deletedAt === null && isCdlLabCase(item) && isOverdueAtCdl(item, asOf))
+    .filter((item) => item.sync.deletedAt === null && isCdlLabCase(item) && isOverdueAtCdl(item, asOf, turnaroundSettings))
     .sort(sortByDueThenUpdated);
   const followUpHolds = lateCandidates.filter((item) => isCdlFollowUpOnHold(item, asOf));
   const lateCases = lateCandidates.filter((item) => !isCdlFollowUpOnHold(item, asOf));
@@ -224,6 +234,15 @@ function buildCdlLateRequestReport(cases: CDLCaseSyncEnvelope[], reportDate: str
   };
 }
 
+function workdayText(value: number): string {
+  return `${value} ${value === 1 ? "workday" : "workdays"}`;
+}
+
+function averageText(value: number | null, completedCases: number): string {
+  if (value === null) return "No completed history";
+  return `${value.toFixed(1)} workdays avg from ${completedCases} ${completedCases === 1 ? "case" : "cases"}`;
+}
+
 function downloadTextFile(filename: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
   const link = document.createElement("a");
@@ -233,15 +252,54 @@ function downloadTextFile(filename: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ReportsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[]; onOpenCase: (id: string) => void }) {
+export function ReportsPage({
+  cases,
+  turnaroundSettings,
+  onTurnaroundSettingsChange,
+  onOpenCase
+}: {
+  cases: CDLCaseSyncEnvelope[];
+  turnaroundSettings: CdlTurnaroundRuleSettings;
+  onTurnaroundSettingsChange: (settings: CdlTurnaroundRuleSettings) => void;
+  onOpenCase: (id: string) => void;
+}) {
   const [reportDate, setReportDate] = useState(() => toDateInputValue(new Date()));
   const doctorNames = useMemo(() => [...new Set(cases.map(doctorNameFor))].sort((a, b) => a.localeCompare(b)), [cases]);
   const [selectedDoctor, setSelectedDoctor] = useState<string>("");
   const activeDoctor = selectedDoctor || doctorNames[0] || "";
-  const report = useMemo(() => buildReport(cases, activeDoctor, reportDate), [activeDoctor, cases, reportDate]);
-  const cdlLateRequestReport = useMemo(() => buildCdlLateRequestReport(cases, reportDate), [cases, reportDate]);
+  const report = useMemo(
+    () => buildReport(cases, activeDoctor, reportDate, turnaroundSettings),
+    [activeDoctor, cases, reportDate, turnaroundSettings]
+  );
+  const cdlLateRequestReport = useMemo(
+    () => buildCdlLateRequestReport(cases, reportDate, turnaroundSettings),
+    [cases, reportDate, turnaroundSettings]
+  );
+  const turnaroundStats = useMemo(() => caseTypeTurnaroundStats(cases, turnaroundSettings), [cases, turnaroundSettings]);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [cdlCopyStatus, setCdlCopyStatus] = useState<string | null>(null);
+
+  function updateDefaultWorkdays(value: string) {
+    onTurnaroundSettingsChange({
+      ...turnaroundSettings,
+      defaultWorkdays: Number(value || DEFAULT_CDL_TURNAROUND_WORKDAYS)
+    });
+  }
+
+  function updateCaseTypeOverride(caseTypeKey: string, caseType: string, value: string) {
+    const caseTypeOverrides = { ...turnaroundSettings.caseTypeOverrides };
+    const caseTypeLabels = { ...turnaroundSettings.caseTypeLabels, [caseTypeKey]: caseType };
+    if (value === "") {
+      delete caseTypeOverrides[caseTypeKey];
+    } else {
+      caseTypeOverrides[caseTypeKey] = Number(value);
+    }
+    onTurnaroundSettingsChange({
+      ...turnaroundSettings,
+      caseTypeOverrides,
+      caseTypeLabels
+    });
+  }
 
   async function copyReport() {
     try {
@@ -301,6 +359,57 @@ export function ReportsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
         </label>
       </section>
 
+      <section className="content-band turnaround-policy-panel" aria-label="CDL turnaround rules">
+        <div className="section-heading">
+          <div>
+            <h2>CDL Turnaround Rules</h2>
+            <span>Global rule: {workdayText(turnaroundSettings.defaultWorkdays)}</span>
+          </div>
+          <SlidersHorizontal size={22} />
+        </div>
+        <div className="turnaround-global-row">
+          <label>
+            Global overdue rule
+            <input
+              type="number"
+              min={1}
+              max={60}
+              value={turnaroundSettings.defaultWorkdays}
+              onChange={(event) => updateDefaultWorkdays(event.target.value)}
+            />
+          </label>
+          <p className="muted-note">Cases are late after more than this many workdays since sent to CDL, unless the case type has an override.</p>
+        </div>
+        <div className="turnaround-rule-list" aria-label="Case type turnaround rules">
+          {turnaroundStats.map((stat) => (
+            <div className="turnaround-rule-row" key={stat.caseTypeKey}>
+              <div>
+                <strong>{stat.caseType}</strong>
+                <span>
+                  {averageText(stat.averageWorkdays, stat.completedCases)}; effective rule {workdayText(stat.effectiveWorkdays)}
+                </span>
+              </div>
+              <label>
+                Override
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  placeholder={String(turnaroundSettings.defaultWorkdays)}
+                  value={stat.hasOverride ? stat.configuredWorkdays : ""}
+                  onChange={(event) => updateCaseTypeOverride(stat.caseTypeKey, stat.caseType, event.target.value)}
+                />
+              </label>
+              {stat.hasOverride ? (
+                <button type="button" onClick={() => updateCaseTypeOverride(stat.caseTypeKey, stat.caseType, "")}>
+                  Use global
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </section>
+
       {activeDoctor ? (
         <div className="report-layout">
           <section className="content-band">
@@ -332,7 +441,11 @@ export function ReportsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
               <h2>Open CDL cases</h2>
               <span>{report.atCdl.length} cases</span>
             </div>
-            {report.atCdl.length ? <CaseTable cases={report.atCdl} onOpen={onOpenCase} /> : <div className="empty-state">No open CDL cases.</div>}
+            {report.atCdl.length ? (
+              <CaseTable cases={report.atCdl} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
+            ) : (
+              <div className="empty-state">No open CDL cases.</div>
+            )}
           </section>
         </div>
       ) : (
@@ -375,7 +488,7 @@ export function ReportsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
             <span>{cdlLateRequestReport.lateCases.length} cases</span>
           </div>
           {cdlLateRequestReport.lateCases.length ? (
-            <CaseTable cases={cdlLateRequestReport.lateCases} onOpen={onOpenCase} />
+            <CaseTable cases={cdlLateRequestReport.lateCases} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
           ) : (
             <div className="empty-state">No late cases are eligible to send to CDL.</div>
           )}
@@ -388,7 +501,7 @@ export function ReportsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
           <span>{cdlLateRequestReport.followUpHolds.length} held internally</span>
         </div>
         {cdlLateRequestReport.followUpHolds.length ? (
-          <CaseTable cases={cdlLateRequestReport.followUpHolds} onOpen={onOpenCase} />
+          <CaseTable cases={cdlLateRequestReport.followUpHolds} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
         ) : (
           <div className="empty-state">No CDL follow-up holds are active for this date.</div>
         )}

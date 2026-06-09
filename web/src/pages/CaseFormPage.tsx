@@ -2,6 +2,7 @@ import { AlertTriangle, Save } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse } from "../types";
 
 const patientPattern = /^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$/u;
@@ -54,6 +55,10 @@ function normalizeOptional(value: string): string | null {
   return trimmed ? trimmed : null;
 }
 
+function formatWarningDate(date: Date): string {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+}
+
 function followUpFieldsChanged(
   baseline: CDLCaseRecord,
   cdlFollowUpResponseSummary: string | null,
@@ -69,6 +74,8 @@ function followUpFieldsChanged(
 
 export function CaseFormPage({
   existing,
+  cases,
+  turnaroundSettings,
   conflict,
   onSubmit,
   onCancel,
@@ -76,6 +83,8 @@ export function CaseFormPage({
   onDirtyChange
 }: {
   existing?: CDLCaseSyncEnvelope;
+  cases: CDLCaseSyncEnvelope[];
+  turnaroundSettings: CdlTurnaroundRuleSettings;
   conflict: ConflictResponse | null;
   onSubmit: (payload: CDLCaseSyncEnvelope) => Promise<void>;
   onCancel: () => void;
@@ -86,6 +95,10 @@ export function CaseFormPage({
   const [baselineRecord, setBaselineRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
   const [record, setRecord] = useState<CDLCaseRecord>(() => baselineRecord);
   const dirty = useMemo(() => JSON.stringify(record) !== JSON.stringify(baselineRecord), [baselineRecord, record]);
+  const returnFeasibility = useMemo(
+    () => requestedReturnFeasibility(record, turnaroundSettings, cases),
+    [cases, record, turnaroundSettings]
+  );
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -361,6 +374,20 @@ export function CaseFormPage({
           Needs review
         </label>
       </section>
+      {returnFeasibility && !returnFeasibility.feasible ? (
+        <div className="form-warning">
+          <strong>Requested return is earlier than the CDL timing rule.</strong>
+          <span>
+            {returnFeasibility.caseType} needs at least {returnFeasibility.effectiveWorkdays} workdays from the sent date or case date; earliest expected
+            return is {formatWarningDate(returnFeasibility.earliestFeasibleDate)}.
+          </span>
+          {returnFeasibility.averageWorkdays !== null ? (
+            <span>
+              Completed {returnFeasibility.caseType} cases average {returnFeasibility.averageWorkdays.toFixed(1)} workdays.
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {showValidation ? <div className="form-error">{validation}</div> : null}
       <div className="form-actions">
         <button onClick={onCancel}>Cancel</button>

@@ -330,7 +330,8 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
   it("pushes new and current upserts for operator and admin roles", async () => {
     const store = new MemoryCaseStore();
     const app = appWithStore(store);
-    const first = envelope(1);
+    const firstBase = envelope(1);
+    const first = envelope(1, { record: { ...firstBase.record, doctorCaseId: "CN911468-1" } });
 
     const inserted = await app.inject({
       method: "POST",
@@ -354,6 +355,7 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     expect(updated.statusCode).toBe(200);
     expect(updated.json().accepted[0]).toMatchObject({ stableId: uuid(1), operation: "upsert", status: "updated", syncVersion: 2 });
     expect((await store.getCase(uuid(1)))?.record.status).toBe("completed");
+    expect((await store.getCase(uuid(1)))?.record.doctorCaseId).toBe("CN911468-1");
     expect((await store.getCase(uuid(1)))?.record.deliveryMode).toBe("walk-over");
     expect((await store.getCase(uuid(1)))?.record.shipDate).toBe(iso(15));
     await app.close();

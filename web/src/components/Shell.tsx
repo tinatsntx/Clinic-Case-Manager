@@ -1,6 +1,7 @@
 import { Activity, ClipboardList, FileText, LogOut, Microscope, Plus, Stethoscope, Upload } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
+import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
 import { DataStatusPanel } from "./DataStatusPanel";
 import { LiveRefreshStatus, type LiveRefreshState } from "./LiveRefreshStatus";
@@ -15,6 +16,7 @@ export function Shell({
   cases,
   health,
   stale,
+  turnaroundSettings,
   iphoneDashboardSnapshot,
   lastRefreshedAt,
   refreshState,
@@ -30,6 +32,7 @@ export function Shell({
   cases: CDLCaseSyncEnvelope[];
   health: HealthResponse | null;
   stale: boolean;
+  turnaroundSettings: CdlTurnaroundRuleSettings;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
   lastRefreshedAt: string | null;
   refreshState: LiveRefreshState;
@@ -74,6 +77,7 @@ export function Shell({
           health={health}
           stale={stale}
           lastRefreshedAt={lastRefreshedAt}
+          turnaroundSettings={turnaroundSettings}
           iphoneDashboardSnapshot={iphoneDashboardSnapshot}
         />
         <div className="sidebar-footer">

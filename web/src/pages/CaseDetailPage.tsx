@@ -2,9 +2,10 @@ import { AlertCircle, Archive, CalendarClock, CheckCircle2, ClipboardList, Edit3
 import type { ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { StatusPill } from "../components/StatusPill";
-import { hasCdlQualityIssues, isCdlFollowUpOnHold, nextCdlFollowUpEligibleDate, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { hasCdlQualityIssues, isCdlFollowUpOnHold, isOverdueAtCdl, nextCdlFollowUpEligibleDate, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
-import { dueComparisonTime, formatDisplayDate } from "../utils/dateFormat";
+import { formatDisplayDate } from "../utils/dateFormat";
 
 function formatDate(value: string | null): string {
   return formatDisplayDate(value, {
@@ -168,6 +169,8 @@ function fieldSummary(fields: string[]): string {
 
 export function CaseDetailPage({
   item,
+  cases,
+  turnaroundSettings,
   auditEvents,
   auditError,
   onEdit,
@@ -175,6 +178,8 @@ export function CaseDetailPage({
   onReceive
 }: {
   item: CDLCaseSyncEnvelope;
+  cases: CDLCaseSyncEnvelope[];
+  turnaroundSettings: CdlTurnaroundRuleSettings;
   auditEvents: AuditEvent[];
   auditError?: string | null;
   onEdit: () => void;
@@ -184,8 +189,9 @@ export function CaseDetailPage({
   const { canEdit, canArchive } = useAuth();
   const canReceive = canEdit && item.record.status === "at-CDL" && item.record.receivedFromCdlAt === null;
   const qualityIssue = hasCdlQualityIssues(item);
-  const dueTime = dueComparisonTime(item.record.requestedReturnDate);
-  const dueTone = item.record.status === "completed" ? "good" : dueTime && dueTime < Date.now() ? "danger" : "default";
+  const returnFeasibility = requestedReturnFeasibility(item.record, turnaroundSettings, cases);
+  const overdueByRule = isOverdueAtCdl(item, new Date(), turnaroundSettings);
+  const dueTone = item.record.status === "completed" ? "good" : overdueByRule ? "danger" : returnFeasibility && !returnFeasibility.feasible ? "warn" : "default";
   const followUpEligibleDate = nextCdlFollowUpEligibleDate(item);
   const followUpOnHold = isCdlFollowUpOnHold(item);
   const followUpStatus = followUpEligibleDate
@@ -215,17 +221,17 @@ export function CaseDetailPage({
             icon: <AlertCircle size={18} />,
             tone: "danger" as const
           }
-      : dueTone === "danger" && followUpOnHold && followUpStatus
+      : overdueByRule && followUpOnHold && followUpStatus
         ? {
             value: followUpStatus.value,
             note: followUpStatus.note,
             icon: <CalendarClock size={18} />,
             tone: followUpStatus.tone
           }
-      : dueTone === "danger"
+      : overdueByRule
         ? {
             value: "Escalate late case",
-            note: followUpStatus ? followUpStatus.note : "Requested return is past due",
+            note: followUpStatus ? followUpStatus.note : "CDL turnaround rule is past due",
             icon: <CalendarClock size={18} />,
             tone: "danger" as const
           }
@@ -306,7 +312,11 @@ export function CaseDetailPage({
         <HeroStat
           label="Requested return"
           value={formatDate(item.record.requestedReturnDate)}
-          note="Target delivery date"
+          note={
+            returnFeasibility && !returnFeasibility.feasible
+              ? `Earliest expected ${formatDate(returnFeasibility.earliestFeasibleDate.toISOString())}`
+              : "Target delivery date"
+          }
           icon={<CalendarClock size={18} />}
           tone={dueTone}
         />

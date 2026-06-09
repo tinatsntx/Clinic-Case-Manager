@@ -16,6 +16,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CaseRouteFilter } from "../routes/routes";
 import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
 
@@ -220,6 +221,7 @@ function QueuePreview({
 
 export function DashboardPage({
   cases,
+  turnaroundSettings,
   health,
   iphoneDashboardSnapshot,
   lastRefreshedAt,
@@ -230,6 +232,7 @@ export function DashboardPage({
   onOpenReports
 }: {
   cases: CDLCaseSyncEnvelope[];
+  turnaroundSettings: CdlTurnaroundRuleSettings;
   health: HealthResponse | null;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
   lastRefreshedAt: string | null;
@@ -244,7 +247,7 @@ export function DashboardPage({
   const openCases = cases.filter(isOpenCdlCase);
   const completedSyncedRows = cases.filter((item) => !isOpenCdlCase(item));
   const atCdl = openCases.filter(isAtCdlCase);
-  const overdue = openCases.filter((item) => isOverdueAtCdl(item));
+  const overdue = openCases.filter((item) => isOverdueAtCdl(item, new Date(), turnaroundSettings));
   const needsReview = openCases.filter(hasCdlQualityIssues);
   const dueToday = openCases.filter((item) => isSameLocalDay(item.record.requestedReturnDate));
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
@@ -254,7 +257,7 @@ export function DashboardPage({
   const reportFocus = [...overdue].sort((a, b) => a.record.providerName.localeCompare(b.record.providerName) || sortByDueThenUpdated(a, b));
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
   const focusQueues: Record<CaseRouteFilter, CDLCaseSyncEnvelope[]> = {
-    attention: openCases.filter((item) => hasCdlQualityIssues(item) || isOverdueAtCdl(item)),
+    attention: openCases.filter((item) => hasCdlQualityIssues(item) || isOverdueAtCdl(item, new Date(), turnaroundSettings)),
     open: openCases,
     overdue,
     review: needsReview,
@@ -378,7 +381,7 @@ export function DashboardPage({
           <QueueShortcut
             label="Overdue"
             count={overdue.length}
-            note="Past requested return"
+            note="Past CDL rule"
             filter="overdue"
             icon={<AlertTriangle size={18} />}
             tone={overdue.length ? "danger" : "good"}
@@ -476,7 +479,7 @@ export function DashboardPage({
           <QueuePreview
             title="Overdue returns"
             count={overdue.length}
-            summary="Past requested return date"
+            summary="Past CDL turnaround rule"
             tone={overdue.length ? "danger" : "default"}
             filter="overdue"
             icon={<AlertTriangle size={18} />}

@@ -335,6 +335,25 @@ describe("sync backend API", () => {
     await app.close();
   });
 
+  it("lists created CN doctor case IDs", async () => {
+    const app = appWithSeed();
+    const cnCase = newSyntheticCase();
+    cnCase.record.doctorCaseId = "CN911468-1";
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases",
+      headers: operatorHeaders,
+      payload: cnCase
+    });
+    const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
+
+    expect(created.statusCode).toBe(201);
+    expect(list.statusCode).toBe(200);
+    expect(list.json().data.map((item: CDLCaseSyncEnvelope) => item.record.doctorCaseId)).toContain("CN911468-1");
+    await app.close();
+  });
+
   it("updates with baseSyncVersion and rejects stale writes with conflict details", async () => {
     const app = appWithSeed();
     const current = cloneCase();

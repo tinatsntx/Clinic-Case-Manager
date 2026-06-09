@@ -68,7 +68,7 @@ describe("CDL case metrics", () => {
   });
 
   it("only counts at-CDL cases as overdue", () => {
-    const now = new Date(2026, 5, 3, 12);
+    const now = new Date(2026, 5, 17, 12);
 
     expect(isOverdueAtCdl(makeCase({ status: "at-CDL", requestedReturnDate: "2026-06-01T20:00:00.000Z" }), now)).toBe(true);
     expect(isOverdueAtCdl(makeCase({ status: "intake", requestedReturnDate: "2026-06-01T20:00:00.000Z" }), now)).toBe(false);
@@ -89,23 +89,35 @@ describe("CDL case metrics", () => {
     ).toBe(false);
   });
 
-  it("rolls weekend requested returns to the next business day", () => {
-    const saturdayDue = makeCase({ requestedReturnDate: "2026-06-06T20:00:00.000Z" });
+  it("does not use requested return dates as the overdue rule", () => {
+    const saturdayDue = makeCase({ requestedReturnDate: "2026-06-06T20:00:00.000Z", sentToCdlAt: "2026-06-01T15:00:00.000Z" });
 
     expect(isOverdueAtCdl(saturdayDue, new Date(2026, 5, 8, 12))).toBe(false);
-    expect(isOverdueAtCdl(saturdayDue, new Date(2026, 5, 9, 12))).toBe(true);
+    expect(isOverdueAtCdl(saturdayDue, new Date(2026, 5, 9, 12))).toBe(false);
   });
 
-  it("uses the seven-business-day sent-to-CDL fallback when no requested return exists", () => {
+  it("uses the eleven-business-day sent-to-CDL default", () => {
     const row = makeCase({ requestedReturnDate: null, sentToCdlAt: "2026-06-01T15:00:00.000Z" });
 
-    expect(isOverdueAtCdl(row, new Date(2026, 5, 10, 12))).toBe(false);
-    expect(isOverdueAtCdl(row, new Date(2026, 5, 11, 12))).toBe(true);
+    expect(isOverdueAtCdl(row, new Date(2026, 5, 16, 12))).toBe(false);
+    expect(isOverdueAtCdl(row, new Date(2026, 5, 17, 12))).toBe(true);
+  });
+
+  it("uses case type overrides for the overdue rule", () => {
+    const row = makeCase({ caseType: "Crown", requestedReturnDate: null, sentToCdlAt: "2026-06-01T15:00:00.000Z" });
+    const settings = {
+      defaultWorkdays: 11,
+      caseTypeOverrides: { crown: 3 },
+      caseTypeLabels: { crown: "Crown" }
+    };
+
+    expect(isOverdueAtCdl(row, new Date(2026, 5, 4, 12), settings)).toBe(false);
+    expect(isOverdueAtCdl(row, new Date(2026, 5, 5, 12), settings)).toBe(true);
   });
 
   it("keeps overdue cases eligible when no CDL follow-up hold is recorded", () => {
     const now = new Date(2026, 5, 3, 12);
-    const item = makeCase({ requestedReturnDate: "2026-06-01T20:00:00.000Z" });
+    const item = makeCase({ requestedReturnDate: "2026-06-01T20:00:00.000Z", sentToCdlAt: "2026-05-14T15:00:00.000Z" });
 
     expect(isCdlFollowUpOnHold(item, now)).toBe(false);
     expect(isLateCdlFollowUpEligible(item, now)).toBe(true);
@@ -114,6 +126,7 @@ describe("CDL case metrics", () => {
   it("suppresses late follow-up until an explicit recheck date arrives", () => {
     const item = makeCase({
       requestedReturnDate: "2026-06-01T20:00:00.000Z",
+      sentToCdlAt: "2026-05-14T15:00:00.000Z",
       cdlFollowUpResponseSummary: "CDL is waiting on a remake.",
       cdlFollowUpAfterDate: "2026-06-05T14:00:00.000Z",
       cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z"
@@ -129,6 +142,7 @@ describe("CDL case metrics", () => {
   it("holds promised returns through the promise and reopens the next business day", () => {
     const item = makeCase({
       requestedReturnDate: "2026-06-01T20:00:00.000Z",
+      sentToCdlAt: "2026-05-14T15:00:00.000Z",
       cdlFollowUpResponseSummary: "CDL promised Friday return.",
       cdlPromisedReturnDate: "2026-06-05T20:00:00.000Z",
       cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z"

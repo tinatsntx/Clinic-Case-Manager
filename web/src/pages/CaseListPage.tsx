@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CaseRouteFilter } from "../routes/routes";
 import type { CDLCaseSyncEnvelope } from "../types";
 
@@ -32,10 +33,10 @@ function quickFilterLabel(filter: QuickFilter): string {
   return labels[filter];
 }
 
-function matchesQuickFilter(item: CDLCaseSyncEnvelope, quickFilter: QuickFilter): boolean {
-  if (quickFilter === "attention") return hasCdlQualityIssues(item) || isOverdueAtCdl(item);
+function matchesQuickFilter(item: CDLCaseSyncEnvelope, quickFilter: QuickFilter, turnaroundSettings: CdlTurnaroundRuleSettings): boolean {
+  if (quickFilter === "attention") return hasCdlQualityIssues(item) || isOverdueAtCdl(item, new Date(), turnaroundSettings);
   if (quickFilter === "open") return isOpenCdlCase(item);
-  if (quickFilter === "overdue") return isOverdueAtCdl(item);
+  if (quickFilter === "overdue") return isOverdueAtCdl(item, new Date(), turnaroundSettings);
   if (quickFilter === "review") return hasCdlQualityIssues(item);
   if (quickFilter === "at-cdl") return isOpenCdlCase(item) && isAtCdlCase(item);
   if (quickFilter === "due-today") return isOpenCdlCase(item) && isSameLocalDay(item.record.requestedReturnDate);
@@ -45,7 +46,7 @@ function matchesQuickFilter(item: CDLCaseSyncEnvelope, quickFilter: QuickFilter)
 
 function matchesSearch(item: CDLCaseSyncEnvelope, loweredQuery: string): boolean {
   if (!loweredQuery) return true;
-  return [
+  const searchableText = [
     item.record.patientIdentifier,
     item.record.providerName,
     item.record.caseType,
@@ -54,8 +55,13 @@ function matchesSearch(item: CDLCaseSyncEnvelope, loweredQuery: string): boolean
     item.record.labName
   ]
     .join(" ")
-    .toLowerCase()
-    .includes(loweredQuery);
+    .toLowerCase();
+  const normalizedQuery = normalizeSearchToken(loweredQuery);
+  return searchableText.includes(loweredQuery) || (normalizedQuery.length > 0 && normalizeSearchToken(searchableText).includes(normalizedQuery));
+}
+
+function normalizeSearchToken(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
 function filterTone(count: number, filter: QuickFilter): "neutral" | "good" | "warn" | "danger" {
@@ -66,10 +72,12 @@ function filterTone(count: number, filter: QuickFilter): "neutral" | "good" | "w
 
 export function CaseListPage({
   cases,
+  turnaroundSettings,
   initialQuickFilter,
   onOpenCase
 }: {
   cases: CDLCaseSyncEnvelope[];
+  turnaroundSettings: CdlTurnaroundRuleSettings;
   initialQuickFilter?: CaseRouteFilter;
   onOpenCase: (id: string) => void;
 }) {
@@ -87,6 +95,7 @@ export function CaseListPage({
 
   const providers = useMemo(() => [...new Set(cases.map((item) => item.record.providerName))].sort(), [cases]);
   const loweredQuery = query.trim().toLowerCase();
+  const hasSearch = loweredQuery.length > 0;
   const refinedCases = useMemo(
     () =>
       cases
@@ -99,23 +108,23 @@ export function CaseListPage({
     () =>
       quickFilters.reduce(
         (counts, filter) => {
-          counts[filter] = refinedCases.filter((item) => matchesQuickFilter(item, filter)).length;
+          counts[filter] = refinedCases.filter((item) => matchesQuickFilter(item, filter, turnaroundSettings)).length;
           return counts;
         },
         {} as Record<QuickFilter, number>
       ),
-    [refinedCases]
+    [refinedCases, turnaroundSettings]
   );
   const filteredCases = useMemo(() => {
     return refinedCases
-      .filter((item) => matchesQuickFilter(item, quickFilter))
+      .filter((item) => hasSearch || matchesQuickFilter(item, quickFilter, turnaroundSettings))
       .sort((a, b) => {
         if (sortMode === "due") {
           return (a.record.requestedReturnDate ?? "9999").localeCompare(b.record.requestedReturnDate ?? "9999");
         }
         return b.sync.updatedAt.localeCompare(a.sync.updatedAt);
       });
-  }, [quickFilter, refinedCases, sortMode]);
+  }, [hasSearch, quickFilter, refinedCases, sortMode, turnaroundSettings]);
   const queueSummaryCards = [
     {
       label: "Active",
@@ -130,7 +139,7 @@ export function CaseListPage({
       ariaLabel: "Show overdue cases",
       filter: "overdue" as QuickFilter,
       count: queueCounts.overdue,
-      note: "Past requested return",
+      note: "Past CDL rule",
       icon: <AlertTriangle size={18} />
     },
     {
@@ -161,7 +170,7 @@ export function CaseListPage({
         <div>
           <h1>CDL Cases</h1>
           <p>
-            {quickFilterLabel(quickFilter)} queue - {filteredCases.length} cases in view
+            {hasSearch ? "Search results" : `${quickFilterLabel(quickFilter)} queue`} - {filteredCases.length} cases in view
           </p>
         </div>
         <div className="status-cluster">
@@ -234,11 +243,12 @@ export function CaseListPage({
             {resultSummary}
           </span>
           <small>
-            {quickFilterLabel(quickFilter)} queue, {sortMode === "due" ? "due date first" : "newest update first"}
+            {hasSearch ? "Search ignores queue tabs" : `${quickFilterLabel(quickFilter)} queue`},{" "}
+            {sortMode === "due" ? "due date first" : "newest update first"}
           </small>
         </div>
         {filteredCases.length ? (
-          <CaseTable cases={filteredCases} onOpen={onOpenCase} />
+          <CaseTable cases={filteredCases} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
         ) : (
           <div className="empty-state empty-state-action">
             <strong>No cases match this view.</strong>

@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl } from "../domain/cdlCaseMetrics";
+import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseSyncEnvelope } from "../types";
 
 interface DoctorQueue {
@@ -21,7 +22,7 @@ function formatDate(value: string | null | undefined): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
-function buildDoctorQueues(cases: CDLCaseSyncEnvelope[]): DoctorQueue[] {
+function buildDoctorQueues(cases: CDLCaseSyncEnvelope[], turnaroundSettings: CdlTurnaroundRuleSettings): DoctorQueue[] {
   const groups = new Map<string, CDLCaseSyncEnvelope[]>();
   for (const item of cases) {
     const name = item.record.providerName.trim() || "Unassigned provider";
@@ -37,7 +38,7 @@ function buildDoctorQueues(cases: CDLCaseSyncEnvelope[]): DoctorQueue[] {
         total: sortedCases.length,
         open: open.length,
         atCdl: open.filter(isAtCdlCase).length,
-        overdue: open.filter((item) => isOverdueAtCdl(item)).length,
+        overdue: open.filter((item) => isOverdueAtCdl(item, new Date(), turnaroundSettings)).length,
         needsReview: open.filter(hasCdlQualityIssues).length,
         latestUpdatedAt: sortedCases[0]?.sync.updatedAt ?? "",
         cases: sortedCases
@@ -51,10 +52,18 @@ function buildDoctorQueues(cases: CDLCaseSyncEnvelope[]): DoctorQueue[] {
     });
 }
 
-export function DoctorsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[]; onOpenCase: (id: string) => void }) {
+export function DoctorsPage({
+  cases,
+  turnaroundSettings,
+  onOpenCase
+}: {
+  cases: CDLCaseSyncEnvelope[];
+  turnaroundSettings: CdlTurnaroundRuleSettings;
+  onOpenCase: (id: string) => void;
+}) {
   const [query, setQuery] = useState("");
   const [selectedDoctor, setSelectedDoctor] = useState<string | null>(null);
-  const queues = useMemo(() => buildDoctorQueues(cases), [cases]);
+  const queues = useMemo(() => buildDoctorQueues(cases, turnaroundSettings), [cases, turnaroundSettings]);
   const filteredQueues = useMemo(() => {
     const lowered = query.trim().toLowerCase();
     return lowered ? queues.filter((queue) => queue.name.toLowerCase().includes(lowered)) : queues;
@@ -106,7 +115,7 @@ export function DoctorsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
             <span>Overdue</span>
           </div>
           <strong>{totals.overdue}</strong>
-          <small>Past return date</small>
+          <small>Past CDL rule</small>
         </article>
         <article className={`metric-card doctor-metric-card metric-card--${totals.review ? "warn" : "good"}`}>
           <div className="metric-card-top">
@@ -155,7 +164,7 @@ export function DoctorsPage({ cases, onOpenCase }: { cases: CDLCaseSyncEnvelope[
               </div>
             </div>
             {activeQueue.cases.length ? (
-              <CaseTable cases={activeQueue.cases} onOpen={onOpenCase} />
+              <CaseTable cases={activeQueue.cases} turnaroundSettings={turnaroundSettings} onOpen={onOpenCase} />
             ) : (
               <div className="empty-state">No cases are assigned to this doctor.</div>
             )}

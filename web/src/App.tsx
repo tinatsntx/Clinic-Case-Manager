@@ -4,6 +4,12 @@ import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
 import { Shell } from "./components/Shell";
 import { webConfig } from "./config";
+import {
+  loadCdlTurnaroundRuleSettings,
+  sanitizeCdlTurnaroundRuleSettings,
+  saveCdlTurnaroundRuleSettings,
+  type CdlTurnaroundRuleSettings
+} from "./domain/cdlTurnaroundPolicy";
 import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -110,6 +116,7 @@ function AppContent({
   const [refreshState, setRefreshState] = useState<"idle" | "refreshing" | "failed">("idle");
   const [formDirty, setFormDirty] = useState(false);
   const [pendingFormUpdate, setPendingFormUpdate] = useState(false);
+  const [turnaroundSettings, setTurnaroundSettings] = useState<CdlTurnaroundRuleSettings>(() => loadCdlTurnaroundRuleSettings());
   const [, setLocationVersion] = useState(0);
   const casesRef = useRef(cases);
   const routeRef = useRef(route);
@@ -129,6 +136,11 @@ function AppContent({
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+  const updateTurnaroundSettings = useCallback((nextSettings: CdlTurnaroundRuleSettings) => {
+    const sanitized = sanitizeCdlTurnaroundRuleSettings(nextSettings);
+    saveCdlTurnaroundRuleSettings(sanitized);
+    setTurnaroundSettings(sanitized);
+  }, []);
   const routeScrollKey =
     route.name === "detail" || route.name === "edit" ? `${route.name}:${route.id}` :
     route.name === "cases" ? `${route.name}:${route.filter ?? ""}` :
@@ -436,6 +448,7 @@ function AppContent({
     page = (
       <DashboardPage
         cases={cases}
+        turnaroundSettings={turnaroundSettings}
         health={health}
         iphoneDashboardSnapshot={iphoneDashboardSnapshot}
         lastRefreshedAt={lastRefreshedAt}
@@ -447,7 +460,14 @@ function AppContent({
       />
     );
   } else if (route.name === "cases") {
-    page = <CaseListPage cases={cases} initialQuickFilter={route.filter} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
+    page = (
+      <CaseListPage
+        cases={cases}
+        turnaroundSettings={turnaroundSettings}
+        initialQuickFilter={route.filter}
+        onOpenCase={(id) => setRoute({ name: "detail", id })}
+      />
+    );
   } else if (route.name === "lab") {
     page = (
       <LabOperationsPage
@@ -458,12 +478,21 @@ function AppContent({
       />
     );
   } else if (route.name === "doctors") {
-    page = <DoctorsPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
+    page = <DoctorsPage cases={cases} turnaroundSettings={turnaroundSettings} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
   } else if (route.name === "reports") {
-    page = <ReportsPage cases={cases} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
+    page = (
+      <ReportsPage
+        cases={cases}
+        turnaroundSettings={turnaroundSettings}
+        onTurnaroundSettingsChange={updateTurnaroundSettings}
+        onOpenCase={(id) => setRoute({ name: "detail", id })}
+      />
+    );
   } else if (route.name === "new") {
     page = (
       <CaseFormPage
+        cases={cases}
+        turnaroundSettings={turnaroundSettings}
         conflict={conflict}
         onSubmit={saveCase}
         onCancel={() => setRoute({ name: "cases" })}
@@ -475,6 +504,8 @@ function AppContent({
     page = selectedCase ? (
       <CaseFormPage
         existing={selectedCase}
+        cases={cases}
+        turnaroundSettings={turnaroundSettings}
         conflict={conflict}
         onSubmit={saveCase}
         onCancel={() => setRoute({ name: "detail", id: selectedCase.record.id })}
@@ -494,6 +525,8 @@ function AppContent({
     page = selectedCase ? (
       <CaseDetailPage
         item={selectedCase}
+        cases={cases}
+        turnaroundSettings={turnaroundSettings}
         auditEvents={auditEvents}
         auditError={auditError}
         onEdit={() => setRoute({ name: "edit", id: selectedCase.record.id })}
@@ -515,6 +548,7 @@ function AppContent({
       cases={cases}
       health={health}
       stale={stale}
+      turnaroundSettings={turnaroundSettings}
       iphoneDashboardSnapshot={iphoneDashboardSnapshot}
       lastRefreshedAt={lastRefreshedAt}
       refreshState={refreshState}

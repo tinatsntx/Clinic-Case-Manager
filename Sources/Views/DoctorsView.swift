@@ -267,7 +267,7 @@ private struct DoctorCasesView: View {
         }
     }
 
-    private var filteredCases: [CDLCaseLog] {
+    private func filteredCases(overdueIDs: Set<UUID>) -> [CDLCaseLog] {
         doctorCases.filter { row in
             let matchesSearch: Bool = {
                 let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -286,7 +286,7 @@ private struct DoctorCasesView: View {
                 return haystack.localizedCaseInsensitiveContains(trimmed)
             }()
 
-            return matchesSearch && matchesFilter(row)
+            return matchesSearch && matchesFilter(row, overdueIDs: overdueIDs)
         }
         .sorted { lhs, rhs in
             sortRows(lhs, rhs)
@@ -297,8 +297,13 @@ private struct DoctorCasesView: View {
         doctorCases.filter { $0.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "completed" }.count
     }
 
-    private var overdueCount: Int {
-        doctorCases.filter(isOverdue).count
+    private var overdueCaseIDs: Set<UUID> {
+        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
+        return Set(
+            doctorCases
+                .filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }
+                .map(\.id)
+        )
     }
 
     private var reviewCount: Int {
@@ -306,6 +311,8 @@ private struct DoctorCasesView: View {
     }
 
     var body: some View {
+        let overdueIDs = overdueCaseIDs
+        let visibleCases = filteredCases(overdueIDs: overdueIDs)
         List {
             Section("Doctor") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -376,14 +383,14 @@ private struct DoctorCasesView: View {
                         SummaryStatCard(title: "Open", value: openCount, tint: ClinicVAColor.statusOutsourced)
                     }
                     HStack(spacing: 10) {
-                        SummaryStatCard(title: "Overdue", value: overdueCount, tint: ClinicVAColor.statusLate)
+                        SummaryStatCard(title: "Overdue", value: overdueIDs.count, tint: ClinicVAColor.statusLate)
                         SummaryStatCard(title: "Review", value: reviewCount, tint: ClinicVAColor.statusDueSoon)
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
 
-            if filteredCases.isEmpty {
+            if visibleCases.isEmpty {
                 Section {
                     ContentUnavailableView(
                         "No matching cases",
@@ -393,7 +400,7 @@ private struct DoctorCasesView: View {
                 }
             } else {
                 Section("Cases") {
-                    ForEach(filteredCases) { row in
+                    ForEach(visibleCases) { row in
                         NavigationLink {
                             CDLCaseDetailView(row: row)
                         } label: {
@@ -428,7 +435,7 @@ private struct DoctorCasesView: View {
                                 }
 
                                 HStack(spacing: 8) {
-                                    if isOverdue(row) {
+                                    if overdueIDs.contains(row.id) {
                                         caseBadge("Overdue", tint: ClinicVAColor.statusLate)
                                     }
                                     if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
@@ -531,7 +538,7 @@ private struct DoctorCasesView: View {
         return row.patientId
     }
 
-    private func matchesFilter(_ row: CDLCaseLog) -> Bool {
+    private func matchesFilter(_ row: CDLCaseLog, overdueIDs: Set<UUID>) -> Bool {
         let status = row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
 
@@ -541,7 +548,7 @@ private struct DoctorCasesView: View {
         case .open:
             return status != "completed"
         case .overdue:
-            return isOverdue(row)
+            return overdueIDs.contains(row.id)
         case .review:
             return needsReview
         case .completed:
@@ -551,10 +558,6 @@ private struct DoctorCasesView: View {
 
     private func statusColor(_ status: String) -> Color {
         ClinicVAColor.caseStatus(status)
-    }
-
-    private func isOverdue(_ row: CDLCaseLog) -> Bool {
-        turnaroundPolicy.isOverdueAtCDL(row, comparisonRows: rows)
     }
 
     @ViewBuilder

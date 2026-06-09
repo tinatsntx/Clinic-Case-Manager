@@ -1,0 +1,198 @@
+/**
+ * Backend CDL turnaround/overdue layer for reporting.
+ *
+ * Mirrors the web `cdlTurnaroundPolicy`/`cdlCaseMetrics` rules and the iOS
+ * `CDLTurnaroundPolicyService`: a global default of 11 workdays, per
+ * case-type overrides, and an effective threshold that lengthens to the
+ * ceiling of the observed completed-case average for the case type. All
+ * date math runs on clinic-local day keys from `businessDays.ts`, so the
+ * UTC server clock never shifts an overdue boundary.
+ *
+ * Pure computation over `CDLCaseSyncEnvelope` rows; no storage, routes, or
+ * feature flags.
+ */
+
+import type { CDLCaseRecord, CDLCaseSyncEnvelope } from "../types";
+import { DEFAULT_CLINIC_TIME_ZONE, clinicDayKeyFromIso, elapsedBusinessDays } from "./businessDays";
+
+export const DEFAULT_CDL_TURNAROUND_WORKDAYS = 11;
+const MIN_TURNAROUND_WORKDAYS = 1;
+const MAX_TURNAROUND_WORKDAYS = 60;
+
+export interface CdlTurnaroundRuleSettings {
+  defaultWorkdays: number;
+  caseTypeOverrides: Record<string, number>;
+}
+
+export interface TurnaroundEvaluationContext {
+  timeZone: string;
+  settings: CdlTurnaroundRuleSettings;
+  effectiveWorkdaysByCaseType: Record<string, number>;
+  averageWorkdaysByCaseType: Record<string, number>;
+  completedSamplesByCaseType: Record<string, number>;
+}
+
+export function normalizedCaseTypeKey(value: string | null | undefined): string {
+  const cleaned = (value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "unspecified";
+}
+
+export function caseTypeDisplayLabel(value: string | null | undefined): string {
+  const cleaned = (value ?? "").replace(/\s+/g, " ").trim();
+  return cleaned || "Unspecified";
+}
+
+export function sanitizeTurnaroundWorkdays(value: unknown, fallback = DEFAULT_CDL_TURNAROUND_WORKDAYS): number {
+  const numeric = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.max(MIN_TURNAROUND_WORKDAYS, Math.min(MAX_TURNAROUND_WORKDAYS, Math.round(numeric)));
+}
+
+export function sanitizeCdlTurnaroundRuleSettings(value: unknown): CdlTurnaroundRuleSettings {
+  const defaults: CdlTurnaroundRuleSettings = {
+    defaultWorkdays: DEFAULT_CDL_TURNAROUND_WORKDAYS,
+    caseTypeOverrides: {}
+  };
+  if (typeof value !== "object" || value === null) return defaults;
+  const raw = value as Partial<CdlTurnaroundRuleSettings>;
+  const caseTypeOverrides: Record<string, number> = {};
+  for (const [rawKey, rawDays] of Object.entries(raw.caseTypeOverrides ?? {})) {
+    caseTypeOverrides[normalizedCaseTypeKey(rawKey)] = sanitizeTurnaroundWorkdays(rawDays, defaults.defaultWorkdays);
+  }
+  return {
+    defaultWorkdays: sanitizeTurnaroundWorkdays(raw.defaultWorkdays, defaults.defaultWorkdays),
+    caseTypeOverrides
+  };
+}
+
+export function configuredWorkdaysForCaseType(
+  caseType: string | null | undefined,
+  settings: CdlTurnaroundRuleSettings
+): number {
+  return settings.caseTypeOverrides[normalizedCaseTypeKey(caseType)] ?? settings.defaultWorkdays;
+}
+
+function normalizedStatus(item: CDLCaseSyncEnvelope): string {
+  return item.record.status.trim().toLowerCase();
+}
+
+export function isOpenCdlCase(item: CDLCaseSyncEnvelope): boolean {
+  return normalizedStatus(item) !== "completed" && item.sync.deletedAt === null;
+}
+
+export function isAtCdlCase(item: CDLCaseSyncEnvelope): boolean {
+  return normalizedStatus(item) === "at-cdl";
+}
+
+function returnedAtIso(record: CDLCaseRecord): string | null {
+  return record.receivedFromCdlAt ?? record.completedAt;
+}
+
+/** Observed sent-to-returned turnaround in clinic-local business days, or null. */
+export function observedTurnaroundWorkdays(
+  record: Pick<CDLCaseRecord, "sentToCdlAt" | "receivedFromCdlAt" | "completedAt">,
+  timeZone: string = DEFAULT_CLINIC_TIME_ZONE
+): number | null {
+  const sentKey = clinicDayKeyFromIso(record.sentToCdlAt, timeZone);
+  const returnedKey = clinicDayKeyFromIso(returnedAtIso(record as CDLCaseRecord), timeZone);
+  if (!sentKey || !returnedKey || returnedKey < sentKey) return null;
+  return elapsedBusinessDays(sentKey, returnedKey);
+}
+
+/**
+ * Build a single-pass evaluation context: per case type, the effective
+ * overdue threshold is the configured rule lengthened to the ceiling of the
+ * observed completed-case average when history runs longer.
+ */
+export function buildTurnaroundContext(
+  rows: CDLCaseSyncEnvelope[],
+  settings: unknown = undefined,
+  timeZone: string = DEFAULT_CLINIC_TIME_ZONE
+): TurnaroundEvaluationContext {
+  const sanitized = sanitizeCdlTurnaroundRuleSettings(settings);
+  const sums = new Map<string, { total: number; count: number }>();
+  const keysSeen = new Set<string>(Object.keys(sanitized.caseTypeOverrides));
+
+  for (const item of rows) {
+    if (item.sync.deletedAt !== null) continue;
+    const key = normalizedCaseTypeKey(item.record.caseType);
+    keysSeen.add(key);
+    if (item.record.receivedFromCdlAt === null && item.record.completedAt === null) continue;
+    const turnaround = observedTurnaroundWorkdays(item.record, timeZone);
+    if (turnaround === null) continue;
+    const aggregate = sums.get(key) ?? { total: 0, count: 0 };
+    aggregate.total += turnaround;
+    aggregate.count += 1;
+    sums.set(key, aggregate);
+  }
+
+  const effectiveWorkdaysByCaseType: Record<string, number> = {};
+  const averageWorkdaysByCaseType: Record<string, number> = {};
+  const completedSamplesByCaseType: Record<string, number> = {};
+  for (const key of keysSeen) {
+    const configured = sanitized.caseTypeOverrides[key] ?? sanitized.defaultWorkdays;
+    const aggregate = sums.get(key);
+    if (aggregate && aggregate.count > 0) {
+      const average = aggregate.total / aggregate.count;
+      averageWorkdaysByCaseType[key] = average;
+      completedSamplesByCaseType[key] = aggregate.count;
+      effectiveWorkdaysByCaseType[key] = Math.max(configured, Math.ceil(average));
+    } else {
+      effectiveWorkdaysByCaseType[key] = configured;
+    }
+  }
+
+  return {
+    timeZone,
+    settings: sanitized,
+    effectiveWorkdaysByCaseType,
+    averageWorkdaysByCaseType,
+    completedSamplesByCaseType
+  };
+}
+
+export function effectiveWorkdaysForCaseType(
+  caseType: string | null | undefined,
+  context: TurnaroundEvaluationContext
+): number {
+  return (
+    context.effectiveWorkdaysByCaseType[normalizedCaseTypeKey(caseType)] ??
+    configuredWorkdaysForCaseType(caseType, context.settings)
+  );
+}
+
+function elapsedSinceSent(item: CDLCaseSyncEnvelope, asOfDayKey: string, context: TurnaroundEvaluationContext): number | null {
+  if (!isAtCdlCase(item) || item.sync.deletedAt !== null || item.record.receivedFromCdlAt !== null) {
+    return null;
+  }
+  const sentKey = clinicDayKeyFromIso(item.record.sentToCdlAt, context.timeZone);
+  if (!sentKey) return null;
+  return elapsedBusinessDays(sentKey, asOfDayKey);
+}
+
+/** Overdue when elapsed clinic-local business days exceed the effective rule. */
+export function isOverdueAtCdl(
+  item: CDLCaseSyncEnvelope,
+  asOfDayKey: string,
+  context: TurnaroundEvaluationContext
+): boolean {
+  const elapsed = elapsedSinceSent(item, asOfDayKey, context);
+  if (elapsed === null) return false;
+  return elapsed > effectiveWorkdaysForCaseType(item.record.caseType, context);
+}
+
+/** Workdays past the effective rule, or null when not late / not awaiting return. */
+export function lateBusinessDays(
+  item: CDLCaseSyncEnvelope,
+  asOfDayKey: string,
+  context: TurnaroundEvaluationContext
+): number | null {
+  const elapsed = elapsedSinceSent(item, asOfDayKey, context);
+  if (elapsed === null) return null;
+  const late = elapsed - effectiveWorkdaysForCaseType(item.record.caseType, context);
+  return late > 0 ? late : null;
+}

@@ -283,6 +283,21 @@ Metadata-only local verification. Added `sync-backend/src/reporting/businessDays
 
 Validation: `cd sync-backend && npm test` (25 files, 233 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed. Pure computation only — no routes, schema, flags, or behavior changes; nothing imports the module yet.
 
+### 2026-06-09 Backend CDL Turnaround Layer
+
+Metadata-only local verification. Added `sync-backend/src/reporting/cdlTurnaround.ts` and `sync-backend/tests/reportingCdlTurnaround.test.ts` (13 tests) as Goal 8 engine ladder step 2, mirroring the web `cdlTurnaroundPolicy`/`cdlCaseMetrics` rules and the iOS evaluation-context pattern over `CDLCaseSyncEnvelope` rows.
+
+| Area | Functional checks | Result |
+|---|---|---|
+| Settings | 11-workday default, 1..60 clamping/rounding, override-key normalization, junk fallback. | PASS |
+| Observed turnaround | Clinic-local business-day count sent-to-returned with `completedAt` fallback; null for missing/inverted dates. | PASS |
+| Overdue rule | 11-workday boundary (sent Mon 2026-06-01 -> overdue 2026-06-17, not 2026-06-16); intake/rework/received/deleted/unsent rows excluded; case-type override boundary. | PASS |
+| Effective threshold | Single-pass context lengthens configured rule to ceil(completed average); fractional average rounds up; deleted/unreturned/other-type rows excluded from averages; unseen case types fall back to configured. | PASS |
+| Late days | Null at the effective threshold day, 1 workday late the next business day — matching the native `lateBusinessDays` parity test. | PASS |
+| Clinic timezone | A `2026-06-02T01:00Z` sent instant counts as June 1 in `America/Chicago` but June 2 under an explicit `UTC` context, shifting the overdue boundary accordingly. | PASS |
+
+Validation: `cd sync-backend && npm test` (26 files, 246 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed. Pure computation; no routes, schema, or flags; nothing imports the module yet. Slice 7a hosted proof: Web Sync CI run `27232027693` passed on `12a57a7`.
+
 ## Known Gaps
 
 - PWA app-shell install/offline capability is locally and custom-domain proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.
@@ -302,4 +317,6 @@ Done (2026-06-09): backend audit found no high-value untested branch (integratio
 
 Done (2026-06-09): backend reporting business-day engine landed (`sync-backend/src/reporting/businessDays.ts`, 14 tests) — clinic-timezone day-key math matching the web/iOS calendar rules.
 
-Next: continue the Goal 8 engine ladder with the turnaround/overdue layer — port case-type normalization, configured/effective workday resolution (global default 11, overrides, completed-average ceiling), and overdue/late-day calculations into `sync-backend/src/reporting/` against `CDLCaseSyncEnvelope` rows, with tests mirroring the web `cdlTurnaroundPolicy`/`cdlCaseMetrics` anchors. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.
+Done (2026-06-09): backend turnaround/overdue layer landed (`sync-backend/src/reporting/cdlTurnaround.ts`, 13 tests) with clinic-timezone boundary proof.
+
+Next: Goal 8 engine ladder step 3 — the executive report metrics builder: clinic-timezone period ranges (week/month/quarter/year), created/received/completed/open/overdue/review counts, completion and on-time rates, average turnaround, case-type mix, and provider workload over `CDLCaseSyncEnvelope` rows plus the optional iPhone dashboard snapshot, with tests mirroring `web/src/test/executiveReportMetrics.test.ts` anchors. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.

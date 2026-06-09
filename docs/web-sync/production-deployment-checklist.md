@@ -421,12 +421,13 @@ Use synthetic records only:
     `curl -I https://<web-origin>/`
 14. HTTP response headers on a built asset include CSP and immutable asset cache behavior where supported:
     `curl -I https://<web-origin>/assets/<built-asset>.js`
-15. CSP `connect-src` contains the production backend and approved IdP origins only; it does not contain wildcard origins, `unsafe-inline`, or `unsafe-eval`.
-16. Backup/restore drill evidence exists: source count, restored count, known synthetic case if intentionally seeded, audit rows, backup ID/path, RPO/RTO, and owner signoff. Current prod-rehearsal status: actual isolated Render PITR restore evidence passed using restore target `clinic-case-manager-sync-prod-rehearsal-restore-db`; source/restored counts, sample `stable_id`, and audit rows matched. PHI production still needs owner signoff and final production environment evidence before clinic data is entered.
-17. Provider-specific OIDC negative checks pass: wrong issuer, wrong audience, missing role, unknown role, forged browser role/user headers, and missing or incorrect MFA value when MFA claim gating is configured.
-18. `SYNTHETIC_OIDC_IDP_ENABLED=false` is confirmed in production-like auth smoke.
-19. Deployed smoke runner passes with read-only mode first, then synthetic write mode only if the owner intentionally approves it.
-20. No production iPhone sync is enabled by this deployment.
+15. PWA metadata-only browser proof passes on the production web origin: manifest returns HTTP `200`, service worker is active and controlling after reload, offline navigation loads the app shell, cache entries exclude `/v1/` and `/auth/`, and same-origin `/v1/` plus `/auth/` probes are not served by the service worker.
+16. CSP `connect-src` contains the production backend and approved IdP origins only; it does not contain wildcard origins, `unsafe-inline`, or `unsafe-eval`.
+17. Backup/restore drill evidence exists: source count, restored count, known synthetic case if intentionally seeded, audit rows, backup ID/path, RPO/RTO, and owner signoff. Current prod-rehearsal status: actual isolated Render PITR restore evidence passed using restore target `clinic-case-manager-sync-prod-rehearsal-restore-db`; source/restored counts, sample `stable_id`, and audit rows matched. PHI production still needs owner signoff and final production environment evidence before clinic data is entered.
+18. Provider-specific OIDC negative checks pass: wrong issuer, wrong audience, missing role, unknown role, forged browser role/user headers, and missing or incorrect MFA value when MFA claim gating is configured.
+19. `SYNTHETIC_OIDC_IDP_ENABLED=false` is confirmed in production-like auth smoke.
+20. Deployed smoke runner passes with read-only mode first, then synthetic write mode only if the owner intentionally approves it.
+21. No production iPhone sync is enabled by this deployment.
 
 ## Manual QA Before Clinic Data
 

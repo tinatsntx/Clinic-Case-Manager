@@ -74,6 +74,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
   - Database: `clinic-case-manager-sync-phi-production-db`, clean-start verified with `total=0`, `active=0`, and `audit=0`.
   - API health and web root return HTTP `200`.
   - Live CSP `connect-src` is exactly `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`.
+  - Deployed custom-domain PWA proof passed with the manifest, service worker, offline app shell, installability metadata, and `/v1/`/`/auth/` service-worker bypass verified in an isolated unauthenticated browser context.
   - Microsoft Entra OIDC login works on the cut-over PHI custom-domain web app.
   - Backend `/v1/me` verifies the signed-in actor/role; latest interactive Chrome smoke verified `admin`.
   - Viewer/operator/admin roles have been proven.
@@ -107,6 +108,15 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Planned command: `cd sync-backend && npm run preflight:phi-production -- --env-file ..\.env.phi-production.local`
 
 ## Implementation Log
+
+### 2026-06-09 - Live Custom-Domain PWA Proof
+
+- Completed metadata-only browser proof for the deployed web fallback at `https://www.cliniccasemanager.app` in an isolated unauthenticated context.
+- Verified the web root and manifest returned HTTP `200`; manifest fields were installable (`Clinic Case Manager`, `CCM`, `standalone`, start URL `/`, scope `/`, 1024x1024 icon).
+- Verified the service worker was active, activated, scoped to the custom domain, and controlling the page after reload.
+- Verified offline navigation to `/pwa-offline-probe` loaded the Clinic Case Manager app shell from cache with zero horizontal overflow at `1280x720`.
+- Verified cache contents were shell/static assets only, `hasApiOrAuthCache=false`, same-origin `/v1/me` and `/auth/callback` were served from network with `fromServiceWorker=false`, and Chrome reported no installability errors.
+- Updated the live vision scoreboard plus production deployment/runbook smoke guidance. No runtime code changed, no screenshots were captured, and no PHI, tokens, patient identifiers, raw payloads, credentialed URLs, or account identifiers were recorded.
 
 ### 2026-06-09 - Native CDL Turnaround Policy Parity
 

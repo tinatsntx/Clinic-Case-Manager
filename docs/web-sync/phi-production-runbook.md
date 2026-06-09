@@ -50,6 +50,7 @@ Completed evidence:
 - `https://api.cliniccasemanager.app/health` returned HTTP `200`.
 - `https://www.cliniccasemanager.app` returned HTTP `200`.
 - Live CSP `connect-src` is exactly `'self' https://api.cliniccasemanager.app https://login.microsoftonline.com`; it does not include the old Render backend origin.
+- 2026-06-09 live PWA proof passed on `https://www.cliniccasemanager.app`: manifest returned HTTP `200`, service worker was active and controlling after reload, offline navigation loaded the app shell, cache inspection found no `/v1/` or `/auth/` entries, same-origin `/v1/me` and `/auth/callback` were not served by the service worker, and Chrome reported no installability errors.
 - Backend log review over 100 recent entries found no token, auth header, JWT-looking value, database URL, patient identifier, synthetic identifier, or raw case payload pattern hits.
 - Before the owner-approved iPhone sync go-live, backend env remained safety-gated with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`, `SEED_SYNTHETIC_DATA=false`, `RUN_MIGRATIONS_ON_START=false`, and `OIDC_AUTH_DIAGNOSTICS_ENABLED=false`. As of 2026-06-02, production iPhone two-way sync is intentionally enabled with `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`; seed data, automatic migrations, and OIDC diagnostics remain off.
 - Interactive Entra custom-domain smoke loaded the Microsoft Entra session on `https://www.cliniccasemanager.app`, loaded the dashboard, verified backend `/v1/me` as `admin`, showed backend status online, and showed `0` open/active cases.
@@ -197,6 +198,7 @@ Required smoke checks:
 - Microsoft Entra login passes.
 - `/v1/me` returns `authMode=oidc`.
 - Viewer/operator/admin roles pass, or the owner approves a narrower pilot role scope.
+- PWA metadata-only browser proof passes on the production web origin: manifest, service worker, offline app shell, installability metadata, and `/v1/`/`/auth/` service-worker bypass.
 - Smoke runner passes.
 - Backup/restore proof exists for `clinic-case-manager-sync-phi-production-db`.
 - Backend log review passes with no tokens, credentialed URLs, raw case payloads, or patient identifiers.

@@ -5,6 +5,7 @@ export type AppRoute =
   | { name: "cases"; filter?: CaseRouteFilter }
   | { name: "lab" }
   | { name: "doctors" }
+  | { name: "executive-report" }
   | { name: "reports" }
   | { name: "detail"; id: string }
   | { name: "new" }

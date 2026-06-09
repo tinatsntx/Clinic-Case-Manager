@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarCheck,
+  ChartBar,
   CheckCircle2,
   ChevronRight,
   Clock3,
@@ -229,6 +230,7 @@ export function DashboardPage({
   onOpenCase,
   onOpenCaseQueue,
   onOpenLab,
+  onOpenExecutiveReport,
   onOpenReports
 }: {
   cases: CDLCaseSyncEnvelope[];
@@ -240,6 +242,7 @@ export function DashboardPage({
   onOpenCase: (id: string) => void;
   onOpenCaseQueue: (filter: CaseRouteFilter) => void;
   onOpenLab: () => void;
+  onOpenExecutiveReport: () => void;
   onOpenReports: () => void;
 }) {
   const [selectedFocus, setSelectedFocus] = useState<CaseRouteFilter>("overdue");
@@ -249,6 +252,7 @@ export function DashboardPage({
   const atCdl = openCases.filter(isAtCdlCase);
   const overdue = openCases.filter((item) => isOverdueAtCdl(item, new Date(), turnaroundSettings));
   const needsReview = openCases.filter(hasCdlQualityIssues);
+  const attention = openCases.filter((item) => hasCdlQualityIssues(item) || isOverdueAtCdl(item, new Date(), turnaroundSettings));
   const dueToday = openCases.filter((item) => isSameLocalDay(item.record.requestedReturnDate));
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
@@ -257,7 +261,7 @@ export function DashboardPage({
   const reportFocus = [...overdue].sort((a, b) => a.record.providerName.localeCompare(b.record.providerName) || sortByDueThenUpdated(a, b));
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
   const focusQueues: Record<CaseRouteFilter, CDLCaseSyncEnvelope[]> = {
-    attention: openCases.filter((item) => hasCdlQualityIssues(item) || isOverdueAtCdl(item, new Date(), turnaroundSettings)),
+    attention,
     open: openCases,
     overdue,
     review: needsReview,
@@ -348,6 +352,16 @@ export function DashboardPage({
             actionLabel="Open reports"
             ariaLabel="Open reports"
             onClick={onOpenReports}
+          />
+          <MetricCard
+            title="Executive Report"
+            value={attention.length}
+            note="Risk actions"
+            icon={<ChartBar size={22} />}
+            tone={overdue.length || needsReview.length ? "warn" : "good"}
+            actionLabel="Open executive report"
+            ariaLabel="Open executive report"
+            onClick={onOpenExecutiveReport}
           />
           <MetricCard
             title="Equipment Due"

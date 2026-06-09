@@ -489,6 +489,7 @@ describe("Clinic Case Manager web app", () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open executive report" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
     expect(screen.getByText("Patients")).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Data status" })).toBeInTheDocument();
@@ -556,6 +557,57 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText(/iPhone snapshot/i)).not.toBeInTheDocument();
     expect(screen.queryByText("iPhone reference")).not.toBeInTheDocument();
     expect(screen.getAllByText("Synced CDL records").length).toBeGreaterThan(0);
+  });
+
+  it("renders a read-only executive report with source labels and copyable brief", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText }
+    });
+    render(
+      <App
+        apiClient={makeApi({
+          getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: "Open executive report" }));
+    expect(await screen.findByRole("heading", { name: "Executive Report" })).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Period"), "month");
+    fireEvent.change(screen.getByLabelText("Ending date"), { target: { value: "2026-05-25" } });
+
+    const metrics = screen.getByRole("region", { name: "Executive leadership metrics" });
+    const metricCard = (title: string) => {
+      const card = within(metrics).getByText(title).closest(".metric-card");
+      if (!card) {
+        throw new Error(`Missing executive metric: ${title}`);
+      }
+      return card as HTMLElement;
+    };
+    expect(within(metricCard("Created")).getByText("2")).toBeInTheDocument();
+    expect(within(metricCard("Completion Rate")).getByText("50%")).toBeInTheDocument();
+    expect(within(metricCard("On-Time Returns")).getByText("100%")).toBeInTheDocument();
+    expect(within(metricCard("Digital Mix")).getByText("50%")).toBeInTheDocument();
+    expect(within(metricCard("In-House Lab")).getByText("1")).toBeInTheDocument();
+    expect(screen.getAllByText("Synced CDL rows").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("iPhone snapshot").length).toBeGreaterThan(0);
+    expect(screen.getByText(/No backend report history, automatic email send, or row-level lab write/i)).toBeInTheDocument();
+    expect(screen.getByText("Recommended Actions")).toBeInTheDocument();
+    expect(screen.getByText("In-House Lab Snapshot")).toBeInTheDocument();
+    expect(screen.getByText("Provider Workload")).toBeInTheDocument();
+
+    const preview = screen.getByLabelText("Executive report preview") as HTMLTextAreaElement;
+    expect(preview.value).toContain("CCM Executive Report - Month ending");
+    expect(preview.value).toContain("Lab metrics: latest iPhone dashboard snapshot");
+    await user.click(screen.getByRole("button", { name: "Copy report" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
+    expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();
   });
 
   it("opens operational case queues from dashboard cards", async () => {

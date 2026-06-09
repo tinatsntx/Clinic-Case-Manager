@@ -1,4 +1,4 @@
-import { Activity, ClipboardList, FileText, LogOut, Microscope, Plus, Stethoscope, Upload } from "lucide-react";
+import { Activity, ChartBar, ClipboardList, FileText, LogOut, Microscope, Plus, Stethoscope, Upload } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
@@ -62,6 +62,9 @@ export function Shell({
           </button>
           <button className={route.name === "doctors" ? "active" : ""} onClick={() => setRoute({ name: "doctors" })}>
             <Stethoscope size={18} /> Doctors
+          </button>
+          <button className={route.name === "executive-report" ? "active" : ""} onClick={() => setRoute({ name: "executive-report" })}>
+            <ChartBar size={18} /> Executive
           </button>
           <button className={route.name === "reports" ? "active" : ""} onClick={() => setRoute({ name: "reports" })}>
             <FileText size={18} /> Reports

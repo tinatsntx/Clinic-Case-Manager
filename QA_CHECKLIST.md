@@ -84,3 +84,4 @@ Use this checklist before shipping a release build.
   - Risk register section appears with actionable rows when risks exist.
 - Re-generate report for a different period and verify a new filename is produced.
 - Copy the in-app executive brief preview and verify paste output includes highlights plus recommended actions.
+- In the web app, open `Executive Report`, select `Week`, `Month`, `Quarter`, and `Year`, and verify source labels, copy/download text controls, and snapshot-only in-house lab labels are visible.

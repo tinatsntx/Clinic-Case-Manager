@@ -31,18 +31,20 @@ describe("executive reporting parity docs", () => {
     expect(map).toContain("ReportsPage.tsx");
     expect(map).toContain("DataStatusPanel.tsx");
     expect(map).toContain("006_iphone_dashboard_snapshot.sql");
+    expect(map).toContain("ExecutiveReportPage.tsx");
+    expect(map).toContain("executiveReportMetrics.ts");
 
-    expect(map).toContain("does not yet have a dedicated executive report route");
+    expect(map).toContain("read-only Executive Report route with period metrics");
     expect(map).toContain("no `/v1/reports`, `/v1/executive-report`, report-run history, or metric history");
     expect(map).toContain("Physical phone-browser executive report proof is not recorded.");
     expect(map).toContain("Web executive PDF parity is not complete.");
     expect(map).toContain("Web executive email/delivery parity is not complete.");
 
     expect(map).toContain("Every web executive metric must label whether it comes from synced CDL rows");
-    expect(map).toContain("read-only web executive report surface without backend writes or email sends");
+    expect(map).toContain("without backend writes or email sends");
 
     expect(status).toContain("docs/executive-reporting-parity-map.md");
-    expect(status).toContain("read-only web executive report");
+    expect(status).toContain("read-only Executive Report route");
     expect(overview).toContain("../executive-reporting-parity-map.md");
   });
 });

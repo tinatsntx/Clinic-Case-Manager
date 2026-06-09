@@ -1253,6 +1253,100 @@ textarea {
   min-width: 0;
 }
 
+.executive-report-page {
+  min-width: 0;
+}
+
+.executive-report-toolbar {
+  grid-template-columns: minmax(180px, 0.35fr) minmax(180px, 0.35fr) minmax(0, 1fr);
+}
+
+.executive-source-band,
+.executive-actions-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.executive-source-grid,
+.executive-summary-list {
+  display: grid;
+  gap: 10px;
+}
+
+.executive-source-grid {
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+}
+
+.executive-source-grid div,
+.executive-summary-list div,
+.executive-provider-table div {
+  min-width: 0;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: #f7f9fb;
+}
+
+.executive-source-grid div,
+.executive-summary-list div {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+}
+
+.executive-source-grid span,
+.executive-summary-list span,
+.executive-summary-list small,
+.executive-action-list,
+.executive-provider-table span {
+  color: var(--ccm-secondary-text);
+}
+
+.executive-source-grid span,
+.executive-summary-list small,
+.executive-provider-table span {
+  overflow-wrap: anywhere;
+}
+
+.executive-report-metrics .metric-card {
+  min-height: 132px;
+}
+
+.executive-report-preview {
+  min-height: 360px;
+}
+
+.executive-action-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 22px;
+  line-height: 1.45;
+}
+
+.executive-provider-table {
+  display: grid;
+  gap: 8px;
+}
+
+.executive-provider-table div {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) repeat(3, minmax(64px, 0.3fr));
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+}
+
+.executive-provider-table div:first-child {
+  background: var(--ccm-selected-field);
+  font-size: 0.82rem;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+.executive-provider-table strong {
+  overflow-wrap: anywhere;
+}
+
 .turnaround-policy-panel {
   display: grid;
   gap: 14px;
@@ -1784,6 +1878,7 @@ textarea {
   .toolbar,
   .doctor-layout,
   .report-layout,
+  .executive-source-grid,
   .queue-grid,
   .queue-shortcut-grid,
   .case-list-summary,
@@ -1923,6 +2018,8 @@ textarea {
   .toolbar,
   .doctor-layout,
   .report-layout,
+  .executive-report-toolbar,
+  .executive-source-grid,
   .queue-grid,
   .queue-shortcut-grid,
   .case-list-summary,
@@ -1965,6 +2062,14 @@ textarea {
 
   .dashboard-command-main .executive-metrics {
     grid-template-columns: 1fr;
+  }
+
+  .executive-provider-table div {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .executive-provider-table div:first-child {
+    display: none;
   }
 
   .dashboard-command-main .queue-shortcut-grid {

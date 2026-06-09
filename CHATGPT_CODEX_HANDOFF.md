@@ -109,6 +109,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Implementation Log
 
+### 2026-06-09 - Read-Only Web Executive Report MVP
+
+- Added a web `Executive Report` route reachable from the sidebar and Dashboard, with Week/Month/Quarter/Year period controls, synced-CDL leadership metric cards, latest iPhone snapshot lab cards, source/freshness labels, generated action text, provider workload, and copy/download text controls.
+- Added `web/src/domain/executiveReportMetrics.ts` so completion rate, open backlog, overdue work, review load, on-time returns, average turnaround, digital/case-type mix, snapshot-only lab counts, and executive brief text are computed in one tested helper.
+- Kept the slice read-only: no backend report history, automatic email send, PDF generation, lab row writes, or row-level lab history were added.
+- Local proof: `cd web && npm test -- executiveReportMetrics App` passed with 50 tests; `cd web && npm test` passed with 73 tests; `cd web && npm run build` passed; Playwright proof passed at 1280x900 and 390x844 with zero horizontal overflow, zero console issues, visible source/safety labels, visible copy/download controls, and synthetic report content.
+
 ### 2026-06-09 - Executive Reporting Parity Map
 
 - Added `docs/executive-reporting-parity-map.md` to map the vision's executive reporting metrics against native iOS, web/backend, and phone-browser evidence.

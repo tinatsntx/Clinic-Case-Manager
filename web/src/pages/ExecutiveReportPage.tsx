@@ -1,0 +1,269 @@
+import { ChartBar, Clipboard, Download, FileText, Layers, ListChecks, RefreshCw, Stethoscope } from "lucide-react";
+import { useMemo, useState } from "react";
+import { StatusPill } from "../components/StatusPill";
+import {
+  buildExecutiveReport,
+  type ExecutiveReportMetric,
+  type ExecutiveReportPeriod,
+  type ExecutiveReportSummaryRow
+} from "../domain/executiveReportMetrics";
+import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import type { CDLCaseSyncEnvelope, IPhoneDashboardSnapshot } from "../types";
+import { formatDisplayDate } from "../utils/dateFormat";
+
+function toDateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function sourceBadgeLabel(source: ExecutiveReportMetric["source"]): string {
+  if (source === "iphone_snapshot") return "iPhone snapshot";
+  if (source === "mixed") return "Mixed source";
+  return "Synced CDL rows";
+}
+
+function snapshotTime(snapshot: IPhoneDashboardSnapshot | null): string {
+  if (!snapshot) return "No iPhone dashboard snapshot available";
+  return `iPhone snapshot captured ${formatDisplayDate(snapshot.capturedAt, {
+    dateTime: { dateStyle: "medium", timeStyle: "short" }
+  })}`;
+}
+
+function downloadTextFile(filename: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function MetricCard({ metric }: { metric: ExecutiveReportMetric }) {
+  const tone = metric.tone ?? "default";
+  return (
+    <article className={`metric-card metric-card--${tone}`}>
+      <div className="metric-card-top">
+        <ChartBar size={22} />
+        <span>{metric.label}</span>
+        <span className="metric-card-badge">{sourceBadgeLabel(metric.source)}</span>
+      </div>
+      <strong>{metric.value}</strong>
+      <div className="metric-card-footer">
+        <small>{metric.note}</small>
+      </div>
+    </article>
+  );
+}
+
+function SummaryList({ rows }: { rows: ExecutiveReportSummaryRow[] }) {
+  return (
+    <div className="executive-summary-list">
+      {rows.map((row) => (
+        <div key={row.label}>
+          <span>{row.label}</span>
+          <strong>{row.value}</strong>
+          <small>{row.note}</small>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ExecutiveReportPage({
+  cases,
+  iphoneDashboardSnapshot,
+  turnaroundSettings
+}: {
+  cases: CDLCaseSyncEnvelope[];
+  iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
+  turnaroundSettings: CdlTurnaroundRuleSettings;
+}) {
+  const [period, setPeriod] = useState<ExecutiveReportPeriod>("week");
+  const [asOfDate, setAsOfDate] = useState(() => toDateInputValue(new Date()));
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const report = useMemo(
+    () => buildExecutiveReport(cases, iphoneDashboardSnapshot, turnaroundSettings, { period, asOfDate }),
+    [asOfDate, cases, iphoneDashboardSnapshot, period, turnaroundSettings]
+  );
+
+  async function copyReport() {
+    try {
+      await navigator.clipboard.writeText(report.textBody);
+      setCopyStatus("Executive report copied.");
+    } catch {
+      setCopyStatus("Clipboard is unavailable.");
+    }
+  }
+
+  function downloadReport() {
+    downloadTextFile(`ccm-executive-report-${period}-${asOfDate}.txt`, report.textBody);
+  }
+
+  return (
+    <div className="page-stack executive-report-page">
+      <header className="page-header">
+        <div>
+          <h1>Executive Report</h1>
+          <span className="eyebrow-label">Read-only leadership summary</span>
+          <p>Period metrics, source labels, and recommended follow-up actions from synced operations data.</p>
+        </div>
+        <div className="status-cluster">
+          <StatusPill tone={report.metrics.some((metric) => metric.tone === "danger") ? "danger" : "good"}>
+            {report.periodLabel}
+          </StatusPill>
+          <StatusPill tone={iphoneDashboardSnapshot ? "neutral" : "warn"}>
+            {iphoneDashboardSnapshot ? "Snapshot linked" : "Snapshot missing"}
+          </StatusPill>
+        </div>
+      </header>
+
+      <section className="toolbar executive-report-toolbar" aria-label="Executive report controls">
+        <label>
+          Period
+          <select value={period} onChange={(event) => setPeriod(event.target.value as ExecutiveReportPeriod)}>
+            <option value="week">Week</option>
+            <option value="month">Month</option>
+            <option value="quarter">Quarter</option>
+            <option value="year">Year</option>
+          </select>
+        </label>
+        <label>
+          Ending date
+          <input type="date" value={asOfDate} onChange={(event) => setAsOfDate(event.target.value)} />
+        </label>
+      </section>
+
+      <section className="content-band executive-source-band" aria-label="Executive report source status">
+        <div className="section-heading">
+          <div>
+            <h2>Source Status</h2>
+            <span>
+              {report.periodStartLabel} through {report.periodEndLabel}
+            </span>
+          </div>
+          <RefreshCw size={22} />
+        </div>
+        <div className="executive-source-grid">
+          <div>
+            <strong>Synced CDL rows</strong>
+            <span>{cases.filter((item) => item.sync.deletedAt === null).length} active rows available for period calculations.</span>
+          </div>
+          <div>
+            <strong>Latest iPhone dashboard</strong>
+            <span>{snapshotTime(iphoneDashboardSnapshot)}</span>
+          </div>
+          <div>
+            <strong>Safety scope</strong>
+            <span>Read-only report. No backend report history, automatic email send, or row-level lab write is performed.</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="metric-grid executive-report-metrics" aria-label="Executive leadership metrics">
+        {report.metrics.map((metric) => (
+          <MetricCard key={metric.label} metric={metric} />
+        ))}
+      </section>
+
+      <div className="report-layout executive-report-layout">
+        <section className="content-band">
+          <div className="section-heading">
+            <div>
+              <h2>Executive Brief</h2>
+              <span>Copy or download this text for leadership review.</span>
+            </div>
+            <FileText size={22} />
+          </div>
+          <textarea className="report-preview executive-report-preview" aria-label="Executive report preview" readOnly value={report.textBody} />
+          <div className="form-actions">
+            <button onClick={copyReport}>
+              <Clipboard size={18} /> Copy report
+            </button>
+            <button onClick={downloadReport}>
+              <Download size={18} /> Download text
+            </button>
+            {copyStatus ? <span className="copy-status">{copyStatus}</span> : null}
+          </div>
+        </section>
+
+        <section className="content-band executive-actions-panel">
+          <div className="section-heading">
+            <div>
+              <h2>Recommended Actions</h2>
+              <span>Generated from counts only.</span>
+            </div>
+            <ListChecks size={22} />
+          </div>
+          <ol className="executive-action-list">
+            {report.actions.map((action) => (
+              <li key={action}>{action}</li>
+            ))}
+          </ol>
+        </section>
+      </div>
+
+      <div className="report-layout executive-report-layout">
+        <section className="content-band">
+          <div className="section-heading">
+            <div>
+              <h2>CDL Operations</h2>
+              <span>Period and current queue metrics from synced CDL rows.</span>
+            </div>
+            <Layers size={22} />
+          </div>
+          <SummaryList rows={report.cdlSummary} />
+        </section>
+
+        <section className="content-band">
+          <div className="section-heading">
+            <div>
+              <h2>In-House Lab Snapshot</h2>
+              <span>Latest iPhone dashboard counts only.</span>
+            </div>
+            <Stethoscope size={22} />
+          </div>
+          <SummaryList rows={report.labSummary} />
+        </section>
+      </div>
+
+      <div className="report-layout executive-report-layout">
+        <section className="content-band">
+          <div className="section-heading">
+            <h2>Workflow Mix</h2>
+            <span>{report.caseTypeMix.length} case-type rows</span>
+          </div>
+          {report.caseTypeMix.length ? <SummaryList rows={report.caseTypeMix} /> : <div className="empty-state">No period case-type mix yet.</div>}
+        </section>
+
+        <section className="content-band">
+          <div className="section-heading">
+            <h2>Provider Workload</h2>
+            <span>CDL-only open queue</span>
+          </div>
+          {report.providerWorkload.length ? (
+            <div className="executive-provider-table" role="table" aria-label="Executive provider workload">
+              <div role="row">
+                <span role="columnheader">Provider</span>
+                <span role="columnheader">Open</span>
+                <span role="columnheader">Overdue</span>
+                <span role="columnheader">Review</span>
+              </div>
+              {report.providerWorkload.map((row) => (
+                <div role="row" key={row.providerName}>
+                  <strong role="cell">{row.providerName}</strong>
+                  <span role="cell">{row.open}</span>
+                  <span role="cell">{row.overdue}</span>
+                  <span role="cell">{row.review}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">No open provider workload in synced CDL rows.</div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

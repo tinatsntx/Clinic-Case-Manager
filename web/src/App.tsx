@@ -17,6 +17,7 @@ import { CaseListPage } from "./pages/CaseListPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseFormPage } from "./pages/CaseFormPage";
 import { DoctorsPage } from "./pages/DoctorsPage";
+import { ExecutiveReportPage } from "./pages/ExecutiveReportPage";
 import { ImportPage } from "./pages/ImportPage";
 import { LabOperationsPage } from "./pages/LabOperationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
@@ -456,6 +457,7 @@ function AppContent({
         onOpenCase={(id) => setRoute({ name: "detail", id })}
         onOpenCaseQueue={(filter: CaseRouteFilter) => setRoute({ name: "cases", filter })}
         onOpenLab={() => setRoute({ name: "lab" })}
+        onOpenExecutiveReport={() => setRoute({ name: "executive-report" })}
         onOpenReports={() => setRoute({ name: "reports" })}
       />
     );
@@ -479,6 +481,14 @@ function AppContent({
     );
   } else if (route.name === "doctors") {
     page = <DoctorsPage cases={cases} turnaroundSettings={turnaroundSettings} onOpenCase={(id) => setRoute({ name: "detail", id })} />;
+  } else if (route.name === "executive-report") {
+    page = (
+      <ExecutiveReportPage
+        cases={cases}
+        iphoneDashboardSnapshot={iphoneDashboardSnapshot}
+        turnaroundSettings={turnaroundSettings}
+      />
+    );
   } else if (route.name === "reports") {
     page = (
       <ReportsPage

@@ -219,15 +219,33 @@ Metadata-only local browser proof passed against web `http://127.0.0.1:5181` and
 
 Validation paired with the proof: `cd web && npm test`, `cd web && npm run build`, `cd sync-backend && npm test -- inHouseLabWorkflowDocs`, `git diff --check`, added-line sensitive-pattern scan, and browser DOM/overflow probes all passed.
 
+### 2026-06-09 Web CDL Turnaround Policy Unit Coverage
+
+Metadata-only local verification. Added `web/src/test/cdlTurnaroundPolicy.test.ts` to pin the previously untested configurable-overdue and requested-return feasibility engine that drives "warn doctors when a requested return date is unrealistic."
+
+| Area | Functional checks | Result |
+|---|---|---|
+| Configured workdays | Global 11-workday default and per-case-type override resolution (key normalized across casing/punctuation). | PASS |
+| Observed turnaround | Business-day count from sent to received, `completedAt` fallback, null for missing/inverted dates. | PASS |
+| Average by case type | Averages only matching, non-deleted, returned rows; null average when no completed samples. | PASS |
+| Effective threshold | `max(configured, ceil(observed average))`; fractional average rounds up; configured rule kept when average is shorter. | PASS |
+| Feasibility warning | `requestedReturnFeasibility` flags requests earlier than the effective earliest-feasible date, including the exact boundary day, and widens the window when the observed average runs longer than the configured rule. | PASS |
+| Sanitization/persistence | Workday clamping to 1..60 with rounding, settings normalization/label dropping, storage round-trip, corrupt-JSON and null-storage fallbacks. | PASS |
+| Stats table | Per-case-type configured/effective/override summary sorted by label; single `Unspecified` row when empty. | PASS |
+
+Validation paired with the proof: `cd web && npm test` (7 files, 98 tests), `cd web && npm run build` (`tsc -b` + `vite build`), `git diff --check`, and an added-line sensitive-pattern scan all passed. Test data is synthetic only (`SYNTHETIC, S0000`); no PHI, tokens, or credentialed URLs. Change is test-only and touches no runtime code.
+
 ## Known Gaps
 
 - PWA app-shell install/offline capability is locally and custom-domain proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.
 - Executive reporting now has a parity map and read-only web MVP, but backend report/export/history APIs, web PDF/email delivery, row-level lab executive history, and physical phone-browser executive report proof are not recorded.
 - Phone-browser proof is still incomplete for executive reporting and true physical-device browser coverage; In-House Lab has local phone-width browser proof but not owner-approved physical-phone proof.
-- CDL late-case follow-up now has local and hosted CI web/backend/iOS sync-contract proof plus local web outbound-request proof. Web configurable turnaround rules are locally and live-asset proven. Native iOS turnaround policy/settings/warnings have hosted iOS CI proof; true physical phone-browser proof is not claimed yet.
+- CDL late-case follow-up now has local and hosted CI web/backend/iOS sync-contract proof plus local web outbound-request proof. Web configurable turnaround rules are locally and live-asset proven, and the web turnaround policy engine (global default, case-type overrides, observed-average effective thresholds, requested-return feasibility warnings) now has dedicated unit coverage. Native iOS turnaround policy/settings/warnings have hosted iOS CI proof; true physical phone-browser proof is not claimed yet.
 - In-house lab tracking now has a first-class state/reporting contract, a row-level web/backend projection contract, a runtime route/storage/audit plan, backend validation/types, disabled sync/commit/session routes, production/PHI flag gates, schema-only lab storage, an isolated Postgres mapper/store seam, an isolated count-only dry-run planner, a gated admin dry-run route, and a read-only web operations view, but row-level lab sync writers, commit import, and web editing are not implemented.
 - Production PHI readiness remains blocked until owner/business GO and final safety evidence are recorded.
 
 ## Next Slice
 
-Record hosted CI/deploy/live-asset proof for the read-only web Executive Report MVP, then choose owner-approved physical phone proof or the next unmet lab/history gap. Keep backend writes, report history, automatic email sends, and row-level lab metrics out of scope until separately reviewed.
+Done (2026-06-09): added direct web unit coverage for the CDL turnaround policy engine (`web/src/test/cdlTurnaroundPolicy.test.ts`), pinning the configurable 11-workday global rule, per-case-type overrides, observed-average effective thresholds, and the requested-return feasibility warning that protects against unrealistic doctor-requested return dates.
+
+Next: pin the underlying business-day/holiday calendar (`web/src/domain/businessDays.ts`) with a dedicated `web/src/test/businessDays.test.ts` — weekends, observed federal holidays (e.g., Juneteenth, Thanksgiving, observed New Year), and `addBusinessDays`/`elapsedBusinessDays`/`nextBusinessDay*` boundaries — since every overdue and turnaround calculation depends on it and it is currently untested in isolation. Keep backend writes, report history, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.

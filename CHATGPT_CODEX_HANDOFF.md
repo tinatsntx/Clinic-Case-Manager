@@ -14,6 +14,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Latest visible ChatGPT Pro step: `test: add automated CDL bidirectional sync smoke harness`. This is already present on current `main` in `Tests\Services\WebCDLSyncBidirectionalSmokeHarnessTests.swift` from commit `f3292a7`.
 - Current action: keep docs/handoff aligned with the clean PHI production cutover, physical iPhone synthetic smoke proof, and remaining owner/business gates.
 
+## 2026-06-09 Claude Loop Continuation
+
+- Claude took over the autonomous `VISION.md` loop from Codex under the owner's standing `/goal`. Working directly against `origin/main` (no feature branch). The owner's primary checkout was on a stale, fully-absorbed branch (`codex/implement-web-sync-oidc-auth`, 0 unique commits, 44 behind `origin/main`); Claude moved it to a detached checkout at the `origin/main` tip (`870aa64`) rather than disturbing the existing Codex worktrees, and guards every push with a pre-push fetch so a concurrent writer cannot be clobbered.
+- Slice shipped: added `web/src/test/cdlTurnaroundPolicy.test.ts` (24 tests) covering the previously-untested web CDL turnaround policy engine — global 11-workday default, per-case-type overrides, observed-average effective thresholds (`max(configured, ceil(avg))`), requested-return feasibility warnings (the "unrealistic requested return date" guard), settings sanitization/clamping, persistence round-trip, and the case-type stats table. Test-only; no runtime code changed.
+- Verification: `cd web && npm test` (7 files, 98 tests) and `cd web && npm run build` (`tsc -b` + `vite build`) passed; `git diff --check` clean; added-line sensitive-pattern scan clean; synthetic data only.
+- Next unmet owner-independent slice: pin `web/src/domain/businessDays.ts` (weekend/holiday calendar + business-day arithmetic) with a dedicated test, since every overdue/turnaround calculation depends on it. Higher-priority vision goals (mobile/quick-capture/doctor-report/import parity) remain blocked on owner-approved physical-device proof, which Claude cannot produce.
+
 ## Session Baseline
 
 - Date: 2026-05-28

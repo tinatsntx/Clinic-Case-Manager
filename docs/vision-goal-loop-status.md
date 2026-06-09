@@ -241,6 +241,20 @@ Metadata-only proof for pushed SHA `57e345ef8cb33486f4fa9501abcb33cf417e22bf`. `
 
 Validation: hosted `iOS Tests` run `27230959540` passed and hosted `Build iOS IPA (unsigned)` run `27230959483` passed on the implementation SHA (local Swift builds are unavailable on this Windows host); `git diff --check` and changed-line sensitive-pattern scan passed. Web/phone-browser parity is unaffected (native-only render-path change; no behavior or contract change).
 
+### 2026-06-09 Report Generation Single-Pass Overdue Fixes
+
+Metadata-only proof for pushed SHAs `c8b12aa` (daily report/late-request paths) and `a7b2c93` (executive PDF), with `ab2a7e0` (daily lab PDF + parity test) following on the same pattern. These complete the single-pass turnaround campaign: every unbounded per-row overdue/late computation now builds one `CDLTurnaroundPolicyService` evaluation context per render or report instead of rescanning all rows per item.
+
+| Area | Change | Result |
+|---|---|---|
+| Policy service | Added a `lateBusinessDays` evaluation-context overload beside the existing `isOverdueAtCDL`/`effectiveWorkdays` overloads; added `testLateBusinessDaysMatchesEvaluationContextPath` pinning it to the per-call path. | PASS |
+| Doctor daily reports | `buildSnapshot` builds one context per snapshot and threads it through every report case item (was: full-case-list stats rescan per item per doctor). | PASS |
+| Daily Summary late request | Late-request filter, follow-up-hold filter, sort comparator, and mail-item map share one precomputed late-days-by-ID map per computation; the bounded on-screen list (<=6 rows) keeps the existing path. | PASS |
+| Executive PDF | `Snapshot` carries one turnaround context used by snapshot counts, provider stats, and risk-case filter/sort/map; the public `comparisonRows` variant is kept for `OperationalReportingService`. | PASS |
+| Daily lab PDF | Still-out table builds one context for its per-row OVERDUE labels. | PASS |
+
+Validation: hosted `iOS Tests` run `27231357875` and `Build iOS IPA (unsigned)` run `27231358220` passed on `a7b2c93` (local Swift builds unavailable on this Windows host); `git diff --check` and added-line sensitive-pattern scans passed per commit. Behavior is unchanged — context-vs-per-call parity is test-pinned. Remaining `comparisonRows` call sites are intentionally bounded: case detail (single row) and form requested-return warnings (single case). Web/phone-browser parity unaffected (native-only).
+
 ### 2026-06-09 Web Business-Day Calendar Unit Coverage
 
 Metadata-only local verification. Added `web/src/test/businessDays.test.ts` to pin the weekend/observed-federal-holiday calendar and business-day arithmetic that every web overdue, turnaround, and follow-up-hold calculation depends on. With this and the turnaround-policy file, all four `web/src/domain` modules now have dedicated unit tests.
@@ -270,4 +284,6 @@ Done (2026-06-09): added direct web unit coverage for the CDL turnaround policy 
 
 Done (2026-06-09): added `web/src/test/businessDays.test.ts`; all four `web/src/domain` modules (businessDays, cdlCaseMetrics, cdlTurnaroundPolicy, executiveReportMetrics) now have dedicated unit coverage.
 
-Next: extend hardening into the backend (`sync-backend`), which is locally verifiable via `cd sync-backend && npm test`. Audit `src/validation` and pure service logic for untested branches — starting with the CDL follow-up/turnaround-related contract fields — and pin the highest-value gap. Keep backend writes-to-enabled-routes, report history, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.
+Done (2026-06-09): backend audit found no high-value untested branch (integration suites already assert conflicts, races, partial batches, role gates, and audit redaction). The native single-pass turnaround campaign shipped instead across `57e345e`, `c8b12aa`, `a7b2c93`, and `ab2a7e0` — doctor case list, doctor daily reports, Daily Summary late request, executive PDF, and daily lab PDF now build one turnaround evaluation context per render/report.
+
+Next: begin the Goal 8 backend executive-report engine ladder as pure, route-free, locally-tested slices — port business-day/turnaround/report-metric computation to `sync-backend` with an explicit clinic timezone parameter (`America/Chicago` default, matching `DoctorDailyReportService.defaultTimeZone`), so a future read-only report/history API has a tested engine. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.

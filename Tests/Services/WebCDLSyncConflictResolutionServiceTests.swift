@@ -291,7 +291,10 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.outcome, .resolvedUsingWeb)
         XCTAssertEqual(client.pullRequests.first?.stableIds, [local.id])
         XCTAssertTrue(store.load().pendingItems.isEmpty)
-        XCTAssertEqual(store.load().changeLedger[local.id.uuidString.lowercased()]?.conflictState, .none)
+        XCTAssertEqual(
+            store.load().changeLedger[local.id.uuidString.lowercased()]?.conflictState,
+            WebCDLSyncChangeLedgerEntry.ConflictState.none
+        )
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "completed")
     }
 

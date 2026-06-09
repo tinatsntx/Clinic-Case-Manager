@@ -70,7 +70,7 @@ Use this checklist before shipping a release build.
 - Launch app from a cold start and verify no launch warnings in normal storage mode.
 - Navigate all tabs and verify no empty white screens or broken navigation links.
 - Confirm data persists after app restart.
-- Validate overdue counts reflect `> 7 workdays` at CDL, not raw calendar days.
+- Validate overdue counts reflect the configured CDL turnaround rule, with the default at `> 11 workdays` since sent to CDL, not raw calendar days.
 
 ## 10. Executive PDF Report
 - In `Summary`, generate each report type: `Week`, `Month`, `Quarter`, and `Year`.

@@ -109,6 +109,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Implementation Log
 
+### 2026-06-09 - Executive Reporting Parity Map
+
+- Added `docs/executive-reporting-parity-map.md` to map the vision's executive reporting metrics against native iOS, web/backend, and phone-browser evidence.
+- Confirmed native iOS has the fuller executive engine today: Week/Month/Quarter/Year PDF export, copyable executive brief, leadership actions, monthly Mail draft delivery, CDL metrics, lab metrics, combined operations, provider workload, and risk register surfaces.
+- Confirmed web/backend currently has operational ingredients but not full parity: dashboard snapshot counts, data freshness, doctor reports, CDL late request, doctors queues, and lab open/overdue snapshot counts exist; a dedicated web executive report route/export, backend report/history endpoint, web executive delivery flow, row-level lab executive metrics, and phone-browser executive proof are still missing.
+- Updated the vision scoreboard and web-sync overview so the next owner-independent slice is a read-only web executive report MVP with period metrics, source labels, brief text, and copy/download controls; backend writes, report history, automatic email sends, and row-level lab metrics remain out of scope.
+
 ### 2026-06-09 - Live Custom-Domain PWA Proof
 
 - Completed metadata-only browser proof for the deployed web fallback at `https://www.cliniccasemanager.app` in an isolated unauthenticated context.

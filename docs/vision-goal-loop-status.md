@@ -269,6 +269,20 @@ Metadata-only local verification. Added `web/src/test/businessDays.test.ts` to p
 
 Validation paired with the proof: `cd web && npm test` (8 files, 112 tests), `cd web && npm run build` (`tsc -b` + `vite build`), `git diff --check`, and an added-line sensitive-pattern scan all passed. Test-only; no runtime code changed; no PHI/synthetic identifiers needed (pure date math).
 
+### 2026-06-09 Backend Reporting Business-Day Engine
+
+Metadata-only local verification. Added `sync-backend/src/reporting/businessDays.ts` and `sync-backend/tests/reportingBusinessDays.test.ts` (14 tests) as the first route-free slice of the Goal 8 backend executive-report engine. The engine works on clinic-local `YYYY-MM-DD` day keys derived from instants via an explicit IANA timezone (default `America/Chicago`, matching iOS `DoctorDailyReportService.defaultTimeZone`), so business-day math is independent of the UTC server clock.
+
+| Area | Functional checks | Result |
+|---|---|---|
+| Day keys | Parse/format round-trip; malformed and impossible dates (`2026-02-30`) rejected; month/year rollover without timezone drift. | PASS |
+| Timezone conversion | Late-evening UTC instants map to the previous clinic-local day in CDT and CST; explicit `UTC` override honored; plain date strings pass through; junk/null rejected. | PASS |
+| Calendar rules | Weekends, Juneteenth 2026-06-19, observed Independence Day 2026-07-03, Thanksgiving 2026-11-26, and next-year observed New Year are non-business days. | PASS |
+| Arithmetic | `addBusinessDays` skips weekends/holidays and clamps zero/negative counts; `elapsedBusinessDays` excludes weekends/holidays and returns 0 for same-day/reversed ranges; invalid keys throw instead of guessing. | PASS |
+| Cross-engine anchor | The 11-workday overdue boundary (sent Mon 2026-06-01 -> overdue Wed 2026-06-17, not Tue 2026-06-16) matches the web `cdlCaseMetrics` tests. | PASS |
+
+Validation: `cd sync-backend && npm test` (25 files, 233 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed. Pure computation only — no routes, schema, flags, or behavior changes; nothing imports the module yet.
+
 ## Known Gaps
 
 - PWA app-shell install/offline capability is locally and custom-domain proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.
@@ -286,4 +300,6 @@ Done (2026-06-09): added `web/src/test/businessDays.test.ts`; all four `web/src/
 
 Done (2026-06-09): backend audit found no high-value untested branch (integration suites already assert conflicts, races, partial batches, role gates, and audit redaction). The native single-pass turnaround campaign shipped instead across `57e345e`, `c8b12aa`, `a7b2c93`, and `ab2a7e0` — doctor case list, doctor daily reports, Daily Summary late request, executive PDF, and daily lab PDF now build one turnaround evaluation context per render/report.
 
-Next: begin the Goal 8 backend executive-report engine ladder as pure, route-free, locally-tested slices — port business-day/turnaround/report-metric computation to `sync-backend` with an explicit clinic timezone parameter (`America/Chicago` default, matching `DoctorDailyReportService.defaultTimeZone`), so a future read-only report/history API has a tested engine. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.
+Done (2026-06-09): backend reporting business-day engine landed (`sync-backend/src/reporting/businessDays.ts`, 14 tests) — clinic-timezone day-key math matching the web/iOS calendar rules.
+
+Next: continue the Goal 8 engine ladder with the turnaround/overdue layer — port case-type normalization, configured/effective workday resolution (global default 11, overrides, completed-average ceiling), and overdue/late-day calculations into `sync-backend/src/reporting/` against `CDLCaseSyncEnvelope` rows, with tests mirroring the web `cdlTurnaroundPolicy`/`cdlCaseMetrics` anchors. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.

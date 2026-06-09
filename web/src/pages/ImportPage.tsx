@@ -32,6 +32,14 @@ function importErrorMessage(error: unknown): string {
   return "Backend unavailable. Try again after the connection is restored.";
 }
 
+function unsupportedBackupFileMessage(fileName: string): string {
+  const lowerName = fileName.toLowerCase();
+  if (lowerName.endsWith(".zip") || lowerName.includes("icloud")) {
+    return "That looks like an iCloud Photos or photo-only ZIP. Clinic Case Manager sync cannot import photo archives. Use the iPhone app's Web Sync connection for ongoing sync, or create a one-time upload session and upload the app-generated metadata.json backup.";
+  }
+  return "Choose metadata.json from inside the iPhone backup folder, choose the app-generated .ccmbackup package, or create a one-time upload session from this page.";
+}
+
 function readFileAsText(file: File): Promise<string> {
   if (typeof file.text === "function") {
     return file.text();
@@ -209,7 +217,7 @@ export function ImportPage({
     }
     const lowerName = file.name.toLowerCase();
     if (!lowerName.endsWith(".json") && !lowerName.endsWith(".ccmbackup")) {
-      setError("Choose metadata.json from inside the iPhone backup folder, or choose a legacy JSON backup file.");
+      setError(unsupportedBackupFileMessage(file.name));
       return;
     }
     if (file.size === 0) {

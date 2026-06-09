@@ -1447,6 +1447,21 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByText(/Clipboard access was blocked/i)).toBeInTheDocument();
   });
 
+  it("explains that iCloud Photos ZIP files are not sync backups", async () => {
+    const api = makeApi();
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={adminSession} />);
+    await screen.findByText("CDL Dashboard");
+
+    await user.click(screen.getByRole("button", { name: /Import Backup/i }));
+    const photoZip = new File(["synthetic-photo-bytes"], "iCloud Photos.zip", { type: "application/zip" });
+    await user.upload(screen.getByLabelText(/iPhone metadata JSON file/i), photoZip);
+
+    expect(await screen.findByText(/iCloud Photos or photo-only ZIP/i)).toBeInTheDocument();
+    expect(screen.getByText(/Web Sync connection for ongoing sync/i)).toBeInTheDocument();
+    expect(api.dryRunIphoneBackup).not.toHaveBeenCalled();
+  });
+
   it("hides iPhone backup import from non-admin users", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");

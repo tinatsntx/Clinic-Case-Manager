@@ -1,6 +1,12 @@
 import SwiftData
 import SwiftUI
 
+private struct DashboardCDLCaseSummary {
+    let openCount: Int
+    let reviewCount: Int
+    let overdueCount: Int
+}
+
 struct DashboardView: View {
     @Binding var selectedTab: RootTab
     @Query(sort: [SortDescriptor(\Patient.createdAt, order: .reverse)]) private var patients: [Patient]
@@ -48,6 +54,31 @@ struct DashboardView: View {
         cdlCases.filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: cdlCases) }
     }
 
+    private var cdlCaseSummary: DashboardCDLCaseSummary {
+        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: cdlCases)
+        var openCount = 0
+        var reviewCount = 0
+        var overdueCount = 0
+
+        for row in cdlCases {
+            if row.isOpenForDashboard {
+                openCount += 1
+            }
+            if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
+                reviewCount += 1
+            }
+            if turnaroundPolicy.isOverdueAtCDL(row, evaluationContext: evaluationContext) {
+                overdueCount += 1
+            }
+        }
+
+        return DashboardCDLCaseSummary(
+            openCount: openCount,
+            reviewCount: reviewCount,
+            overdueCount: overdueCount
+        )
+    }
+
     private var openLabRows: [LabWorkLog] {
         labRows.filter { $0.isOpen && !$0.isArchived }
     }
@@ -71,6 +102,8 @@ struct DashboardView: View {
     }
 
     var body: some View {
+        let cdlSummary = cdlCaseSummary
+
         NavigationStack {
             List {
                 Section("Operations Snapshot") {
@@ -108,8 +141,8 @@ struct DashboardView: View {
                         } label: {
                             DashboardMetricCard(
                                 title: "Cases Open",
-                                value: openCDLCases.count,
-                                subtitle: "\(overdueCDLCases.count) overdue",
+                                value: cdlSummary.openCount,
+                                subtitle: "\(cdlSummary.overdueCount) overdue",
                                 tint: ClinicVAColor.statusOutsourced,
                                 symbol: "shippingbox.fill"
                             )
@@ -121,7 +154,7 @@ struct DashboardView: View {
                         } label: {
                             DashboardMetricCard(
                                 title: "Review Queue",
-                                value: reviewQueueCases.count,
+                                value: cdlSummary.reviewCount,
                                 subtitle: "Needs quality check",
                                 tint: ClinicVAColor.statusLate,
                                 symbol: "exclamationmark.triangle.fill"
@@ -149,7 +182,7 @@ struct DashboardView: View {
                         } label: {
                             DashboardMetricCard(
                                 title: "Reports",
-                                value: overdueCDLCases.count + overdueLabRows.count,
+                                value: cdlSummary.overdueCount + overdueLabRows.count,
                                 subtitle: "Open reporting + risk view",
                                 tint: ClinicVAColor.healthAccent,
                                 symbol: "calendar.badge.clock"

@@ -40,6 +40,25 @@ struct CDLRequestedTurnaroundWarning: Equatable {
     let averageCompletedWorkdays: Double?
 }
 
+struct CDLTurnaroundPolicyEvaluationContext {
+    fileprivate let effectiveWorkdaysByCaseType: [String: Int]
+}
+
+private struct CDLTurnaroundPolicyAggregate {
+    var total: Double = 0
+    var count: Int = 0
+
+    mutating func add(_ value: Double) {
+        total += value
+        count += 1
+    }
+
+    var average: Double? {
+        guard count > 0 else { return nil }
+        return total / Double(count)
+    }
+}
+
 final class CDLTurnaroundPolicyService: ObservableObject {
     static let shared = CDLTurnaroundPolicyService()
 
@@ -129,6 +148,46 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         return max(configured, Int(ceil(stats.average)))
     }
 
+    func evaluationContext(comparisonRows: [CDLCaseLog]) -> CDLTurnaroundPolicyEvaluationContext {
+        var displayNameByKey: [String: String] = [:]
+        var aggregatesByKey: [String: CDLTurnaroundPolicyAggregate] = [:]
+
+        for row in comparisonRows {
+            let displayName = Self.displayCaseType(row.caseType)
+            let key = Self.normalizedCaseTypeKey(displayName)
+            guard !key.isEmpty else { continue }
+
+            displayNameByKey[key] = displayNameByKey[key] ?? displayName
+            guard row.receivedFromCdlAt != nil || row.completedAt != nil,
+                  let turnaround = row.turnaroundDays else {
+                continue
+            }
+            aggregatesByKey[key, default: CDLTurnaroundPolicyAggregate()].add(turnaround)
+        }
+
+        for override in caseTypeOverrides {
+            displayNameByKey[override.id] = override.caseType
+        }
+
+        let effectiveWorkdaysByCaseType = displayNameByKey.reduce(into: [:]) { result, entry in
+            let configured = configuredWorkdays(forCaseType: entry.value)
+            if let average = aggregatesByKey[entry.key]?.average {
+                result[entry.key] = max(configured, Int(ceil(average)))
+            } else {
+                result[entry.key] = configured
+            }
+        }
+        return CDLTurnaroundPolicyEvaluationContext(effectiveWorkdaysByCaseType: effectiveWorkdaysByCaseType)
+    }
+
+    func effectiveWorkdays(
+        forCaseType caseType: String?,
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
+    ) -> Int {
+        let key = Self.normalizedCaseTypeKey(caseType)
+        return evaluationContext.effectiveWorkdaysByCaseType[key] ?? configuredWorkdays(forCaseType: caseType)
+    }
+
     func isOverdueAtCDL(
         _ row: CDLCaseLog,
         asOf: Date = Date(),
@@ -139,6 +198,18 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         guard let sent = row.sentToCdlAt else { return false }
         let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
         return elapsed > effectiveWorkdays(forCaseType: row.caseType, comparisonRows: comparisonRows)
+    }
+
+    func isOverdueAtCDL(
+        _ row: CDLCaseLog,
+        asOf: Date = Date(),
+        calendar: Calendar = .current,
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
+    ) -> Bool {
+        guard Self.isAwaitingCDLReturn(row, asOf: asOf) else { return false }
+        guard let sent = row.sentToCdlAt else { return false }
+        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
+        return elapsed > effectiveWorkdays(forCaseType: row.caseType, evaluationContext: evaluationContext)
     }
 
     func lateBusinessDays(

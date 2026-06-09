@@ -21,15 +21,29 @@ enum BusinessDayCalendar {
         guard endDay >= startDay else { return 0 }
         guard startDay != endDay else { return 0 }
 
-        var count = 0
-        var cursor = startDay
-        while let next = calendar.date(byAdding: .day, value: 1, to: cursor), next <= endDay {
-            if isBusinessDay(next, calendar: calendar) {
-                count += 1
+        let totalDays = calendar.dateComponents([.day], from: startDay, to: endDay).day ?? 0
+        guard totalDays > 0 else { return 0 }
+
+        let fullWeeks = totalDays / 7
+        let remainingDays = totalDays % 7
+        var count = fullWeeks * 5
+
+        let remainderStart = calendar.date(byAdding: .day, value: fullWeeks * 7, to: startDay) ?? startDay
+        if remainingDays > 0 {
+            for offset in 1...remainingDays {
+                guard let day = calendar.date(byAdding: .day, value: offset, to: remainderStart) else { continue }
+                if !calendar.isDateInWeekend(day) {
+                    count += 1
+                }
             }
-            cursor = next
         }
-        return count
+
+        let holidayCount = holidaysBetween(
+            startExclusive: startDay,
+            endInclusive: endDay,
+            calendar: calendar
+        )
+        return max(0, count - holidayCount)
     }
 
     static func nextBusinessDay(onOrAfter date: Date, calendar: Calendar = .current) -> Date {
@@ -63,6 +77,27 @@ enum BusinessDayCalendar {
         return years.reduce(into: Set<Date>()) { result, y in
             result.formUnion(holidays(in: y, calendar: calendar))
         }
+    }
+
+    private static func holidaysBetween(
+        startExclusive: Date,
+        endInclusive: Date,
+        calendar: Calendar
+    ) -> Int {
+        let startYear = calendar.component(.year, from: startExclusive)
+        let endYear = calendar.component(.year, from: endInclusive)
+        guard startYear <= endYear else { return 0 }
+
+        var dates = Set<Date>()
+        for year in startYear...endYear {
+            dates.formUnion(holidays(in: year, calendar: calendar))
+        }
+
+        return dates.filter { holiday in
+            holiday > startExclusive
+                && holiday <= endInclusive
+                && !calendar.isDateInWeekend(holiday)
+        }.count
     }
 
     private static func holidays(in year: Int, calendar: Calendar) -> Set<Date> {

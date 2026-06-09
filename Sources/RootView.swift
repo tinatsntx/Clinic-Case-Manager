@@ -5,6 +5,8 @@ import UIKit
 import os
 
 private let rootLogger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "RootView")
+private let rootStartupMaintenanceLastRunKey = "RootViewStartupMaintenanceLastRunAt"
+private let rootStartupMaintenanceMinimumInterval: TimeInterval = 6 * 60 * 60
 
 enum RootTab: Hashable {
     case home
@@ -31,6 +33,8 @@ struct RootView: View {
     @StateObject private var webSyncRetryScheduler = WebCDLSyncRetryScheduler()
     @State private var selectedTab: RootTab = .home
     @State private var autoPauseTask: Task<Void, Never>?
+    @State private var autoPauseRefreshTask: Task<Void, Never>?
+    @State private var startupMaintenanceTask: Task<Void, Never>?
     @State private var foregroundWebSyncTask: Task<Void, Never>?
     @State private var foregroundWebSyncLoopTask: Task<Void, Never>?
 
@@ -93,14 +97,9 @@ struct RootView: View {
         .onAppear {
             Self.configureAppAppearance()
             if launchWarning == nil {
-                Seed.ensureSampleDataIfNeeded(in: modelContext)
-                Seed.scrubPatientsIfNeeded(in: modelContext)
-                _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
-                _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
-                _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
-                _ = OperationalAssetBootstrapService.ensureStarterRecordsIfNeeded(in: modelContext)
-                refreshAutomaticBenchPause()
-                startForegroundWebSyncLoop(reason: "app_launch", forceInitialRun: true)
+                scheduleStartupMaintenanceIfNeeded()
+                scheduleAutomaticBenchPauseRefresh(delay: 1.5)
+                startForegroundWebSyncLoop(reason: "app_launch", initialDelay: 8)
             }
             FileProtection.apply()
             if appLockEnabled {
@@ -125,14 +124,16 @@ struct RootView: View {
         }
         .onChange(of: isUnlocked) { _, newValue in
             if newValue {
-                startForegroundWebSyncLoop(reason: "app_unlock", forceInitialRun: true)
+                startForegroundWebSyncLoop(reason: "app_unlock", initialDelay: 5)
             }
         }
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .active {
-                refreshAutomaticBenchPause()
-                startForegroundWebSyncLoop(reason: "scene_active", forceInitialRun: true)
+                scheduleStartupMaintenanceIfNeeded(delay: 2)
+                scheduleAutomaticBenchPauseRefresh(delay: 1.5)
+                startForegroundWebSyncLoop(reason: "scene_active", initialDelay: 8)
             } else if launchWarning == nil {
+                cancelDeferredForegroundWork()
                 cancelForegroundWebSyncTasks()
                 if newValue == .background {
                     WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
@@ -141,24 +142,25 @@ struct RootView: View {
         }
         .onChange(of: selectedTab) { _, _ in
             AppHaptics.selection()
+            startForegroundWebSyncLoop(reason: "tab_change", initialDelay: 8)
         }
         .onReceive(labSettings.$autoPauseEnabled) { _ in
-            refreshAutomaticBenchPause()
+            scheduleAutomaticBenchPauseRefresh(delay: 1)
         }
         .onReceive(labSettings.$autoPauseCutoffMinutesAfterMidnight) { _ in
-            refreshAutomaticBenchPause()
+            scheduleAutomaticBenchPauseRefresh(delay: 1)
         }
         .onReceive(labSettings.$autoResumeMinutesAfterMidnight) { _ in
-            refreshAutomaticBenchPause()
+            scheduleAutomaticBenchPauseRefresh(delay: 1)
         }
         .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncLocalChangeRecorded)) { _ in
             scheduleForegroundWebSyncAfterLocalChange()
         }
         .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncForegroundAutoSyncEnabled)) { _ in
-            startForegroundWebSyncLoop(reason: "foreground_auto_enabled", forceInitialRun: true)
+            startForegroundWebSyncLoop(reason: "foreground_auto_enabled", initialDelay: 5)
         }
         .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncReadinessChanged)) { _ in
-            startForegroundWebSyncLoop(reason: "sync_readiness_changed", forceInitialRun: true)
+            startForegroundWebSyncLoop(reason: "sync_readiness_changed", initialDelay: 5)
         }
         .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncForegroundAutoSyncDisabled)) { _ in
             cancelForegroundWebSyncTasks()
@@ -252,6 +254,43 @@ struct RootView: View {
         scheduleAutomaticBenchPause()
     }
 
+    private func scheduleStartupMaintenanceIfNeeded(delay: TimeInterval = 1.5) {
+        guard launchWarning == nil else { return }
+        startupMaintenanceTask?.cancel()
+        startupMaintenanceTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            runStartupMaintenanceIfDue()
+        }
+    }
+
+    @MainActor
+    private func runStartupMaintenanceIfDue(referenceDate: Date = Date()) {
+        let defaults = UserDefaults.standard
+        if let lastRun = defaults.object(forKey: rootStartupMaintenanceLastRunKey) as? Date,
+           referenceDate.timeIntervalSince(lastRun) < rootStartupMaintenanceMinimumInterval {
+            return
+        }
+
+        Seed.ensureSampleDataIfNeeded(in: modelContext)
+        Seed.scrubPatientsIfNeeded(in: modelContext)
+        _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
+        _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
+        _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
+        _ = OperationalAssetBootstrapService.ensureStarterRecordsIfNeeded(in: modelContext)
+        defaults.set(referenceDate, forKey: rootStartupMaintenanceLastRunKey)
+    }
+
+    private func scheduleAutomaticBenchPauseRefresh(delay: TimeInterval) {
+        guard launchWarning == nil else { return }
+        autoPauseRefreshTask?.cancel()
+        autoPauseRefreshTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            refreshAutomaticBenchPause()
+        }
+    }
+
     private func runForegroundWebSyncIfNeeded(reason: String, force: Bool = false) {
         guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
         Task { @MainActor in
@@ -259,7 +298,11 @@ struct RootView: View {
         }
     }
 
-    private func startForegroundWebSyncLoop(reason: String, forceInitialRun: Bool = false) {
+    private func startForegroundWebSyncLoop(
+        reason: String,
+        forceInitialRun: Bool = false,
+        initialDelay: TimeInterval = 0
+    ) {
         guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
         let persistedSettings = WebCDLSyncConnectionSettings()
         guard persistedSettings.foregroundAutoSyncEnabled else {
@@ -270,6 +313,10 @@ struct RootView: View {
 
         foregroundWebSyncLoopTask?.cancel()
         foregroundWebSyncLoopTask = Task {
+            if initialDelay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(initialDelay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+            }
             await runForegroundWebSyncIfDue(reason: reason, force: forceInitialRun)
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
@@ -321,6 +368,13 @@ struct RootView: View {
         foregroundWebSyncTask = nil
         foregroundWebSyncLoopTask?.cancel()
         foregroundWebSyncLoopTask = nil
+    }
+
+    private func cancelDeferredForegroundWork() {
+        startupMaintenanceTask?.cancel()
+        startupMaintenanceTask = nil
+        autoPauseRefreshTask?.cancel()
+        autoPauseRefreshTask = nil
     }
 
     private func scheduleAutomaticBenchPause() {

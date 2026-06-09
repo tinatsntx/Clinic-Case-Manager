@@ -40,6 +40,29 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
         XCTAssertTrue(policy.isOverdueAtCDL(open, asOf: makeDate(2026, 4, 24), calendar: calendar, comparisonRows: [completed, open]))
     }
 
+    func testEvaluationContextMatchesPerCallOverduePolicy() {
+        let policy = makePolicy()
+        let completed = makeCase(
+            caseType: "Crown",
+            status: "completed",
+            sent: makeDate(2026, 4, 6),
+            received: makeDate(2026, 4, 23),
+            completed: makeDate(2026, 4, 23)
+        )
+        let open = makeCase(caseType: "Crown", sent: makeDate(2026, 4, 6))
+        let rows = [completed, open]
+        let evaluationContext = policy.evaluationContext(comparisonRows: rows)
+
+        XCTAssertEqual(
+            policy.effectiveWorkdays(forCaseType: "Crown", evaluationContext: evaluationContext),
+            policy.effectiveWorkdays(forCaseType: "Crown", comparisonRows: rows)
+        )
+        XCTAssertEqual(
+            policy.isOverdueAtCDL(open, asOf: makeDate(2026, 4, 24), calendar: calendar, evaluationContext: evaluationContext),
+            policy.isOverdueAtCDL(open, asOf: makeDate(2026, 4, 24), calendar: calendar, comparisonRows: rows)
+        )
+    }
+
     func testRequestedReturnWarningUsesEffectiveRuleAndAverage() {
         let policy = makePolicy()
         let completed = makeCase(

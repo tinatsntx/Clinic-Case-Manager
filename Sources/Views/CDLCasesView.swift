@@ -45,21 +45,6 @@ private struct CDLCaseListMetadata {
     let sortPriority: Int
 }
 
-private struct CDLCaseTurnaroundAggregate {
-    var total: Double = 0
-    var count: Int = 0
-
-    mutating func add(_ value: Double) {
-        total += value
-        count += 1
-    }
-
-    var average: Double? {
-        guard count > 0 else { return nil }
-        return total / Double(count)
-    }
-}
-
 private struct CDLCasesListData {
     let metadataByID: [UUID: CDLCaseListMetadata]
     let filteredRows: [CDLCaseLog]
@@ -540,7 +525,7 @@ struct CDLCasesView: View {
     private func buildCaseListMetadata(includeSearchHaystack: Bool) -> [UUID: CDLCaseListMetadata] {
         let needsPatientMetadata = includeSearchHaystack || selectedSortMode == .patientLastName
         let patientLookup = needsPatientMetadata ? buildPatientLookup() : [:]
-        let effectiveWorkdaysByCaseType = buildEffectiveWorkdaysByCaseType()
+        let turnaroundContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
         let referenceDate = Date()
         let calendar = Calendar.current
         var metadataByID: [UUID: CDLCaseListMetadata] = [:]
@@ -565,7 +550,7 @@ struct CDLCasesView: View {
                 row,
                 asOf: referenceDate,
                 calendar: calendar,
-                effectiveWorkdaysByCaseType: effectiveWorkdaysByCaseType
+                evaluationContext: turnaroundContext
             )
             let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
             let isReceivedToday = isReceivedToday(row, calendar: calendar)
@@ -582,37 +567,6 @@ struct CDLCasesView: View {
         }
 
         return metadataByID
-    }
-
-    private func buildEffectiveWorkdaysByCaseType() -> [String: Int] {
-        var displayNameByKey: [String: String] = [:]
-        var aggregatesByKey: [String: CDLCaseTurnaroundAggregate] = [:]
-
-        for row in rows {
-            let displayName = CDLTurnaroundPolicyService.displayCaseType(row.caseType)
-            let key = CDLTurnaroundPolicyService.normalizedCaseTypeKey(displayName)
-            guard !key.isEmpty else { continue }
-
-            displayNameByKey[key] = displayNameByKey[key] ?? displayName
-            guard row.receivedFromCdlAt != nil || row.completedAt != nil,
-                  let turnaround = row.turnaroundDays else {
-                continue
-            }
-            aggregatesByKey[key, default: CDLCaseTurnaroundAggregate()].add(turnaround)
-        }
-
-        for override in turnaroundPolicy.caseTypeOverrides {
-            displayNameByKey[override.id] = override.caseType
-        }
-
-        return displayNameByKey.reduce(into: [:]) { result, entry in
-            let configured = turnaroundPolicy.configuredWorkdays(forCaseType: entry.value)
-            if let average = aggregatesByKey[entry.key]?.average {
-                result[entry.key] = max(configured, Int(ceil(average)))
-            } else {
-                result[entry.key] = configured
-            }
-        }
     }
 
     private func buildPatientLookup() -> [CDLCasePatientLookupKey: Patient] {
@@ -784,14 +738,9 @@ struct CDLCasesView: View {
         _ row: CDLCaseLog,
         asOf: Date,
         calendar: Calendar,
-        effectiveWorkdaysByCaseType: [String: Int]
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
     ) -> Bool {
-        guard CDLTurnaroundPolicyService.isAwaitingCDLReturn(row, asOf: asOf) else { return false }
-        guard let sent = row.sentToCdlAt else { return false }
-        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
-        let key = CDLTurnaroundPolicyService.normalizedCaseTypeKey(row.caseType)
-        let threshold = effectiveWorkdaysByCaseType[key] ?? turnaroundPolicy.configuredWorkdays(forCaseType: row.caseType)
-        return elapsed > threshold
+        turnaroundPolicy.isOverdueAtCDL(row, asOf: asOf, calendar: calendar, evaluationContext: evaluationContext)
     }
 
     private func quickMarkReceived(_ row: CDLCaseLog) {

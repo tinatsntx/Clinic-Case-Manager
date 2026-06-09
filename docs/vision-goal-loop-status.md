@@ -235,6 +235,20 @@ Metadata-only local verification. Added `web/src/test/cdlTurnaroundPolicy.test.t
 
 Validation paired with the proof: `cd web && npm test` (7 files, 98 tests), `cd web && npm run build` (`tsc -b` + `vite build`), `git diff --check`, and an added-line sensitive-pattern scan all passed. Test data is synthetic only (`SYNTHETIC, S0000`); no PHI, tokens, or credentialed URLs. Change is test-only and touches no runtime code.
 
+### 2026-06-09 Web Business-Day Calendar Unit Coverage
+
+Metadata-only local verification. Added `web/src/test/businessDays.test.ts` to pin the weekend/observed-federal-holiday calendar and business-day arithmetic that every web overdue, turnaround, and follow-up-hold calculation depends on. With this and the turnaround-policy file, all four `web/src/domain` modules now have dedicated unit tests.
+
+| Area | Functional checks | Result |
+|---|---|---|
+| Date parsing | Plain `YYYY-MM-DD` parsed as local midnight; ISO date-time accepted; junk/empty/null/undefined rejected. | PASS |
+| Day helpers | `startOfLocalDay` strips time; `addDays` crosses month boundaries forward/backward. | PASS |
+| Next business day | Weekday kept; weekends rolled forward; Juneteenth (Fri 2026-06-19) and the weekend rolled to Mon 2026-06-22; observed Independence Day (Fri 2026-07-03) treated as non-business. | PASS |
+| addBusinessDays | Zero/negative counts roll the start to a business day; weekends skipped; observed holiday skipped mid-count. | PASS |
+| elapsedBusinessDays | Same-day and reversed ranges return 0; weekday counting excludes weekends; observed Independence Day and Thanksgiving (Thu 2026-11-26) subtracted from the elapsed count. | PASS |
+
+Validation paired with the proof: `cd web && npm test` (8 files, 112 tests), `cd web && npm run build` (`tsc -b` + `vite build`), `git diff --check`, and an added-line sensitive-pattern scan all passed. Test-only; no runtime code changed; no PHI/synthetic identifiers needed (pure date math).
+
 ## Known Gaps
 
 - PWA app-shell install/offline capability is locally and custom-domain proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.
@@ -248,4 +262,6 @@ Validation paired with the proof: `cd web && npm test` (7 files, 98 tests), `cd 
 
 Done (2026-06-09): added direct web unit coverage for the CDL turnaround policy engine (`web/src/test/cdlTurnaroundPolicy.test.ts`), pinning the configurable 11-workday global rule, per-case-type overrides, observed-average effective thresholds, and the requested-return feasibility warning that protects against unrealistic doctor-requested return dates.
 
-Next: pin the underlying business-day/holiday calendar (`web/src/domain/businessDays.ts`) with a dedicated `web/src/test/businessDays.test.ts` — weekends, observed federal holidays (e.g., Juneteenth, Thanksgiving, observed New Year), and `addBusinessDays`/`elapsedBusinessDays`/`nextBusinessDay*` boundaries — since every overdue and turnaround calculation depends on it and it is currently untested in isolation. Keep backend writes, report history, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.
+Done (2026-06-09): added `web/src/test/businessDays.test.ts`; all four `web/src/domain` modules (businessDays, cdlCaseMetrics, cdlTurnaroundPolicy, executiveReportMetrics) now have dedicated unit coverage.
+
+Next: extend hardening into the backend (`sync-backend`), which is locally verifiable via `cd sync-backend && npm test`. Audit `src/validation` and pure service logic for untested branches — starting with the CDL follow-up/turnaround-related contract fields — and pin the highest-value gap. Keep backend writes-to-enabled-routes, report history, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.

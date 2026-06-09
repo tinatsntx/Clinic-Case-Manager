@@ -235,6 +235,12 @@ Metadata-only local verification. Added `web/src/test/cdlTurnaroundPolicy.test.t
 
 Validation paired with the proof: `cd web && npm test` (7 files, 98 tests), `cd web && npm run build` (`tsc -b` + `vite build`), `git diff --check`, and an added-line sensitive-pattern scan all passed. Test data is synthetic only (`SYNTHETIC, S0000`); no PHI, tokens, or credentialed URLs. Change is test-only and touches no runtime code.
 
+### 2026-06-09 Doctor Case List Single-Pass Overdue Fix
+
+Metadata-only proof for pushed SHA `57e345ef8cb33486f4fa9501abcb33cf417e22bf`. `DoctorCasesView` (per-doctor case list) still ran the old per-row `comparisonRows` overdue path: every row badge, overdue filter pass, and the overdue summary count rebuilt case-type turnaround stats by scanning all rows, and the filtered list was computed twice per render. The view now builds one turnaround evaluation context per render, caches overdue case IDs in a set, and binds the filtered list once — the same pattern `82fd81d` applied to Cases/Dashboard/Daily Summary/Doctors top-level. Behavior parity between the per-call and context paths is pinned by the existing `testEvaluationContextMatchesPerCallOverduePolicy` native test.
+
+Validation: hosted `iOS Tests` run `27230959540` passed and hosted `Build iOS IPA (unsigned)` run `27230959483` passed on the implementation SHA (local Swift builds are unavailable on this Windows host); `git diff --check` and changed-line sensitive-pattern scan passed. Web/phone-browser parity is unaffected (native-only render-path change; no behavior or contract change).
+
 ### 2026-06-09 Web Business-Day Calendar Unit Coverage
 
 Metadata-only local verification. Added `web/src/test/businessDays.test.ts` to pin the weekend/observed-federal-holiday calendar and business-day arithmetic that every web overdue, turnaround, and follow-up-hold calculation depends on. With this and the turnaround-policy file, all four `web/src/domain` modules now have dedicated unit tests.

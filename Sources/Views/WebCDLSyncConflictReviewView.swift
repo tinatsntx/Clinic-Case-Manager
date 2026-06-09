@@ -13,7 +13,7 @@ struct WebCDLSyncConflictReviewView: View {
                 Text(item.caseDisplayLabel)
                     .font(.headline)
 
-                Text("This case changed on both iPhone and web.")
+                Text(summaryText(for: item))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -60,5 +60,12 @@ struct WebCDLSyncConflictReviewView: View {
         case .leaveUnresolved:
             return "Leaving Unresolved..."
         }
+    }
+
+    private func summaryText(for item: WebCDLSyncConflictReviewItem) -> String {
+        if item.rawReason.hasPrefix("invalid_case") {
+            return "The iPhone copy has a validation problem. Fix the case, or use the web version to replace this iPhone's copy."
+        }
+        return "This case changed on both iPhone and web."
     }
 }

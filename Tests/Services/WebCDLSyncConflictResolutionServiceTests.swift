@@ -18,11 +18,38 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
 
         XCTAssertEqual(items.count, 1)
         XCTAssertEqual(items.first?.caseDisplayLabel, "SYNTHETIC, S0001 - Crown")
+        XCTAssertEqual(items.first?.rawReason, "local_changes_pending")
         XCTAssertEqual(items.first?.reason, "Web and iPhone both changed this case")
         XCTAssertEqual(items.first?.fieldNamesChanged, ["received date", "status"])
         XCTAssertEqual(items.first?.serverSyncVersion, 5)
         XCTAssertEqual(items.first?.localKnownSyncVersion, 4)
         XCTAssertEqual(items.first?.availableActions, [.useIPhoneVersion, .useWebVersion, .leaveUnresolved])
+    }
+
+    func testReviewItemsExposeInvalidCaseRecordFieldWithoutRawValues() throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var state = invalidToothRejectedState(for: local, lastSyncedAt: makeConflictResolutionDate(10))
+        state.pendingItems = [
+            WebCDLSyncPendingItem.rejectedPush(WebCDLSyncRejectedChange(
+                stableId: local.id,
+                operation: "upsert",
+                error: "invalid_case_record_product"
+            ))
+        ]
+        try store.save(state)
+
+        let items = try WebCDLSyncConflictResolutionService.reviewItems(in: context, stateStore: store)
+
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items.first?.rawReason, "invalid_case_record_product")
+        XCTAssertEqual(items.first?.reason, "Invalid iPhone case product")
+        XCTAssertEqual(items.first?.fieldNamesChanged, ["product"])
+        XCTAssertEqual(items.first?.caseDisplayLabel, "SYNTHETIC, S0001 - Crown")
     }
 
     func testLeaveUnresolvedKeepsConflictPendingWithoutNetwork() async throws {
@@ -213,6 +240,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
 
         XCTAssertEqual(result.outcome, .resolvedUsingWeb)
         XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [Optional("before-conflict")])
+        XCTAssertEqual(client.pullRequests.first?.stableIds, [local.id])
         XCTAssertTrue(client.pushRequests.isEmpty)
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
         XCTAssertEqual(rows.first?.status, "completed")
@@ -226,6 +254,45 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
             WebCDLSyncChangeLedgerEntry.ConflictState.none
         )
         XCTAssertEqual(state.lastSyncSummary?.resolvedUsingWeb, 1)
+    }
+
+    func testUseWebVersionClearsRejectedInvalidCaseRecordWithTargetedPull() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "at-CDL", notes: "Keep iPhone-only note.")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var state = invalidToothRejectedState(for: local, lastSyncedAt: makeConflictResolutionDate(10))
+        state.pendingItems = [
+            WebCDLSyncPendingItem.rejectedPush(WebCDLSyncRejectedChange(
+                stableId: local.id,
+                operation: "upsert",
+                error: "invalid_case_record"
+            ))
+        ]
+        state.changeLedger[local.id.uuidString.lowercased()]?.lastErrorReason = "invalid_case_record"
+        try store.save(state)
+        let server = makeConflictResolutionCase(id: 1, status: "completed")
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(20),
+                nextCursor: "before-conflict",
+                hasMore: false,
+                cases: [envelope(for: server, syncVersion: 5, baseSyncVersion: 4)],
+                tombstones: []
+            )
+        ]
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useWebVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .resolvedUsingWeb)
+        XCTAssertEqual(client.pullRequests.first?.stableIds, [local.id])
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertEqual(store.load().changeLedger[local.id.uuidString.lowercased()]?.conflictState, .none)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "completed")
     }
 
     func testUseWebVersionRequiresFreshPullWhenServerPayloadUnavailable() async throws {

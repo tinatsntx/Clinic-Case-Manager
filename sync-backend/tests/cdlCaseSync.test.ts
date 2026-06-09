@@ -327,11 +327,41 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     await app.close();
   });
 
+  it("pulls requested stable IDs even when the normal cursor is past them", async () => {
+    const first = envelope(1, {
+      record: { ...envelope(1).record, patientIdentifier: "SMITH, Q7826" },
+      sync: { ...envelope(1).sync, updatedAt: iso(5) }
+    });
+    const second = envelope(2, { sync: { ...envelope(2).sync, updatedAt: iso(10) } });
+    const cursorPastFirst = cursorFor(uuid(2), iso(10));
+    const app = appWithStore(new MemoryCaseStore([second, first]));
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: {
+        clientId: "iphone-test-device",
+        sinceCursor: cursorPastFirst,
+        stableIds: [uuid(1)]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().cases.map((item: CDLCaseSyncEnvelope) => item.sync.stableId)).toEqual([uuid(1)]);
+    expect(response.json().cases[0].record.patientIdentifier).toBe("SMITH, Q7826");
+    expect(response.json().nextCursor).toBe(cursorPastFirst);
+    expect(response.json().hasMore).toBe(false);
+    await app.close();
+  });
+
   it("pushes new and current upserts for operator and admin roles", async () => {
     const store = new MemoryCaseStore();
     const app = appWithStore(store);
     const firstBase = envelope(1);
-    const first = envelope(1, { record: { ...firstBase.record, doctorCaseId: "CN911468-1" } });
+    const first = envelope(1, {
+      record: { ...firstBase.record, doctorCaseId: "CN911468-1", patientIdentifier: "SMITH, Q7826" }
+    });
 
     const inserted = await app.inject({
       method: "POST",
@@ -352,10 +382,12 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
 
     expect(inserted.statusCode).toBe(200);
     expect(inserted.json().accepted[0]).toMatchObject({ stableId: uuid(1), operation: "upsert", status: "inserted", syncVersion: 1 });
+    expect(inserted.json().accepted[0].case.record.patientIdentifier).toBe("SMITH, Q7826");
     expect(updated.statusCode).toBe(200);
     expect(updated.json().accepted[0]).toMatchObject({ stableId: uuid(1), operation: "upsert", status: "updated", syncVersion: 2 });
     expect((await store.getCase(uuid(1)))?.record.status).toBe("completed");
     expect((await store.getCase(uuid(1)))?.record.doctorCaseId).toBe("CN911468-1");
+    expect((await store.getCase(uuid(1)))?.record.patientIdentifier).toBe("SMITH, Q7826");
     expect((await store.getCase(uuid(1)))?.record.deliveryMode).toBe("walk-over");
     expect((await store.getCase(uuid(1)))?.record.shipDate).toBe(iso(15));
     await app.close();
@@ -610,6 +642,36 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
       { stableId: uuid(1), operation: "upsert", error: "invalid_case_record_tooth" }
     ]);
     expect(bodyText).not.toContain(oversizedTooth);
+    await app.close();
+  });
+
+  it("returns a safe record-level code for unrecognized case fields", async () => {
+    const app = appWithStore();
+    const hiddenValue = "unexpected-value-that-should-not-be-echoed";
+    const invalid = {
+      ...envelope(1),
+      record: {
+        ...envelope(1).record,
+        unexpectedSyncField: hiddenValue
+      }
+    } as unknown as CDLCaseSyncEnvelope;
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(invalid, 0))
+    });
+
+    const bodyText = response.body;
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().accepted).toHaveLength(0);
+    expect(response.json().rejected).toEqual([
+      { stableId: uuid(1), operation: "upsert", error: "invalid_case_record_unrecognized_key" }
+    ]);
+    expect(bodyText).not.toContain("unexpectedSyncField");
+    expect(bodyText).not.toContain(hiddenValue);
     await app.close();
   });
 

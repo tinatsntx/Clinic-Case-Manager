@@ -32,6 +32,7 @@ enum WebCDLSyncConflictResolutionChoice: String, Equatable {
 struct WebCDLSyncConflictReviewItem: Identifiable, Equatable {
     var stableId: UUID
     var caseDisplayLabel: String
+    var rawReason: String
     var reason: String
     var fieldNamesChanged: [String]
     var serverSyncVersion: Int?
@@ -122,6 +123,7 @@ struct WebCDLSyncConflictResolutionService {
             return WebCDLSyncConflictReviewItem(
                 stableId: stableId,
                 caseDisplayLabel: displayLabel(for: row, stableId: stableId),
+                rawReason: pending.reason,
                 reason: friendlyReason(pending.reason),
                 fieldNamesChanged: friendlyFieldNames(pending.fieldNamesChanged),
                 serverSyncVersion: pending.serverSyncVersion,
@@ -463,7 +465,8 @@ struct WebCDLSyncConflictResolutionService {
         let response = try await client.pull(WebCDLSyncPullRequest(
             clientId: clientId,
             sinceCursor: stateStore.load().lastPullCursor,
-            limit: nil
+            limit: nil,
+            stableIds: [stableId]
         ))
         return try applyWebVersion(stableId: stableId, in: context, response: response)
     }
@@ -796,7 +799,16 @@ struct WebCDLSyncConflictResolutionService {
             return "Web changed this case after the iPhone pushed changes"
         case "server_archive_after_push":
             return "Web archived this case after the iPhone pushed changes"
+        case "invalid_case":
+            return "Invalid iPhone sync change"
+        case "invalid_case_record":
+            return "Invalid iPhone case record"
         default:
+            let prefix = "invalid_case_record_"
+            if reason.hasPrefix(prefix) {
+                let field = String(reason.dropFirst(prefix.count))
+                return "Invalid iPhone case \(friendlyFieldName(field))"
+            }
             return reason.replacingOccurrences(of: "_", with: " ")
         }
     }

@@ -93,6 +93,7 @@ struct WebCDLSyncPullRequest: Codable, Equatable {
     var clientId: String
     var sinceCursor: String?
     var limit: Int?
+    var stableIds: [UUID]? = nil
 }
 
 struct WebCDLSyncPullResponse: Codable, Equatable {
@@ -309,7 +310,8 @@ struct WebCDLSyncPendingItem: Codable, Equatable {
             operation: rejected.operation.flatMap(WebCDLSyncOperation.init(rawValue:)),
             reason: rejected.error,
             serverSyncVersion: nil,
-            localBaseSyncVersion: nil
+            localBaseSyncVersion: nil,
+            fieldNamesChanged: fieldNames(fromRejectedError: rejected.error)
         )
     }
 
@@ -321,6 +323,13 @@ struct WebCDLSyncPendingItem: Codable, Equatable {
             serverSyncVersion: nil,
             localBaseSyncVersion: nil
         )
+    }
+
+    private static func fieldNames(fromRejectedError error: String) -> [String] {
+        let prefix = "invalid_case_record_"
+        guard error.hasPrefix(prefix) else { return [] }
+        let rawField = String(error.dropFirst(prefix.count))
+        return rawField.isEmpty ? [] : [rawField]
     }
 }
 

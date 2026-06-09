@@ -18,7 +18,8 @@ const pullRequestSchema = z
   .object({
     clientId: clientIdSchema,
     sinceCursor: z.string().trim().min(1).nullable().optional(),
-    limit: z.number().int().min(1).optional()
+    limit: z.number().int().min(1).optional(),
+    stableIds: z.array(z.string().uuid()).min(1).max(100).optional()
   })
   .strict();
 
@@ -128,6 +129,9 @@ function invalidCaseErrorCode(error: z.ZodError): string {
   const issue = error.issues.find((candidate) => candidate.path.length > 0);
   if (!issue) {
     return "invalid_case";
+  }
+  if (issue.code === "unrecognized_keys") {
+    return "invalid_case_record_unrecognized_key";
   }
   const path = issue.path
     .map((part) => String(part))
@@ -316,15 +320,20 @@ export class CDLCaseSyncService {
       throw new SyncApiError("limit_too_large", "Sync pull limit exceeds the configured maximum.");
     }
 
-    const cursor = input.sinceCursor ? await this.requireKnownCursor(input.sinceCursor) : null;
+    const requestedStableIds = input.stableIds ? new Set(input.stableIds) : null;
+    const cursor = input.sinceCursor && !requestedStableIds ? await this.requireKnownCursor(input.sinceCursor) : null;
     const all = await this.sortedCases();
-    const filtered = cursor
-      ? all.filter((item) => compareChangePosition({ changedAt: changeTime(item), stableId: item.sync.stableId }, cursor) > 0)
-      : all;
+    const filtered = requestedStableIds
+      ? all.filter((item) => requestedStableIds.has(item.sync.stableId))
+      : cursor
+        ? all.filter((item) => compareChangePosition({ changedAt: changeTime(item), stableId: item.sync.stableId }, cursor) > 0)
+        : all;
     const page = filtered.slice(0, limit);
-    const nextCursor = page.length
-      ? encodeCursor({ v: 1, changedAt: changeTime(page[page.length - 1]), stableId: page[page.length - 1].sync.stableId })
-      : input.sinceCursor ?? null;
+    const nextCursor = requestedStableIds
+      ? (input.sinceCursor ?? null)
+      : page.length
+        ? encodeCursor({ v: 1, changedAt: changeTime(page[page.length - 1]), stableId: page[page.length - 1].sync.stableId })
+        : (input.sinceCursor ?? null);
     const activeCases = page.filter((item) => !item.sync.deletedAt);
     const tombstones = page.filter((item) => item.sync.deletedAt).map(tombstoneFor);
     const hasMore = filtered.length > page.length;

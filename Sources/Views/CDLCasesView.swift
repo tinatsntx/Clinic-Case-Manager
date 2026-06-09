@@ -371,7 +371,8 @@ struct CDLCasesView: View {
 
         Task { @MainActor in
             await Task.yield()
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard !Task.isCancelled else { return }
             await runCaseMaintenance()
         }
     }

@@ -5,6 +5,7 @@ private struct DashboardCDLCaseSummary {
     let openCount: Int
     let reviewCount: Int
     let overdueCount: Int
+    let overdueRows: [CDLCaseLog]
 }
 
 struct DashboardView: View {
@@ -42,23 +43,12 @@ struct DashboardView: View {
         return apptsAll.filter { $0.startsAt >= now && $0.startsAt <= in7 }
     }
 
-    private var openCDLCases: [CDLCaseLog] {
-        cdlCases.filter(\.isOpenForDashboard)
-    }
-
-    private var reviewQueueCases: [CDLCaseLog] {
-        cdlCases.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }
-    }
-
-    private var overdueCDLCases: [CDLCaseLog] {
-        cdlCases.filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: cdlCases) }
-    }
-
     private var cdlCaseSummary: DashboardCDLCaseSummary {
         let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: cdlCases)
         var openCount = 0
         var reviewCount = 0
         var overdueCount = 0
+        var overdueRows: [CDLCaseLog] = []
 
         for row in cdlCases {
             if row.isOpenForDashboard {
@@ -69,13 +59,17 @@ struct DashboardView: View {
             }
             if turnaroundPolicy.isOverdueAtCDL(row, evaluationContext: evaluationContext) {
                 overdueCount += 1
+                if overdueRows.count < 5 {
+                    overdueRows.append(row)
+                }
             }
         }
 
         return DashboardCDLCaseSummary(
             openCount: openCount,
             reviewCount: reviewCount,
-            overdueCount: overdueCount
+            overdueCount: overdueCount,
+            overdueRows: overdueRows
         )
     }
 
@@ -245,9 +239,9 @@ struct DashboardView: View {
                                 .foregroundStyle(.secondary)
 
                             HStack(spacing: 8) {
-                                SnapshotBadge(text: "\(overdueCDLCases.count) overdue", tint: ClinicVAColor.statusLate)
+                                SnapshotBadge(text: "\(cdlSummary.overdueCount) overdue", tint: ClinicVAColor.statusLate)
                                 SnapshotBadge(text: "\(openLabRows.count) lab open", tint: ClinicVAColor.statusInHouseLab)
-                                SnapshotBadge(text: "\(reviewQueueCases.count) review queue", tint: ClinicVAColor.statusDueSoon)
+                                SnapshotBadge(text: "\(cdlSummary.reviewCount) review queue", tint: ClinicVAColor.statusDueSoon)
                                 SnapshotBadge(text: "\(openTasks.count) open tasks", tint: ClinicVAColor.primaryBlue)
                             }
                         }
@@ -267,7 +261,7 @@ struct DashboardView: View {
                     .buttonStyle(.plain)
                 }
 
-                if !overdueTasks.isEmpty || !overdueCDLCases.isEmpty || operationalDueNowCount > 0 {
+                if !overdueTasks.isEmpty || cdlSummary.overdueCount > 0 || operationalDueNowCount > 0 {
                     Section("Attention Needed") {
                         if !overdueTasks.isEmpty {
                             Text("Overdue tasks")
@@ -279,11 +273,11 @@ struct DashboardView: View {
                             }
                         }
 
-                        if !overdueCDLCases.isEmpty {
+                        if !cdlSummary.overdueRows.isEmpty {
                             Text("Overdue CDL cases")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            ForEach(overdueCDLCases.prefix(5)) { row in
+                            ForEach(cdlSummary.overdueRows) { row in
                                 HStack(alignment: .top) {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(row.docCaseId ?? row.patientId)

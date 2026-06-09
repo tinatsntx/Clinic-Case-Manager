@@ -169,7 +169,7 @@ final class CDLTurnaroundPolicyService: ObservableObject {
             displayNameByKey[override.id] = override.caseType
         }
 
-        let effectiveWorkdaysByCaseType = displayNameByKey.reduce(into: [:]) { result, entry in
+        let effectiveWorkdaysByCaseType = displayNameByKey.reduce(into: [String: Int]()) { result, entry in
             let configured = configuredWorkdays(forCaseType: entry.value)
             if let average = aggregatesByKey[entry.key]?.average {
                 result[entry.key] = max(configured, Int(ceil(average)))

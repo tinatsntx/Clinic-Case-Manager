@@ -20,8 +20,9 @@ enum WebCDLDashboardSnapshotService {
             return Calendar.current.isDateInToday(due)
         }
         let openCDLCases = cdlCases.filter(\.isOpenForDashboard)
+        let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: cdlCases)
         let overdueCDLCases = cdlCases.filter {
-            CDLTurnaroundPolicyService.shared.isOverdueAtCDL($0, comparisonRows: cdlCases)
+            CDLTurnaroundPolicyService.shared.isOverdueAtCDL($0, evaluationContext: turnaroundContext)
         }
         let reviewQueueCases = cdlCases.filter { $0.needsReview || !CDLCaseQualityService.issues(for: $0).isEmpty }
         let openLabRows = labRows.filter { $0.isOpen && !$0.isArchived }

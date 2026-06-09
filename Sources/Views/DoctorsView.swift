@@ -91,7 +91,8 @@ struct DoctorsView: View {
     }
 
     private var overdueCaseCount: Int {
-        rows.filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: rows) }.count
+        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
+        return rows.filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }.count
     }
 
     var body: some View {
@@ -230,8 +231,9 @@ struct DoctorsView: View {
     }
 
     private func overdueCaseCount(for normalizedName: String) -> Int {
+        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
         casesMatching(normalizedName: normalizedName)
-            .filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: rows) }
+            .filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }
             .count
     }
 }

@@ -127,7 +127,8 @@ struct DailySummaryView: View {
         rows.filter { ($0.completedAt ?? .distantPast) >= day && ($0.completedAt ?? .distantPast) < nextDay }.count
     }
     private var overdueCount: Int {
-        rows.filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: rows) }.count
+        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
+        return rows.filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }.count
     }
     private var newReworks: Int { dayRows.filter { $0.status.lowercased() == "rework" }.count }
 
@@ -164,13 +165,14 @@ struct DailySummaryView: View {
     }
 
     private var weeklyStats: [DoctorWeeklyStat] {
+        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
         let grouped = Dictionary(grouping: weekRows, by: { normalizeDoctor($0.provider) })
         return grouped.map { doctor, items in
             let outgoing = items.filter { $0.direction.lowercased() == "outgoing" }.count
             let incoming = items.filter { $0.direction.lowercased() == "incoming" }.count
             let open = items.filter { $0.status.lowercased() != "completed" }.count
             let completed = items.filter { $0.status.lowercased() == "completed" }.count
-            let overdue = items.filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: rows) }.count
+            let overdue = items.filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }.count
             let needsReview = items.filter { $0.needsReview }.count
             let lateReturns = items.filter { row in
                 guard let due = row.requestedReturnDate, let received = row.receivedFromCdlAt else { return false }

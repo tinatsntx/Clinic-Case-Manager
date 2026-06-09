@@ -210,23 +210,43 @@ struct DailySummaryView: View {
             ?? Date()
     }
 
+    private var cdlLateDaysByID: [UUID: Int] {
+        let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = DoctorDailyReportService.defaultTimeZone
+        let asOf = cdlLateRequestAsOf
+        var lateDaysByID: [UUID: Int] = [:]
+        for row in cdlLateCandidateRows {
+            if let lateDays = turnaroundPolicy.lateBusinessDays(
+                for: row,
+                asOf: asOf,
+                calendar: calendar,
+                evaluationContext: evaluationContext
+            ) {
+                lateDaysByID[row.id] = lateDays
+            }
+        }
+        return lateDaysByID
+    }
+
     private var cdlLateRequestRows: [CDLCaseLog] {
-        cdlLateCandidateRows
+        let lateDaysByID = cdlLateDaysByID
+        return cdlLateCandidateRows
             .filter { row in
                 CDLLateCaseFollowUpService.shouldIncludeInLateRequest(
                     row: row,
-                    lateBusinessDays: lateBusinessDays(for: row, asOf: cdlLateRequestAsOf),
+                    lateBusinessDays: lateDaysByID[row.id],
                     asOf: selectedDay
                 )
             }
-            .sorted(by: sortLateRequestRows)
+            .sorted { sortLateRequestRows($0, $1, lateDaysByID: lateDaysByID) }
     }
 
     private var cdlLateFollowUpHoldRows: [CDLCaseLog] {
-        cdlLateCandidateRows
+        let lateDaysByID = cdlLateDaysByID
+        return cdlLateCandidateRows
             .filter { row in
-                let lateDays = lateBusinessDays(for: row, asOf: cdlLateRequestAsOf)
-                guard (lateDays ?? 0) > 0 else { return false }
+                guard (lateDaysByID[row.id] ?? 0) > 0 else { return false }
                 return CDLLateCaseFollowUpService.isOnFollowUpHold(row: row, asOf: selectedDay)
             }
             .sorted(by: sortFollowUpHoldRows)
@@ -240,7 +260,8 @@ struct DailySummaryView: View {
     }
 
     private var cdlLateCases: [CDLLateCaseMailItem] {
-        cdlLateRequestRows
+        let lateDaysByID = cdlLateDaysByID
+        return cdlLateRequestRows
             .map { row in
                 CDLLateCaseMailItem(
                     id: row.id,
@@ -250,7 +271,7 @@ struct DailySummaryView: View {
                     sentAt: row.sentToCdlAt,
                     dueAt: row.requestedReturnDate,
                     status: row.status.uppercased(),
-                    lateBusinessDays: lateBusinessDays(for: row, asOf: cdlLateRequestAsOf),
+                    lateBusinessDays: lateDaysByID[row.id],
                     lastStatusRequestSentAt: row.cdlLastStatusRequestSentAt,
                     promisedReturnDate: row.cdlPromisedReturnDate,
                     followUpStatus: CDLLateCaseFollowUpService.followUpStatusLabel(for: row, asOf: selectedDay),
@@ -1039,9 +1060,9 @@ No case activity recorded this week.
         return false
     }
 
-    private func sortLateRequestRows(_ lhs: CDLCaseLog, _ rhs: CDLCaseLog) -> Bool {
-        let lhsLateDays = lateBusinessDays(for: lhs, asOf: cdlLateRequestAsOf) ?? 0
-        let rhsLateDays = lateBusinessDays(for: rhs, asOf: cdlLateRequestAsOf) ?? 0
+    private func sortLateRequestRows(_ lhs: CDLCaseLog, _ rhs: CDLCaseLog, lateDaysByID: [UUID: Int]) -> Bool {
+        let lhsLateDays = lateDaysByID[lhs.id] ?? 0
+        let rhsLateDays = lateDaysByID[rhs.id] ?? 0
         if lhsLateDays != rhsLateDays {
             return lhsLateDays > rhsLateDays
         }

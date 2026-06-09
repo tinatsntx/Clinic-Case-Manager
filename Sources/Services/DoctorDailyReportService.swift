@@ -288,17 +288,18 @@ enum DoctorDailyReportService {
         let doctorCases = deduped(cases.filter {
             caseMatchesDoctor(providerName: $0.provider, doctor: doctor, allDoctors: comparisonDoctors)
         })
+        let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: cases)
 
         let receivedToday = doctorCases
             .filter { isInInterval($0.receivedFromCdlAt, interval: interval) }
-            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone, comparisonRows: cases) }
+            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone, evaluationContext: turnaroundContext) }
             .sorted { lhs, rhs in
                 sortDate(lhs.receivedAt, fallback: .distantPast) > sortDate(rhs.receivedAt, fallback: .distantPast)
             }
 
         let atCDLRows = doctorCases.filter { isAtCDL($0) }
         let atCDL = atCDLRows
-            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone, comparisonRows: cases) }
+            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone, evaluationContext: turnaroundContext) }
             .sorted { lhs, rhs in
                 if lhs.lateBusinessDays != rhs.lateBusinessDays {
                     return (lhs.lateBusinessDays ?? 0) > (rhs.lateBusinessDays ?? 0)
@@ -582,7 +583,7 @@ enum DoctorDailyReportService {
         from row: CDLCaseLog,
         asOf: Date,
         timeZone: TimeZone,
-        comparisonRows: [CDLCaseLog]
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
     ) -> DoctorReportCaseItem {
         DoctorReportCaseItem(
             id: row.id,
@@ -594,7 +595,7 @@ enum DoctorDailyReportService {
             receivedAt: row.receivedFromCdlAt,
             dueAt: row.requestedReturnDate,
             status: row.status.uppercased(),
-            lateBusinessDays: lateBusinessDays(for: row, asOf: asOf, timeZone: timeZone, comparisonRows: comparisonRows)
+            lateBusinessDays: lateBusinessDays(for: row, asOf: asOf, timeZone: timeZone, evaluationContext: evaluationContext)
         )
     }
 
@@ -647,7 +648,7 @@ enum DoctorDailyReportService {
         for row: CDLCaseLog,
         asOf: Date,
         timeZone: TimeZone,
-        comparisonRows: [CDLCaseLog]
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
     ) -> Int? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -655,7 +656,7 @@ enum DoctorDailyReportService {
             for: row,
             asOf: asOf,
             calendar: calendar,
-            comparisonRows: comparisonRows
+            evaluationContext: evaluationContext
         )
     }
 

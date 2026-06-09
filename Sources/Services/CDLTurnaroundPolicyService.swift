@@ -226,6 +226,20 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         return late > 0 ? late : nil
     }
 
+    func lateBusinessDays(
+        for row: CDLCaseLog,
+        asOf: Date,
+        calendar: Calendar,
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
+    ) -> Int? {
+        guard Self.isAwaitingCDLReturn(row, asOf: asOf) else { return nil }
+        guard let sent = row.sentToCdlAt else { return nil }
+        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
+        let threshold = effectiveWorkdays(forCaseType: row.caseType, evaluationContext: evaluationContext)
+        let late = elapsed - threshold
+        return late > 0 ? late : nil
+    }
+
     func requestedReturnWarning(
         caseType: String?,
         sentToCdlAt: Date,

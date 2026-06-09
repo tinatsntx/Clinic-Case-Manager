@@ -19,6 +19,7 @@ private enum SettingsExportSheet: String, Identifiable {
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\OperationalAsset.updatedAt, order: .reverse)]) private var operationalAssets: [OperationalAsset]
     @StateObject private var sheets = SheetsService.shared
     @StateObject private var aiProxy = AIProxyClient.shared
@@ -27,6 +28,7 @@ struct SettingsView: View {
     @StateObject private var executiveReportDelivery = ExecutiveReportDeliverySettingsService.shared
     @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
     @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
+    @StateObject private var cdlTurnaroundPolicy = CDLTurnaroundPolicyService.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
     @State private var casePhotoStorageLocation: CasePhotoStorageLocation = ImageStorageService.shared.storageLocation
     @State private var casePhotoStorageUsageLine: String = ""
@@ -53,6 +55,8 @@ struct SettingsView: View {
     @State private var doctorContactMessage: String?
     @State private var doctorContactMessageIsError: Bool = false
     @State private var doctorContactSearch: String = ""
+    @State private var newCDLTurnaroundCaseType: String = ""
+    @State private var cdlTurnaroundMessage: String?
     @State private var operationalAssetMessage: String?
     @State private var operationalAssetMessageIsError: Bool = false
 
@@ -396,6 +400,80 @@ struct SettingsView: View {
                 }
             }
 
+            Section("CDL turnaround rules") {
+                Stepper(value: $cdlTurnaroundPolicy.globalOverdueWorkdays, in: CDLTurnaroundPolicyService.minWorkdays...CDLTurnaroundPolicyService.maxWorkdays) {
+                    Text("Global overdue rule: \(cdlTurnaroundPolicy.globalOverdueWorkdays) workdays")
+                }
+                Text("Cases become late after they have been at CDL longer than the global rule or the case-type override below. Requested return dates are advisory; they no longer make a case late by themselves.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                let summaries = cdlTurnaroundPolicy.policySummaries(from: cdlRows)
+                if summaries.isEmpty {
+                    Text("No case types yet. Add an override manually or import/save CDL cases first.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(summaries) { summary in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(summary.displayName)
+                                    .font(.caption.weight(.semibold))
+                                Spacer()
+                                if summary.overrideWorkdays != nil {
+                                    Text("Override")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(ClinicVAColor.healthAccent)
+                                }
+                            }
+                            Stepper(
+                                value: Binding(
+                                    get: { summary.overrideWorkdays ?? summary.configuredWorkdays },
+                                    set: { cdlTurnaroundPolicy.setCaseTypeOverride(caseType: summary.displayName, workdays: $0) }
+                                ),
+                                in: CDLTurnaroundPolicyService.minWorkdays...CDLTurnaroundPolicyService.maxWorkdays
+                            ) {
+                                Text("\(summary.overrideWorkdays ?? summary.configuredWorkdays) workdays")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let average = summary.averageCompletedWorkdays {
+                                Text(String(format: "Completed average: %.1f workdays across %d case(s). Effective warning rule: %d workdays.", average, summary.completedSampleCount, summary.effectiveWorkdays))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("No completed turnaround samples yet. Effective warning rule: \(summary.effectiveWorkdays) workdays.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if summary.overrideWorkdays != nil {
+                                Button("Use global rule") {
+                                    cdlTurnaroundPolicy.clearCaseTypeOverride(caseType: summary.displayName)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
+                TextField("Add case type override", text: $newCDLTurnaroundCaseType)
+                    .textInputAutocapitalization(.words)
+                Button("Add override") {
+                    addCDLTurnaroundOverride()
+                }
+                .disabled(newCDLTurnaroundCaseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button("Save") { saveCDLTurnaroundPolicySettings() }
+
+                if let cdlTurnaroundMessage {
+                    Text(cdlTurnaroundMessage)
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusCompleted)
+                }
+            }
+
             Section("CDL late-case request delivery") {
                 TextField("CDL To emails (comma-separated)", text: $cdlLateCaseDelivery.cdlToEmails)
                     .textInputAutocapitalization(.never)
@@ -630,7 +708,7 @@ struct SettingsView: View {
             Section("About") {
                 Text(appVersionLine).font(.footnote)
                 Text("Pan label format: LASTNAME FIRST_INITIAL LAST4").font(.footnote)
-                Text("Overdue rule: at-CDL > 7 workdays since 'Sent to CDL' (weekends + U.S. federal holidays excluded).").font(.footnote)
+                Text("Overdue rule: at-CDL > \(cdlTurnaroundPolicy.globalOverdueWorkdays) workdays by default since 'Sent to CDL', with case-type overrides above. Weekends and U.S. federal holidays are excluded.").font(.footnote)
                 Text("Stored OCR excerpts are retained for case-type repair; operational case photos are retained.")
                     .font(.footnote)
             }
@@ -1055,6 +1133,24 @@ struct SettingsView: View {
 
     private func saveDoctorReportDeliverySettings() {
         doctorReportDelivery.saveSettings()
+        AppHaptics.success()
+    }
+
+    private func addCDLTurnaroundOverride() {
+        let caseType = newCDLTurnaroundCaseType.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !caseType.isEmpty else { return }
+        cdlTurnaroundPolicy.setCaseTypeOverride(
+            caseType: caseType,
+            workdays: cdlTurnaroundPolicy.configuredWorkdays(forCaseType: caseType)
+        )
+        newCDLTurnaroundCaseType = ""
+        cdlTurnaroundMessage = "Added \(caseType) override. Save to keep this rule."
+        AppHaptics.selection()
+    }
+
+    private func saveCDLTurnaroundPolicySettings() {
+        cdlTurnaroundPolicy.saveSettings()
+        cdlTurnaroundMessage = "Saved CDL turnaround rules."
         AppHaptics.success()
     }
 

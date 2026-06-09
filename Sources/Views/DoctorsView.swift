@@ -28,6 +28,7 @@ private enum DoctorCasesSortMode: String, CaseIterable, Identifiable {
 struct DoctorsView: View {
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
+    @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
 
     @State private var search: String = ""
 
@@ -90,7 +91,7 @@ struct DoctorsView: View {
     }
 
     private var overdueCaseCount: Int {
-        rows.filter(\.isOverdueAtCDL).count
+        rows.filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: rows) }.count
     }
 
     var body: some View {
@@ -230,7 +231,7 @@ struct DoctorsView: View {
 
     private func overdueCaseCount(for normalizedName: String) -> Int {
         casesMatching(normalizedName: normalizedName)
-            .filter(\.isOverdueAtCDL)
+            .filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: rows) }
             .count
     }
 }
@@ -241,6 +242,7 @@ private struct DoctorCasesView: View {
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
+    @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
 
     @State private var search: String = ""
     @State private var selectedFilter: DoctorCaseFilter = .all
@@ -294,7 +296,7 @@ private struct DoctorCasesView: View {
     }
 
     private var overdueCount: Int {
-        doctorCases.filter(\.isOverdueAtCDL).count
+        doctorCases.filter(isOverdue).count
     }
 
     private var reviewCount: Int {
@@ -424,7 +426,7 @@ private struct DoctorCasesView: View {
                                 }
 
                                 HStack(spacing: 8) {
-                                    if row.isOverdueAtCDL {
+                                    if isOverdue(row) {
                                         caseBadge("Overdue", tint: ClinicVAColor.statusLate)
                                     }
                                     if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
@@ -537,7 +539,7 @@ private struct DoctorCasesView: View {
         case .open:
             return status != "completed"
         case .overdue:
-            return row.isOverdueAtCDL
+            return isOverdue(row)
         case .review:
             return needsReview
         case .completed:
@@ -547,6 +549,10 @@ private struct DoctorCasesView: View {
 
     private func statusColor(_ status: String) -> Color {
         ClinicVAColor.caseStatus(status)
+    }
+
+    private func isOverdue(_ row: CDLCaseLog) -> Bool {
+        turnaroundPolicy.isOverdueAtCDL(row, comparisonRows: rows)
     }
 
     @ViewBuilder

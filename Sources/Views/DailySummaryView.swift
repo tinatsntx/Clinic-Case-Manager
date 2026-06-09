@@ -49,6 +49,7 @@ struct DailySummaryView: View {
     @StateObject private var executiveReportDelivery = ExecutiveReportDeliverySettingsService.shared
     @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
     @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
+    @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
     @State private var weekAnchor: Date = Date()
     @State private var reportPeriod: ExecutiveReportPeriod = .week
@@ -125,7 +126,9 @@ struct DailySummaryView: View {
     private var completed: Int {
         rows.filter { ($0.completedAt ?? .distantPast) >= day && ($0.completedAt ?? .distantPast) < nextDay }.count
     }
-    private var overdueCount: Int { rows.filter { $0.isOverdueAtCDL }.count }
+    private var overdueCount: Int {
+        rows.filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: rows) }.count
+    }
     private var newReworks: Int { dayRows.filter { $0.status.lowercased() == "rework" }.count }
 
     private var avgTurnaroundByCaseType: [(String, Double)] {
@@ -167,7 +170,7 @@ struct DailySummaryView: View {
             let incoming = items.filter { $0.direction.lowercased() == "incoming" }.count
             let open = items.filter { $0.status.lowercased() != "completed" }.count
             let completed = items.filter { $0.status.lowercased() == "completed" }.count
-            let overdue = items.filter { $0.isOverdueAtCDL }.count
+            let overdue = items.filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: rows) }.count
             let needsReview = items.filter { $0.needsReview }.count
             let lateReturns = items.filter { row in
                 guard let due = row.requestedReturnDate, let received = row.receivedFromCdlAt else { return false }
@@ -1055,20 +1058,12 @@ No case activity recorded this week.
     private func lateBusinessDays(for row: CDLCaseLog, asOf: Date) -> Int? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = DoctorDailyReportService.defaultTimeZone
-
-        if let requestedReturnDate = row.requestedReturnDate {
-            let dueBusinessDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requestedReturnDate, calendar: calendar)
-            let referenceDate = row.receivedFromCdlAt ?? asOf
-            let referenceDay = calendar.startOfDay(for: referenceDate)
-            guard referenceDay > dueBusinessDay else { return nil }
-            return BusinessDayCalendar.elapsedBusinessDays(from: dueBusinessDay, to: referenceDay, calendar: calendar)
-        }
-
-        guard row.receivedFromCdlAt == nil else { return nil }
-        guard let sent = row.sentToCdlAt else { return nil }
-        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
-        let overThreshold = elapsed - 7
-        return overThreshold > 0 ? overThreshold : nil
+        return turnaroundPolicy.lateBusinessDays(
+            for: row,
+            asOf: asOf,
+            calendar: calendar,
+            comparisonRows: rows
+        )
     }
 
     private func shiftReportAnchor(by step: Int) {

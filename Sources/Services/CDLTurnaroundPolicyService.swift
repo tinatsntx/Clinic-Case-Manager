@@ -1,0 +1,279 @@
+import Foundation
+import Combine
+
+struct CDLCaseTurnaroundOverride: Codable, Hashable, Identifiable {
+    var caseType: String
+    var workdays: Int
+
+    var id: String {
+        CDLTurnaroundPolicyService.normalizedCaseTypeKey(caseType)
+    }
+
+    func sanitized() -> CDLCaseTurnaroundOverride? {
+        let displayName = CDLTurnaroundPolicyService.displayCaseType(caseType)
+        let key = CDLTurnaroundPolicyService.normalizedCaseTypeKey(displayName)
+        guard !key.isEmpty else { return nil }
+        return CDLCaseTurnaroundOverride(
+            caseType: displayName,
+            workdays: CDLTurnaroundPolicyService.normalizedWorkdays(workdays)
+        )
+    }
+}
+
+struct CDLCaseTypeTurnaroundPolicySummary: Identifiable {
+    let key: String
+    let displayName: String
+    let configuredWorkdays: Int
+    let overrideWorkdays: Int?
+    let averageCompletedWorkdays: Double?
+    let completedSampleCount: Int
+    let effectiveWorkdays: Int
+
+    var id: String { key }
+}
+
+struct CDLRequestedTurnaroundWarning: Equatable {
+    let message: String
+    let requestedWorkdays: Int
+    let effectiveWorkdays: Int
+    let earliestReturnDate: Date
+    let averageCompletedWorkdays: Double?
+}
+
+final class CDLTurnaroundPolicyService: ObservableObject {
+    static let shared = CDLTurnaroundPolicyService()
+
+    static let defaultGlobalOverdueWorkdays = 11
+    static let minWorkdays = 1
+    static let maxWorkdays = 90
+
+    private enum Keys {
+        static let globalOverdueWorkdays = "CDLTurnaroundGlobalOverdueWorkdays"
+        static let caseTypeOverrides = "CDLTurnaroundCaseTypeOverrides"
+    }
+
+    @Published var globalOverdueWorkdays: Int
+    @Published var caseTypeOverrides: [CDLCaseTurnaroundOverride]
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+
+        if defaults.object(forKey: Keys.globalOverdueWorkdays) == nil {
+            globalOverdueWorkdays = Self.defaultGlobalOverdueWorkdays
+        } else {
+            globalOverdueWorkdays = Self.normalizedWorkdays(defaults.integer(forKey: Keys.globalOverdueWorkdays))
+        }
+
+        if let data = defaults.data(forKey: Keys.caseTypeOverrides),
+           let decoded = try? JSONDecoder().decode([CDLCaseTurnaroundOverride].self, from: data) {
+            caseTypeOverrides = Self.mergedOverrides(decoded)
+        } else {
+            caseTypeOverrides = []
+        }
+    }
+
+    func saveSettings() {
+        globalOverdueWorkdays = Self.normalizedWorkdays(globalOverdueWorkdays)
+        caseTypeOverrides = Self.mergedOverrides(caseTypeOverrides)
+
+        defaults.set(globalOverdueWorkdays, forKey: Keys.globalOverdueWorkdays)
+        if let data = try? JSONEncoder().encode(caseTypeOverrides) {
+            defaults.set(data, forKey: Keys.caseTypeOverrides)
+        }
+    }
+
+    func setCaseTypeOverride(caseType: String, workdays: Int) {
+        let displayName = Self.displayCaseType(caseType)
+        let key = Self.normalizedCaseTypeKey(displayName)
+        guard !key.isEmpty else { return }
+
+        let next = CDLCaseTurnaroundOverride(
+            caseType: displayName,
+            workdays: Self.normalizedWorkdays(workdays)
+        )
+        var overridesByKey: [String: CDLCaseTurnaroundOverride] = [:]
+        for override in caseTypeOverrides {
+            overridesByKey[override.id] = override
+        }
+        overridesByKey[key] = next
+        caseTypeOverrides = overridesByKey.values.sorted {
+            $0.caseType.localizedCaseInsensitiveCompare($1.caseType) == .orderedAscending
+        }
+    }
+
+    func clearCaseTypeOverride(caseType: String) {
+        let key = Self.normalizedCaseTypeKey(caseType)
+        caseTypeOverrides.removeAll { $0.id == key }
+    }
+
+    func overrideWorkdays(forCaseType caseType: String?) -> Int? {
+        let key = Self.normalizedCaseTypeKey(caseType)
+        guard !key.isEmpty else { return nil }
+        return caseTypeOverrides.first { $0.id == key }?.workdays
+    }
+
+    func configuredWorkdays(forCaseType caseType: String?) -> Int {
+        overrideWorkdays(forCaseType: caseType) ?? Self.normalizedWorkdays(globalOverdueWorkdays)
+    }
+
+    func effectiveWorkdays(
+        forCaseType caseType: String?,
+        comparisonRows: [CDLCaseLog] = []
+    ) -> Int {
+        let configured = configuredWorkdays(forCaseType: caseType)
+        guard let stats = completedTurnaroundStats(forCaseType: caseType, rows: comparisonRows) else {
+            return configured
+        }
+        return max(configured, Int(ceil(stats.average)))
+    }
+
+    func isOverdueAtCDL(
+        _ row: CDLCaseLog,
+        asOf: Date = Date(),
+        calendar: Calendar = .current,
+        comparisonRows: [CDLCaseLog] = []
+    ) -> Bool {
+        guard Self.isAwaitingCDLReturn(row, asOf: asOf) else { return false }
+        guard let sent = row.sentToCdlAt else { return false }
+        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
+        return elapsed > effectiveWorkdays(forCaseType: row.caseType, comparisonRows: comparisonRows)
+    }
+
+    func lateBusinessDays(
+        for row: CDLCaseLog,
+        asOf: Date,
+        calendar: Calendar,
+        comparisonRows: [CDLCaseLog] = []
+    ) -> Int? {
+        guard Self.isAwaitingCDLReturn(row, asOf: asOf) else { return nil }
+        guard let sent = row.sentToCdlAt else { return nil }
+        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
+        let threshold = effectiveWorkdays(forCaseType: row.caseType, comparisonRows: comparisonRows)
+        let late = elapsed - threshold
+        return late > 0 ? late : nil
+    }
+
+    func requestedReturnWarning(
+        caseType: String?,
+        sentToCdlAt: Date,
+        requestedReturnDate: Date?,
+        comparisonRows: [CDLCaseLog] = [],
+        calendar: Calendar = .current
+    ) -> CDLRequestedTurnaroundWarning? {
+        guard let requestedReturnDate else { return nil }
+        let requestedDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requestedReturnDate, calendar: calendar)
+        let effective = effectiveWorkdays(forCaseType: caseType, comparisonRows: comparisonRows)
+        let earliest = BusinessDayCalendar.addingBusinessDays(effective, to: sentToCdlAt, calendar: calendar)
+        guard calendar.startOfDay(for: requestedDay) < calendar.startOfDay(for: earliest) else { return nil }
+
+        let requestedWorkdays = BusinessDayCalendar.elapsedBusinessDays(
+            from: sentToCdlAt,
+            to: requestedDay,
+            calendar: calendar
+        )
+        let stats = completedTurnaroundStats(forCaseType: caseType, rows: comparisonRows)
+        let label = Self.displayCaseType(caseType)
+        let averageLine: String
+        if let stats {
+            averageLine = String(format: " Completed %@ average is %.1f workdays.", label, stats.average)
+        } else {
+            averageLine = ""
+        }
+        let earliestLabel = earliest.formatted(date: .abbreviated, time: .omitted)
+        let message = "Requested return is \(requestedWorkdays) workdays after send. \(label) policy is \(effective) workdays.\(averageLine) Earliest realistic return is \(earliestLabel)."
+
+        return CDLRequestedTurnaroundWarning(
+            message: message,
+            requestedWorkdays: requestedWorkdays,
+            effectiveWorkdays: effective,
+            earliestReturnDate: earliest,
+            averageCompletedWorkdays: stats?.average
+        )
+    }
+
+    func policySummaries(from rows: [CDLCaseLog]) -> [CDLCaseTypeTurnaroundPolicySummary] {
+        var displayNamesByKey: [String: String] = [:]
+        for row in rows {
+            let displayName = Self.displayCaseType(row.caseType)
+            let key = Self.normalizedCaseTypeKey(displayName)
+            guard !key.isEmpty else { continue }
+            displayNamesByKey[key] = displayNamesByKey[key] ?? displayName
+        }
+        for override in caseTypeOverrides {
+            displayNamesByKey[override.id] = override.caseType
+        }
+
+        return displayNamesByKey.keys.sorted {
+            (displayNamesByKey[$0] ?? $0).localizedCaseInsensitiveCompare(displayNamesByKey[$1] ?? $1) == .orderedAscending
+        }
+        .map { key in
+            let displayName = displayNamesByKey[key] ?? key
+            let stats = completedTurnaroundStats(forCaseType: displayName, rows: rows)
+            return CDLCaseTypeTurnaroundPolicySummary(
+                key: key,
+                displayName: displayName,
+                configuredWorkdays: configuredWorkdays(forCaseType: displayName),
+                overrideWorkdays: overrideWorkdays(forCaseType: displayName),
+                averageCompletedWorkdays: stats?.average,
+                completedSampleCount: stats?.sampleCount ?? 0,
+                effectiveWorkdays: effectiveWorkdays(forCaseType: displayName, comparisonRows: rows)
+            )
+        }
+    }
+
+    func completedTurnaroundStats(forCaseType caseType: String?, rows: [CDLCaseLog]) -> (average: Double, sampleCount: Int)? {
+        let key = Self.normalizedCaseTypeKey(caseType)
+        guard !key.isEmpty else { return nil }
+        let values = rows.compactMap { row -> Double? in
+            guard Self.normalizedCaseTypeKey(row.caseType) == key else { return nil }
+            guard row.receivedFromCdlAt != nil || row.completedAt != nil else { return nil }
+            return row.turnaroundDays
+        }
+        guard !values.isEmpty else { return nil }
+        return (values.reduce(0, +) / Double(values.count), values.count)
+    }
+
+    static func displayCaseType(_ value: String?) -> String {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Unspecified" : trimmed
+    }
+
+    static func normalizedCaseTypeKey(_ value: String?) -> String {
+        displayCaseType(value)
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .joined()
+    }
+
+    static func normalizedWorkdays(_ value: Int) -> Int {
+        max(minWorkdays, min(value, maxWorkdays))
+    }
+
+    static func isAwaitingCDLReturn(_ row: CDLCaseLog, asOf: Date = Date()) -> Bool {
+        guard let sent = row.sentToCdlAt, sent <= asOf else { return false }
+        if let received = row.receivedFromCdlAt, received <= asOf { return false }
+        if row.normalizedStatus == "completed", let completedAt = row.completedAt, completedAt <= asOf {
+            return false
+        }
+        if row.normalizedStatus == "at-cdl"
+            || row.normalizedStatus == "at cdl"
+            || row.normalizedStatus == "atcdl" {
+            return true
+        }
+        return row.direction.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "outgoing"
+            && row.normalizedStatus != "completed"
+    }
+
+    private static func mergedOverrides(_ overrides: [CDLCaseTurnaroundOverride]) -> [CDLCaseTurnaroundOverride] {
+        var byKey: [String: CDLCaseTurnaroundOverride] = [:]
+        for override in overrides {
+            guard let sanitized = override.sanitized() else { continue }
+            byKey[sanitized.id] = sanitized
+        }
+        return byKey.values.sorted {
+            $0.caseType.localizedCaseInsensitiveCompare($1.caseType) == .orderedAscending
+        }
+    }
+}

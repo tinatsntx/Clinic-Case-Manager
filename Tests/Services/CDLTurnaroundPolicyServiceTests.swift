@@ -1,0 +1,106 @@
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class CDLTurnaroundPolicyServiceTests: XCTestCase {
+    func testDefaultRuleIsElevenWorkdaysAndIgnoresRequestedReturnForOverdue() {
+        let policy = makePolicy()
+        let row = makeCase(
+            caseType: "Crown",
+            sent: makeDate(2026, 6, 1),
+            requestedReturn: makeDate(2026, 6, 3)
+        )
+
+        XCTAssertEqual(policy.configuredWorkdays(forCaseType: "Crown"), 11)
+        XCTAssertFalse(policy.isOverdueAtCDL(row, asOf: makeDate(2026, 6, 16), calendar: calendar))
+        XCTAssertTrue(policy.isOverdueAtCDL(row, asOf: makeDate(2026, 6, 17), calendar: calendar))
+    }
+
+    func testCaseTypeOverrideControlsOverdueRule() {
+        let policy = makePolicy()
+        policy.setCaseTypeOverride(caseType: "Crown", workdays: 3)
+        let row = makeCase(caseType: "Crown", sent: makeDate(2026, 6, 1))
+
+        XCTAssertEqual(policy.configuredWorkdays(forCaseType: "Crown"), 3)
+        XCTAssertTrue(policy.isOverdueAtCDL(row, asOf: makeDate(2026, 6, 5), calendar: calendar))
+    }
+
+    func testCompletedAverageExtendsEffectiveRuleForCaseType() {
+        let policy = makePolicy()
+        let completed = makeCase(
+            caseType: "Crown",
+            status: "completed",
+            sent: makeDate(2026, 4, 6),
+            received: makeDate(2026, 4, 23),
+            completed: makeDate(2026, 4, 23)
+        )
+        let open = makeCase(caseType: "Crown", sent: makeDate(2026, 4, 6))
+
+        XCTAssertEqual(policy.effectiveWorkdays(forCaseType: "Crown", comparisonRows: [completed, open]), 13)
+        XCTAssertFalse(policy.isOverdueAtCDL(open, asOf: makeDate(2026, 4, 23), calendar: calendar, comparisonRows: [completed, open]))
+        XCTAssertTrue(policy.isOverdueAtCDL(open, asOf: makeDate(2026, 4, 24), calendar: calendar, comparisonRows: [completed, open]))
+    }
+
+    func testRequestedReturnWarningUsesEffectiveRuleAndAverage() {
+        let policy = makePolicy()
+        let completed = makeCase(
+            caseType: "Crown",
+            status: "completed",
+            sent: makeDate(2026, 4, 6),
+            received: makeDate(2026, 4, 23),
+            completed: makeDate(2026, 4, 23)
+        )
+
+        let warning = policy.requestedReturnWarning(
+            caseType: "Crown",
+            sentToCdlAt: makeDate(2026, 4, 6),
+            requestedReturnDate: makeDate(2026, 4, 10),
+            comparisonRows: [completed],
+            calendar: calendar
+        )
+
+        XCTAssertNotNil(warning)
+        XCTAssertEqual(warning?.requestedWorkdays, 4)
+        XCTAssertEqual(warning?.effectiveWorkdays, 13)
+        XCTAssertEqual(warning?.averageCompletedWorkdays ?? 0, 13, accuracy: 0.001)
+    }
+
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = DoctorDailyReportService.defaultTimeZone
+        return calendar
+    }
+
+    private func makePolicy() -> CDLTurnaroundPolicyService {
+        let suiteName = "CDLTurnaroundPolicyServiceTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        return CDLTurnaroundPolicyService(defaults: defaults)
+    }
+
+    private func makeCase(
+        caseType: String,
+        status: String = "at-CDL",
+        sent: Date,
+        requestedReturn: Date? = nil,
+        received: Date? = nil,
+        completed: Date? = nil
+    ) -> CDLCaseLog {
+        CDLCaseLog(
+            date: sent,
+            direction: "Outgoing",
+            status: status,
+            provider: "Dr Synthetic",
+            patientId: "SYNTHETIC, S0000",
+            caseType: caseType,
+            sentToCdlAt: sent,
+            receivedFromCdlAt: received,
+            completedAt: completed,
+            labName: CDLCaseLog.defaultLabName,
+            requestedReturnDate: requestedReturn
+        )
+    }
+
+    private func makeDate(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 9)) ?? Date()
+    }
+}

@@ -291,14 +291,14 @@ enum DoctorDailyReportService {
 
         let receivedToday = doctorCases
             .filter { isInInterval($0.receivedFromCdlAt, interval: interval) }
-            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone) }
+            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone, comparisonRows: cases) }
             .sorted { lhs, rhs in
                 sortDate(lhs.receivedAt, fallback: .distantPast) > sortDate(rhs.receivedAt, fallback: .distantPast)
             }
 
         let atCDLRows = doctorCases.filter { isAtCDL($0) }
         let atCDL = atCDLRows
-            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone) }
+            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone, comparisonRows: cases) }
             .sorted { lhs, rhs in
                 if lhs.lateBusinessDays != rhs.lateBusinessDays {
                     return (lhs.lateBusinessDays ?? 0) > (rhs.lateBusinessDays ?? 0)
@@ -578,7 +578,12 @@ enum DoctorDailyReportService {
         return "Unknown patient"
     }
 
-    private static func caseItem(from row: CDLCaseLog, asOf: Date, timeZone: TimeZone) -> DoctorReportCaseItem {
+    private static func caseItem(
+        from row: CDLCaseLog,
+        asOf: Date,
+        timeZone: TimeZone,
+        comparisonRows: [CDLCaseLog]
+    ) -> DoctorReportCaseItem {
         DoctorReportCaseItem(
             id: row.id,
             source: .cdl,
@@ -589,7 +594,7 @@ enum DoctorDailyReportService {
             receivedAt: row.receivedFromCdlAt,
             dueAt: row.requestedReturnDate,
             status: row.status.uppercased(),
-            lateBusinessDays: lateBusinessDays(for: row, asOf: asOf, timeZone: timeZone)
+            lateBusinessDays: lateBusinessDays(for: row, asOf: asOf, timeZone: timeZone, comparisonRows: comparisonRows)
         )
     }
 
@@ -638,23 +643,20 @@ enum DoctorDailyReportService {
         return false
     }
 
-    private static func lateBusinessDays(for row: CDLCaseLog, asOf: Date, timeZone: TimeZone) -> Int? {
+    private static func lateBusinessDays(
+        for row: CDLCaseLog,
+        asOf: Date,
+        timeZone: TimeZone,
+        comparisonRows: [CDLCaseLog]
+    ) -> Int? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-
-        if let requestedReturnDate = row.requestedReturnDate {
-            let dueBusinessDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requestedReturnDate, calendar: calendar)
-            let referenceDate = row.receivedFromCdlAt ?? asOf
-            let referenceDay = calendar.startOfDay(for: referenceDate)
-            guard referenceDay > dueBusinessDay else { return nil }
-            return BusinessDayCalendar.elapsedBusinessDays(from: dueBusinessDay, to: referenceDay, calendar: calendar)
-        }
-
-        guard row.receivedFromCdlAt == nil else { return nil }
-        guard let sent = row.sentToCdlAt else { return nil }
-        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
-        let overThreshold = elapsed - 7
-        return overThreshold > 0 ? overThreshold : nil
+        return CDLTurnaroundPolicyService.shared.lateBusinessDays(
+            for: row,
+            asOf: asOf,
+            calendar: calendar,
+            comparisonRows: comparisonRows
+        )
     }
 
     fileprivate static func htmlEscaped(_ value: String) -> String {

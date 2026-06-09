@@ -8,6 +8,8 @@ struct CDLCaseDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
+    @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var allCases: [CDLCaseLog]
     @Bindable var row: CDLCaseLog
     
     @State private var selectedItem: PhotosPickerItem?
@@ -98,6 +100,11 @@ struct CDLCaseDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 DatePicker("Requested return", selection: Binding(get: { row.requestedReturnDate ?? Date() }, set: { row.requestedReturnDate = $0 }), displayedComponents: .date)
+                if let warning = requestedReturnWarning {
+                    Text(warning.message)
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                }
                 if row.receivedFromCdlAt == nil || row.completedAt == nil {
                     Button("Mark received + close now") {
                         CDLCaseWorkflowService.applyReceive(
@@ -343,8 +350,11 @@ struct CDLCaseDetailView: View {
                     }
                 }
             }
-            if row.isOverdueAtCDL {
-                Section { Text("Overdue at lab (> 7 workdays since sent)").foregroundStyle(ClinicVAColor.statusLate) }
+            if turnaroundPolicy.isOverdueAtCDL(row, comparisonRows: allCases) {
+                Section {
+                    Text("Overdue at lab (> \(turnaroundPolicy.effectiveWorkdays(forCaseType: row.caseType, comparisonRows: allCases)) workdays since sent)")
+                        .foregroundStyle(ClinicVAColor.statusLate)
+                }
             }
         }
         .clinicScreenSurface()
@@ -621,6 +631,16 @@ struct CDLCaseDetailView: View {
         row.cdlPromisedReturnDate = nil
         row.cdlFollowUpAfterDate = nil
         row.cdlFollowUpRecordedAt = nil
+    }
+
+    private var requestedReturnWarning: CDLRequestedTurnaroundWarning? {
+        let sent = row.sentToCdlAt ?? row.date
+        return turnaroundPolicy.requestedReturnWarning(
+            caseType: row.caseType,
+            sentToCdlAt: sent,
+            requestedReturnDate: row.requestedReturnDate,
+            comparisonRows: allCases
+        )
     }
 
     private func canonicalPatientId(_ value: String?) -> String? {

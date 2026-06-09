@@ -217,19 +217,7 @@ final class CDLCaseLog: Identifiable {
     }
 
     var isOverdueAtCDL: Bool {
-        guard normalizedStatus == "at-cdl", receivedFromCdlAt == nil else { return false }
-
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: .now)
-
-        if let requestedReturnDate {
-            let dueDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requestedReturnDate, calendar: calendar)
-            return today > dueDay
-        }
-
-        guard let sent = sentToCdlAt else { return false }
-        let daysAtCDL = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: .now, calendar: calendar)
-        return daysAtCDL > 7
+        CDLTurnaroundPolicyService.shared.isOverdueAtCDL(self)
     }
 
     var normalizedStatus: String {

@@ -9,6 +9,7 @@ struct DashboardView: View {
     @Query(sort: [SortDescriptor(\CDLCaseLog.updatedAt, order: .reverse)]) private var cdlCases: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @Query(sort: [SortDescriptor(\OperationalAsset.updatedAt, order: .reverse)]) private var operationalAssets: [OperationalAsset]
+    @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
 
     private var openTasks: [TaskItem] {
         tasksAll.filter { $0.taskStatus != .completed && $0.taskStatus != .canceled }
@@ -44,7 +45,7 @@ struct DashboardView: View {
     }
 
     private var overdueCDLCases: [CDLCaseLog] {
-        cdlCases.filter(\.isOverdueAtCDL)
+        cdlCases.filter { turnaroundPolicy.isOverdueAtCDL($0, comparisonRows: cdlCases) }
     }
 
     private var openLabRows: [LabWorkLog] {

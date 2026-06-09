@@ -108,6 +108,19 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 ## Implementation Log
 
+### 2026-06-09 - Native CDL Turnaround Policy Parity
+
+- Added native `CDLTurnaroundPolicyService` for the CDL overdue policy:
+  - default global rule is 11 workdays;
+  - case-type overrides persist through Settings;
+  - completed-case averages can extend the effective warning/late threshold;
+  - requested return dates are advisory and no longer make a case late by themselves.
+- Wired native surfaces through the shared policy: case model, dashboard, case list, doctors views, web dashboard snapshot, daily summary CDL late request, doctor daily report, daily lab PDF, and executive risk counts.
+- Added Settings controls for global and per-case-type CDL rules, including completed-turnaround average display.
+- Added requested-return feasibility warnings to manual add, OCR import, and case detail.
+- Added `CDLTurnaroundPolicyServiceTests` for default 11-workday behavior, requested-date independence, case-type overrides, average-based effective rules, and warning generation.
+- Local validation on this Windows host passed `git diff --check` with line-ending warnings only. `swift`, `xcodegen`, and `xcodebuild` were not available locally, so iOS compile/test proof must come from GitHub Actions after push.
+
 ### 2026-06-08 - Web CDL Late Request Outbound Hold Split
 
 - Added a dedicated `CDL Late Request` panel to the web Reports page.

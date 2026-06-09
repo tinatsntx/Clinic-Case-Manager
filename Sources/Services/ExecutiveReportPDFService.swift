@@ -455,7 +455,9 @@ enum ExecutiveReportPDFService {
             let createdRows = createdByProvider[provider] ?? []
             let completedRows = completedByProvider[provider] ?? []
             let openRows = openByProvider[provider] ?? []
-            let overdue = openRows.filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate) }.count
+            let overdue = openRows.filter {
+                isOverdue(row: $0, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows)
+            }.count
             let review = openRows.filter { needsReview($0) }.count
             return ProviderStat(
                 provider: provider,
@@ -496,15 +498,15 @@ enum ExecutiveReportPDFService {
 
     private static func buildRiskCases(from snapshot: Snapshot, labRows: [LabWorkLog], interval: DateInterval) -> [RiskCase] {
         let cdlCases = snapshot.openRows
-            .filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate) || needsReview($0) }
+            .filter { isOverdue(row: $0, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows) || needsReview($0) }
             .sorted { lhs, rhs in
-                let leftOverdue = isOverdue(row: lhs, referenceDate: snapshot.referenceDate)
-                let rightOverdue = isOverdue(row: rhs, referenceDate: snapshot.referenceDate)
+                let leftOverdue = isOverdue(row: lhs, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows)
+                let rightOverdue = isOverdue(row: rhs, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows)
                 if leftOverdue != rightOverdue { return leftOverdue && !rightOverdue }
                 return lhs.date < rhs.date
             }
             .map { row in
-                let overdue = isOverdue(row: row, referenceDate: snapshot.referenceDate)
+                let overdue = isOverdue(row: row, referenceDate: snapshot.referenceDate, comparisonRows: snapshot.rows)
                 let review = needsReview(row)
                 let riskLabel: String
                 if overdue && review {
@@ -661,18 +663,13 @@ enum ExecutiveReportPDFService {
         row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
     }
 
-    static func isOverdue(row: CDLCaseLog, referenceDate: Date) -> Bool {
-        guard row.status.lowercased() == "at-cdl", let sent = row.sentToCdlAt else { return false }
-        if let received = row.receivedFromCdlAt, received <= referenceDate {
-            return false
-        }
-        let calendar = Calendar.current
-        if let requested = row.requestedReturnDate {
-            let dueDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requested, calendar: calendar)
-            return calendar.startOfDay(for: referenceDate) > dueDay
-        }
-        let elapsedWorkdays = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: referenceDate, calendar: calendar)
-        return elapsedWorkdays > 7
+    static func isOverdue(row: CDLCaseLog, referenceDate: Date, comparisonRows: [CDLCaseLog] = []) -> Bool {
+        CDLTurnaroundPolicyService.shared.isOverdueAtCDL(
+            row,
+            asOf: referenceDate,
+            calendar: Calendar.current,
+            comparisonRows: comparisonRows
+        )
     }
 
     private static func trimmedCaseLabel(for row: CDLCaseLog) -> String {
@@ -701,8 +698,10 @@ private struct Snapshot {
     let onTimeRate: Double
     let onTimeSamples: Int
     let avgTurnaroundDays: Double?
+    let rows: [CDLCaseLog]
 
     init(rows: [CDLCaseLog], interval: DateInterval) {
+        self.rows = rows
         let referenceDate = min(Date(), interval.end)
         let createdRows = rows.filter { $0.date >= interval.start && $0.date < interval.end }
         let completedRows = rows.filter {
@@ -717,7 +716,9 @@ private struct Snapshot {
         let createdCount = createdRows.count
         let completedCount = completedRows.count
         let openBacklogCount = openRows.count
-        let overdueOpenCount = openRows.filter { ExecutiveReportPDFService.isOverdue(row: $0, referenceDate: referenceDate) }.count
+        let overdueOpenCount = openRows.filter {
+            ExecutiveReportPDFService.isOverdue(row: $0, referenceDate: referenceDate, comparisonRows: rows)
+        }.count
         let reviewOpenCount = openRows.filter { ExecutiveReportPDFService.needsReview($0) }.count
         let rushCount = createdRows.filter { $0.priority.lowercased() == "rush" }.count
         let receivedCount = rows.filter {

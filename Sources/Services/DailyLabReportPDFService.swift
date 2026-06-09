@@ -29,6 +29,7 @@ enum DailyLabReportPDFService {
         let lines = buildLines(
             dayStart: dayStart,
             asOf: asOf,
+            allRows: rows,
             stillOut: stillOut,
             returnedToday: returnedToday,
             sentToday: sentToday
@@ -60,6 +61,7 @@ enum DailyLabReportPDFService {
     private static func buildLines(
         dayStart: Date,
         asOf: Date,
+        allRows: [CDLCaseLog],
         stillOut: [CDLCaseLog],
         returnedToday: [CDLCaseLog],
         sentToday: [CDLCaseLog]
@@ -67,7 +69,7 @@ enum DailyLabReportPDFService {
         var lines: [String] = []
         lines.append("Summary: Out at CDL \(stillOut.count) | Returned today \(returnedToday.count) | Sent today \(sentToday.count)")
         lines.append("")
-        lines.append(contentsOf: stillOutLines(stillOut, asOf: asOf))
+        lines.append(contentsOf: stillOutLines(stillOut, asOf: asOf, allRows: allRows))
         lines.append("")
         lines.append(contentsOf: returnedTodayLines(returnedToday))
         lines.append("")
@@ -78,7 +80,7 @@ enum DailyLabReportPDFService {
         return lines
     }
 
-    private static func stillOutLines(_ rows: [CDLCaseLog], asOf: Date) -> [String] {
+    private static func stillOutLines(_ rows: [CDLCaseLog], asOf: Date, allRows: [CDLCaseLog]) -> [String] {
         // Keep line width conservative so printers with tight non-printable margins do not clip the right edge.
         let widths = [11, 12, 12, 10, 10, 7, 8]
         var lines: [String] = []
@@ -99,7 +101,7 @@ enum DailyLabReportPDFService {
                 dayOrDash(row.sentToCdlAt),
                 dayOrDash(row.requestedReturnDate),
                 daysOutText(row, asOf: asOf),
-                outstandingStatusLabel(row, asOf: asOf)
+                outstandingStatusLabel(row, asOf: asOf, allRows: allRows)
             ], widths: widths))
         }
         return lines
@@ -289,23 +291,20 @@ enum DailyLabReportPDFService {
         return true
     }
 
-    private static func outstandingStatusLabel(_ row: CDLCaseLog, asOf: Date) -> String {
-        if isOverdue(row, asOf: asOf) {
+    private static func outstandingStatusLabel(_ row: CDLCaseLog, asOf: Date, allRows: [CDLCaseLog]) -> String {
+        if isOverdue(row, asOf: asOf, allRows: allRows) {
             return "OVERDUE"
         }
         return cleanText(row.status).uppercased()
     }
 
-    private static func isOverdue(_ row: CDLCaseLog, asOf: Date) -> Bool {
-        let calendar = Calendar.current
-        let asOfDay = calendar.startOfDay(for: asOf)
-        if let requestedReturnDate = row.requestedReturnDate {
-            let dueDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requestedReturnDate, calendar: calendar)
-            return asOfDay > dueDay
-        }
-        guard let sent = row.sentToCdlAt else { return false }
-        let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
-        return elapsed > 7
+    private static func isOverdue(_ row: CDLCaseLog, asOf: Date, allRows: [CDLCaseLog]) -> Bool {
+        CDLTurnaroundPolicyService.shared.isOverdueAtCDL(
+            row,
+            asOf: asOf,
+            calendar: Calendar.current,
+            comparisonRows: allRows
+        )
     }
 
     private static func daysOutText(_ row: CDLCaseLog, asOf: Date) -> String {

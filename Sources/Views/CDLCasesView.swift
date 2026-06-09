@@ -44,6 +44,7 @@ private struct CDLCaseListMetadata {
 struct CDLCasesView: View {
     @Environment(\.modelContext) private var modelContext
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
+    @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
 
@@ -69,7 +70,7 @@ struct CDLCasesView: View {
     }
 
     private var overdueCount: Int {
-        rows.filter(\.isOverdueAtCDL).count
+        rows.filter(isOverdue).count
     }
 
     private var reviewQueueCount: Int {
@@ -214,7 +215,7 @@ struct CDLCasesView: View {
                                          if isReceivedToday(row) {
                                              labelBadge("Received today", tint: ClinicVAColor.statusCompleted)
                                          }
-                                         if row.isOverdueAtCDL {
+                                         if isOverdue(row) {
                                              labelBadge("Overdue", tint: ClinicVAColor.statusLate)
                                          }
                                          if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty {
@@ -611,11 +612,11 @@ struct CDLCasesView: View {
         let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
         switch selectedFilter {
         case .attention:
-            return row.isOverdueAtCDL || needsReview
+            return isOverdue(row) || needsReview
         case .open:
             return row.status.lowercased() != "completed"
         case .overdue:
-            return row.isOverdueAtCDL
+            return isOverdue(row)
         case .review:
             return needsReview
         case .receivedToday:
@@ -635,10 +636,14 @@ struct CDLCasesView: View {
     }
 
     private func sortPriority(_ row: CDLCaseLog) -> Int {
-        if row.isOverdueAtCDL { return 3 }
+        if isOverdue(row) { return 3 }
         if row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty { return 2 }
         if row.status.lowercased() != "completed" { return 1 }
         return 0
+    }
+
+    private func isOverdue(_ row: CDLCaseLog) -> Bool {
+        turnaroundPolicy.isOverdueAtCDL(row, comparisonRows: rows)
     }
 
     private func quickMarkReceived(_ row: CDLCaseLog) {
@@ -731,6 +736,8 @@ struct CDLCasesView: View {
 struct AddCDLCaseSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var existingRows: [CDLCaseLog]
+    @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
 
     @State private var direction: String = "Outgoing"
     @State private var status: String = "at-CDL"
@@ -744,7 +751,10 @@ struct AddCDLCaseSheet: View {
     @State private var digital: Bool = true
     @State private var deliveryMode: String = "digital"
     @State private var labName: String = CDLCaseLog.defaultLabName
-    @State private var requestedReturn: Date = Calendar.current.date(byAdding: .day, value: 7, to: .now)!
+    @State private var requestedReturn: Date = BusinessDayCalendar.addingBusinessDays(
+        CDLTurnaroundPolicyService.defaultGlobalOverdueWorkdays,
+        to: .now
+    )
     @State private var sentToCDL: Date = .now
     @State private var pickedProofPhotos: [PhotosPickerItem] = []
     @State private var proofImages: [UIImage] = []
@@ -856,6 +866,11 @@ struct AddCDLCaseSheet: View {
             Toggle("Digital case", isOn: $digital)
             TextField("Delivery mode", text: $deliveryMode)
             DatePicker("Requested return", selection: $requestedReturn, displayedComponents: .date)
+            if let warning = requestedReturnWarning {
+                Text(warning.message)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            }
             if let queuedWalkoverDate {
                 Text("This case will queue for walkover on \(queuedWalkoverDate.formatted(date: .abbreviated, time: .shortened)).")
                     .font(.caption2)
@@ -1130,6 +1145,17 @@ struct AddCDLCaseSheet: View {
         dismiss()
     }
 
+    private var requestedReturnWarning: CDLRequestedTurnaroundWarning? {
+        guard direction == "Outgoing" else { return nil }
+        let sent = isQueuedWalkoverCase ? Date() : sentToCDL
+        return turnaroundPolicy.requestedReturnWarning(
+            caseType: caseType,
+            sentToCdlAt: sent,
+            requestedReturnDate: requestedReturn,
+            comparisonRows: existingRows
+        )
+    }
+
     private func syncAddCaseDeliveryDefaults() {
         if let resolvedDeliveryModeValue {
             deliveryMode = resolvedDeliveryModeValue
@@ -1170,6 +1196,7 @@ struct ImportPaperworkSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var existingRows: [CDLCaseLog]
     @StateObject private var aiProxy = AIProxyClient.shared
+    @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
 
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var pickedCasePhotoItem: PhotosPickerItem?
@@ -1484,6 +1511,11 @@ struct ImportPaperworkSheet: View {
             Toggle("Has requested return date", isOn: $draftRequestedReturnEnabled)
             if draftRequestedReturnEnabled {
                 DatePicker("Return", selection: $draftRequestedReturnDate, displayedComponents: .date)
+                if let warning = importRequestedReturnWarning {
+                    Text(warning.message)
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                }
             }
             Picker("Record as", selection: $recordDirection) {
                 Text("Outgoing (sent to lab)").tag("Outgoing")
@@ -1977,6 +2009,19 @@ struct ImportPaperworkSheet: View {
             sentToCdlAt: recordDirection == "Outgoing" && draftDigitalCase ? .now : nil,
             receivedFromCdlAt: recordDirection == "Incoming" ? .now : nil,
             deliveryMode: draftDeliveryMode
+        )
+    }
+
+    private var importRequestedReturnWarning: CDLRequestedTurnaroundWarning? {
+        guard recordDirection == "Outgoing", draftRequestedReturnEnabled else { return nil }
+        let caseType = CDLCaseClassificationService.normalizedCaseType(draftCaseType)
+            ?? CDLCaseClassificationService.derivedCaseType(fromProduct: cleanString(draftProduct))
+            ?? draftCaseType
+        return turnaroundPolicy.requestedReturnWarning(
+            caseType: caseType,
+            sentToCdlAt: Date(),
+            requestedReturnDate: draftRequestedReturnDate,
+            comparisonRows: existingRows
         )
     }
 

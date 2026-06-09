@@ -93,6 +93,7 @@ enum DailyLabReportPDFService {
             return lines
         }
 
+        let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: allRows)
         for row in rows {
             lines.append(tableLine([
                 caseDisplay(row),
@@ -101,7 +102,7 @@ enum DailyLabReportPDFService {
                 dayOrDash(row.sentToCdlAt),
                 dayOrDash(row.requestedReturnDate),
                 daysOutText(row, asOf: asOf),
-                outstandingStatusLabel(row, asOf: asOf, allRows: allRows)
+                outstandingStatusLabel(row, asOf: asOf, evaluationContext: turnaroundContext)
             ], widths: widths))
         }
         return lines
@@ -291,19 +292,27 @@ enum DailyLabReportPDFService {
         return true
     }
 
-    private static func outstandingStatusLabel(_ row: CDLCaseLog, asOf: Date, allRows: [CDLCaseLog]) -> String {
-        if isOverdue(row, asOf: asOf, allRows: allRows) {
+    private static func outstandingStatusLabel(
+        _ row: CDLCaseLog,
+        asOf: Date,
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
+    ) -> String {
+        if isOverdue(row, asOf: asOf, evaluationContext: evaluationContext) {
             return "OVERDUE"
         }
         return cleanText(row.status).uppercased()
     }
 
-    private static func isOverdue(_ row: CDLCaseLog, asOf: Date, allRows: [CDLCaseLog]) -> Bool {
+    private static func isOverdue(
+        _ row: CDLCaseLog,
+        asOf: Date,
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
+    ) -> Bool {
         CDLTurnaroundPolicyService.shared.isOverdueAtCDL(
             row,
             asOf: asOf,
             calendar: Calendar.current,
-            comparisonRows: allRows
+            evaluationContext: evaluationContext
         )
     }
 

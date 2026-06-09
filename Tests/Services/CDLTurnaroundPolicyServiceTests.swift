@@ -63,6 +63,30 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
         )
     }
 
+    func testLateBusinessDaysMatchesEvaluationContextPath() {
+        let policy = makePolicy()
+        let completed = makeCase(
+            caseType: "Crown",
+            status: "completed",
+            sent: makeDate(2026, 4, 6),
+            received: makeDate(2026, 4, 23),
+            completed: makeDate(2026, 4, 23)
+        )
+        let open = makeCase(caseType: "Crown", sent: makeDate(2026, 4, 6))
+        let rows = [completed, open]
+        let evaluationContext = policy.evaluationContext(comparisonRows: rows)
+
+        XCTAssertNil(policy.lateBusinessDays(for: open, asOf: makeDate(2026, 4, 23), calendar: calendar, evaluationContext: evaluationContext))
+        XCTAssertEqual(
+            policy.lateBusinessDays(for: open, asOf: makeDate(2026, 4, 24), calendar: calendar, evaluationContext: evaluationContext),
+            1
+        )
+        XCTAssertEqual(
+            policy.lateBusinessDays(for: open, asOf: makeDate(2026, 4, 24), calendar: calendar, evaluationContext: evaluationContext),
+            policy.lateBusinessDays(for: open, asOf: makeDate(2026, 4, 24), calendar: calendar, comparisonRows: rows)
+        )
+    }
+
     func testRequestedReturnWarningUsesEffectiveRuleAndAverage() {
         let policy = makePolicy()
         let completed = makeCase(

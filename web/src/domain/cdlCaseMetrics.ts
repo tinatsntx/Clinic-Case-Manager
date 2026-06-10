@@ -112,7 +112,7 @@ function normalized(value: string | null): string {
   return (value ?? "").trim();
 }
 
-function isQueuedWalkover(item: CDLCaseSyncEnvelope): boolean {
+export function isQueuedWalkover(item: CDLCaseSyncEnvelope): boolean {
   return (
     isWalkoverDeliveryMode(item.record.deliveryMode) &&
     item.record.nextWalkoverDate !== null &&

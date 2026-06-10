@@ -1674,4 +1674,154 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByRole("region", { name: "Live pending on iPhone" })).not.toBeInTheDocument();
     expect(screen.queryByText(/from iPhone sync/)).not.toBeInTheDocument();
   });
+
+  // ── Walkover batch panel ─────────────────────────────────────────────────
+
+  const queuedWalkoverCase: CDLCaseSyncEnvelope = {
+    contractVersion: 1,
+    recordType: "cdlCaseLog",
+    record: {
+      id: "00000000-0000-0000-0000-000000000201",
+      caseDate: "2026-06-05T14:00:00.000Z",
+      direction: "Outgoing",
+      status: "intake",
+      providerName: "Synthetic Provider Walkover",
+      patientIdentifier: "SYNTHETIC, SW001",
+      caseType: "Crown",
+      priority: "routine",
+      labName: "CDL",
+      doctorCaseId: "SYN-WO-201",
+      digitalCase: false,
+      deliveryMode: "walk-over",
+      product: "Synthetic Crown",
+      tooth: "14",
+      shade: "A2",
+      shipDate: null,
+      estimatedArrivalAtCdl: null,
+      requestedReturnDate: "2026-06-12T20:00:00.000Z",
+      nextWalkoverDate: "2026-06-09T09:00:00.000Z",
+      sentToCdlAt: null,
+      receivedFromCdlAt: null,
+      completedAt: null,
+      cdlLastStatusRequestSentAt: null,
+      cdlFollowUpResponseSummary: null,
+      cdlPromisedReturnDate: null,
+      cdlFollowUpAfterDate: null,
+      cdlFollowUpRecordedAt: null,
+      needsReview: false
+    },
+    sync: {
+      stableId: "00000000-0000-0000-0000-000000000201",
+      syncVersion: 2,
+      createdAt: "2026-06-05T14:00:00.000Z",
+      updatedAt: "2026-06-05T14:05:00.000Z",
+      deletedAt: null,
+      lastSyncedAt: null,
+      baseSyncVersion: 1,
+      updateSource: "iphone",
+      sourceDeviceId: "synthetic-iphone",
+      updatedByUserId: null,
+      conflict: null
+    }
+  };
+
+  it("shows walkover batch panel with correct count when queued-walkover cases exist", async () => {
+    const api = makeApi({ listCases: vi.fn().mockResolvedValue([queuedWalkoverCase, cases[1]]) });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+
+    expect(await screen.findByRole("button", { name: /Walkover queue \(1\)/i })).toBeInTheDocument();
+  });
+
+  it("does not show walkover batch panel when no queued-walkover cases exist", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+
+    await screen.findByRole("heading", { name: "CDL Cases" });
+    expect(screen.queryByText(/Walkover queue/i)).not.toBeInTheDocument();
+  });
+
+  it("does not show walkover batch panel for viewer role", async () => {
+    const api = makeApi({ listCases: vi.fn().mockResolvedValue([queuedWalkoverCase, cases[1]]) });
+    render(<App apiClient={api} initialSession={viewerSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+
+    await screen.findByRole("heading", { name: "CDL Cases" });
+    expect(screen.queryByText(/Walkover queue/i)).not.toBeInTheDocument();
+  });
+
+  it("expanding the walkover panel lists queued cases with case numbers and providers", async () => {
+    const api = makeApi({ listCases: vi.fn().mockResolvedValue([queuedWalkoverCase, cases[1]]) });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+
+    const toggle = await screen.findByRole("button", { name: /Walkover queue \(1\)/i });
+    await userEvent.click(toggle);
+
+    expect(screen.getByText("SYN-WO-201")).toBeInTheDocument();
+    expect(screen.getAllByText("SYNTHETIC, SW001").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Synthetic Provider Walkover").length).toBeGreaterThan(0);
+  });
+
+  it("marking queued-walkover cases sent calls updateCase once per case with correct fields", async () => {
+    const updateCase = vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) =>
+      Promise.resolve({ ...payload, sync: { ...payload.sync, syncVersion: payload.sync.syncVersion + 1 } })
+    );
+    const api = makeApi({
+      listCases: vi.fn().mockResolvedValue([queuedWalkoverCase, cases[1]]),
+      updateCase
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+
+    const toggle = await screen.findByRole("button", { name: /Walkover queue \(1\)/i });
+    await userEvent.click(toggle);
+
+    const confirmButton = screen.getByRole("button", { name: /Mark 1 sent to CDL/i });
+    await userEvent.click(confirmButton);
+
+    await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(1));
+    const payload = updateCase.mock.calls[0][1] as CDLCaseSyncEnvelope;
+    expect(payload.record.sentToCdlAt).toEqual(expect.any(String));
+    expect(payload.record.status).toBe("at-CDL");
+    expect(payload.record.direction).toBe("Outgoing");
+    expect(payload.record.nextWalkoverDate).toBeNull();
+    expect(payload.record.deliveryMode).toBe("walk-over");
+    expect(payload.sync.baseSyncVersion).toBe(queuedWalkoverCase.sync.syncVersion);
+    expect(payload.sync.updateSource).toBe("web");
+    expect(payload.sync.updatedByUserId).toBe(operatorSession.userId);
+  });
+
+  it("a conflicting updateCase during walkover batch shows count-only failure summary", async () => {
+    const conflictError = new ApiError(409, {
+      code: "sync_conflict",
+      stableId: queuedWalkoverCase.record.id,
+      serverSyncVersion: 3,
+      clientBaseSyncVersion: 2,
+      conflictingFields: ["status"],
+      serverRecord: { ...queuedWalkoverCase, sync: { ...queuedWalkoverCase.sync, syncVersion: 3 } },
+      attemptedRecord: queuedWalkoverCase,
+      resolutionRequired: true
+    });
+    const updateCase = vi.fn().mockRejectedValue(conflictError);
+    const api = makeApi({
+      listCases: vi.fn().mockResolvedValue([queuedWalkoverCase, cases[1]]),
+      updateCase
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+
+    const toggle = await screen.findByRole("button", { name: /Walkover queue \(1\)/i });
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole("button", { name: /Mark 1 sent to CDL/i }));
+
+    expect(await screen.findByText(/1 conflict.*refresh and retry/i)).toBeInTheDocument();
+    expect(updateCase).toHaveBeenCalledTimes(1);
+  });
 });

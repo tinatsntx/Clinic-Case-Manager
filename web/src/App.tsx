@@ -505,6 +505,10 @@ function AppContent({
         turnaroundSettings={turnaroundSettings}
         initialQuickFilter={route.filter}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
+        canEdit={canEdit}
+        apiClient={apiClient}
+        session={session}
+        onRefresh={refresh}
       />
     );
   } else if (route.name === "lab") {

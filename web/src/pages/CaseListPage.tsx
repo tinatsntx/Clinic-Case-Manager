@@ -1,12 +1,14 @@
 import { AlertTriangle, CalendarCheck, CheckCircle2, Clock3, Package, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import type { ApiClient } from "../api/client";
 import { CaseTable } from "../components/CaseTable";
 import { ScanReceiveButton } from "../components/ScanReceiveButton";
 import { StatusPill } from "../components/StatusPill";
-import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { WalkoverBatchPanel } from "../components/WalkoverBatchPanel";
+import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, isQueuedWalkover, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CaseRouteFilter } from "../routes/routes";
-import type { CDLCaseSyncEnvelope } from "../types";
+import type { CDLCaseSyncEnvelope, Session } from "../types";
 
 type QuickFilter = CaseRouteFilter;
 type SortMode = "updated" | "due";
@@ -75,12 +77,20 @@ export function CaseListPage({
   cases,
   turnaroundSettings,
   initialQuickFilter,
-  onOpenCase
+  onOpenCase,
+  canEdit,
+  apiClient,
+  session,
+  onRefresh
 }: {
   cases: CDLCaseSyncEnvelope[];
   turnaroundSettings: CdlTurnaroundRuleSettings;
   initialQuickFilter?: CaseRouteFilter;
   onOpenCase: (id: string) => void;
+  canEdit?: boolean;
+  apiClient?: ApiClient;
+  session?: Session | null;
+  onRefresh?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [quickFilter, setQuickFilter] = useState<QuickFilter>(initialQuickFilter ?? "attention");
@@ -94,6 +104,7 @@ export function CaseListPage({
     }
   }, [initialQuickFilter]);
 
+  const queuedWalkoverCases = useMemo(() => cases.filter(isQueuedWalkover), [cases]);
   const providers = useMemo(() => [...new Set(cases.map((item) => item.record.providerName))].sort(), [cases]);
   const loweredQuery = query.trim().toLowerCase();
   const hasSearch = loweredQuery.length > 0;
@@ -180,6 +191,14 @@ export function CaseListPage({
           <StatusPill tone={filterTone(queueCounts.open, "open")}>{`${queueCounts.open} active`}</StatusPill>
         </div>
       </header>
+      {canEdit && apiClient && queuedWalkoverCases.length > 0 && (
+        <WalkoverBatchPanel
+          queuedCases={queuedWalkoverCases}
+          apiClient={apiClient}
+          session={session ?? null}
+          onBatchComplete={onRefresh ?? (() => undefined)}
+        />
+      )}
       <section className="case-list-summary" aria-label="Case queue summary">
         {queueSummaryCards.map((card) => (
           <button

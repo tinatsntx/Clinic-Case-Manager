@@ -5,6 +5,7 @@ import {
   isLateCdlFollowUpEligible,
   isOpenCdlCase,
   isOverdueAtCdl,
+  isQueuedWalkover,
   nextCdlFollowUpEligibleDate
 } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope } from "../types";
@@ -221,6 +222,81 @@ describe("CDL case metrics", () => {
           sentToCdlAt: null,
           deliveryMode: "walk over",
           nextWalkoverDate: "2026-06-02T15:00:00.000Z"
+        })
+      )
+    ).toBe(false);
+  });
+});
+
+describe("isQueuedWalkover predicate", () => {
+  it("returns true for a case that is walkover-delivery-mode, has nextWalkoverDate, and has not been sent", () => {
+    const item = makeCase({
+      deliveryMode: "walk-over",
+      nextWalkoverDate: "2026-06-02T09:00:00.000Z",
+      sentToCdlAt: null,
+      receivedFromCdlAt: null
+    });
+    expect(isQueuedWalkover(item)).toBe(true);
+  });
+
+  it("accepts all recognised walkover delivery-mode spellings", () => {
+    const base = {
+      nextWalkoverDate: "2026-06-02T09:00:00.000Z",
+      sentToCdlAt: null,
+      receivedFromCdlAt: null
+    };
+    for (const mode of ["walk-over", "walkover", "walk over", "hand-carry", "hand carry"]) {
+      expect(isQueuedWalkover(makeCase({ ...base, deliveryMode: mode }))).toBe(true);
+    }
+  });
+
+  it("returns false when sentToCdlAt is already set", () => {
+    expect(
+      isQueuedWalkover(
+        makeCase({
+          deliveryMode: "walk-over",
+          nextWalkoverDate: "2026-06-02T09:00:00.000Z",
+          sentToCdlAt: "2026-06-02T10:00:00.000Z",
+          receivedFromCdlAt: null
+        })
+      )
+    ).toBe(false);
+  });
+
+  it("returns false when nextWalkoverDate is null", () => {
+    expect(
+      isQueuedWalkover(
+        makeCase({
+          deliveryMode: "walk-over",
+          nextWalkoverDate: null,
+          sentToCdlAt: null,
+          receivedFromCdlAt: null
+        })
+      )
+    ).toBe(false);
+  });
+
+  it("returns false for non-walkover delivery modes", () => {
+    expect(
+      isQueuedWalkover(
+        makeCase({
+          deliveryMode: "courier",
+          nextWalkoverDate: "2026-06-02T09:00:00.000Z",
+          sentToCdlAt: null,
+          receivedFromCdlAt: null
+        })
+      )
+    ).toBe(false);
+  });
+
+  it("returns false when receivedFromCdlAt is set", () => {
+    expect(
+      isQueuedWalkover(
+        makeCase({
+          deliveryMode: "walk-over",
+          nextWalkoverDate: "2026-06-02T09:00:00.000Z",
+          sentToCdlAt: null,
+          receivedFromCdlAt: "2026-06-03T11:00:00.000Z"
         })
       )
     ).toBe(false);

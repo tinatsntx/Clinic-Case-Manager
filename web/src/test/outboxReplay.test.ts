@@ -1,0 +1,209 @@
+/**
+ * outboxReplay.test.ts
+ *
+ * Unit tests for replayQueued():
+ *   - success path: items are removed and counted as sent
+ *   - 409 conflict path: items are removed and counted as conflicts
+ *   - network error path: replay stops; remaining items are kept
+ */
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
+import { replayQueued } from "../offline/outboxReplay";
+import type { CaseOutbox, QueuedEnvelope } from "../offline/caseOutbox";
+import type { CDLCaseSyncEnvelope } from "../types";
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+
+function makeSyntheticEnvelope(id: string): CDLCaseSyncEnvelope {
+  return {
+    contractVersion: 1,
+    recordType: "cdlCaseLog",
+    record: {
+      id,
+      caseDate: "2026-06-01T10:00:00.000Z",
+      direction: "Outgoing",
+      status: "intake",
+      providerName: "Synthetic Provider Replay",
+      patientIdentifier: "REPLAY, R0001",
+      caseType: "Crown",
+      priority: "routine",
+      labName: "CDL",
+      doctorCaseId: null,
+      digitalCase: null,
+      deliveryMode: null,
+      product: null,
+      tooth: null,
+      shade: null,
+      shipDate: null,
+      estimatedArrivalAtCdl: null,
+      requestedReturnDate: null,
+      nextWalkoverDate: null,
+      sentToCdlAt: null,
+      receivedFromCdlAt: null,
+      completedAt: null,
+      cdlLastStatusRequestSentAt: null,
+      cdlFollowUpResponseSummary: null,
+      cdlPromisedReturnDate: null,
+      cdlFollowUpAfterDate: null,
+      cdlFollowUpRecordedAt: null,
+      needsReview: false
+    },
+    sync: {
+      stableId: id,
+      syncVersion: 1,
+      createdAt: "2026-06-01T10:00:00.000Z",
+      updatedAt: "2026-06-01T10:00:00.000Z",
+      deletedAt: null,
+      lastSyncedAt: null,
+      baseSyncVersion: 0,
+      updateSource: "web",
+      sourceDeviceId: "chrome-web-app",
+      updatedByUserId: "synthetic-operator",
+      conflict: null
+    }
+  };
+}
+
+function makeQueuedItem(numericId: number, envelopeId: string): QueuedEnvelope {
+  return {
+    id: numericId,
+    envelope: makeSyntheticEnvelope(envelopeId),
+    queuedAt: "2026-06-01T10:00:00.000Z"
+  };
+}
+
+function makeFakeOutbox(initialItems: QueuedEnvelope[]): CaseOutbox {
+  const items: QueuedEnvelope[] = [...initialItems];
+  return {
+    enqueue: vi.fn().mockResolvedValue(99),
+    // Return a snapshot copy so loop iterators are not affected by removes.
+    listQueued: vi.fn().mockImplementation(async () => [...items]),
+    remove: vi.fn().mockImplementation(async (id: number) => {
+      const index = items.findIndex((item) => item.id === id);
+      if (index !== -1) items.splice(index, 1);
+    }),
+    count: vi.fn().mockImplementation(async () => items.length)
+  };
+}
+
+function makeFakeApiClient(createCase: (envelope: CDLCaseSyncEnvelope) => Promise<CDLCaseSyncEnvelope>) {
+  return {
+    health: vi.fn(),
+    me: vi.fn(),
+    listCases: vi.fn(),
+    getCase: vi.fn(),
+    createCase: vi.fn().mockImplementation(createCase),
+    updateCase: vi.fn(),
+    deleteCase: vi.fn(),
+    syncSince: vi.fn(),
+    auditForCase: vi.fn(),
+    listSyncConflictAudit: vi.fn(),
+    getIphoneDashboardSnapshot: vi.fn(),
+    listDoctorContacts: vi.fn(),
+    listPendingReviews: vi.fn(),
+    dryRunIphoneBackup: vi.fn(),
+    commitIphoneBackup: vi.fn(),
+    createIphoneImportSession: vi.fn(),
+    getIphoneImportSession: vi.fn(),
+    cancelIphoneImportSession: vi.fn()
+  };
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────
+
+describe("replayQueued", () => {
+  it("success path: removes items and returns correct sent count", async () => {
+    const items = [
+      makeQueuedItem(1, "00000000-0000-0000-0000-000000001001"),
+      makeQueuedItem(2, "00000000-0000-0000-0000-000000001002")
+    ];
+    const outbox = makeFakeOutbox(items);
+    const apiClient = makeFakeApiClient((env) => Promise.resolve(env));
+
+    const result = await replayQueued(apiClient, outbox);
+
+    expect(result.sent).toBe(2);
+    expect(result.conflicts).toBe(0);
+    expect(result.remaining).toBe(0);
+    expect(outbox.remove).toHaveBeenCalledTimes(2);
+    expect(outbox.remove).toHaveBeenCalledWith(1);
+    expect(outbox.remove).toHaveBeenCalledWith(2);
+  });
+
+  it("409 conflict path: removes conflicting items and counts them separately", async () => {
+    const items = [
+      makeQueuedItem(1, "00000000-0000-0000-0000-000000001001"),
+      makeQueuedItem(2, "00000000-0000-0000-0000-000000001002")
+    ];
+    const outbox = makeFakeOutbox(items);
+    const apiClient = makeFakeApiClient(() =>
+      Promise.reject(new ApiError(409, { code: "sync_conflict", conflictingFields: [] }))
+    );
+
+    const result = await replayQueued(apiClient, outbox);
+
+    expect(result.sent).toBe(0);
+    expect(result.conflicts).toBe(2);
+    expect(result.remaining).toBe(0);
+    expect(outbox.remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("network error path: stops replay and keeps remaining items in queue", async () => {
+    const items = [
+      makeQueuedItem(1, "00000000-0000-0000-0000-000000001001"),
+      makeQueuedItem(2, "00000000-0000-0000-0000-000000001002"),
+      makeQueuedItem(3, "00000000-0000-0000-0000-000000001003")
+    ];
+    const outbox = makeFakeOutbox(items);
+    // First call succeeds; second throws a network TypeError; third should never be called.
+    const createCase = vi.fn()
+      .mockResolvedValueOnce(items[0]!.envelope)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(items[2]!.envelope);
+    const apiClient = makeFakeApiClient(createCase);
+
+    const result = await replayQueued(apiClient, outbox);
+
+    expect(result.sent).toBe(1);
+    expect(result.conflicts).toBe(0);
+    // Item 1 removed, items 2 and 3 remain
+    expect(result.remaining).toBe(2);
+    expect(createCase).toHaveBeenCalledTimes(2);
+    expect(outbox.remove).toHaveBeenCalledTimes(1);
+    expect(outbox.remove).toHaveBeenCalledWith(1);
+  });
+
+  it("mixed path: success then conflict then network error stops", async () => {
+    const items = [
+      makeQueuedItem(1, "00000000-0000-0000-0000-000000001001"),
+      makeQueuedItem(2, "00000000-0000-0000-0000-000000001002"),
+      makeQueuedItem(3, "00000000-0000-0000-0000-000000001003")
+    ];
+    const outbox = makeFakeOutbox(items);
+    const createCase = vi.fn()
+      .mockResolvedValueOnce(items[0]!.envelope)
+      .mockRejectedValueOnce(new ApiError(409, { code: "sync_conflict", conflictingFields: [] }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const apiClient = makeFakeApiClient(createCase);
+
+    const result = await replayQueued(apiClient, outbox);
+
+    expect(result.sent).toBe(1);
+    expect(result.conflicts).toBe(1);
+    // Items 1 and 2 removed; item 3 remains (stopped by network error)
+    expect(result.remaining).toBe(1);
+    expect(outbox.remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns zeros when queue is empty", async () => {
+    const outbox = makeFakeOutbox([]);
+    const apiClient = makeFakeApiClient((env) => Promise.resolve(env));
+
+    const result = await replayQueued(apiClient, outbox);
+
+    expect(result.sent).toBe(0);
+    expect(result.conflicts).toBe(0);
+    expect(result.remaining).toBe(0);
+    expect(apiClient.createCase).not.toHaveBeenCalled();
+  });
+});

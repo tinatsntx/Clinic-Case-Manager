@@ -21,7 +21,8 @@ export function Shell({
   lastRefreshedAt,
   refreshState,
   pollingEnabled,
-  pendingUpdate
+  pendingUpdate,
+  outboxCount = 0
 }: {
   children: React.ReactNode;
   route: AppRoute;
@@ -38,6 +39,7 @@ export function Shell({
   refreshState: LiveRefreshState;
   pollingEnabled: boolean;
   pendingUpdate: boolean;
+  outboxCount?: number;
 }) {
   const { session, logout } = useAuth();
   return (
@@ -102,6 +104,11 @@ export function Shell({
             <button className={route.name === "new" ? "active" : ""} title="Create case" onClick={() => setRoute({ name: "new" })}>
               <Plus size={18} /> New Case
             </button>
+          ) : null}
+          {outboxCount > 0 ? (
+            <div className="offline-outbox-badge" role="status" aria-live="polite">
+              {outboxCount} queued offline
+            </div>
           ) : null}
           <button title="Sign out" onClick={logout}>
             <LogOut size={18} /> Sign out

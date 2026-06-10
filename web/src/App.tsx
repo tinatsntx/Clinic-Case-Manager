@@ -4,6 +4,8 @@ import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
 import { Shell } from "./components/Shell";
 import { webConfig } from "./config";
+import { openOutbox } from "./offline/caseOutbox";
+import { replayQueued } from "./offline/outboxReplay";
 import {
   loadCdlTurnaroundRuleSettings,
   sanitizeCdlTurnaroundRuleSettings,
@@ -125,6 +127,8 @@ function AppContent({
   const [formDirty, setFormDirty] = useState(false);
   const [pendingFormUpdate, setPendingFormUpdate] = useState(false);
   const [turnaroundSettings, setTurnaroundSettings] = useState<CdlTurnaroundRuleSettings>(() => loadCdlTurnaroundRuleSettings());
+  const [outboxCount, setOutboxCount] = useState(0);
+  const [outboxMessage, setOutboxMessage] = useState<string | null>(null);
   const [, setLocationVersion] = useState(0);
   const casesRef = useRef(cases);
   const routeRef = useRef(route);
@@ -144,6 +148,16 @@ function AppContent({
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
+
+  // Scope the outbox to this backend+account combination so different users on
+  // the same device do not share a queue.
+  const outboxScopeKey = useMemo(() => {
+    const base = webConfig.apiBaseUrl.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 40);
+    const user = session?.userId ?? "anon";
+    return `${base}-${user}`;
+  }, [session?.userId]);
+
+  const outbox = useMemo(() => openOutbox(outboxScopeKey), [outboxScopeKey]);
   const updateTurnaroundSettings = useCallback((nextSettings: CdlTurnaroundRuleSettings) => {
     const sanitized = sanitizeCdlTurnaroundRuleSettings(nextSettings);
     saveCdlTurnaroundRuleSettings(sanitized);
@@ -317,6 +331,28 @@ function AppContent({
     onRefresh: refresh
   });
 
+  // Keep outboxCount in sync whenever the outbox scope changes.
+  useEffect(() => {
+    void outbox.count().then(setOutboxCount);
+  }, [outbox]);
+
+  // Replay queued envelopes when the browser comes back online.
+  useEffect(() => {
+    async function handleOnline() {
+      const result = await replayQueued(apiClient, outbox);
+      setOutboxCount(result.remaining);
+      if (result.sent > 0 || result.conflicts > 0) {
+        const parts: string[] = [];
+        if (result.sent > 0) parts.push(`${result.sent} queued case${result.sent === 1 ? "" : "s"} sent`);
+        if (result.conflicts > 0) parts.push(`${result.conflicts} conflict${result.conflicts === 1 ? "" : "s"} (re-enter)`);
+        setOutboxMessage(parts.join("; "));
+        await refresh();
+      }
+    }
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [apiClient, outbox, refresh]);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -421,6 +457,21 @@ function AppContent({
     } catch (err) {
       if (err instanceof ApiError && isConflict(err.body)) {
         setConflict(err.body);
+        return;
+      }
+      // For new cases only: if this is a network failure (TypeError from fetch)
+      // and we are offline, queue the envelope locally for later replay.
+      if (
+        !selectedCase &&
+        err instanceof TypeError &&
+        (navigator.onLine === false || !navigator.onLine)
+      ) {
+        await outbox.enqueue(payload);
+        const nextCount = await outbox.count();
+        setOutboxCount(nextCount);
+        setOutboxMessage(`Saved to offline outbox – will send when back online (${nextCount} queued)`);
+        // Stay on the form (do not navigate) — the case is not on the backend yet.
+        // The form's own setSaving(false) will be called by CaseFormPage after onSubmit resolves.
         return;
       }
       setError("Save failed. The backend did not accept the case.");
@@ -616,8 +667,14 @@ function AppContent({
       refreshState={refreshState}
       pollingEnabled={liveRefresh.pollingEnabled}
       pendingUpdate={pendingFormUpdate}
+      outboxCount={outboxCount}
     >
       {error ? <div className="error-banner">{error}</div> : null}
+      {outboxMessage ? (
+        <div className="outbox-status-banner" role="status" aria-live="polite">
+          {outboxMessage}
+        </div>
+      ) : null}
       {page}
     </Shell>
   );

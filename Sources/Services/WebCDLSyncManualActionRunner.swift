@@ -339,6 +339,27 @@ struct WebCDLSyncManualActionRunner {
             sourceDeviceId: deviceId,
             capturedAt: capturedAt
         )
+        let patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
+        _ = await WebCDLDeviceRecordPushService.pushPatientsIfSupported(
+            patients: patients,
+            client: client,
+            sourceDeviceId: deviceId,
+            capturedAt: capturedAt
+        )
+        let taskItems = (try? context.fetch(FetchDescriptor<TaskItem>())) ?? []
+        _ = await WebCDLDeviceRecordPushService.pushTaskItemsIfSupported(
+            taskItems: taskItems,
+            client: client,
+            sourceDeviceId: deviceId,
+            capturedAt: capturedAt
+        )
+        let assets = (try? context.fetch(FetchDescriptor<OperationalAsset>())) ?? []
+        _ = await WebCDLDeviceRecordPushService.pushOperationalAssetsIfSupported(
+            assets: assets,
+            client: client,
+            sourceDeviceId: deviceId,
+            capturedAt: capturedAt
+        )
     }
 
     func resolveConflict(

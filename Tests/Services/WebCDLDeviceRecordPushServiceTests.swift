@@ -526,6 +526,649 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertEqual(fakeClient.doctorContactBatchRequests.first?.doctorContacts.first?.record.doctorDisplayName, "Dr Synthetic One")
     }
 
+    // MARK: - buildPatientBatches: field exclusion (PHI must be absent from encoded JSON)
+
+    func testBuildPatientBatchesExcludesFirstNameFromEncodedJSON() {
+        let patient = makePatient(
+            id: 1,
+            firstName: "SyntheticFirst",
+            lastName: "SyntheticLast",
+            last4: "0001"
+        )
+
+        let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
+            patients: [patient],
+            sourceDeviceId: "test-device"
+        )
+
+        let encoder = WebCDLSyncCoding.makeEncoder()
+        let encoded = try? encoder.encode(batches.first)
+        let jsonString = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        XCTAssertFalse(jsonString.contains("SyntheticFirst"), "firstName must not appear in encoded patient JSON")
+        XCTAssertFalse(jsonString.contains("firstName"))
+    }
+
+    func testBuildPatientBatchesExcludesLastNameFromEncodedJSON() {
+        let patient = makePatient(
+            id: 2,
+            firstName: "SyntheticFirst",
+            lastName: "SyntheticLastExcluded",
+            last4: "0002"
+        )
+
+        let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
+            patients: [patient],
+            sourceDeviceId: "test-device"
+        )
+
+        let encoder = WebCDLSyncCoding.makeEncoder()
+        let encoded = try? encoder.encode(batches.first)
+        let jsonString = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        // Full last name as a standalone field must be absent; displayKey is derived and permitted
+        XCTAssertFalse(jsonString.contains("\"lastName\""))
+        XCTAssertFalse(jsonString.contains("\"firstName\""))
+    }
+
+    func testBuildPatientBatchesExcludesDateOfBirthFromEncodedJSON() {
+        let patient = makePatient(id: 3, firstName: "A", lastName: "B", last4: "0003")
+
+        let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
+            patients: [patient],
+            sourceDeviceId: "test-device"
+        )
+
+        let encoder = WebCDLSyncCoding.makeEncoder()
+        let encoded = try? encoder.encode(batches.first)
+        let jsonString = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        XCTAssertFalse(jsonString.contains("dateOfBirth"))
+        XCTAssertFalse(jsonString.contains("phone"))
+        XCTAssertFalse(jsonString.contains("email"))
+        XCTAssertFalse(jsonString.contains("insurance"))
+    }
+
+    // MARK: - buildPatientBatches: field mapping and skip rules
+
+    func testBuildPatientBatchesMapsFieldsCorrectly() {
+        let createdAt = makePushDate(10)
+        let updatedAt = makePushDate(20)
+        let id = UUID(uuidString: "00000000-0000-0000-0003-000000000001")!
+        let patient = Patient(
+            id: id,
+            firstName: "SynFirst",
+            lastName: "SynLast",
+            last4: "0099",
+            dateOfBirth: makePushDate(0),
+            risk: .high,
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+
+        let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
+            patients: [patient],
+            sourceDeviceId: "synthetic-device-001"
+        )
+
+        XCTAssertEqual(batches.count, 1)
+        let envelope = batches.first?.patients.first
+        XCTAssertEqual(envelope?.contractVersion, 1)
+        XCTAssertEqual(envelope?.recordType, "patient")
+        XCTAssertEqual(envelope?.record.id, id.uuidString.lowercased())
+        XCTAssertEqual(envelope?.record.last4, "0099")
+        XCTAssertEqual(envelope?.record.riskLevel, "high")
+        XCTAssertFalse(envelope?.record.displayKey.isEmpty ?? true)
+        XCTAssertEqual(envelope?.sync.stableId, id.uuidString.lowercased())
+        XCTAssertEqual(envelope?.sync.syncVersion, 1)
+        XCTAssertEqual(envelope?.sync.baseSyncVersion, 0)
+        XCTAssertEqual(envelope?.sync.updateSource, "iphone")
+        XCTAssertEqual(envelope?.sync.sourceDeviceId, "synthetic-device-001")
+    }
+
+    func testBuildPatientBatchesSkipsPatientWithEmptyLast4() {
+        let patients: [Patient] = [
+            makePatient(id: 4, firstName: "A", lastName: "B", last4: ""),
+            makePatient(id: 5, firstName: "C", lastName: "D", last4: "0005")
+        ]
+
+        let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
+            patients: patients,
+            sourceDeviceId: "test-device"
+        )
+
+        XCTAssertEqual(batches.count, 1)
+        XCTAssertEqual(batches.first?.patients.count, 1)
+        XCTAssertEqual(batches.first?.patients.first?.record.last4, "0005")
+    }
+
+    func testBuildPatientBatchesReturnsEmptyWhenNoPatientsPass() {
+        let patients: [Patient] = [
+            makePatient(id: 6, firstName: "A", lastName: "B", last4: "")
+        ]
+
+        let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
+            patients: patients,
+            sourceDeviceId: "test-device"
+        )
+
+        XCTAssertTrue(batches.isEmpty)
+    }
+
+    // MARK: - buildPatientBatches: chunking
+
+    func testBuildPatientBatchesChunksAt50() {
+        var patients: [Patient] = []
+        for index in 1...55 {
+            patients.append(makePatient(
+                id: index + 100,
+                firstName: "F",
+                lastName: "L\(index)",
+                last4: String(format: "%04d", index)
+            ))
+        }
+
+        let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
+            patients: patients,
+            sourceDeviceId: "test-device"
+        )
+
+        XCTAssertEqual(batches.count, 2)
+        XCTAssertEqual(batches[0].patients.count, 50)
+        XCTAssertEqual(batches[1].patients.count, 5)
+    }
+
+    // MARK: - buildTaskItemBatches: field exclusion (title must be absent)
+
+    func testBuildTaskItemBatchesExcludesTitleFromEncodedJSON() {
+        let item = makeTaskItem(
+            id: 1,
+            title: "SyntheticSensitiveTitle",
+            status: .pending
+        )
+
+        let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
+            taskItems: [item],
+            sourceDeviceId: "test-device"
+        )
+
+        let encoder = WebCDLSyncCoding.makeEncoder()
+        let encoded = try? encoder.encode(batches.first)
+        let jsonString = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        XCTAssertFalse(jsonString.contains("SyntheticSensitiveTitle"), "title content must not appear in encoded task item JSON")
+        XCTAssertFalse(jsonString.contains("\"title\""), "title key must not appear in encoded task item JSON")
+    }
+
+    func testBuildTaskItemBatchesExcludesNotesFromEncodedJSON() {
+        let item = makeTaskItem(id: 2, title: "AnotherTitle", status: .inProgress)
+
+        let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
+            taskItems: [item],
+            sourceDeviceId: "test-device"
+        )
+
+        let encoder = WebCDLSyncCoding.makeEncoder()
+        let encoded = try? encoder.encode(batches.first)
+        let jsonString = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        XCTAssertFalse(jsonString.contains("\"notes\""))
+    }
+
+    // MARK: - buildTaskItemBatches: field mapping
+
+    func testBuildTaskItemBatchesMapsFieldsCorrectly() {
+        let createdAt = makePushDate(10)
+        let updatedAt = makePushDate(20)
+        let dueDate = makePushDate(100)
+        let patientID = UUID(uuidString: "00000000-0000-0000-0004-000000000001")!
+        let id = UUID(uuidString: "00000000-0000-0000-0005-000000000001")!
+        let item = TaskItem(
+            id: id,
+            patientID: patientID,
+            title: "SyntheticTitle",
+            dueDate: dueDate,
+            status: .inProgress,
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+
+        let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
+            taskItems: [item],
+            sourceDeviceId: "synthetic-device-001"
+        )
+
+        XCTAssertEqual(batches.count, 1)
+        let envelope = batches.first?.taskItems.first
+        XCTAssertEqual(envelope?.contractVersion, 1)
+        XCTAssertEqual(envelope?.recordType, "taskItem")
+        XCTAssertEqual(envelope?.record.id, id.uuidString.lowercased())
+        XCTAssertEqual(envelope?.record.patientId, patientID.uuidString.lowercased())
+        XCTAssertNotNil(envelope?.record.dueDate)
+        XCTAssertEqual(envelope?.record.status, "inProgress")
+        XCTAssertEqual(envelope?.sync.stableId, id.uuidString.lowercased())
+        XCTAssertEqual(envelope?.sync.syncVersion, 1)
+        XCTAssertEqual(envelope?.sync.updateSource, "iphone")
+        XCTAssertEqual(envelope?.sync.sourceDeviceId, "synthetic-device-001")
+    }
+
+    func testBuildTaskItemBatchesMapsNilPatientIdAndDueDateToNil() {
+        let item = makeTaskItem(id: 3, title: "T", status: .pending)
+
+        let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
+            taskItems: [item],
+            sourceDeviceId: "test-device"
+        )
+
+        let envelope = batches.first?.taskItems.first
+        XCTAssertNil(envelope?.record.patientId)
+        XCTAssertNil(envelope?.record.dueDate)
+    }
+
+    // MARK: - buildTaskItemBatches: chunking
+
+    func testBuildTaskItemBatchesChunksAt50() {
+        var items: [TaskItem] = []
+        for index in 1...55 {
+            items.append(makeTaskItem(id: index + 200, title: "T\(index)", status: .pending))
+        }
+
+        let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
+            taskItems: items,
+            sourceDeviceId: "test-device"
+        )
+
+        XCTAssertEqual(batches.count, 2)
+        XCTAssertEqual(batches[0].taskItems.count, 50)
+        XCTAssertEqual(batches[1].taskItems.count, 5)
+    }
+
+    func testBuildTaskItemBatchesReturnsEmptyWhenNoItems() {
+        let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
+            taskItems: [],
+            sourceDeviceId: "test-device"
+        )
+
+        XCTAssertTrue(batches.isEmpty)
+    }
+
+    // MARK: - buildOperationalAssetBatches: field exclusion (free-text must be absent)
+
+    func testBuildOperationalAssetBatchesExcludesServiceContactFromEncodedJSON() {
+        let asset = makeOperationalAsset(
+            id: 1,
+            name: "SyntheticScanner",
+            serviceContact: "SyntheticServiceContact"
+        )
+
+        let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
+            assets: [asset],
+            sourceDeviceId: "test-device"
+        )
+
+        let encoder = WebCDLSyncCoding.makeEncoder()
+        let encoded = try? encoder.encode(batches.first)
+        let jsonString = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        XCTAssertFalse(jsonString.contains("SyntheticServiceContact"), "serviceContact value must not appear in encoded asset JSON")
+        XCTAssertFalse(jsonString.contains("\"serviceContact\""), "serviceContact key must not appear in encoded asset JSON")
+    }
+
+    func testBuildOperationalAssetBatchesExcludesFreeTextFieldsFromEncodedJSON() {
+        let asset = makeOperationalAsset(
+            id: 2,
+            name: "SyntheticAsset",
+            serviceContact: "ContactValue",
+            internalOwner: "InternalOwnerValue",
+            billingOwner: "BillingOwnerValue",
+            backupOwner: "BackupOwnerValue",
+            repeatedIssueSummary: "IssueSummaryValue",
+            notes: "NotesValue"
+        )
+
+        let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
+            assets: [asset],
+            sourceDeviceId: "test-device"
+        )
+
+        let encoder = WebCDLSyncCoding.makeEncoder()
+        let encoded = try? encoder.encode(batches.first)
+        let jsonString = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        XCTAssertFalse(jsonString.contains("\"serviceContact\""))
+        XCTAssertFalse(jsonString.contains("\"internalOwner\""))
+        XCTAssertFalse(jsonString.contains("\"billingOwner\""))
+        XCTAssertFalse(jsonString.contains("\"backupOwner\""))
+        XCTAssertFalse(jsonString.contains("\"repeatedIssueSummary\""))
+        XCTAssertFalse(jsonString.contains("\"notes\""))
+        XCTAssertFalse(jsonString.contains("ContactValue"))
+        XCTAssertFalse(jsonString.contains("InternalOwnerValue"))
+        XCTAssertFalse(jsonString.contains("BillingOwnerValue"))
+        XCTAssertFalse(jsonString.contains("BackupOwnerValue"))
+        XCTAssertFalse(jsonString.contains("IssueSummaryValue"))
+        XCTAssertFalse(jsonString.contains("NotesValue"))
+    }
+
+    // MARK: - buildOperationalAssetBatches: field mapping
+
+    func testBuildOperationalAssetBatchesMapsFieldsCorrectly() {
+        let createdAt = makePushDate(10)
+        let updatedAt = makePushDate(20)
+        let id = UUID(uuidString: "00000000-0000-0000-0006-000000000001")!
+        let asset = OperationalAsset(
+            id: id,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            templateKey: "scanner-keyboard-wedge",
+            name: "Synthetic Scanner",
+            category: .scanner,
+            status: .active,
+            manufacturer: "SyntheticCo",
+            modelName: "Model X",
+            serialNumber: "SN-001",
+            assetTag: "TAG-001",
+            location: "Lab A",
+            systemURL: nil,
+            vendorName: "VendorCo",
+            repeatedIssueCount: 2
+        )
+
+        let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
+            assets: [asset],
+            sourceDeviceId: "synthetic-device-001"
+        )
+
+        XCTAssertEqual(batches.count, 1)
+        let envelope = batches.first?.operationalAssets.first
+        XCTAssertEqual(envelope?.contractVersion, 1)
+        XCTAssertEqual(envelope?.recordType, "operationalAsset")
+        XCTAssertEqual(envelope?.record.id, id.uuidString.lowercased())
+        XCTAssertEqual(envelope?.record.templateKey, "scanner-keyboard-wedge")
+        XCTAssertEqual(envelope?.record.name, "Synthetic Scanner")
+        XCTAssertEqual(envelope?.record.categoryKey, "scanner")
+        XCTAssertEqual(envelope?.record.statusKey, "active")
+        XCTAssertEqual(envelope?.record.manufacturer, "SyntheticCo")
+        XCTAssertEqual(envelope?.record.modelName, "Model X")
+        XCTAssertEqual(envelope?.record.serialNumber, "SN-001")
+        XCTAssertEqual(envelope?.record.assetTag, "TAG-001")
+        XCTAssertEqual(envelope?.record.location, "Lab A")
+        XCTAssertNil(envelope?.record.systemURL)
+        XCTAssertEqual(envelope?.record.vendorName, "VendorCo")
+        XCTAssertEqual(envelope?.record.repeatedIssueCount, 2)
+        XCTAssertEqual(envelope?.sync.stableId, id.uuidString.lowercased())
+        XCTAssertEqual(envelope?.sync.syncVersion, 1)
+        XCTAssertEqual(envelope?.sync.updateSource, "iphone")
+        XCTAssertEqual(envelope?.sync.sourceDeviceId, "synthetic-device-001")
+    }
+
+    func testBuildOperationalAssetBatchesSkipsAssetWithEmptyName() {
+        let assets: [OperationalAsset] = [
+            makeOperationalAsset(id: 3, name: ""),
+            makeOperationalAsset(id: 4, name: "Valid Asset")
+        ]
+
+        let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
+            assets: assets,
+            sourceDeviceId: "test-device"
+        )
+
+        XCTAssertEqual(batches.count, 1)
+        XCTAssertEqual(batches.first?.operationalAssets.count, 1)
+        XCTAssertEqual(batches.first?.operationalAssets.first?.record.name, "Valid Asset")
+    }
+
+    // MARK: - buildOperationalAssetBatches: chunking
+
+    func testBuildOperationalAssetBatchesChunksAt50() {
+        var assets: [OperationalAsset] = []
+        for index in 1...55 {
+            assets.append(makeOperationalAsset(id: index + 300, name: "Asset \(index)"))
+        }
+
+        let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
+            assets: assets,
+            sourceDeviceId: "test-device"
+        )
+
+        XCTAssertEqual(batches.count, 2)
+        XCTAssertEqual(batches[0].operationalAssets.count, 50)
+        XCTAssertEqual(batches[1].operationalAssets.count, 5)
+    }
+
+    // MARK: - Gate-off: new types return safe status without request
+
+    func testGateOffPatientClientDoesNotConformMeansNoRequest() async throws {
+        let patients: [Patient] = [
+            makePatient(id: 7, firstName: "A", lastName: "B", last4: "0007")
+        ]
+
+        let status = await WebCDLDeviceRecordPushService.pushPatientsIfSupported(
+            patients: patients,
+            client: WebCDLSyncNoopForGateTest(),
+            sourceDeviceId: "test-device",
+            capturedAt: makePushDate(0)
+        )
+
+        XCTAssertTrue(status.contains("0 patients"))
+    }
+
+    func testGateOffTaskItemClientDoesNotConformMeansNoRequest() async throws {
+        let items: [TaskItem] = [
+            makeTaskItem(id: 4, title: "T", status: .pending)
+        ]
+
+        let status = await WebCDLDeviceRecordPushService.pushTaskItemsIfSupported(
+            taskItems: items,
+            client: WebCDLSyncNoopForGateTest(),
+            sourceDeviceId: "test-device",
+            capturedAt: makePushDate(0)
+        )
+
+        XCTAssertTrue(status.contains("0 task items"))
+    }
+
+    func testGateOffOperationalAssetClientDoesNotConformMeansNoRequest() async throws {
+        let assets: [OperationalAsset] = [
+            makeOperationalAsset(id: 5, name: "Asset")
+        ]
+
+        let status = await WebCDLDeviceRecordPushService.pushOperationalAssetsIfSupported(
+            assets: assets,
+            client: WebCDLSyncNoopForGateTest(),
+            sourceDeviceId: "test-device",
+            capturedAt: makePushDate(0)
+        )
+
+        XCTAssertTrue(status.contains("0 operational assets"))
+    }
+
+    // MARK: - 404 treated as silent no-op for new types
+
+    func testPatientBatch404TreatedAsSilentNoOp() async throws {
+        let fakeClient = PushServiceFakeClient()
+        fakeClient.patientResponse = WebCDLPatientBatchResponse(upserted: 0)
+        fakeClient.patientStatusCode = 404
+        let patients: [Patient] = [
+            makePatient(id: 8, firstName: "A", lastName: "B", last4: "0008")
+        ]
+
+        let status = await WebCDLDeviceRecordPushService.pushPatientsIfSupported(
+            patients: patients,
+            client: fakeClient,
+            sourceDeviceId: "test-device",
+            capturedAt: makePushDate(0)
+        )
+
+        XCTAssertEqual(fakeClient.patientBatchRequests.count, 1)
+        XCTAssertTrue(status.contains("0 patients pushed"))
+    }
+
+    func testTaskItemBatch404TreatedAsSilentNoOp() async throws {
+        let fakeClient = PushServiceFakeClient()
+        fakeClient.taskItemResponse = WebCDLTaskItemBatchResponse(upserted: 0)
+        fakeClient.taskItemStatusCode = 404
+        let items: [TaskItem] = [
+            makeTaskItem(id: 5, title: "T", status: .pending)
+        ]
+
+        let status = await WebCDLDeviceRecordPushService.pushTaskItemsIfSupported(
+            taskItems: items,
+            client: fakeClient,
+            sourceDeviceId: "test-device",
+            capturedAt: makePushDate(0)
+        )
+
+        XCTAssertEqual(fakeClient.taskItemBatchRequests.count, 1)
+        XCTAssertTrue(status.contains("0 task items pushed"))
+    }
+
+    func testOperationalAssetBatch404TreatedAsSilentNoOp() async throws {
+        let fakeClient = PushServiceFakeClient()
+        fakeClient.operationalAssetResponse = WebCDLOperationalAssetBatchResponse(upserted: 0)
+        fakeClient.operationalAssetStatusCode = 404
+        let assets: [OperationalAsset] = [
+            makeOperationalAsset(id: 6, name: "Asset")
+        ]
+
+        let status = await WebCDLDeviceRecordPushService.pushOperationalAssetsIfSupported(
+            assets: assets,
+            client: fakeClient,
+            sourceDeviceId: "test-device",
+            capturedAt: makePushDate(0)
+        )
+
+        XCTAssertEqual(fakeClient.operationalAssetBatchRequests.count, 1)
+        XCTAssertTrue(status.contains("0 operational assets pushed"))
+    }
+
+    // MARK: - Push with gate on: requests sent for new types
+
+    func testPatientPushSendsRequestWhenGateOn() async throws {
+        let fakeClient = PushServiceFakeClient()
+        fakeClient.patientResponse = WebCDLPatientBatchResponse(upserted: 1)
+        let patients: [Patient] = [
+            makePatient(id: 9, firstName: "A", lastName: "B", last4: "0009")
+        ]
+
+        let status = await WebCDLDeviceRecordPushService.pushPatientsIfSupported(
+            patients: patients,
+            client: fakeClient,
+            sourceDeviceId: "test-device",
+            capturedAt: makePushDate(0)
+        )
+
+        XCTAssertEqual(fakeClient.patientBatchRequests.count, 1)
+        XCTAssertTrue(status.contains("1 patients pushed"))
+    }
+
+    func testTaskItemPushSendsRequestWhenGateOn() async throws {
+        let fakeClient = PushServiceFakeClient()
+        fakeClient.taskItemResponse = WebCDLTaskItemBatchResponse(upserted: 1)
+        let items: [TaskItem] = [
+            makeTaskItem(id: 6, title: "T", status: .completed)
+        ]
+
+        let status = await WebCDLDeviceRecordPushService.pushTaskItemsIfSupported(
+            taskItems: items,
+            client: fakeClient,
+            sourceDeviceId: "test-device",
+            capturedAt: makePushDate(0)
+        )
+
+        XCTAssertEqual(fakeClient.taskItemBatchRequests.count, 1)
+        XCTAssertTrue(status.contains("1 task items pushed"))
+    }
+
+    func testOperationalAssetPushSendsRequestWhenGateOn() async throws {
+        let fakeClient = PushServiceFakeClient()
+        fakeClient.operationalAssetResponse = WebCDLOperationalAssetBatchResponse(upserted: 1)
+        let assets: [OperationalAsset] = [
+            makeOperationalAsset(id: 7, name: "Asset")
+        ]
+
+        let status = await WebCDLDeviceRecordPushService.pushOperationalAssetsIfSupported(
+            assets: assets,
+            client: fakeClient,
+            sourceDeviceId: "test-device",
+            capturedAt: makePushDate(0)
+        )
+
+        XCTAssertEqual(fakeClient.operationalAssetBatchRequests.count, 1)
+        XCTAssertTrue(status.contains("1 operational assets pushed"))
+    }
+
+    // MARK: - ManualActionRunner gate integration for new types
+
+    func testManualRunnerDeviceRecordPushGateOffMeansNoPushCallsForNewTypes() async throws {
+        let container = try makePushTestContainer()
+        let context = ModelContext(container)
+        context.insert(makePatient(id: 10, firstName: "A", lastName: "B", last4: "0010"))
+        context.insert(makeTaskItem(id: 7, title: "T", status: .pending))
+        context.insert(makeOperationalAsset(id: 8, name: "Asset"))
+        try context.save()
+
+        let fakeClient = ManualRunnerFakeForPushTests()
+        fakeClient.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makePushDate(20),
+                nextCursor: "pull-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makePushDate(21),
+                nextCursor: "coordinator-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        let factory = PushTestFakeClientFactory(client: fakeClient)
+        let runner = makePushTestRunner(
+            deviceRecordPushEnabled: false,
+            clientFactory: factory
+        )
+
+        _ = try await runner.syncNow(in: context)
+
+        XCTAssertEqual(fakeClient.patientBatchRequests.count, 0)
+        XCTAssertEqual(fakeClient.taskItemBatchRequests.count, 0)
+        XCTAssertEqual(fakeClient.operationalAssetBatchRequests.count, 0)
+    }
+
+    func testManualRunnerDeviceRecordPushGateOnSendsPatientsTasksAndAssets() async throws {
+        let container = try makePushTestContainer()
+        let context = ModelContext(container)
+        context.insert(makePatient(id: 11, firstName: "A", lastName: "B", last4: "0011"))
+        context.insert(makeTaskItem(id: 8, title: "T", status: .pending))
+        context.insert(makeOperationalAsset(id: 9, name: "Synthetic Asset"))
+        try context.save()
+
+        let fakeClient = ManualRunnerFakeForPushTests()
+        fakeClient.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makePushDate(20),
+                nextCursor: "pull-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makePushDate(21),
+                nextCursor: "coordinator-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        let factory = PushTestFakeClientFactory(client: fakeClient)
+        let runner = makePushTestRunner(
+            deviceRecordPushEnabled: true,
+            clientFactory: factory
+        )
+
+        _ = try await runner.syncNow(in: context)
+
+        XCTAssertEqual(fakeClient.patientBatchRequests.count, 1)
+        XCTAssertEqual(fakeClient.taskItemBatchRequests.count, 1)
+        XCTAssertEqual(fakeClient.operationalAssetBatchRequests.count, 1)
+        XCTAssertEqual(fakeClient.operationalAssetBatchRequests.first?.operationalAssets.first?.record.name, "Synthetic Asset")
+    }
+
     // MARK: - Helpers
 
     private func makePushTestRunner(
@@ -554,10 +1197,19 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 private final class PushServiceFakeClient: WebCDLSyncClienting, WebCDLSyncDashboardSnapshotClienting, WebCDLDeviceRecordPushClienting {
     var doctorContactBatchRequests: [WebCDLDoctorContactBatchRequest] = []
     var pendingReviewBatchRequests: [WebCDLPendingReviewBatchRequest] = []
+    var patientBatchRequests: [WebCDLPatientBatchRequest] = []
+    var taskItemBatchRequests: [WebCDLTaskItemBatchRequest] = []
+    var operationalAssetBatchRequests: [WebCDLOperationalAssetBatchRequest] = []
     var doctorContactResponse: WebCDLDoctorContactBatchResponse = WebCDLDoctorContactBatchResponse(upserted: 0)
     var pendingReviewResponse: WebCDLPendingReviewBatchResponse = WebCDLPendingReviewBatchResponse(replaced: false)
+    var patientResponse: WebCDLPatientBatchResponse = WebCDLPatientBatchResponse(upserted: 0)
+    var taskItemResponse: WebCDLTaskItemBatchResponse = WebCDLTaskItemBatchResponse(upserted: 0)
+    var operationalAssetResponse: WebCDLOperationalAssetBatchResponse = WebCDLOperationalAssetBatchResponse(upserted: 0)
     var doctorContactStatusCode: Int = 200
     var pendingReviewStatusCode: Int = 200
+    var patientStatusCode: Int = 200
+    var taskItemStatusCode: Int = 200
+    var operationalAssetStatusCode: Int = 200
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         return WebCDLSyncPullResponse(
@@ -598,6 +1250,30 @@ private final class PushServiceFakeClient: WebCDLSyncClienting, WebCDLSyncDashbo
         }
         return pendingReviewResponse
     }
+
+    func postPatientBatch(_ request: WebCDLPatientBatchRequest) async throws -> WebCDLPatientBatchResponse {
+        patientBatchRequests.append(request)
+        if patientStatusCode == 404 {
+            return WebCDLPatientBatchResponse(upserted: 0)
+        }
+        return patientResponse
+    }
+
+    func postTaskItemBatch(_ request: WebCDLTaskItemBatchRequest) async throws -> WebCDLTaskItemBatchResponse {
+        taskItemBatchRequests.append(request)
+        if taskItemStatusCode == 404 {
+            return WebCDLTaskItemBatchResponse(upserted: 0)
+        }
+        return taskItemResponse
+    }
+
+    func postOperationalAssetBatch(_ request: WebCDLOperationalAssetBatchRequest) async throws -> WebCDLOperationalAssetBatchResponse {
+        operationalAssetBatchRequests.append(request)
+        if operationalAssetStatusCode == 404 {
+            return WebCDLOperationalAssetBatchResponse(upserted: 0)
+        }
+        return operationalAssetResponse
+    }
 }
 
 // MARK: - Noop client (does not conform to push protocol)
@@ -618,6 +1294,9 @@ private final class ManualRunnerFakeForPushTests: WebCDLSyncClienting, WebCDLSyn
     var pullRequests: [WebCDLSyncPullRequest] = []
     var pushRequests: [WebCDLSyncPushRequest] = []
     var doctorContactBatchRequests: [WebCDLDoctorContactBatchRequest] = []
+    var patientBatchRequests: [WebCDLPatientBatchRequest] = []
+    var taskItemBatchRequests: [WebCDLTaskItemBatchRequest] = []
+    var operationalAssetBatchRequests: [WebCDLOperationalAssetBatchRequest] = []
     var pullResponses: [WebCDLSyncPullResponse] = []
     var authTokenProvider: (() async throws -> String?)?
 
@@ -659,6 +1338,21 @@ private final class ManualRunnerFakeForPushTests: WebCDLSyncClienting, WebCDLSyn
 
     func postPendingReviewBatch(_ request: WebCDLPendingReviewBatchRequest) async throws -> WebCDLPendingReviewBatchResponse {
         return WebCDLPendingReviewBatchResponse(replaced: true)
+    }
+
+    func postPatientBatch(_ request: WebCDLPatientBatchRequest) async throws -> WebCDLPatientBatchResponse {
+        patientBatchRequests.append(request)
+        return WebCDLPatientBatchResponse(upserted: request.patients.count)
+    }
+
+    func postTaskItemBatch(_ request: WebCDLTaskItemBatchRequest) async throws -> WebCDLTaskItemBatchResponse {
+        taskItemBatchRequests.append(request)
+        return WebCDLTaskItemBatchResponse(upserted: request.taskItems.count)
+    }
+
+    func postOperationalAssetBatch(_ request: WebCDLOperationalAssetBatchRequest) async throws -> WebCDLOperationalAssetBatchResponse {
+        operationalAssetBatchRequests.append(request)
+        return WebCDLOperationalAssetBatchResponse(upserted: request.operationalAssets.count)
     }
 }
 
@@ -727,4 +1421,64 @@ private func makeDoctorContact(
 
 private func makePushDate(_ offset: TimeInterval) -> Date {
     Date(timeIntervalSince1970: offset)
+}
+
+private func makePatient(
+    id: Int,
+    firstName: String,
+    lastName: String,
+    last4: String
+) -> Patient {
+    Patient(
+        id: UUID(uuidString: "00000000-0000-0000-0010-\(String(format: "%012d", id))")!,
+        firstName: firstName,
+        lastName: lastName,
+        last4: last4,
+        dateOfBirth: makePushDate(0),
+        risk: .low,
+        createdAt: makePushDate(1),
+        updatedAt: makePushDate(2)
+    )
+}
+
+private func makeTaskItem(
+    id: Int,
+    title: String,
+    status: TaskStatus
+) -> TaskItem {
+    TaskItem(
+        id: UUID(uuidString: "00000000-0000-0000-0011-\(String(format: "%012d", id))")!,
+        patientID: nil,
+        title: title,
+        dueDate: nil,
+        status: status,
+        createdAt: makePushDate(1),
+        updatedAt: makePushDate(2)
+    )
+}
+
+private func makeOperationalAsset(
+    id: Int,
+    name: String,
+    serviceContact: String? = nil,
+    internalOwner: String? = nil,
+    billingOwner: String? = nil,
+    backupOwner: String? = nil,
+    repeatedIssueSummary: String? = nil,
+    notes: String? = nil
+) -> OperationalAsset {
+    OperationalAsset(
+        id: UUID(uuidString: "00000000-0000-0000-0012-\(String(format: "%012d", id))")!,
+        createdAt: makePushDate(1),
+        updatedAt: makePushDate(2),
+        name: name,
+        category: .scanner,
+        status: .active,
+        serviceContact: serviceContact,
+        internalOwner: internalOwner,
+        billingOwner: billingOwner,
+        backupOwner: backupOwner,
+        repeatedIssueSummary: repeatedIssueSummary,
+        notes: notes
+    )
 }

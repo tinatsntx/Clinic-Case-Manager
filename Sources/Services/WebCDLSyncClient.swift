@@ -159,6 +159,48 @@ struct WebCDLSyncClient {
         }
     }
 
+    func postPatientBatch(_ request: WebCDLPatientBatchRequest) async throws -> WebCDLPatientBatchResponse {
+        let urlRequest = try await buildRequest(path: "/v1/sync/patients/push", body: request)
+        let (data, response) = try await data(for: urlRequest)
+        if response.statusCode == 404 {
+            return WebCDLPatientBatchResponse(upserted: 0)
+        }
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLPatientBatchResponse.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
+    func postTaskItemBatch(_ request: WebCDLTaskItemBatchRequest) async throws -> WebCDLTaskItemBatchResponse {
+        let urlRequest = try await buildRequest(path: "/v1/sync/task-items/push", body: request)
+        let (data, response) = try await data(for: urlRequest)
+        if response.statusCode == 404 {
+            return WebCDLTaskItemBatchResponse(upserted: 0)
+        }
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLTaskItemBatchResponse.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
+    func postOperationalAssetBatch(_ request: WebCDLOperationalAssetBatchRequest) async throws -> WebCDLOperationalAssetBatchResponse {
+        let urlRequest = try await buildRequest(path: "/v1/sync/operational-assets/push", body: request)
+        let (data, response) = try await data(for: urlRequest)
+        if response.statusCode == 404 {
+            return WebCDLOperationalAssetBatchResponse(upserted: 0)
+        }
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLOperationalAssetBatchResponse.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
     func me() async throws -> WebCDLSyncAuthenticatedActor {
         let urlRequest = try await buildAuthorizedRequest(path: "/v1/me", method: "GET")
         let (data, response) = try await data(for: urlRequest)

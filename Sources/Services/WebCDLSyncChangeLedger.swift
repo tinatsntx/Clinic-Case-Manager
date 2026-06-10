@@ -244,17 +244,35 @@ enum WebCDLSyncChangeLedger {
         var nextState = state
         var recoveredStableIds = Set<String>()
         var recoveredUUIDs: [UUID] = []
+        let repairablePendingItemsByStableId = Dictionary(
+            state.pendingItems.compactMap { item -> (String, WebCDLSyncPendingItem)? in
+                guard let stableId = item.stableId,
+                      item.operation == .upsert,
+                      WebCDLSyncCanonicalCaseValues.validationRejectionCanBeRepairedByProjectionNormalization(item.reason) else {
+                    return nil
+                }
+                return (key(for: stableId), item)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         for row in localCases {
             let stableId = key(for: row.id)
-            guard var entry = nextState.changeLedger[stableId],
-                  entry.pendingOperation == .upsert,
-                  entry.conflictState == .rejected,
-                  canRecoverLegacyValidationRejectedEntry(entry, row: row),
-                  isSyncable(row) else {
+            guard var entry = recoverableValidationRejectedEntry(
+                nextState.changeLedger[stableId],
+                pendingItem: repairablePendingItemsByStableId[stableId],
+                row: row,
+                fallbackServerSyncVersion: state.perCaseServerSyncVersion[stableId],
+                isSyncable: isSyncable
+            ) else {
                 continue
             }
 
+            entry.lastKnownLocalUpdatedAt = row.updatedAt
+            entry.lastKnownServerSyncVersion = entry.lastKnownServerSyncVersion
+                ?? repairablePendingItemsByStableId[stableId]?.serverSyncVersion
+                ?? state.perCaseServerSyncVersion[stableId]
+            entry.pendingOperation = .upsert
             entry.conflictState = .none
             entry.retryCount += 1
             entry.lastErrorReason = nil
@@ -297,9 +315,14 @@ enum WebCDLSyncChangeLedger {
         isSyncable: (CDLCaseLog) -> Bool = WebCDLSyncCanonicalCaseValues.caseIsSyncable
     ) -> [UUID] {
         let state = stateStore.load()
-        guard state.changeLedger.values.contains(where: { entry in
+        let hasRejectedLedgerEntry = state.changeLedger.values.contains { entry in
             entry.conflictState == .rejected && entry.pendingOperation == .upsert
-        }) else {
+        }
+        let hasRepairablePendingItem = state.pendingItems.contains { item in
+            item.operation == .upsert &&
+                WebCDLSyncCanonicalCaseValues.validationRejectionCanBeRepairedByProjectionNormalization(item.reason)
+        }
+        guard hasRejectedLedgerEntry || hasRepairablePendingItem else {
             return []
         }
 
@@ -618,12 +641,48 @@ enum WebCDLSyncChangeLedger {
         stableId.uuidString.lowercased()
     }
 
-    private static func canRecoverLegacyValidationRejectedEntry(_ entry: WebCDLSyncChangeLedgerEntry, row _: CDLCaseLog) -> Bool {
+    private static func recoverableValidationRejectedEntry(
+        _ entry: WebCDLSyncChangeLedgerEntry?,
+        pendingItem: WebCDLSyncPendingItem?,
+        row: CDLCaseLog,
+        fallbackServerSyncVersion: Int?,
+        isSyncable: (CDLCaseLog) -> Bool
+    ) -> WebCDLSyncChangeLedgerEntry? {
+        guard isSyncable(row) else { return nil }
+        if let entry,
+           entry.pendingOperation == .upsert,
+           entry.conflictState == .rejected,
+           canRecoverLegacyValidationRejectedEntry(entry, row: row) {
+            return entry
+        }
+        guard let pendingItem,
+              pendingItem.operation == .upsert,
+              WebCDLSyncCanonicalCaseValues.validationRejectionCanBeRepairedByProjectionNormalization(pendingItem.reason),
+              WebCDLSyncCanonicalCaseValues.syncProjectionIsServerContractSafe(row) else {
+            return nil
+        }
+        if let entry {
+            guard entry.conflictState != .conflicted,
+                  entry.pendingOperation == nil || entry.pendingOperation == .upsert else {
+                return nil
+            }
+            if let reason = entry.lastErrorReason, reason != pendingItem.reason {
+                return nil
+            }
+        }
+        var recovered = entry ?? WebCDLSyncChangeLedgerEntry(stableId: row.id)
+        recovered.lastKnownServerSyncVersion = recovered.lastKnownServerSyncVersion
+            ?? pendingItem.serverSyncVersion
+            ?? fallbackServerSyncVersion
+        return recovered
+    }
+
+    private static func canRecoverLegacyValidationRejectedEntry(_ entry: WebCDLSyncChangeLedgerEntry, row: CDLCaseLog) -> Bool {
         guard let reason = entry.lastErrorReason else {
             return false
         }
         if isSanitizedOptionalFieldRejectedReason(reason) {
-            return entry.retryCount < 5
+            return WebCDLSyncCanonicalCaseValues.syncProjectionIsServerContractSafe(row)
         }
         guard entry.retryCount == 0 else {
             return false
@@ -636,7 +695,7 @@ enum WebCDLSyncChangeLedger {
     }
 
     private static func isSanitizedOptionalFieldRejectedReason(_ reason: String) -> Bool {
-        reason == "invalid_case_record_tooth"
+        WebCDLSyncCanonicalCaseValues.validationRejectionCanBeRepairedByProjectionNormalization(reason)
     }
 
     private static func shouldDeferForRetryBackoff(

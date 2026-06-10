@@ -108,7 +108,8 @@ function makeFakeApiClient(createCase: (envelope: CDLCaseSyncEnvelope) => Promis
     commitIphoneBackup: vi.fn(),
     createIphoneImportSession: vi.fn(),
     getIphoneImportSession: vi.fn(),
-    cancelIphoneImportSession: vi.fn()
+    cancelIphoneImportSession: vi.fn(),
+    exportBackendData: vi.fn()
   };
 }
 

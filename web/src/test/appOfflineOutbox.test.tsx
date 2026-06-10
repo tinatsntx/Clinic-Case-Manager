@@ -140,6 +140,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     createIphoneImportSession: vi.fn().mockResolvedValue({}),
     getIphoneImportSession: vi.fn().mockResolvedValue({}),
     cancelIphoneImportSession: vi.fn().mockResolvedValue({}),
+    exportBackendData: vi.fn().mockRejectedValue(new Error("disabled")),
     ...overrides
   };
 }

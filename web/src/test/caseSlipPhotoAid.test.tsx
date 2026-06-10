@@ -38,7 +38,8 @@ function makeApi() {
     commitIphoneBackup: vi.fn().mockResolvedValue(null),
     createIphoneImportSession: vi.fn().mockResolvedValue(null),
     getIphoneImportSession: vi.fn().mockResolvedValue(null),
-    cancelIphoneImportSession: vi.fn().mockResolvedValue(null)
+    cancelIphoneImportSession: vi.fn().mockResolvedValue(null),
+    exportBackendData: vi.fn().mockRejectedValue(new Error("disabled"))
   };
 }
 

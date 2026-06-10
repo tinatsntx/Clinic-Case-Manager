@@ -1,6 +1,7 @@
 import { AlertTriangle, Save } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
+import { CaseSlipPhotoAid } from "../components/CaseSlipPhotoAid";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse } from "../types";
@@ -113,6 +114,7 @@ export function CaseFormPage({
   }, [dirty, existing]);
 
   const [saving, setSaving] = useState(false);
+  const [photoResetKey, setPhotoResetKey] = useState(0);
   const validation = useMemo(() => {
     if (!record.providerName.trim()) return "Provider is required.";
     if (!patientPattern.test(record.patientIdentifier)) return "Patient identifier must match LAST, I####.";
@@ -173,6 +175,7 @@ export function CaseFormPage({
     };
     await onSubmit(payload);
     setSaving(false);
+    setPhotoResetKey((k) => k + 1);
   }
 
   return (
@@ -206,6 +209,8 @@ export function CaseFormPage({
           </div>
         </section>
       ) : null}
+
+      <CaseSlipPhotoAid resetKey={photoResetKey} />
 
       <section className="form-grid">
         <label>
@@ -390,7 +395,7 @@ export function CaseFormPage({
       ) : null}
       {showValidation ? <div className="form-error">{validation}</div> : null}
       <div className="form-actions">
-        <button onClick={onCancel}>Cancel</button>
+        <button onClick={() => { setPhotoResetKey((k) => k + 1); onCancel(); }}>Cancel</button>
         <button className="primary-button" disabled={Boolean(validation) || saving} onClick={submit}>
           <Save size={18} /> {saving ? "Saving" : "Save"}
         </button>

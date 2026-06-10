@@ -27,10 +27,11 @@ const labRoutes = [
   "/v1/imports/lab-work-logs/sessions"
 ];
 
+// Sync and session routes remain permanently disabled stubs regardless of flags.
+// Commit is gated by LAB_WORKLOG_IMPORT_ENABLED and tested separately.
 const alwaysDisabledLabRoutes = [
   "/v1/sync/lab-work-logs/pull",
   "/v1/sync/lab-work-logs/push",
-  "/v1/imports/lab-work-logs/commit",
   "/v1/imports/lab-work-logs/sessions"
 ];
 
@@ -294,6 +295,242 @@ describe("LabWorkLog disabled runtime route stubs", () => {
     expect(oversized.json()).toEqual({ error: "not_found" });
     expect(oversized.body).not.toContain("request_failed");
 
+    await app.close();
+  });
+
+  it("keeps lab import commit route disabled by default (404 without parsing)", async () => {
+    const app = appWithConfig();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload: labPayload()
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: "not_found" });
+    expect(response.body).not.toContain("SYNTHETIC, S9001");
+    expect(response.body).not.toContain("Synthetic Lab Doctor");
+    await app.close();
+  });
+
+  it("requires admin role for the enabled lab import commit route", async () => {
+    const app = appWithConfig({ labWorkLogImportEnabled: true });
+    const payload = { labWorkLogs: [labEnvelope()] };
+
+    const viewer = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: viewerHeaders,
+      payload
+    });
+    const operator = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: operatorHeaders,
+      payload
+    });
+
+    expect(viewer.statusCode).toBe(403);
+    expect(operator.statusCode).toBe(403);
+    expect(viewer.body).not.toContain("SYNTHETIC, S9001");
+    expect(operator.body).not.toContain("Synthetic Lab Doctor");
+    await app.close();
+  });
+
+  it("commits new projected lab rows with count-only output when explicitly enabled", async () => {
+    const app = appWithConfig({ labWorkLogImportEnabled: true });
+    const excluded = {
+      ...labEnvelope(2),
+      record: {
+        ...labEnvelope(2).record,
+        instructionNote: "Synthetic lab note must not echo",
+        cardPhotoRelativePath: "synthetic-lab-card.jpg"
+      }
+    };
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload: { labWorkLogs: [labEnvelope(), excluded] }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      source: "lab_work_log_import",
+      sourceType: "projected_lab_work_logs",
+      recordsFound: 2,
+      newRows: 1,
+      updates: 0,
+      unchanged: 0,
+      skipped: 1,
+      excludedFields: 1,
+      committed: true
+    });
+    expect(response.body).not.toContain("SYNTHETIC, S9001");
+    expect(response.body).not.toContain("Synthetic Lab Doctor");
+    expect(response.body).not.toContain("Synthetic lab note");
+    expect(response.body).not.toContain("synthetic-lab-card.jpg");
+    expect(response.body).not.toContain(uuid(1));
+    await app.close();
+  });
+
+  it("commit is idempotent: repeated identical rows are unchanged after first commit", async () => {
+    const app = appWithConfig({ labWorkLogImportEnabled: true });
+    const payload = { labWorkLogs: [labEnvelope(10)] };
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload
+    });
+    const second = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload
+    });
+
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({ newRows: 1, updates: 0, unchanged: 0, committed: true });
+
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toMatchObject({ newRows: 0, updates: 0, unchanged: 1, committed: true });
+    await app.close();
+  });
+
+  it("commit detects conflicts when backend row is newer than incoming row", async () => {
+    const app = appWithConfig({ labWorkLogImportEnabled: true });
+    const id20 = uuid(20);
+    // Seed the backend with a newer row (high syncVersion, later updatedAt)
+    const newerEnvelope: LabWorkLogEnvelope = {
+      ...labEnvelope(20),
+      record: { ...labEnvelope(20).record, status: "completed", completedAt: iso(90), updatedAt: iso(90) },
+      sync: { ...labEnvelope(20).sync, stableId: id20, syncVersion: 5, updatedAt: iso(90) }
+    };
+    await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload: { labWorkLogs: [newerEnvelope] }
+    });
+
+    // Try to commit an older incoming row with a lower updatedAt
+    const olderIncoming: LabWorkLogEnvelope = {
+      ...labEnvelope(20),
+      record: { ...labEnvelope(20).record, status: "inProgress", updatedAt: iso(30) },
+      sync: { ...labEnvelope(20).sync, stableId: id20, syncVersion: 2, baseSyncVersion: 1, updatedAt: iso(30) }
+    };
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload: { labWorkLogs: [olderIncoming] }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      conflicts: 1,
+      conflictBreakdown: { backendNewerOrArchived: 1, sameTimestampConflict: 0 },
+      newRows: 0,
+      updates: 0,
+      committed: true
+    });
+    expect(response.body).not.toContain(id20);
+    await app.close();
+  });
+
+  it("commit updates rows when incoming row is newer than backend", async () => {
+    const app = appWithConfig({ labWorkLogImportEnabled: true });
+    const id30 = uuid(30);
+    // Seed with an initial row at an earlier updatedAt
+    const initialEnvelope: LabWorkLogEnvelope = {
+      ...labEnvelope(30),
+      record: { ...labEnvelope(30).record, status: "received", updatedAt: iso(5) },
+      sync: { ...labEnvelope(30).sync, stableId: id30, syncVersion: 1, updatedAt: iso(5) }
+    };
+    await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload: { labWorkLogs: [initialEnvelope] }
+    });
+
+    // Now commit a newer row for the same stable ID
+    const updatedIncoming: LabWorkLogEnvelope = {
+      ...labEnvelope(30),
+      record: { ...labEnvelope(30).record, status: "inProgress", updatedAt: iso(40) },
+      sync: { ...labEnvelope(30).sync, stableId: id30, syncVersion: 2, baseSyncVersion: 1, updatedAt: iso(40) }
+    };
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload: { labWorkLogs: [updatedIncoming] }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      newRows: 0,
+      updates: 1,
+      unchanged: 0,
+      conflicts: 0,
+      committed: true
+    });
+    await app.close();
+  });
+
+  it("returns safe validation errors from the enabled lab import commit route", async () => {
+    const app = appWithConfig({ labWorkLogImportEnabled: true });
+
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload: { cdlCases: [] }
+    });
+    const oversizedBatch = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload: { labWorkLogs: Array.from({ length: 101 }, (_, index) => labEnvelope(index + 1)) }
+    });
+
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toEqual({ error: "invalid_payload" });
+    expect(oversizedBatch.statusCode).toBe(400);
+    expect(oversizedBatch.json()).toEqual({ error: "oversized_batch" });
+    await app.close();
+  });
+
+  it("commit route does not echo raw lab values in any response", async () => {
+    const app = appWithConfig({ labWorkLogImportEnabled: true });
+    const withExcluded = {
+      ...labEnvelope(50),
+      record: {
+        ...labEnvelope(50).record,
+        patientDisplayKey: "SYNTHETIC, S9999",
+        doctorName: "Synthetic Commit Doctor",
+        instructionNote: "Synthetic secret instruction",
+        imageFilenames: ["synthetic-scan.jpg"]
+      }
+    };
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/imports/lab-work-logs/commit",
+      headers: adminHeaders,
+      payload: { labWorkLogs: [withExcluded] }
+    });
+
+    // excluded-field row is skipped, no PHI echoed
+    expect(response.body).not.toContain("SYNTHETIC, S9999");
+    expect(response.body).not.toContain("Synthetic Commit Doctor");
+    expect(response.body).not.toContain("Synthetic secret instruction");
+    expect(response.body).not.toContain("synthetic-scan.jpg");
     await app.close();
   });
 });

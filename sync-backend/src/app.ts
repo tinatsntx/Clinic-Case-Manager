@@ -22,15 +22,29 @@ import { CDLCaseSyncService } from "./services/cdlCaseSyncService";
 import { IPhoneBackupImportService } from "./services/iphoneBackupImportService";
 import { IPhoneImportSessionService } from "./services/importSessionService";
 import { LabWorkLogImportPlanner } from "./services/labWorkLogImportPlanner";
+import { LabWorkLogImportService } from "./services/labWorkLogImportService";
 
 export interface BuildAppOptions {
   config: AppConfig;
   store?: CaseStore;
-  labWorkLogStore?: Pick<LabWorkLogStore, "getLabWorkLog">;
+  labWorkLogStore?: LabWorkLogStore;
 }
 
-function hasLabWorkLogLookup(store: CaseStore): store is CaseStore & Pick<LabWorkLogStore, "getLabWorkLog"> {
-  return typeof (store as { getLabWorkLog?: unknown }).getLabWorkLog === "function";
+function hasLabWorkLogStore(store: CaseStore): store is CaseStore & LabWorkLogStore {
+  return (
+    typeof (store as { getLabWorkLog?: unknown }).getLabWorkLog === "function" &&
+    typeof (store as { saveLabWorkLog?: unknown }).saveLabWorkLog === "function" &&
+    typeof (store as { labWorkLogsSince?: unknown }).labWorkLogsSince === "function"
+  );
+}
+
+function noopLabWorkLogStore(): LabWorkLogStore {
+  return {
+    getLabWorkLog: async () => null,
+    saveLabWorkLog: async () => null,
+    labWorkLogsSince: async () => [],
+    addAuditEvent: async () => undefined
+  };
 }
 
 function hasDeviceRecordStore(
@@ -74,7 +88,8 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
 export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
-  const labWorkLogLookup = labWorkLogStore ?? (hasLabWorkLogLookup(caseStore) ? caseStore : { getLabWorkLog: async () => null });
+  const resolvedLabWorkLogStore: LabWorkLogStore =
+    labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());
   const service = new CDLCaseService(caseStore);
   const syncService = new CDLCaseSyncService(
     caseStore,
@@ -88,7 +103,8 @@ export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
     config.iphoneImportSessionTtlMinutes,
     config.iphoneImportSessionCodeBytes
   );
-  const labWorkLogImportPlanner = new LabWorkLogImportPlanner(labWorkLogLookup);
+  const labWorkLogImportPlanner = new LabWorkLogImportPlanner(resolvedLabWorkLogStore);
+  const labWorkLogImportService = new LabWorkLogImportService(resolvedLabWorkLogStore);
   const deviceRecordStore = hasDeviceRecordStore(caseStore) ? caseStore : noopDeviceRecordStore();
 
   const app = Fastify({
@@ -151,7 +167,7 @@ export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
   registerCDLCaseRoutes(app, config, service);
   registerSyncRoutes(app, config, syncService);
   registerImportRoutes(app, config, importService, importSessionService);
-  registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner);
+  registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner, labWorkLogImportService);
   registerReportRoutes(app, config, caseStore);
   registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
 

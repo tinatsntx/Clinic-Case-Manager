@@ -7,18 +7,34 @@ function readMigration(name: string): string {
   return readFileSync(resolve(process.cwd(), "src", "db", "migrations", name), "utf8");
 }
 
+// Audit actions that existed before lab-work-log actions were added (migration 015).
+const preLab15AuditActions = auditActions.filter(
+  (action) => !action.startsWith("lab_work_log_")
+);
+
 describe("audit action migrations", () => {
   it("keeps every rerunnable audit constraint migration compatible with current audit actions", () => {
-    const migrations = [
+    // 015 is the current canonical constraint and must match all audit actions.
+    const latestMigration = "015_lab_work_log_audit_actions.sql";
+    const sql = readMigration(latestMigration);
+
+    for (const action of auditActions) {
+      expect(sql, `${latestMigration} should allow ${action}`).toContain(`'${action}'`);
+    }
+  });
+
+  it("keeps older audit constraint migrations compatible with their era of audit actions", () => {
+    // Migrations 002-004 predate lab_work_log audit actions and need only cover the pre-lab set.
+    const legacyMigrations = [
       "002_audit_import_action.sql",
       "003_import_sessions.sql",
       "004_iphone_sync_audit_actions.sql"
     ];
 
-    for (const migration of migrations) {
+    for (const migration of legacyMigrations) {
       const sql = readMigration(migration);
 
-      for (const action of auditActions) {
+      for (const action of preLab15AuditActions) {
         expect(sql, `${migration} should allow ${action}`).toContain(`'${action}'`);
       }
     }

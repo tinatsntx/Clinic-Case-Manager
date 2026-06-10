@@ -71,6 +71,7 @@ export interface LabWorkLogStore {
   getLabWorkLog(stableId: string): Promise<LabWorkLogEnvelope | null>;
   saveLabWorkLog(envelope: LabWorkLogEnvelope, options?: SaveLabWorkLogOptions): Promise<LabWorkLogEnvelope | null>;
   labWorkLogsSince(since?: string): Promise<LabWorkLogEnvelope[]>;
+  addAuditEvent(event: AuditEvent): Promise<void>;
 }
 
 // ─── Doctor-Contact sync storage seam ────────────────────────────────────────

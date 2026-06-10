@@ -33,7 +33,12 @@ export const auditActions = [
   "iphone_sync_archive",
   "backend_export",
   "iphone_pending_review_push",
-  "web_resolution_request"
+  "web_resolution_request",
+  "lab_work_log_import",
+  "lab_work_log_sync_pull",
+  "lab_work_log_sync_push",
+  "lab_work_log_sync_conflict",
+  "lab_work_log_sync_archive"
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 

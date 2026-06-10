@@ -25,6 +25,10 @@ class ReadOnlyLabWorkLogStore implements LabWorkLogStore {
   async labWorkLogsSince(_since?: string): Promise<LabWorkLogEnvelope[]> {
     throw new Error("dry-run planner must not scan lab work logs");
   }
+
+  async addAuditEvent(): Promise<void> {
+    throw new Error("dry-run planner must not emit audit events");
+  }
 }
 
 function uuid(number: number): string {

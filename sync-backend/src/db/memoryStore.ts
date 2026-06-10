@@ -1,5 +1,6 @@
 import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../types";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
+import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import type { PatientEnvelope } from "../validation/patient";
 import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../validation/pendingReview";
@@ -10,11 +11,13 @@ import type {
   ImportSessionUpdate,
   ImportSessionUpdateOptions,
   IPhoneImportSessionRecord,
+  LabWorkLogStore,
   OperationalAssetStore,
   PatientStore,
   PendingReviewProjection,
   PendingReviewStore,
   SaveCaseOptions,
+  SaveLabWorkLogOptions,
   StoredResolutionRequest,
   TaskItemStore
 } from "./types";
@@ -23,11 +26,12 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export class MemoryCaseStore implements CaseStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
+export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
   private readonly importSessions = new Map<string, IPhoneImportSessionRecord>();
   private iphoneDashboardSnapshot: StoredIPhoneDashboardSnapshot | null = null;
+  private readonly labWorkLogs = new Map<string, LabWorkLogEnvelope>();
   private readonly doctorContacts = new Map<string, DoctorContactEnvelope>();
   private readonly pendingReviewProjections = new Map<string, PendingReviewProjection>();
   private readonly resolutionRequests = new Map<string, StoredResolutionRequest>();
@@ -127,6 +131,35 @@ export class MemoryCaseStore implements CaseStore, DoctorContactStore, PendingRe
     });
     this.importSessions.set(id, next);
     return clone(next);
+  }
+
+  // ─── LabWorkLogStore ──────────────────────────────────────────────────────
+
+  async getLabWorkLog(stableId: string): Promise<LabWorkLogEnvelope | null> {
+    const item = this.labWorkLogs.get(stableId);
+    return item ? clone(item) : null;
+  }
+
+  async saveLabWorkLog(envelope: LabWorkLogEnvelope, options: SaveLabWorkLogOptions = {}): Promise<LabWorkLogEnvelope | null> {
+    const existing = this.labWorkLogs.get(envelope.sync.stableId);
+    if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+      if (!existing || existing.sync.syncVersion !== options.expectedSyncVersion) {
+        return null;
+      }
+    } else if (existing && !options.allowIdempotentUpsert) {
+      return null;
+    }
+    const copy = clone(envelope);
+    this.labWorkLogs.set(copy.sync.stableId, copy);
+    return clone(copy);
+  }
+
+  async labWorkLogsSince(since?: string): Promise<LabWorkLogEnvelope[]> {
+    const sinceMs = since ? Date.parse(since) : 0;
+    return [...this.labWorkLogs.values()]
+      .filter((item) => Date.parse(item.sync.updatedAt) > sinceMs || (item.sync.deletedAt && Date.parse(item.sync.deletedAt) > sinceMs))
+      .sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))
+      .map(clone);
   }
 
   // ─── DoctorContactStore ───────────────────────────────────────────────────

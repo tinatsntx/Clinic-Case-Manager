@@ -24,6 +24,7 @@ import { ImportPage } from "./pages/ImportPage";
 import { LabOperationsPage } from "./pages/LabOperationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SyncReviewPage } from "./pages/SyncReviewPage";
+import { DeviceRecordsPage } from "./pages/DeviceRecordsPage";
 import type { AppRoute, CaseRouteFilter } from "./routes/routes";
 import type {
   AuditEvent,
@@ -33,8 +34,11 @@ import type {
   DoctorContactEnvelope,
   HealthResponse,
   IPhoneDashboardSnapshot,
+  OperationalAssetEnvelope,
+  PatientEnvelope,
   PendingReviewProjection,
   Session,
+  TaskItemEnvelope,
   WebAuthMode
 } from "./types";
 import "./styles/app.css";
@@ -111,6 +115,9 @@ function AppContent({
   const [iphoneDashboardSnapshot, setIphoneDashboardSnapshot] = useState<IPhoneDashboardSnapshot | null>(null);
   const [doctorContacts, setDoctorContacts] = useState<DoctorContactEnvelope[] | null>(null);
   const [pendingReviews, setPendingReviews] = useState<PendingReviewProjection[] | null>(null);
+  const [syncPatients, setSyncPatients] = useState<PatientEnvelope[] | null>(null);
+  const [syncTaskItems, setSyncTaskItems] = useState<TaskItemEnvelope[] | null>(null);
+  const [syncOperationalAssets, setSyncOperationalAssets] = useState<OperationalAssetEnvelope[] | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -412,6 +419,28 @@ function AppContent({
     };
   }, [apiClient, route]);
 
+  useEffect(() => {
+    if (route.name !== "device-records") {
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const [patientsResult, taskItemsResult, operationalAssetsResult] = await Promise.all([
+        apiClient.listPatients(),
+        apiClient.listTaskItems(),
+        apiClient.listOperationalAssets()
+      ]);
+      if (!cancelled) {
+        setSyncPatients(patientsResult);
+        setSyncTaskItems(taskItemsResult);
+        setSyncOperationalAssets(operationalAssetsResult);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient, route]);
+
   async function startOidcSignIn() {
     try {
       setAuthError(null);
@@ -632,6 +661,14 @@ function AppContent({
         cases={cases}
         pendingReviews={pendingReviews}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
+      />
+    );
+  } else if (route.name === "device-records") {
+    page = (
+      <DeviceRecordsPage
+        patients={syncPatients}
+        taskItems={syncTaskItems}
+        operationalAssets={syncOperationalAssets}
       />
     );
   } else {

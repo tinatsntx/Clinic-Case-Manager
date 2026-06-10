@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
-import type { CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, PendingReviewProjection, Session } from "../types";
+import type { CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, OperationalAssetEnvelope, PatientEnvelope, PendingReviewProjection, Session, TaskItemEnvelope } from "../types";
 
 const operatorSession: Session = {
   userId: "synthetic-operator",
@@ -173,6 +173,9 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
     listDoctorContacts: vi.fn().mockResolvedValue(null),
     listPendingReviews: vi.fn().mockResolvedValue(null),
+    listPatients: vi.fn().mockResolvedValue(null),
+    listTaskItems: vi.fn().mockResolvedValue(null),
+    listOperationalAssets: vi.fn().mockResolvedValue(null),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
       sourceType: "metadata_json",
@@ -1823,5 +1826,195 @@ describe("Clinic Case Manager web app", () => {
 
     expect(await screen.findByText(/1 conflict.*refresh and retry/i)).toBeInTheDocument();
     expect(updateCase).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Device Records ────────────────────────────────────────────────────────
+
+  it("shows iPhone Records nav item and navigates to device-records route", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "iPhone Records" }));
+
+    expect(await screen.findByRole("heading", { name: "iPhone Records" })).toBeInTheDocument();
+  });
+
+  it("shows all three 'Not synced yet' hints when device record endpoints return null", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(null),
+          listTaskItems: vi.fn().mockResolvedValue(null),
+          listOperationalAssets: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "iPhone Records" }));
+
+    expect(await screen.findByRole("heading", { name: "iPhone Records" })).toBeInTheDocument();
+    const hints = screen.getAllByText(/Not synced yet/i);
+    expect(hints).toHaveLength(3);
+    expect(screen.getByText(/SYNC_PATIENTS/)).toBeInTheDocument();
+    expect(screen.getByText(/SYNC_TASK_ITEMS/)).toBeInTheDocument();
+    expect(screen.getByText(/SYNC_OPERATIONAL_ASSETS/)).toBeInTheDocument();
+  });
+
+  it("renders patient, task, and equipment tables with synthetic data", async () => {
+    const syntheticPatients: PatientEnvelope[] = [
+      {
+        contractVersion: 1,
+        recordType: "patient",
+        record: {
+          id: "00000000-0000-0000-0000-000000002001",
+          displayKey: "SYNTHETIC, P2001",
+          last4: "2001",
+          riskLevel: "low",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        },
+        sync: {
+          stableId: "00000000-0000-0000-0000-000000002001",
+          syncVersion: 1,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null
+        }
+      }
+    ];
+
+    const syntheticTaskItems: TaskItemEnvelope[] = [
+      {
+        contractVersion: 1,
+        recordType: "taskItem",
+        record: {
+          id: "00000000-0000-0000-0000-000000003001",
+          patientId: "00000000-0000-0000-0000-000000002001",
+          dueDate: "2026-06-15T09:00:00.000Z",
+          status: "open",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        },
+        sync: {
+          stableId: "00000000-0000-0000-0000-000000003001",
+          syncVersion: 1,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null
+        }
+      }
+    ];
+
+    const syntheticAssets: OperationalAssetEnvelope[] = [
+      {
+        contractVersion: 1,
+        recordType: "operationalAsset",
+        record: {
+          id: "00000000-0000-0000-0000-000000004001",
+          templateKey: null,
+          name: "Synthetic Scanner X100",
+          categoryKey: "scanner",
+          statusKey: "active",
+          manufacturer: "Synthetic Mfg",
+          modelName: "X100",
+          serialNumber: "SN-SYNTH-001",
+          assetTag: null,
+          location: "Operatory 1",
+          systemURL: null,
+          vendorName: null,
+          installedAt: null,
+          calibrationDueAt: "2026-09-01T00:00:00.000Z",
+          preventiveMaintenanceDueAt: null,
+          serviceFollowUpAt: null,
+          warrantyExpiresAt: null,
+          licenseRenewsAt: null,
+          recordReviewDueAt: null,
+          serviceTicketReference: null,
+          repeatedIssueCount: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        },
+        sync: {
+          stableId: "00000000-0000-0000-0000-000000004001",
+          syncVersion: 1,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null
+        }
+      }
+    ];
+
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatients),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTaskItems),
+          listOperationalAssets: vi.fn().mockResolvedValue(syntheticAssets)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "iPhone Records" }));
+
+    expect(await screen.findByRole("heading", { name: "iPhone Records" })).toBeInTheDocument();
+
+    // Patients table
+    expect(screen.getAllByText("SYNTHETIC, P2001").length).toBeGreaterThan(0);
+    expect(screen.getByText("2001")).toBeInTheDocument();
+    expect(screen.getByText("low")).toBeInTheDocument();
+
+    // Tasks table — task joined to patient displayKey
+    expect(screen.getByText("open")).toBeInTheDocument();
+    // Patient displayKey appears in both patients section and tasks join column
+    expect(screen.getAllByText("SYNTHETIC, P2001").length).toBeGreaterThanOrEqual(2);
+
+    // Equipment table
+    expect(screen.getByText("Synthetic Scanner X100")).toBeInTheDocument();
+    expect(screen.getByText("Scanner")).toBeInTheDocument();
+    expect(screen.getByText("Active")).toBeInTheDocument();
+  });
+
+  it("shows id suffix for task patient when patients list is null", async () => {
+    const syntheticTaskItems: TaskItemEnvelope[] = [
+      {
+        contractVersion: 1,
+        recordType: "taskItem",
+        record: {
+          id: "00000000-0000-0000-0000-000000003002",
+          patientId: "00000000-0000-0000-0000-000000002099",
+          dueDate: "2026-07-01T09:00:00.000Z",
+          status: "pending",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        },
+        sync: {
+          stableId: "00000000-0000-0000-0000-000000003002",
+          syncVersion: 1,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null
+        }
+      }
+    ];
+
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(null),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTaskItems),
+          listOperationalAssets: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "iPhone Records" }));
+
+    expect(await screen.findByRole("heading", { name: "iPhone Records" })).toBeInTheDocument();
+    expect(screen.getByText("pending")).toBeInTheDocument();
+    // Should show id suffix (last 8 chars of patientId)
+    expect(screen.getByText(/…00002099/)).toBeInTheDocument();
   });
 });

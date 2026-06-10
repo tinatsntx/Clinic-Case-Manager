@@ -1,4 +1,4 @@
-import { Activity, ChartBar, ClipboardList, FileText, GitMerge, LogOut, Microscope, Plus, Stethoscope, Upload } from "lucide-react";
+import { Activity, ChartBar, ClipboardList, FileText, GitMerge, LogOut, Microscope, Plus, Smartphone, Stethoscope, Upload } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
@@ -73,6 +73,9 @@ export function Shell({
           </button>
           <button className={route.name === "sync-review" ? "active" : ""} onClick={() => setRoute({ name: "sync-review" })}>
             <GitMerge size={18} /> Sync Review
+          </button>
+          <button className={route.name === "device-records" ? "active" : ""} onClick={() => setRoute({ name: "device-records" })}>
+            <Smartphone size={18} /> iPhone Records
           </button>
           {canImport ? (
             <button className={route.name === "import" ? "active" : ""} onClick={() => setRoute({ name: "import" })}>

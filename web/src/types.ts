@@ -227,3 +227,93 @@ export interface PendingReviewProjection {
   batch: PendingReviewBatch;
   storedAt: string;
 }
+
+export interface PatientRecord {
+  id: string;
+  displayKey: string;
+  last4: string;
+  riskLevel: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PatientEnvelope {
+  contractVersion: 1;
+  recordType: "patient";
+  record: PatientRecord;
+  sync: {
+    stableId: string;
+    syncVersion: number;
+    createdAt: string;
+    updatedAt: string;
+    deletedAt: string | null;
+  };
+}
+
+export interface TaskItemRecord {
+  id: string;
+  patientId: string;
+  dueDate: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskItemEnvelope {
+  contractVersion: 1;
+  recordType: "taskItem";
+  record: TaskItemRecord;
+  sync: {
+    stableId: string;
+    syncVersion: number;
+    createdAt: string;
+    updatedAt: string;
+    deletedAt: string | null;
+  };
+}
+
+export interface OperationalAssetRecord {
+  id: string;
+  templateKey: string | null;
+  name: string;
+  categoryKey:
+    | "scanner"
+    | "labEquipment"
+    | "millingPrinting"
+    | "imaging"
+    | "softwareLicense"
+    | "operationalSystem"
+    | "other";
+  statusKey: "active" | "monitorOnly" | "inactive";
+  manufacturer: string | null;
+  modelName: string | null;
+  serialNumber: string | null;
+  assetTag: string | null;
+  location: string | null;
+  systemURL: string | null;
+  vendorName: string | null;
+  installedAt: string | null;
+  calibrationDueAt: string | null;
+  preventiveMaintenanceDueAt: string | null;
+  serviceFollowUpAt: string | null;
+  warrantyExpiresAt: string | null;
+  licenseRenewsAt: string | null;
+  recordReviewDueAt: string | null;
+  serviceTicketReference: string | null;
+  repeatedIssueCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OperationalAssetEnvelope {
+  contractVersion: 1;
+  recordType: "operationalAsset";
+  record: OperationalAssetRecord;
+  sync: {
+    stableId: string;
+    syncVersion: number;
+    createdAt: string;
+    updatedAt: string;
+    deletedAt: string | null;
+  };
+}

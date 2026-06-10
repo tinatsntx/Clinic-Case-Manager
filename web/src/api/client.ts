@@ -8,8 +8,11 @@ import type {
   CreateIPhoneImportSessionResponse,
   IPhoneBackupImportSummary,
   IPhoneImportSession,
+  OperationalAssetEnvelope,
+  PatientEnvelope,
   PendingReviewProjection,
   Session,
+  TaskItemEnvelope,
   WebAuthMode
 } from "../types";
 
@@ -27,6 +30,9 @@ export interface ApiClient {
   getIphoneDashboardSnapshot(): Promise<IPhoneDashboardSnapshot | null>;
   listDoctorContacts(): Promise<DoctorContactEnvelope[] | null>;
   listPendingReviews(): Promise<PendingReviewProjection[] | null>;
+  listPatients(): Promise<PatientEnvelope[] | null>;
+  listTaskItems(): Promise<TaskItemEnvelope[] | null>;
+  listOperationalAssets(): Promise<OperationalAssetEnvelope[] | null>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   createIphoneImportSession(): Promise<CreateIPhoneImportSessionResponse>;
@@ -146,6 +152,36 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     listPendingReviews: async () => {
       try {
         return (await request<{ data: PendingReviewProjection[] }>("/v1/sync/pending-reviews")).data;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    listPatients: async () => {
+      try {
+        return (await request<{ data: PatientEnvelope[] }>("/v1/sync/patients")).data;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    listTaskItems: async () => {
+      try {
+        return (await request<{ data: TaskItemEnvelope[] }>("/v1/sync/task-items")).data;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    listOperationalAssets: async () => {
+      try {
+        return (await request<{ data: OperationalAssetEnvelope[] }>("/v1/sync/operational-assets")).data;
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;

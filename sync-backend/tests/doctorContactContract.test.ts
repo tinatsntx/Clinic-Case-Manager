@@ -18,6 +18,7 @@ function envelope(overrides: Record<string, unknown> = {}) {
     recordType: "doctorContact",
     record: {
       id,
+      doctorDisplayName: "Dr Synthetic",
       emailTo: "synthetic-doctor@example.test",
       emailCC: null,
       sendDailyReport: true,
@@ -84,6 +85,15 @@ describe("DoctorContact row contract validation", () => {
     expect(
       doctorContactEnvelopeSchema.safeParse(envelope({ record: { phone: "+10000000000" } })).success
     ).toBe(false);
+  });
+
+  it("requires the doctor display name join key", () => {
+    const missing = doctorContactEnvelopeSchema.safeParse(envelope({ record: { doctorDisplayName: undefined } }));
+    expect(missing.success).toBe(false);
+    const blank = doctorContactEnvelopeSchema.safeParse(envelope({ record: { doctorDisplayName: "   " } }));
+    expect(blank.success).toBe(false);
+    const tooLong = doctorContactEnvelopeSchema.safeParse(envelope({ record: { doctorDisplayName: "D".repeat(161) } }));
+    expect(tooLong.success).toBe(false);
   });
 
   it("rejects malformed emailTo values", () => {

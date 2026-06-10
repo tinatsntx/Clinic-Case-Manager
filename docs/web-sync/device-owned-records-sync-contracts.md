@@ -373,6 +373,7 @@ DoctorContact email addresses (`emailTo`, `emailCC`) are the `To:` and `CC:` val
 | SwiftData field | JSON field | Type | Required | Web use | Notes |
 |---|---|---|---:|---|---|
 | `id` | `id` | UUID string | yes | row identity | Must match `sync.stableId`. |
+| `name` | `doctorDisplayName` | string | yes | join key to case provider names; mailto prefill lookup | Trim; min 1; max 160 chars (same bound as the CDL row `providerName`). Amended 2026-06-10: provider display names already sync to the backend on every CDL case row (`record.providerName`) and render on the web Doctors page, so projecting the same display name here adds no new exposure class and is required to join a contact to a provider for `To:` prefill. |
 | `emailTo` | `emailTo` | string | yes | `To:` prefill for report email | Primary recipient. Trim; max 200 chars. Validated as email format. |
 | `emailCC` | `emailCC` | string/null | no | `CC:` prefill for report email | Optional second recipient. Trim; max 200 chars. Validated as email format when present. |
 | `sendDailyReport` | `sendDailyReport` | boolean | yes | active/paused display | Controls whether the contact appears in active delivery lists. |
@@ -384,10 +385,9 @@ DoctorContact email addresses (`emailTo`, `emailCC`) are the `To:` and `CC:` val
 
 | Field | Reason |
 |---|---|
-| `name` | Classified as `phi-or-sensitive` in the recon inventory. Physician names are sensitive in HIPAA-adjacent contexts: they can link to patient cases and reporting relationships. Excluded pending owner review of de-identification policy. The `emailTo` field alone is sufficient for report delivery prefill without exposing the physician name to the web backend. |
 | `phone` | Optional staff contact phone number. Not needed for web report-delivery prefill. Excluded. |
 
-Note on recon correction: the recon agent classified `emailTo` and `emailCC` as `safe-metadata` and `name` as `phi-or-sensitive`. The Swift model confirms the field types. The classification is verified and correct. The exclusion of `name` here is conservative; if the web doctor-report UI needs to display names, that must go through a separate owner-approved slice.
+Note on recon correction and 2026-06-10 amendment: the recon agent classified `name` as `phi-or-sensitive` and the first draft excluded it. Integration review reversed that for the projection AS `doctorDisplayName` because the identical data (provider display names) already syncs on every CDL case row and renders on the web Doctors page; excluding it here would not reduce exposure but would make contact-to-provider joining impossible. Patient-linked free text remains excluded.
 
 ### Sample Envelope
 
@@ -397,6 +397,7 @@ Note on recon correction: the recon agent classified `emailTo` and `emailCC` as 
   "recordType": "doctorContact",
   "record": {
     "id": "00000000-0000-0000-0000-000000000000",
+    "doctorDisplayName": "Dr Synthetic",
     "emailTo": "synthetic-doctor@example.test",
     "emailCC": null,
     "sendDailyReport": true,

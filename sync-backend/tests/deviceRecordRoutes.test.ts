@@ -29,6 +29,7 @@ function syntheticDoctorContactEnvelope(overrides: Record<string, unknown> = {})
     recordType: "doctorContact" as const,
     record: {
       id,
+      doctorDisplayName: "Dr Synthetic",
       emailTo: "dr.synthetic@example.invalid",
       emailCC: null,
       sendDailyReport: false,

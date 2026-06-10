@@ -82,3 +82,12 @@ describe("DoctorContact schema migration", () => {
     expect(sql).not.toMatch(/^\s*phone\b/mu);
   });
 });
+
+
+describe("011_doctor_contact_display_name migration", () => {
+  it("adds the display-name join column with a length bound", () => {
+    const sql = readFileSync(resolve(__dirname, "../src/db/migrations/011_doctor_contact_display_name.sql"), "utf8");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS doctor_display_name");
+    expect(sql).toContain("length(doctor_display_name) <= 160");
+  });
+});

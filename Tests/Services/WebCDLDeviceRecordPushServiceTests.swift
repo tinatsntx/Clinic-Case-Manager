@@ -580,10 +580,12 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         let encoder = WebCDLSyncCoding.makeEncoder()
         let encoded = try? encoder.encode(batches.first)
         let jsonString = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        XCTAssertFalse(jsonString.contains("dateOfBirth"))
-        XCTAssertFalse(jsonString.contains("phone"))
-        XCTAssertFalse(jsonString.contains("email"))
-        XCTAssertFalse(jsonString.contains("insurance"))
+        // Quoted-key form: a bare "phone" substring check collides with the
+        // sync metadata value "iphone" in updateSource.
+        XCTAssertFalse(jsonString.contains("\"dateOfBirth\""))
+        XCTAssertFalse(jsonString.contains("\"phone\""))
+        XCTAssertFalse(jsonString.contains("\"email\""))
+        XCTAssertFalse(jsonString.contains("\"insurance\""))
     }
 
     // MARK: - buildPatientBatches: field mapping and skip rules
@@ -894,7 +896,11 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertEqual(envelope?.sync.sourceDeviceId, "synthetic-device-001")
     }
 
-    func testBuildOperationalAssetBatchesSkipsAssetWithEmptyName() {
+    func testBuildOperationalAssetBatchesIncludesModelRenamedEmptyName() {
+        // The OperationalAsset model converts an empty name to "Unnamed item"
+        // at init time, so the builder never sees a blank name from a stored
+        // model; both assets are included and the renamed one keeps the
+        // model-level fallback label.
         let assets: [OperationalAsset] = [
             makeOperationalAsset(id: 3, name: ""),
             makeOperationalAsset(id: 4, name: "Valid Asset")
@@ -906,8 +912,10 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         )
 
         XCTAssertEqual(batches.count, 1)
-        XCTAssertEqual(batches.first?.operationalAssets.count, 1)
-        XCTAssertEqual(batches.first?.operationalAssets.first?.record.name, "Valid Asset")
+        XCTAssertEqual(batches.first?.operationalAssets.count, 2)
+        let names = (batches.first?.operationalAssets ?? []).map { envelope in envelope.record.name }
+        XCTAssertTrue(names.contains("Unnamed item"))
+        XCTAssertTrue(names.contains("Valid Asset"))
     }
 
     // MARK: - buildOperationalAssetBatches: chunking

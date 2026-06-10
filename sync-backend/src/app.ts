@@ -11,6 +11,7 @@ import type { CaseStore, LabWorkLogStore } from "./db/types";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerImportRoutes } from "./routes/imports";
 import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
+import { registerReportRoutes } from "./routes/reports";
 import { registerSyncRoutes } from "./routes/sync";
 import { registerSyntheticOidcIdpRoutes } from "./routes/syntheticOidcIdp";
 import { CDLCaseService } from "./services/cdlCaseService";
@@ -109,6 +110,7 @@ export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
   registerSyncRoutes(app, config, syncService);
   registerImportRoutes(app, config, importService, importSessionService);
   registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner);
+  registerReportRoutes(app, config, caseStore);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

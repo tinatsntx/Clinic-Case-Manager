@@ -25,6 +25,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     LAB_WORKLOG_SYNC_ENABLED: "false",
     LAB_WORKLOG_IMPORT_ENABLED: "false",
     LAB_WORKLOG_IMPORT_SESSION_ENABLED: "false",
+    EXECUTIVE_REPORT_API_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
     PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-db",
@@ -139,6 +140,16 @@ describe("PHI production resource gate", () => {
       "LAB_WORKLOG_IMPORT_ENABLED",
       "LAB_WORKLOG_IMPORT_SESSION_ENABLED"
     ]));
+  });
+
+  it("requires the executive report API flag to be explicitly disabled", async () => {
+    const enabled = await run({ EXECUTIVE_REPORT_API_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("EXECUTIVE_REPORT_API_ENABLED");
+
+    const missing = await run({ EXECUTIVE_REPORT_API_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("EXECUTIVE_REPORT_API_ENABLED");
   });
 
   it("requires lab work log runtime flags to be explicitly disabled by default", async () => {

@@ -313,6 +313,21 @@ Metadata-only local verification. Added `sync-backend/src/reporting/executiveRep
 
 Validation: `cd sync-backend && npm test` (27 files, 255 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed. Pure computation; no routes, schema, or flags; nothing imports the module yet. Prior-slice hosted proofs: slice 6 (`ab2a7e0`/`0f4129d`) iOS Tests `27231861796` and Build iOS IPA `27231861783` passed; slice 7b (`a15b8d7`) Web Sync CI `27232206351` and Build iOS IPA `27232271189` passed.
 
+### 2026-06-10 Gated Executive Report API
+
+Metadata-only local verification. Added a read-only, admin-only `GET /v1/reports/executive` endpoint that exposes the backend report engine, disabled by default behind `EXECUTIVE_REPORT_API_ENABLED` (404 for every role until the flag is set), following the lab dry-run route precedent.
+
+| Area | Functional checks | Result |
+|---|---|---|
+| Default-off | Route returns 404 `not_found` for viewer, admin, and unauthenticated requests while the flag is unset; `loadConfig({})` resolves the flag false. | PASS |
+| Role gate | Viewer and operator receive 403 when the flag is enabled; only admin reaches the report. | PASS |
+| Report payload | Month/asOf query returns the engine report (period label, metric values, snapshot-missing lab labels, provider workload, text body); the response body carries no patient identifiers. | PASS |
+| Query validation | Unknown period values, non-`YYYY-MM-DD` asOf, and unexpected query keys return 400 `invalid_query`; period defaults to `week` and asOf to the clinic-local today. | PASS |
+| Production gates | `web-sync-production-preflight.mjs` and `web-sync-phi-production-gate.mjs` now fail unless `EXECUTIVE_REPORT_API_ENABLED` is explicitly false; gate tests cover enabled and missing cases; `.env.example` documents the flag. | PASS |
+| Parity map | `docs/executive-reporting-parity-map.md` and its docs test now record the backend engine and gated endpoint, with report-run/metric history still missing. | PASS |
+
+Validation: `cd sync-backend && npm test` (28 files, 263 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed. Enabling the flag anywhere in production remains an owner decision.
+
 ## Known Gaps
 
 - PWA app-shell install/offline capability is locally and custom-domain proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.
@@ -336,4 +351,6 @@ Done (2026-06-09): backend turnaround/overdue layer landed (`sync-backend/src/re
 
 Done (2026-06-10): backend executive report metrics builder landed (`sync-backend/src/reporting/executiveReport.ts`, 9 tests) — the Goal 8 engine computation layer is complete (business days -> turnaround -> report builder).
 
-Next: expose the engine through a read-only, admin-only `GET /v1/reports/executive` route gated by a new `EXECUTIVE_REPORT_API_ENABLED` flag that defaults to false (404, mirroring the lab dry-run route precedent), with the production preflight/PHI gate scripts requiring the flag to stay false in production, plus route tests for 404-by-default, role enforcement, and metadata-only output. Keep report history schema, email delivery, row-level lab metrics, and production deploys out of scope. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.
+Done (2026-06-10): gated `GET /v1/reports/executive` landed with preflight/PHI-gate enforcement and parity-map updates. The Goal 8 backend ladder (engine + gated API) is complete up to owner-gated steps.
+
+Next: remaining owner-independent surface is thin — most open goals now require owner action (physical phone/device proof, production deploy or flag enablement, PHI GO, email delivery approval, lab write review). The next safe slice, if continued, is small docs/test housekeeping; otherwise the loop should report the owner-gated state and pause for direction. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.

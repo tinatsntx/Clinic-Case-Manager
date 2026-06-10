@@ -188,6 +188,12 @@ export function runPreflight(inputEnv = process.env) {
     "Keep OIDC_AUTH_DIAGNOSTICS_ENABLED disabled for PHI production; use it only for temporary non-PHI rehearsal troubleshooting."
   );
   validateLabWorkLogRuntimeFlags(env, failures);
+  pushIf(
+    failures,
+    !isExplicitFalse(env.EXECUTIVE_REPORT_API_ENABLED),
+    "EXECUTIVE_REPORT_API_ENABLED",
+    "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."
+  );
 
   const corsOrigin = parseUrl("CORS_ORIGIN", env.CORS_ORIGIN, failures);
   if (trim(env.CORS_ORIGIN) === "*") {

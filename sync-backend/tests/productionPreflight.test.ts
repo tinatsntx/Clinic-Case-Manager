@@ -24,6 +24,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     LAB_WORKLOG_SYNC_ENABLED: "false",
     LAB_WORKLOG_IMPORT_ENABLED: "false",
     LAB_WORKLOG_IMPORT_SESSION_ENABLED: "false",
+    EXECUTIVE_REPORT_API_ENABLED: "false",
     VITE_AUTH_MODE: "oidc",
     VITE_DEV_AUTH_ENABLED: "false",
     VITE_API_BASE_URL: "https://api.example.invalid",
@@ -74,6 +75,7 @@ describe("web sync production preflight", () => {
       LAB_WORKLOG_SYNC_ENABLED: undefined,
       LAB_WORKLOG_IMPORT_ENABLED: undefined,
       LAB_WORKLOG_IMPORT_SESSION_ENABLED: undefined,
+      EXECUTIVE_REPORT_API_ENABLED: undefined,
       VITE_DEV_AUTH_ENABLED: undefined
     });
 
@@ -85,8 +87,16 @@ describe("web sync production preflight", () => {
       "LAB_WORKLOG_SYNC_ENABLED",
       "LAB_WORKLOG_IMPORT_ENABLED",
       "LAB_WORKLOG_IMPORT_SESSION_ENABLED",
+      "EXECUTIVE_REPORT_API_ENABLED",
       "VITE_DEV_AUTH_ENABLED"
     ]));
+  });
+
+  it("fails when the executive report API flag is enabled in production", async () => {
+    const result = await run({ EXECUTIVE_REPORT_API_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("EXECUTIVE_REPORT_API_ENABLED");
   });
 
   it("fails when lab work log runtime flags are enabled without a separate owner window", async () => {

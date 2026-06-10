@@ -35,7 +35,9 @@ describe("executive reporting parity docs", () => {
     expect(map).toContain("executiveReportMetrics.ts");
 
     expect(map).toContain("read-only Executive Report route with period metrics");
-    expect(map).toContain("no `/v1/reports`, `/v1/executive-report`, report-run history, or metric history");
+    expect(map).toContain("GET /v1/reports/executive");
+    expect(map).toContain("EXECUTIVE_REPORT_API_ENABLED");
+    expect(map).toContain("report-run history and metric history are still missing");
     expect(map).toContain("Physical phone-browser executive report proof is not recorded.");
     expect(map).toContain("Web executive PDF parity is not complete.");
     expect(map).toContain("Web executive email/delivery parity is not complete.");

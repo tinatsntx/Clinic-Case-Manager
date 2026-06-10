@@ -297,6 +297,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
     "Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false; the backend iPhone sync API is not approved for this gate."
   );
   validateLabWorkLogRuntimeFlags(env, failures);
+  validateFalseFlag(
+    env,
+    failures,
+    "EXECUTIVE_REPORT_API_ENABLED",
+    "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."
+  );
 
   for (const name of REQUIRED_RESOURCE_NAMES) {
     const value = validateResourceValue(env, failures, name);

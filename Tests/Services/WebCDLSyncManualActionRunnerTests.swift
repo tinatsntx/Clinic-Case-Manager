@@ -829,6 +829,93 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertGreaterThan(tokenCounter.callCount, 0)
     }
 
+    func testRetryTrackedPendingChangesOnlyDrainsRepairableInvalidCaseRecordWithoutLedger() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let localRow = makeManualRunnerCase(id: 1)
+        localRow.product = String(repeating: "synthetic-product-value-", count: 10)
+        context.insert(localRow)
+        try context.save()
+        let key = localRow.id.uuidString.lowercased()
+        let store = makeManualRunnerStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-retry",
+            lastSuccessfulSyncAt: makeManualRunnerDate(10),
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [:],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: localRow.id,
+                    operation: .upsert,
+                    reason: "invalid_case_record",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        ))
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(20),
+                nextCursor: "retry-pull-cursor",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeManualRunnerDate(21),
+                nextCursor: "retry-follow-up",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeManualRunnerDate(22),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: localRow.id,
+                    operation: .upsert,
+                    status: "inserted",
+                    syncVersion: 1,
+                    caseRecord: WebCDLCaseSyncEnvelope(
+                        row: localRow,
+                        sourceDeviceId: "iphone-device-under-test",
+                        syncVersion: 1,
+                        baseSyncVersion: 0
+                    ),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "retry-push-cursor"
+        )
+        let factory = ManualRunnerFakeClientFactory(client: client)
+        let tokenCounter = ManualRunnerTokenRequestCounter()
+        let runner = makeManualRunner(
+            clientFactory: factory,
+            stateStore: store,
+            authTokenProvider: tokenCounter.token
+        )
+
+        let summary = try await runner.retryTrackedPendingChangesOnly(in: context)
+
+        let state = store.load()
+        XCTAssertEqual(summary.preparedLocalChanges, 1)
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(client.pushRequests.first?.changes.map(\.stableId), [localRow.id])
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 0)
+        XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.product)
+        XCTAssertTrue(state.pendingItems.isEmpty)
+        XCTAssertNil(state.changeLedger[key]?.pendingOperation)
+        XCTAssertEqual(state.perCaseServerSyncVersion[key], 1)
+        XCTAssertEqual(factory.makeClientCallCount, 1)
+        XCTAssertGreaterThan(tokenCounter.callCount, 0)
+    }
+
     func testRetryTrackedPendingChangesOnlyRequiresSuccessfulBaselineBeforeNetwork() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)

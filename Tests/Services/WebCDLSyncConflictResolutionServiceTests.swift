@@ -120,6 +120,73 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(state.lastSyncSummary?.resolvedUsingIPhone, 1)
     }
 
+    func testUseIPhoneVersionRetriesRejectedLocalInsertWithBaseZero() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        local.product = String(repeating: "synthetic-product-value-", count: 10)
+        context.insert(local)
+        try context.save()
+        let key = local.id.uuidString.lowercased()
+        let store = makeConflictResolutionStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-conflict",
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: local.id,
+                    dirtySince: makeConflictResolutionDate(10),
+                    lastKnownLocalUpdatedAt: local.updatedAt,
+                    lastKnownServerSyncVersion: nil,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeConflictResolutionDate(11),
+                    lastErrorReason: "invalid_case_record",
+                    conflictState: .rejected,
+                    retryCount: 1
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: local.id,
+                    operation: .upsert,
+                    reason: "invalid_case_record",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        ))
+        let client = ConflictResolutionFakeClient()
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(20),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: local.id,
+                    operation: .upsert,
+                    status: "inserted",
+                    syncVersion: 1,
+                    caseRecord: envelope(for: local, syncVersion: 1, baseSyncVersion: 0),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "after-resolution"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useIPhoneVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .resolvedUsingIPhone)
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 0)
+        XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.product)
+        XCTAssertEqual(local.product, String(repeating: "synthetic-product-value-", count: 10))
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[key], 1)
+    }
+
     func testUseIPhoneVersionKeepsNewConflictPending() async throws {
         let container = try makeConflictResolutionContainer()
         let context = ModelContext(container)
@@ -516,6 +583,47 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertTrue(store.load().pendingItems.isEmpty)
     }
 
+    // A genuine both-sides-changed conflict (reason == "local_changes_pending") on a
+    // timestamp tie is kept for human review even when the server source is "web".
+    // Source-attribution tie-breaking is intentionally not applied to these items:
+    // the equal timestamps make the winner ambiguous, and the user's local edit
+    // deserves explicit review rather than silent discard.
+    func testAutomaticResolutionSkipsLocalChangesPendingConflictWhenTimestampsTieEvenIfServerSourceIsWeb() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        local.updatedAt = makeConflictResolutionDate(20)
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(conflictState(for: local))
+        let server = makeConflictResolutionCase(id: 1, status: "completed")
+        server.updatedAt = makeConflictResolutionDate(20)
+        var serverEnvelope = envelope(for: server, syncVersion: 5, baseSyncVersion: 4)
+        serverEnvelope.sync.updateSource = "web"
+        serverEnvelope.sync.sourceDeviceId = nil
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(21),
+                nextCursor: "after-pull",
+                hasMore: false,
+                cases: [serverEnvelope],
+                tombstones: []
+            )
+        ]
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+
+        XCTAssertEqual(result.resolved, 0)
+        XCTAssertEqual(result.skipped, 1)
+        XCTAssertEqual(result.pendingItemsRemaining, 1)
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "rework")
+        XCTAssertFalse(store.load().pendingItems.isEmpty)
+    }
+
     func testAutomaticResolutionRetriesSafeInvalidToothRejectionWhenLocalTimestampIsNewer() async throws {
         let container = try makeConflictResolutionContainer()
         let context = ModelContext(container)
@@ -559,11 +667,212 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolvedUsingIPhone, 1)
         XCTAssertEqual(result.resolvedUsingWeb, 0)
         XCTAssertEqual(result.pendingItemsRemaining, 0)
-        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [Optional("before-conflict")])
+        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertNil(client.pullRequests.first?.stableIds)
+        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
         XCTAssertEqual(client.pushRequests.count, 1)
         let pushedRecord = client.pushRequests.first?.changes.first?.caseRecord?.record
         XCTAssertNil(pushedRecord?.tooth)
         XCTAssertEqual(local.tooth, String(repeating: "synthetic-tooth-value-", count: 3))
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+    }
+
+    func testAutomaticResolutionRetriesGenericInvalidCaseRecordAfterProjectionNormalization() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        local.product = String(repeating: "synthetic-product-value-", count: 10)
+        local.updatedAt = makeConflictResolutionDate(30)
+        context.insert(local)
+        try context.save()
+        let key = local.id.uuidString.lowercased()
+        let store = makeConflictResolutionStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-conflict",
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: local.id,
+                    dirtySince: makeConflictResolutionDate(10),
+                    lastKnownLocalUpdatedAt: local.updatedAt,
+                    lastKnownServerSyncVersion: nil,
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeConflictResolutionDate(11),
+                    lastErrorReason: "invalid_case_record",
+                    conflictState: .rejected,
+                    retryCount: 1
+                )
+            ],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: local.id,
+                    operation: .upsert,
+                    reason: "invalid_case_record",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        ))
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(31),
+                nextCursor: "after-empty-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(32),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: local.id,
+                    operation: .upsert,
+                    status: "inserted",
+                    syncVersion: 1,
+                    caseRecord: envelope(for: local, syncVersion: 1, baseSyncVersion: 0),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "after-resolution"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+
+        XCTAssertEqual(result.resolvedUsingIPhone, 1)
+        XCTAssertEqual(result.resolvedUsingWeb, 0)
+        XCTAssertEqual(result.skipped, 0)
+        XCTAssertEqual(result.pendingItemsRemaining, 0)
+        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertNil(client.pullRequests.first?.stableIds)
+        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 0)
+        XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.product)
+        XCTAssertEqual(local.product, String(repeating: "synthetic-product-value-", count: 10))
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+    }
+
+    func testAutomaticResolutionRetriesRepairableInvalidCaseRecordPendingItemWithoutLedger() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        local.product = String(repeating: "synthetic-product-value-", count: 10)
+        local.updatedAt = makeConflictResolutionDate(30)
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: "before-conflict",
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [:],
+            pendingItems: [
+                WebCDLSyncPendingItem(
+                    stableId: local.id,
+                    operation: .upsert,
+                    reason: "invalid_case_record",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: nil
+                )
+            ]
+        ))
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(31),
+                nextCursor: "after-empty-cursor-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(32),
+                nextCursor: "before-conflict",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            )
+        ]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(33),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: local.id,
+                    operation: .upsert,
+                    status: "inserted",
+                    syncVersion: 1,
+                    caseRecord: envelope(for: local, syncVersion: 1, baseSyncVersion: 0),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [],
+            rejected: [],
+            nextCursor: "after-resolution"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+
+        XCTAssertEqual(result.resolvedUsingIPhone, 1)
+        XCTAssertEqual(result.skipped, 0)
+        XCTAssertEqual(result.pendingItemsRemaining, 0)
+        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertNil(client.pullRequests.first?.stableIds)
+        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 0)
+        XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.product)
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+    }
+
+    func testAutomaticResolutionUsesTargetedPullWhenPendingCaseIsNotOnCursorPage() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        local.updatedAt = makeConflictResolutionDate(10)
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        try store.save(conflictState(for: local))
+        let server = makeConflictResolutionCase(id: 1, status: "completed")
+        server.updatedAt = makeConflictResolutionDate(20)
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(21),
+                nextCursor: "after-empty-cursor-pull",
+                hasMore: false,
+                cases: [],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(22),
+                nextCursor: "before-conflict",
+                hasMore: false,
+                cases: [envelope(for: server, syncVersion: 5, baseSyncVersion: 4)],
+                tombstones: []
+            )
+        ]
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+
+        XCTAssertEqual(result.resolvedUsingIPhone, 0)
+        XCTAssertEqual(result.resolvedUsingWeb, 1)
+        XCTAssertEqual(result.pendingItemsRemaining, 0)
+        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertNil(client.pullRequests.first?.stableIds)
+        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.status, "completed")
         XCTAssertTrue(store.load().pendingItems.isEmpty)
     }
 
@@ -610,7 +919,9 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolvedUsingIPhone, 1)
         XCTAssertEqual(result.skipped, 0)
         XCTAssertEqual(result.pendingItemsRemaining, 0)
-        XCTAssertEqual(client.pullRequests.count, 1)
+        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertNil(client.pullRequests.first?.stableIds)
+        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.tooth)
         XCTAssertTrue(store.load().pendingItems.isEmpty)
@@ -667,10 +978,10 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertTrue(store.load().pendingItems.isEmpty)
     }
 
-    func testAutomaticResolutionDoesNotAutoRetryGenericValidationRejection() async throws {
+    func testAutomaticResolutionDoesNotAutoRetryInvalidRequiredFieldProjection() async throws {
         let container = try makeConflictResolutionContainer()
         let context = ModelContext(container)
-        let local = makeConflictResolutionCase(id: 1, status: "at-CDL")
+        let local = makeConflictResolutionCase(id: 1, status: "not-a-valid-status")
         local.updatedAt = makeConflictResolutionDate(30)
         context.insert(local)
         try context.save()
@@ -695,7 +1006,9 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolved, 0)
         XCTAssertEqual(result.skipped, 1)
         XCTAssertEqual(result.pendingItemsRemaining, 1)
-        XCTAssertEqual(client.pullRequests.count, 1)
+        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertNil(client.pullRequests.first?.stableIds)
+        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
         XCTAssertTrue(client.pushRequests.isEmpty)
         XCTAssertEqual(store.load().pendingItems.first?.reason, "invalid_case_record_status")
     }

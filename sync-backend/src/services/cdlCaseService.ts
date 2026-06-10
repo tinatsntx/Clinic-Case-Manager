@@ -231,6 +231,11 @@ export class CDLCaseService {
     return this.store.listAuditEvents(recordId);
   }
 
+  async recentSyncConflictAudit(limit: number): Promise<AuditEvent[]> {
+    const events = await this.store.listAuditEvents();
+    return events.filter((event) => event.action === "iphone_sync_conflict").slice(0, limit);
+  }
+
   private async persistUpdatedCase(
     current: CDLCaseSyncEnvelope,
     input: CDLCaseSyncEnvelope,

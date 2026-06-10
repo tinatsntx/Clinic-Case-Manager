@@ -10,4 +10,5 @@ export type AppRoute =
   | { name: "detail"; id: string }
   | { name: "new" }
   | { name: "edit"; id: string }
-  | { name: "import" };
+  | { name: "import" }
+  | { name: "sync-review" };

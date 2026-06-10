@@ -1,4 +1,4 @@
-import { Activity, ChartBar, ClipboardList, FileText, LogOut, Microscope, Plus, Stethoscope, Upload } from "lucide-react";
+import { Activity, ChartBar, ClipboardList, FileText, GitMerge, LogOut, Microscope, Plus, Stethoscope, Upload } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
@@ -68,6 +68,9 @@ export function Shell({
           </button>
           <button className={route.name === "reports" ? "active" : ""} onClick={() => setRoute({ name: "reports" })}>
             <FileText size={18} /> Reports
+          </button>
+          <button className={route.name === "sync-review" ? "active" : ""} onClick={() => setRoute({ name: "sync-review" })}>
+            <GitMerge size={18} /> Sync Review
           </button>
           {canImport ? (
             <button className={route.name === "import" ? "active" : ""} onClick={() => setRoute({ name: "import" })}>

@@ -21,6 +21,7 @@ export interface ApiClient {
   deleteCase(id: string): Promise<CDLCaseSyncEnvelope>;
   syncSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   auditForCase(id: string): Promise<AuditEvent[]>;
+  listSyncConflictAudit(): Promise<AuditEvent[]>;
   getIphoneDashboardSnapshot(): Promise<IPhoneDashboardSnapshot | null>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
@@ -116,6 +117,8 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         .data,
     auditForCase: async (id) =>
       (await request<{ data: AuditEvent[] }>(`/v1/audit/cdl-cases/${id}`)).data,
+    listSyncConflictAudit: async () =>
+      (await request<{ data: AuditEvent[] }>("/v1/audit/cdl-cases?limit=50")).data,
     getIphoneDashboardSnapshot: async () => {
       try {
         return (await request<{ snapshot: IPhoneDashboardSnapshot | null }>("/v1/sync/iphone-dashboard")).snapshot;

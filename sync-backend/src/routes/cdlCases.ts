@@ -7,6 +7,10 @@ import { batchSyncSchema, cdlCaseEnvelopeSchema, sinceQuerySchema } from "../val
 
 const idParamsSchema = z.object({ id: z.string().uuid() }).strict();
 
+const conflictAuditQuerySchema = z
+  .object({ limit: z.coerce.number().int().min(1).max(100).default(50) })
+  .strict();
+
 function handleRouteError(error: unknown, reply: FastifyReply) {
   if (error instanceof z.ZodError) {
     return reply.code(400).send({ error: "validation_failed", issues: error.issues.map((issue) => issue.message) });
@@ -105,6 +109,15 @@ export function registerCDLCaseRoutes(
     try {
       const { id } = idParamsSchema.parse(request.params);
       return reply.send({ data: await service.auditForCase(id) });
+    } catch (error) {
+      return handleRouteError(error, reply);
+    }
+  });
+
+  app.get("/v1/audit/cdl-cases", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+    try {
+      const { limit } = conflictAuditQuerySchema.parse(request.query ?? {});
+      return reply.send({ data: await service.recentSyncConflictAudit(limit) });
     } catch (error) {
       return handleRouteError(error, reply);
     }

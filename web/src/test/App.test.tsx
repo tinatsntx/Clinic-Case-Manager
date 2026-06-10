@@ -169,6 +169,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         changedFields: ["status"]
       }
     ]),
+    listSyncConflictAudit: vi.fn().mockResolvedValue([]),
     getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
@@ -1129,6 +1130,51 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText("Follow-up hold").length).toBeGreaterThan(0);
     expect(screen.getByText("CDL reported remake in progress.")).toBeInTheDocument();
     expect(screen.getAllByText(/Recheck CDL on/).length).toBeGreaterThan(0);
+  });
+
+  it("lists recorded sync conflicts on the Sync Review page", async () => {
+    const listSyncConflictAudit = vi.fn().mockResolvedValue([
+      {
+        id: "00000000-0000-0000-0000-000000000801",
+        actorId: "synthetic-iphone",
+        role: "operator",
+        action: "iphone_sync_conflict",
+        recordId: cases[0].record.id,
+        sourceClient: "synthetic-iphone-device",
+        timestamp: "2026-06-10T09:00:00.000Z",
+        changedFields: ["operation:upsert", "reason:stale_base", "status"]
+      },
+      {
+        id: "00000000-0000-0000-0000-000000000802",
+        actorId: "synthetic-iphone",
+        role: "operator",
+        action: "iphone_sync_conflict",
+        recordId: "00000000-0000-0000-0000-00000000dead",
+        sourceClient: "synthetic-iphone-device",
+        timestamp: "2026-06-09T15:00:00.000Z",
+        changedFields: ["operation:archive", "reason:backend_deleted"]
+      }
+    ]);
+    render(<App apiClient={makeApi({ listSyncConflictAudit })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /Sync Review/i }));
+
+    expect(await screen.findByText("2 recorded conflicts")).toBeInTheDocument();
+    expect(screen.getByText("Changed on both iPhone and web")).toBeInTheDocument();
+    expect(screen.getByText("Archived on web while the iPhone still had edits")).toBeInTheDocument();
+    expect(screen.getByText("Operation: upsert")).toBeInTheDocument();
+    expect(screen.getByText("Fields: status")).toBeInTheDocument();
+    expect(screen.getByText("Case not in current sync view")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open case" })).toBeInTheDocument();
+  });
+
+  it("shows an empty Sync Review state when no conflicts are recorded", async () => {
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /Sync Review/i }));
+
+    expect(await screen.findByText("No sync conflicts have been recorded by the backend.")).toBeInTheDocument();
+    expect(screen.getByText("0 recorded conflicts")).toBeInTheDocument();
   });
 
   it("keeps case detail available when activity lookup fails", async () => {

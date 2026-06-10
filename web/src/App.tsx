@@ -21,6 +21,7 @@ import { ExecutiveReportPage } from "./pages/ExecutiveReportPage";
 import { ImportPage } from "./pages/ImportPage";
 import { LabOperationsPage } from "./pages/LabOperationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { SyncReviewPage } from "./pages/SyncReviewPage";
 import type { AppRoute, CaseRouteFilter } from "./routes/routes";
 import type {
   AuditEvent,
@@ -108,6 +109,8 @@ function AppContent({
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [syncConflictEvents, setSyncConflictEvents] = useState<AuditEvent[]>([]);
+  const [syncConflictError, setSyncConflictError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -339,6 +342,30 @@ function AppContent({
     }
   }, [apiClient, route]);
 
+  useEffect(() => {
+    if (route.name !== "sync-review") {
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const events = await apiClient.listSyncConflictAudit();
+        if (!cancelled) {
+          setSyncConflictEvents(events);
+          setSyncConflictError(null);
+        }
+      } catch {
+        if (!cancelled) {
+          setSyncConflictEvents([]);
+          setSyncConflictError("Could not load recorded sync conflicts from the backend.");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient, route]);
+
   async function startOidcSignIn() {
     try {
       setAuthError(null);
@@ -530,6 +557,15 @@ function AppContent({
       <ImportPage apiClient={apiClient} onImported={refresh} />
     ) : (
       <div className="empty-state">Only admins can import iPhone backups.</div>
+    );
+  } else if (route.name === "sync-review") {
+    page = (
+      <SyncReviewPage
+        events={syncConflictEvents}
+        error={syncConflictError}
+        cases={cases}
+        onOpenCase={(id) => setRoute({ name: "detail", id })}
+      />
     );
   } else {
     page = selectedCase ? (

@@ -2231,3 +2231,45 @@ textarea {
     font-weight: 800;
   }
 }
+
+.sync-review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.sync-review-item {
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  background: var(--ccm-card);
+}
+
+.sync-review-headline {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sync-review-time {
+  color: var(--ccm-secondary-text);
+  font-size: 0.85rem;
+}
+
+.sync-review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  color: var(--ccm-secondary-text);
+  font-size: 0.9rem;
+}
+
+.sync-review-item button {
+  justify-self: start;
+}

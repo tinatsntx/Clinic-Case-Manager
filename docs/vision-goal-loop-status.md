@@ -441,6 +441,12 @@ Tina granted full approval for items 1-4 of the parity report. Executed:
 - Verification: /health 200; all five /v1/sync surfaces + resolution-requests return 401 unauthenticated (live, auth-enforced); /v1/exports/backend-data and /v1/reports/executive still 404 (not part of the approval - remain dark).
 - Data flow now waits on the iPhone side: install the latest unsigned IPA (run 27296704209 or newer) and enable the device-record push toggle in Settings -> Web Sync; the first sync populates doctor contacts, patients, tasks, equipment, and pending reviews, lighting up the already-deployed web surfaces.
 
+## ITEM 4 EXECUTION (2026-06-10, fleet round 19)
+
+- Attachment contract drafted (haiku agent): `docs/web-sync/case-attachment-sync-contract.md` - maximal posture (sha256 content addressing, client-side EXIF strip, 2 MB cap, bytea storage to avoid a new BAA surface, authenticated-download-only outside the service worker, CASE_ATTACHMENT_SYNC_ENABLED=false + gates), grounded in the real ImageStorageService behavior; build follows its 6-step sequencing as future rounds.
+- Lab write window OPEN: the runtime plan_s first write step (gated POST /v1/imports/lab-work-logs/commit - two-phase classify-then-write, idempotent upserts, compare-and-swap updates, metadata-only lab_work_log_import audit via migration 015; 522 backend tests) shipped as `dc07634`, deployed `dep-d8kr9gjtqb8s73a5el40` with a one-boot migration window (closed after), and LAB_WORKLOG_IMPORT_ENABLED + LAB_WORKLOG_OWNER_APPROVED_WINDOW are now TRUE in production. Verified: commit route 401 unauthenticated (live), row-sync push still 404 (hard-disabled per plan), health 200 after window close.
+- Device proof: checklist delivered to the owner (install latest IPA, enable device-record push toggle, Sync Now, confirm Settings chips flip to Synced).
+
 ## LADDER TERMINAL STATE (2026-06-10)
 
 Every ladder item is now COMPLETE, COMPLETE-BUT-DARK (built end-to-end, awaiting owner flag enablement), or OWNER-GATED:

@@ -196,6 +196,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.BACKEND_EXPORT_ENABLED),
+    "BACKEND_EXPORT_ENABLED",
+    "Set BACKEND_EXPORT_ENABLED=false until the backend data export is owner-approved for production."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.DOCTOR_CONTACT_SYNC_ENABLED),
     "DOCTOR_CONTACT_SYNC_ENABLED",
     "Set DOCTOR_CONTACT_SYNC_ENABLED=false until the doctor-contact sync API is owner-approved for production."

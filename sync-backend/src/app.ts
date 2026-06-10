@@ -8,8 +8,10 @@ import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
+import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
+import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
 import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
 import { registerReportRoutes } from "./routes/reports";
@@ -146,6 +148,18 @@ export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
   registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner);
   registerReportRoutes(app, config, caseStore);
   registerDeviceRecordRoutes(app, config, deviceRecordStore);
+
+  const exportStore: ExportStore = {
+    listCases: (includeDeleted) => caseStore.listCases(includeDeleted),
+    getIPhoneDashboardSnapshot: () => caseStore.getIPhoneDashboardSnapshot(),
+    addAuditEvent: (event) => caseStore.addAuditEvent(event),
+    listDoctorContacts: (includeDeleted) => deviceRecordStore.listDoctorContacts(includeDeleted),
+    listPendingReviewProjections: () => deviceRecordStore.listPendingReviewProjections(),
+    listPatients: (includeDeleted) => deviceRecordStore.listPatients(includeDeleted),
+    listTaskItems: (includeDeleted) => deviceRecordStore.listTaskItems(includeDeleted),
+    listOperationalAssets: (includeDeleted) => deviceRecordStore.listOperationalAssets(includeDeleted)
+  };
+  registerExportRoutes(app, config, exportStore);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

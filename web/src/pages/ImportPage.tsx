@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Copy, FileJson, RefreshCw, Upload, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, Download, FileJson, RefreshCw, Upload, XCircle } from "lucide-react";
 import { ApiError, type ApiClient } from "../api/client";
 import type { IPhoneBackupImportSummary, IPhoneImportSession } from "../types";
 import { useState } from "react";
@@ -38,6 +38,25 @@ function unsupportedBackupFileMessage(fileName: string): string {
     return "That looks like an iCloud Photos or photo-only ZIP. Clinic Case Manager sync cannot import photo archives. Use the iPhone app's Web Sync connection for ongoing sync, or create a one-time upload session and upload the app-generated metadata.json backup.";
   }
   return "Choose metadata.json from inside the iPhone backup folder, choose the app-generated .ccmbackup package, or create a one-time upload session from this page.";
+}
+
+function downloadTextFile(filename: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportErrorMessage(error: unknown): string | null {
+  if (error instanceof ApiError && error.status === 404) {
+    return null; // signals "disabled"
+  }
+  if (error instanceof ApiError && error.status === 403) {
+    return "You do not have permission to export backend data.";
+  }
+  return "Backend unavailable. Try again after the connection is restored.";
 }
 
 function readFileAsText(file: File): Promise<string> {
@@ -205,6 +224,10 @@ export function ImportPage({
   const [sessionLoading, setSessionLoading] = useState<"create" | "refresh" | "cancel" | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
+  const [exportLoading, setExportLoading] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportDisabled, setExportDisabled] = useState(false);
+  const [exportSummary, setExportSummary] = useState<string | null>(null);
 
   async function selectFile(file: File | undefined) {
     setError(null);
@@ -359,6 +382,32 @@ export function ImportPage({
     }
   }
 
+  async function exportBackendData() {
+    setExportLoading(true);
+    setExportError(null);
+    setExportDisabled(false);
+    setExportSummary(null);
+    try {
+      const doc = await apiClient.exportBackendData();
+      const dateStr = doc.exportedAt.slice(0, 10);
+      const filename = `ccm-backend-export-${dateStr}.json`;
+      downloadTextFile(filename, JSON.stringify(doc, null, 2));
+      const { counts } = doc;
+      setExportSummary(
+        `Exported: ${counts.cdlCases} CDL cases, ${counts.doctorContacts} doctor contacts, ${counts.patients} patients, ${counts.taskItems} tasks, ${counts.operationalAssets} assets, ${counts.pendingReviews} pending reviews.`
+      );
+    } catch (err) {
+      const msg = exportErrorMessage(err);
+      if (msg === null) {
+        setExportDisabled(true);
+      } else {
+        setExportError(msg);
+      }
+    } finally {
+      setExportLoading(false);
+    }
+  }
+
   const importableCount = dryRun ? dryRun.newCases + dryRun.updates : 0;
 
   return (
@@ -497,6 +546,35 @@ export function ImportPage({
 
       {importSession?.dryRunSummary ? <SummaryBlock title="Session dry-run summary" summary={importSession.dryRunSummary} /> : null}
       {importSession?.commitSummary ? <SummaryBlock title="Session commit summary" summary={importSession.commitSummary} /> : null}
+
+      <section className="content-band import-panel" aria-label="Backend data export">
+        <div className="section-heading">
+          <div>
+            <h2>Export Backend Data</h2>
+            <span>Admin-only metadata snapshot of all synced records</span>
+          </div>
+          <Download aria-hidden="true" />
+        </div>
+        <p className="muted-note">
+          Downloads a JSON snapshot of all backend-held records including CDL cases, doctor contacts, patients, tasks,
+          and assets. This export contains metadata only — no photos or clinical notes are stored server-side.
+        </p>
+        <div className="form-actions">
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => void exportBackendData()}
+            disabled={exportLoading}
+          >
+            <Download size={18} /> {exportLoading ? "Exporting..." : "Export backend data (JSON)"}
+          </button>
+        </div>
+        {exportDisabled ? (
+          <p className="muted-note">Export is disabled on this backend. Contact the owner to enable BACKEND_EXPORT_ENABLED.</p>
+        ) : null}
+        {exportError ? <div className="error-banner">{exportError}</div> : null}
+        {exportSummary ? <p className="muted-note" role="status">{exportSummary}</p> : null}
+      </section>
     </div>
   );
 }

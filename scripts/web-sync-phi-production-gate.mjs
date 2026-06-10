@@ -306,6 +306,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
   validateFalseFlag(
     env,
     failures,
+    "BACKEND_EXPORT_ENABLED",
+    "Set BACKEND_EXPORT_ENABLED=false until the backend data export is owner-approved for production."
+  );
+  validateFalseFlag(
+    env,
+    failures,
     "DOCTOR_CONTACT_SYNC_ENABLED",
     "Set DOCTOR_CONTACT_SYNC_ENABLED=false until the doctor-contact sync API is owner-approved for production."
   );

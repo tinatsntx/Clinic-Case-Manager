@@ -33,11 +33,32 @@ export interface ApiClient {
   listPatients(): Promise<PatientEnvelope[] | null>;
   listTaskItems(): Promise<TaskItemEnvelope[] | null>;
   listOperationalAssets(): Promise<OperationalAssetEnvelope[] | null>;
+  exportBackendData(): Promise<BackendExportDocument>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   createIphoneImportSession(): Promise<CreateIPhoneImportSessionResponse>;
   getIphoneImportSession(id: string): Promise<IPhoneImportSession>;
   cancelIphoneImportSession(id: string): Promise<IPhoneImportSession>;
+}
+
+export interface BackendExportDocument {
+  exportedAt: string;
+  contractVersion: 1;
+  counts: {
+    cdlCases: number;
+    doctorContacts: number;
+    pendingReviews: number;
+    patients: number;
+    taskItems: number;
+    operationalAssets: number;
+  };
+  cdlCases: unknown[];
+  dashboardSnapshot: unknown | null;
+  doctorContacts: unknown[];
+  pendingReviews: unknown[];
+  patients: unknown[];
+  taskItems: unknown[];
+  operationalAssets: unknown[];
 }
 
 export class ApiError extends Error {
@@ -189,6 +210,7 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         throw error;
       }
     },
+    exportBackendData: () => request<BackendExportDocument>("/v1/exports/backend-data"),
     dryRunIphoneBackup: (payload) =>
       request<IPhoneBackupImportSummary>("/v1/imports/iphone-backup/dry-run", {
         method: "POST",

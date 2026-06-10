@@ -252,6 +252,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
       commitSummary: null,
       sourceType: null
     }),
+    exportBackendData: vi.fn().mockRejectedValue(new ApiError(404, { error: "not_found" })),
     ...overrides
   };
 }

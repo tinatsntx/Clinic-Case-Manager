@@ -16,5 +16,6 @@ ALTER TABLE audit_events
     'iphone_sync_pull',
     'iphone_sync_push',
     'iphone_sync_conflict',
-    'iphone_sync_archive'
+    'iphone_sync_archive',
+    'backend_export'
   ));

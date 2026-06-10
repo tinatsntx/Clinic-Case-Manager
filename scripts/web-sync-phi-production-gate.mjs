@@ -315,6 +315,24 @@ export function runPhiProductionGate(inputEnv = process.env) {
     "PENDING_REVIEW_SYNC_ENABLED",
     "Set PENDING_REVIEW_SYNC_ENABLED=false until the pending-review sync API is owner-approved for production."
   );
+  validateFalseFlag(
+    env,
+    failures,
+    "PATIENT_SYNC_ENABLED",
+    "Set PATIENT_SYNC_ENABLED=false until the patient sync API is owner-approved for production."
+  );
+  validateFalseFlag(
+    env,
+    failures,
+    "TASK_ITEM_SYNC_ENABLED",
+    "Set TASK_ITEM_SYNC_ENABLED=false until the task-item sync API is owner-approved for production."
+  );
+  validateFalseFlag(
+    env,
+    failures,
+    "OPERATIONAL_ASSET_SYNC_ENABLED",
+    "Set OPERATIONAL_ASSET_SYNC_ENABLED=false until the operational-asset sync API is owner-approved for production."
+  );
 
   for (const name of REQUIRED_RESOURCE_NAMES) {
     const value = validateResourceValue(env, failures, name);

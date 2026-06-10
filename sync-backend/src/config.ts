@@ -47,6 +47,9 @@ export interface AppConfig {
   executiveReportApiEnabled: boolean;
   doctorContactSyncEnabled: boolean;
   pendingReviewSyncEnabled: boolean;
+  patientSyncEnabled: boolean;
+  taskItemSyncEnabled: boolean;
+  operationalAssetSyncEnabled: boolean;
 }
 
 function boolEnv(value: string | undefined, defaultValue: boolean): boolean {
@@ -139,6 +142,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const executiveReportApiEnabled = boolEnv(env.EXECUTIVE_REPORT_API_ENABLED, false);
   const doctorContactSyncEnabled = boolEnv(env.DOCTOR_CONTACT_SYNC_ENABLED, false);
   const pendingReviewSyncEnabled = boolEnv(env.PENDING_REVIEW_SYNC_ENABLED, false);
+  const patientSyncEnabled = boolEnv(env.PATIENT_SYNC_ENABLED, false);
+  const taskItemSyncEnabled = boolEnv(env.TASK_ITEM_SYNC_ENABLED, false);
+  const operationalAssetSyncEnabled = boolEnv(env.OPERATIONAL_ASSET_SYNC_ENABLED, false);
 
   if (authMode === "oidc") {
     requiredOidcValue("OIDC_ISSUER", oidcIssuer);
@@ -228,7 +234,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     labWorkLogImportMaxBytes,
     executiveReportApiEnabled,
     doctorContactSyncEnabled,
-    pendingReviewSyncEnabled
+    pendingReviewSyncEnabled,
+    patientSyncEnabled,
+    taskItemSyncEnabled,
+    operationalAssetSyncEnabled
   };
 }
 
@@ -270,6 +279,9 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     executiveReportApiEnabled: false,
     doctorContactSyncEnabled: false,
     pendingReviewSyncEnabled: false,
+    patientSyncEnabled: false,
+    taskItemSyncEnabled: false,
+    operationalAssetSyncEnabled: false,
     ...overrides
   };
 }

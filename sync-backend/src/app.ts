@@ -7,7 +7,7 @@ import Fastify from "fastify";
 import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
-import type { CaseStore, DoctorContactStore, LabWorkLogStore, PendingReviewStore } from "./db/types";
+import type { CaseStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerImportRoutes } from "./routes/imports";
@@ -33,21 +33,33 @@ function hasLabWorkLogLookup(store: CaseStore): store is CaseStore & Pick<LabWor
 
 function hasDeviceRecordStore(
   store: CaseStore
-): store is CaseStore & DoctorContactStore & PendingReviewStore {
+): store is CaseStore & DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore {
   return (
     typeof (store as { upsertDoctorContact?: unknown }).upsertDoctorContact === "function" &&
     typeof (store as { listDoctorContacts?: unknown }).listDoctorContacts === "function" &&
     typeof (store as { replaceDeviceProjection?: unknown }).replaceDeviceProjection === "function" &&
-    typeof (store as { listPendingReviewProjections?: unknown }).listPendingReviewProjections === "function"
+    typeof (store as { listPendingReviewProjections?: unknown }).listPendingReviewProjections === "function" &&
+    typeof (store as { upsertPatient?: unknown }).upsertPatient === "function" &&
+    typeof (store as { listPatients?: unknown }).listPatients === "function" &&
+    typeof (store as { upsertTaskItem?: unknown }).upsertTaskItem === "function" &&
+    typeof (store as { listTaskItems?: unknown }).listTaskItems === "function" &&
+    typeof (store as { upsertOperationalAsset?: unknown }).upsertOperationalAsset === "function" &&
+    typeof (store as { listOperationalAssets?: unknown }).listOperationalAssets === "function"
   );
 }
 
-function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore {
+function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore {
   return {
     upsertDoctorContact: async (e) => e,
     listDoctorContacts: async () => [],
     replaceDeviceProjection: async (deviceId, batch) => ({ deviceId, batch, storedAt: new Date().toISOString() }),
-    listPendingReviewProjections: async () => []
+    listPendingReviewProjections: async () => [],
+    upsertPatient: async (e) => e,
+    listPatients: async () => [],
+    upsertTaskItem: async (e) => e,
+    listTaskItems: async () => [],
+    upsertOperationalAsset: async (e) => e,
+    listOperationalAssets: async () => []
   };
 }
 

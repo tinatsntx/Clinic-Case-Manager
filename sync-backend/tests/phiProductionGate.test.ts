@@ -28,6 +28,9 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     EXECUTIVE_REPORT_API_ENABLED: "false",
     DOCTOR_CONTACT_SYNC_ENABLED: "false",
     PENDING_REVIEW_SYNC_ENABLED: "false",
+    PATIENT_SYNC_ENABLED: "false",
+    TASK_ITEM_SYNC_ENABLED: "false",
+    OPERATIONAL_ASSET_SYNC_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
     PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-db",
@@ -172,6 +175,36 @@ describe("PHI production resource gate", () => {
     const missing = await run({ PENDING_REVIEW_SYNC_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("PENDING_REVIEW_SYNC_ENABLED");
+  });
+
+  it("requires the patient sync flag to be explicitly disabled", async () => {
+    const enabled = await run({ PATIENT_SYNC_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("PATIENT_SYNC_ENABLED");
+
+    const missing = await run({ PATIENT_SYNC_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("PATIENT_SYNC_ENABLED");
+  });
+
+  it("requires the task-item sync flag to be explicitly disabled", async () => {
+    const enabled = await run({ TASK_ITEM_SYNC_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("TASK_ITEM_SYNC_ENABLED");
+
+    const missing = await run({ TASK_ITEM_SYNC_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("TASK_ITEM_SYNC_ENABLED");
+  });
+
+  it("requires the operational-asset sync flag to be explicitly disabled", async () => {
+    const enabled = await run({ OPERATIONAL_ASSET_SYNC_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("OPERATIONAL_ASSET_SYNC_ENABLED");
+
+    const missing = await run({ OPERATIONAL_ASSET_SYNC_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("OPERATIONAL_ASSET_SYNC_ENABLED");
   });
 
   it("requires lab work log runtime flags to be explicitly disabled by default", async () => {

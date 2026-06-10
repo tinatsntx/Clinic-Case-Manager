@@ -27,6 +27,9 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     EXECUTIVE_REPORT_API_ENABLED: "false",
     DOCTOR_CONTACT_SYNC_ENABLED: "false",
     PENDING_REVIEW_SYNC_ENABLED: "false",
+    PATIENT_SYNC_ENABLED: "false",
+    TASK_ITEM_SYNC_ENABLED: "false",
+    OPERATIONAL_ASSET_SYNC_ENABLED: "false",
     VITE_AUTH_MODE: "oidc",
     VITE_DEV_AUTH_ENABLED: "false",
     VITE_API_BASE_URL: "https://api.example.invalid",
@@ -80,6 +83,9 @@ describe("web sync production preflight", () => {
       EXECUTIVE_REPORT_API_ENABLED: undefined,
       DOCTOR_CONTACT_SYNC_ENABLED: undefined,
       PENDING_REVIEW_SYNC_ENABLED: undefined,
+      PATIENT_SYNC_ENABLED: undefined,
+      TASK_ITEM_SYNC_ENABLED: undefined,
+      OPERATIONAL_ASSET_SYNC_ENABLED: undefined,
       VITE_DEV_AUTH_ENABLED: undefined
     });
 
@@ -94,6 +100,9 @@ describe("web sync production preflight", () => {
       "EXECUTIVE_REPORT_API_ENABLED",
       "DOCTOR_CONTACT_SYNC_ENABLED",
       "PENDING_REVIEW_SYNC_ENABLED",
+      "PATIENT_SYNC_ENABLED",
+      "TASK_ITEM_SYNC_ENABLED",
+      "OPERATIONAL_ASSET_SYNC_ENABLED",
       "VITE_DEV_AUTH_ENABLED"
     ]));
   });
@@ -131,6 +140,48 @@ describe("web sync production preflight", () => {
 
     expect(result.ok).toBe(false);
     expect(failureNames(result)).toContain("PENDING_REVIEW_SYNC_ENABLED");
+  });
+
+  it("fails when the patient sync flag is enabled in production", async () => {
+    const result = await run({ PATIENT_SYNC_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PATIENT_SYNC_ENABLED");
+  });
+
+  it("fails when the patient sync flag is missing (not explicitly false)", async () => {
+    const result = await run({ PATIENT_SYNC_ENABLED: undefined });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PATIENT_SYNC_ENABLED");
+  });
+
+  it("fails when the task-item sync flag is enabled in production", async () => {
+    const result = await run({ TASK_ITEM_SYNC_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("TASK_ITEM_SYNC_ENABLED");
+  });
+
+  it("fails when the task-item sync flag is missing (not explicitly false)", async () => {
+    const result = await run({ TASK_ITEM_SYNC_ENABLED: undefined });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("TASK_ITEM_SYNC_ENABLED");
+  });
+
+  it("fails when the operational-asset sync flag is enabled in production", async () => {
+    const result = await run({ OPERATIONAL_ASSET_SYNC_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("OPERATIONAL_ASSET_SYNC_ENABLED");
+  });
+
+  it("fails when the operational-asset sync flag is missing (not explicitly false)", async () => {
+    const result = await run({ OPERATIONAL_ASSET_SYNC_ENABLED: undefined });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("OPERATIONAL_ASSET_SYNC_ENABLED");
   });
 
   it("fails when lab work log runtime flags are enabled without a separate owner window", async () => {

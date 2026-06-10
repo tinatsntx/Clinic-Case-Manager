@@ -1,28 +1,37 @@
 import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../types";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
+import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
+import type { PatientEnvelope } from "../validation/patient";
 import type { PendingReviewBatch } from "../validation/pendingReview";
+import type { TaskItemEnvelope } from "../validation/taskItem";
 import type {
   CaseStore,
   DoctorContactStore,
   ImportSessionUpdate,
   ImportSessionUpdateOptions,
   IPhoneImportSessionRecord,
+  OperationalAssetStore,
+  PatientStore,
   PendingReviewProjection,
   PendingReviewStore,
-  SaveCaseOptions
+  SaveCaseOptions,
+  TaskItemStore
 } from "./types";
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export class MemoryCaseStore implements CaseStore, DoctorContactStore, PendingReviewStore {
+export class MemoryCaseStore implements CaseStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
   private readonly importSessions = new Map<string, IPhoneImportSessionRecord>();
   private iphoneDashboardSnapshot: StoredIPhoneDashboardSnapshot | null = null;
   private readonly doctorContacts = new Map<string, DoctorContactEnvelope>();
   private readonly pendingReviewProjections = new Map<string, PendingReviewProjection>();
+  private readonly patients = new Map<string, PatientEnvelope>();
+  private readonly taskItems = new Map<string, TaskItemEnvelope>();
+  private readonly operationalAssets = new Map<string, OperationalAssetEnvelope>();
 
   constructor(seed: CDLCaseSyncEnvelope[] = []) {
     for (const item of seed) {
@@ -148,6 +157,51 @@ export class MemoryCaseStore implements CaseStore, DoctorContactStore, PendingRe
   async listPendingReviewProjections(): Promise<PendingReviewProjection[]> {
     return [...this.pendingReviewProjections.values()]
       .sort((a, b) => b.storedAt.localeCompare(a.storedAt))
+      .map(clone);
+  }
+
+  // ─── PatientStore ─────────────────────────────────────────────────────────
+
+  async upsertPatient(envelope: PatientEnvelope): Promise<PatientEnvelope> {
+    const copy = clone(envelope);
+    this.patients.set(copy.sync.stableId, copy);
+    return clone(copy);
+  }
+
+  async listPatients(includeDeleted = false): Promise<PatientEnvelope[]> {
+    return [...this.patients.values()]
+      .filter((item) => includeDeleted || item.sync.deletedAt === null)
+      .sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))
+      .map(clone);
+  }
+
+  // ─── TaskItemStore ────────────────────────────────────────────────────────
+
+  async upsertTaskItem(envelope: TaskItemEnvelope): Promise<TaskItemEnvelope> {
+    const copy = clone(envelope);
+    this.taskItems.set(copy.sync.stableId, copy);
+    return clone(copy);
+  }
+
+  async listTaskItems(includeDeleted = false): Promise<TaskItemEnvelope[]> {
+    return [...this.taskItems.values()]
+      .filter((item) => includeDeleted || item.sync.deletedAt === null)
+      .sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))
+      .map(clone);
+  }
+
+  // ─── OperationalAssetStore ────────────────────────────────────────────────
+
+  async upsertOperationalAsset(envelope: OperationalAssetEnvelope): Promise<OperationalAssetEnvelope> {
+    const copy = clone(envelope);
+    this.operationalAssets.set(copy.sync.stableId, copy);
+    return clone(copy);
+  }
+
+  async listOperationalAssets(includeDeleted = false): Promise<OperationalAssetEnvelope[]> {
+    return [...this.operationalAssets.values()]
+      .filter((item) => includeDeleted || item.sync.deletedAt === null)
+      .sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))
       .map(clone);
   }
 }

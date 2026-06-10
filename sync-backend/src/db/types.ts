@@ -98,3 +98,32 @@ export interface PendingReviewStore {
   replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch): Promise<PendingReviewProjection>;
   listPendingReviewProjections(): Promise<PendingReviewProjection[]>;
 }
+
+// ─── Patient sync storage seam ───────────────────────────────────────────────
+// Defined as a standalone interface so routes can depend on it without touching
+// postgres.ts. MemoryCaseStore implements it; the Postgres mapper is a later slice.
+
+import type { PatientEnvelope } from "../validation/patient";
+
+export interface PatientStore {
+  upsertPatient(envelope: PatientEnvelope): Promise<PatientEnvelope>;
+  listPatients(includeDeleted?: boolean): Promise<PatientEnvelope[]>;
+}
+
+// ─── TaskItem sync storage seam ──────────────────────────────────────────────
+
+import type { TaskItemEnvelope } from "../validation/taskItem";
+
+export interface TaskItemStore {
+  upsertTaskItem(envelope: TaskItemEnvelope): Promise<TaskItemEnvelope>;
+  listTaskItems(includeDeleted?: boolean): Promise<TaskItemEnvelope[]>;
+}
+
+// ─── OperationalAsset sync storage seam ──────────────────────────────────────
+
+import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
+
+export interface OperationalAssetStore {
+  upsertOperationalAsset(envelope: OperationalAssetEnvelope): Promise<OperationalAssetEnvelope>;
+  listOperationalAssets(includeDeleted?: boolean): Promise<OperationalAssetEnvelope[]>;
+}

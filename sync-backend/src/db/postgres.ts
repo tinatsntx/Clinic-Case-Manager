@@ -1,12 +1,17 @@
 import { Pool } from "pg";
 import type { AuditEvent, CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../types";
 import type { LabPauseInterval, LabTaskStepTiming, LabWorkLogEnvelope } from "../validation/labWorkLog";
+import type { DoctorContactEnvelope } from "../validation/doctorContact";
+import type { PendingReviewBatch, PendingReviewItem } from "../validation/pendingReview";
 import type {
   CaseStore,
+  DoctorContactStore,
   ImportSessionUpdate,
   ImportSessionUpdateOptions,
   IPhoneImportSessionRecord,
   LabWorkLogStore,
+  PendingReviewProjection,
+  PendingReviewStore,
   SaveCaseOptions,
   SaveLabWorkLogOptions
 } from "./types";
@@ -230,7 +235,75 @@ function rowToIPhoneDashboardSnapshot(row: CaseRow): StoredIPhoneDashboardSnapsh
   };
 }
 
-export class PostgresCaseStore implements CaseStore, LabWorkLogStore {
+// ─── Doctor-Contact column list ───────────────────────────────────────────────
+
+const DOCTOR_CONTACT_COLUMNS = [
+  "stable_id",
+  "contract_version",
+  "record_type",
+  "doctor_display_name",
+  "email_to",
+  "email_cc",
+  "send_daily_report",
+  "preferred_timezone",
+  "created_at",
+  "updated_at",
+  "deleted_at",
+  "last_synced_at",
+  "sync_version",
+  "base_sync_version",
+  "update_source",
+  "source_device_id",
+  "updated_by_user_id",
+  "conflict_metadata"
+].join(", ");
+
+export function rowToDoctorContactEnvelope(row: CaseRow): DoctorContactEnvelope {
+  const stableId = String(row.stable_id);
+  return {
+    contractVersion: 1,
+    recordType: "doctorContact",
+    record: {
+      id: stableId,
+      doctorDisplayName: String(row.doctor_display_name),
+      emailTo: String(row.email_to),
+      emailCC: (row.email_cc as string | null) ?? null,
+      sendDailyReport: Boolean(row.send_daily_report),
+      preferredTimezone: (row.preferred_timezone as string | null) ?? null,
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString()
+    },
+    sync: {
+      stableId,
+      syncVersion: Number(row.sync_version),
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString(),
+      deletedAt: nullableIso(row.deleted_at),
+      lastSyncedAt: nullableIso(row.last_synced_at),
+      baseSyncVersion: row.base_sync_version === null || row.base_sync_version === undefined ? null : Number(row.base_sync_version),
+      updateSource: row.update_source as DoctorContactEnvelope["sync"]["updateSource"],
+      sourceDeviceId: (row.source_device_id as string | null) ?? null,
+      updatedByUserId: (row.updated_by_user_id as string | null) ?? null,
+      conflict: jsonValue<DoctorContactEnvelope["sync"]["conflict"]>(row.conflict_metadata, null)
+    }
+  };
+}
+
+// ─── Pending-review row helpers ──────────────────────────────────────────────
+
+function rowToPendingReviewItem(row: CaseRow): PendingReviewItem {
+  return {
+    stableId: String(row.stable_id),
+    conflictingFields: (row.conflicting_fields as string[]) ?? [],
+    serverSyncVersion: row.server_sync_version === null || row.server_sync_version === undefined ? null : Number(row.server_sync_version),
+    clientBaseSyncVersion: row.client_base_sync_version === null || row.client_base_sync_version === undefined ? null : Number(row.client_base_sync_version),
+    reason: String(row.reason) as PendingReviewItem["reason"],
+    detectedAt: nullableIso(row.detected_at),
+    deviceId: (row.device_id as string | null) ?? null
+  };
+}
+
+export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore {
   private readonly pool: QueryablePool;
 
   constructor(databaseUrl: string, pool?: QueryablePool) {
@@ -705,6 +778,133 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore {
       ]
     );
     return result.rows[0] ? rowToImportSession(result.rows[0]) : null;
+  }
+
+  // ─── DoctorContactStore ─────────────────────────────────────────────────────
+
+  async upsertDoctorContact(envelope: DoctorContactEnvelope): Promise<DoctorContactEnvelope> {
+    const record = envelope.record;
+    const sync = envelope.sync;
+    const result = await this.pool.query(
+      `INSERT INTO doctor_contacts (
+        stable_id, doctor_display_name, email_to, email_cc, send_daily_report,
+        preferred_timezone, created_at, updated_at, deleted_at, last_synced_at,
+        sync_version, base_sync_version, update_source, source_device_id,
+        updated_by_user_id, conflict_metadata
+      ) VALUES (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16
+      )
+      ON CONFLICT (stable_id) DO UPDATE SET
+        doctor_display_name = EXCLUDED.doctor_display_name,
+        email_to = EXCLUDED.email_to,
+        email_cc = EXCLUDED.email_cc,
+        send_daily_report = EXCLUDED.send_daily_report,
+        preferred_timezone = EXCLUDED.preferred_timezone,
+        created_at = EXCLUDED.created_at,
+        updated_at = EXCLUDED.updated_at,
+        deleted_at = EXCLUDED.deleted_at,
+        last_synced_at = EXCLUDED.last_synced_at,
+        sync_version = EXCLUDED.sync_version,
+        base_sync_version = EXCLUDED.base_sync_version,
+        update_source = EXCLUDED.update_source,
+        source_device_id = EXCLUDED.source_device_id,
+        updated_by_user_id = EXCLUDED.updated_by_user_id,
+        conflict_metadata = EXCLUDED.conflict_metadata
+      RETURNING ${DOCTOR_CONTACT_COLUMNS}`,
+      [
+        sync.stableId,
+        record.doctorDisplayName,
+        record.emailTo,
+        record.emailCC,
+        record.sendDailyReport,
+        record.preferredTimezone,
+        record.createdAt,
+        record.updatedAt,
+        sync.deletedAt,
+        sync.lastSyncedAt,
+        sync.syncVersion,
+        sync.baseSyncVersion,
+        sync.updateSource,
+        sync.sourceDeviceId,
+        sync.updatedByUserId,
+        sync.conflict ? JSON.stringify(sync.conflict) : null
+      ]
+    );
+    return result.rows[0] ? rowToDoctorContactEnvelope(result.rows[0]) : envelope;
+  }
+
+  async listDoctorContacts(includeDeleted = false): Promise<DoctorContactEnvelope[]> {
+    const result = await this.pool.query(
+      `SELECT ${DOCTOR_CONTACT_COLUMNS} FROM doctor_contacts
+       WHERE ($1::boolean = true OR deleted_at IS NULL)
+       ORDER BY updated_at DESC`,
+      [includeDeleted]
+    );
+    return result.rows.map(rowToDoctorContactEnvelope);
+  }
+
+  // ─── PendingReviewStore ──────────────────────────────────────────────────────
+
+  async replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch): Promise<PendingReviewProjection> {
+    const receivedAt = new Date().toISOString();
+    await this.pool.query(
+      "DELETE FROM pending_reviews WHERE device_id = $1",
+      [deviceId]
+    );
+    for (const item of batch.items) {
+      await this.pool.query(
+        `INSERT INTO pending_reviews (
+          device_id, stable_id, conflicting_fields, server_sync_version,
+          client_base_sync_version, reason, detected_at, received_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          deviceId,
+          item.stableId,
+          item.conflictingFields,
+          item.serverSyncVersion,
+          item.clientBaseSyncVersion,
+          item.reason,
+          item.detectedAt,
+          receivedAt
+        ]
+      );
+    }
+    return { deviceId, batch, storedAt: receivedAt };
+  }
+
+  async listPendingReviewProjections(): Promise<PendingReviewProjection[]> {
+    const result = await this.pool.query(
+      "SELECT * FROM pending_reviews ORDER BY device_id, received_at DESC"
+    );
+
+    const deviceMap = new Map<string, { items: PendingReviewItem[]; maxReceivedAt: string; batch: PendingReviewBatch | null }>();
+
+    for (const row of result.rows) {
+      const dId = String(row.device_id);
+      if (!deviceMap.has(dId)) {
+        deviceMap.set(dId, { items: [], maxReceivedAt: "", batch: null });
+      }
+      const entry = deviceMap.get(dId)!;
+      entry.items.push(rowToPendingReviewItem(row));
+      const rowReceivedAt = new Date(row.received_at as string).toISOString();
+      if (!entry.maxReceivedAt || rowReceivedAt > entry.maxReceivedAt) {
+        entry.maxReceivedAt = rowReceivedAt;
+      }
+    }
+
+    const projections: PendingReviewProjection[] = [];
+    for (const [dId, entry] of deviceMap) {
+      const batch: PendingReviewBatch = {
+        contractVersion: 1,
+        recordType: "pendingReviewProjection",
+        deviceId: dId,
+        capturedAt: entry.maxReceivedAt,
+        items: entry.items
+      };
+      projections.push({ deviceId: dId, batch, storedAt: entry.maxReceivedAt });
+    }
+
+    return projections.sort((a, b) => b.storedAt.localeCompare(a.storedAt));
   }
 
   async close(): Promise<void> {

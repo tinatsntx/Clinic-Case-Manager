@@ -328,6 +328,20 @@ Metadata-only local verification. Added a read-only, admin-only `GET /v1/reports
 
 Validation: `cd sync-backend && npm test` (28 files, 263 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed; hosted Web Sync CI run `27276092417` passed on `82741e7` (slice 7c run `27275642358` passed on `41db5a8`). Enabling the flag anywhere in production remains an owner decision.
 
+### 2026-06-10 Live Web Deploy From Current Main
+
+Owner-approved Render static web deploy `dep-d8klm9navr4c739l24l0` for `clinic-case-manager-web-phi-production` built from main commit `96180d2` and went live. Correction to earlier records: the previously live deploy was `dep-d8k3fr3eo5us73elbmc0` from `e905212` (not `c43384a`), which already contained the web Executive Report; this deploy aligns the live bundle with the current main tip.
+
+| Check | Evidence | Result |
+|---|---|---|
+| Web root | `https://www.cliniccasemanager.app` returned HTTP `200`. | PASS |
+| Deployed bundle | Live script `assets/index-BJF5mQp7.js` contains `Executive Report`, `CDL Turnaround Rules`, `Follow-up holds`, and `CDL Late Request`. | PASS |
+| API health | `https://api.cliniccasemanager.app/health` returned HTTP `200`. | PASS |
+| PWA manifest | `/manifest.webmanifest` returned HTTP `200`. | PASS |
+| Backend gating | Production backend remains on its 2026-06-04 deploy (no auto-deploy); `GET /v1/reports/executive` on the production API returns HTTP `404`, so the new report API is not exposed in production. | PASS |
+
+This closes the Goal 8 "record hosted CI/deploy/live-asset proof for the web Executive Report MVP" item. Backend production deploys and `EXECUTIVE_REPORT_API_ENABLED` remain owner-gated.
+
 ## Known Gaps
 
 - PWA app-shell install/offline capability is locally and custom-domain proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.

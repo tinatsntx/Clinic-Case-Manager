@@ -2,7 +2,7 @@ import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } f
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import type { PatientEnvelope } from "../validation/patient";
-import type { PendingReviewBatch } from "../validation/pendingReview";
+import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../validation/pendingReview";
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import type {
   CaseStore,
@@ -15,6 +15,7 @@ import type {
   PendingReviewProjection,
   PendingReviewStore,
   SaveCaseOptions,
+  StoredResolutionRequest,
   TaskItemStore
 } from "./types";
 
@@ -29,6 +30,7 @@ export class MemoryCaseStore implements CaseStore, DoctorContactStore, PendingRe
   private iphoneDashboardSnapshot: StoredIPhoneDashboardSnapshot | null = null;
   private readonly doctorContacts = new Map<string, DoctorContactEnvelope>();
   private readonly pendingReviewProjections = new Map<string, PendingReviewProjection>();
+  private readonly resolutionRequests = new Map<string, StoredResolutionRequest>();
   private readonly patients = new Map<string, PatientEnvelope>();
   private readonly taskItems = new Map<string, TaskItemEnvelope>();
   private readonly operationalAssets = new Map<string, OperationalAssetEnvelope>();
@@ -158,6 +160,28 @@ export class MemoryCaseStore implements CaseStore, DoctorContactStore, PendingRe
     return [...this.pendingReviewProjections.values()]
       .sort((a, b) => b.storedAt.localeCompare(a.storedAt))
       .map(clone);
+  }
+
+  async saveResolutionRequest(request: PendingReviewResolutionRequest): Promise<StoredResolutionRequest> {
+    const stored: StoredResolutionRequest = { ...clone(request), acknowledgedAt: null };
+    this.resolutionRequests.set(request.stableId, stored);
+    return clone(stored);
+  }
+
+  async listUnacknowledgedResolutionRequests(): Promise<StoredResolutionRequest[]> {
+    return [...this.resolutionRequests.values()]
+      .filter((r) => r.acknowledgedAt === null)
+      .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
+      .map(clone);
+  }
+
+  async acknowledgeResolutionRequests(stableIds: string[], acknowledgedAt: string): Promise<void> {
+    for (const stableId of stableIds) {
+      const existing = this.resolutionRequests.get(stableId);
+      if (existing) {
+        this.resolutionRequests.set(stableId, clone({ ...existing, acknowledgedAt }));
+      }
+    }
   }
 
   // ─── PatientStore ─────────────────────────────────────────────────────────

@@ -86,7 +86,7 @@ export interface DoctorContactStore {
 
 // ─── Pending-Review projection storage seam ──────────────────────────────────
 
-import type { PendingReviewBatch } from "../validation/pendingReview";
+import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../validation/pendingReview";
 
 export interface PendingReviewProjection {
   deviceId: string;
@@ -94,9 +94,16 @@ export interface PendingReviewProjection {
   storedAt: string;
 }
 
+export interface StoredResolutionRequest extends PendingReviewResolutionRequest {
+  acknowledgedAt: string | null;
+}
+
 export interface PendingReviewStore {
   replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch): Promise<PendingReviewProjection>;
   listPendingReviewProjections(): Promise<PendingReviewProjection[]>;
+  saveResolutionRequest(request: PendingReviewResolutionRequest): Promise<StoredResolutionRequest>;
+  listUnacknowledgedResolutionRequests(): Promise<StoredResolutionRequest[]>;
+  acknowledgeResolutionRequests(stableIds: string[], acknowledgedAt: string): Promise<void>;
 }
 
 // ─── Patient sync storage seam ───────────────────────────────────────────────

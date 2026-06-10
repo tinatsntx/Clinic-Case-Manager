@@ -41,6 +41,9 @@ function hasDeviceRecordStore(
     typeof (store as { listDoctorContacts?: unknown }).listDoctorContacts === "function" &&
     typeof (store as { replaceDeviceProjection?: unknown }).replaceDeviceProjection === "function" &&
     typeof (store as { listPendingReviewProjections?: unknown }).listPendingReviewProjections === "function" &&
+    typeof (store as { saveResolutionRequest?: unknown }).saveResolutionRequest === "function" &&
+    typeof (store as { listUnacknowledgedResolutionRequests?: unknown }).listUnacknowledgedResolutionRequests === "function" &&
+    typeof (store as { acknowledgeResolutionRequests?: unknown }).acknowledgeResolutionRequests === "function" &&
     typeof (store as { upsertPatient?: unknown }).upsertPatient === "function" &&
     typeof (store as { listPatients?: unknown }).listPatients === "function" &&
     typeof (store as { upsertTaskItem?: unknown }).upsertTaskItem === "function" &&
@@ -56,6 +59,9 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
     listDoctorContacts: async () => [],
     replaceDeviceProjection: async (deviceId, batch) => ({ deviceId, batch, storedAt: new Date().toISOString() }),
     listPendingReviewProjections: async () => [],
+    saveResolutionRequest: async (r) => ({ ...r, acknowledgedAt: null }),
+    listUnacknowledgedResolutionRequests: async () => [],
+    acknowledgeResolutionRequests: async () => undefined,
     upsertPatient: async (e) => e,
     listPatients: async () => [],
     upsertTaskItem: async (e) => e,
@@ -147,7 +153,7 @@ export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
   registerImportRoutes(app, config, importService, importSessionService);
   registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner);
   registerReportRoutes(app, config, caseStore);
-  registerDeviceRecordRoutes(app, config, deviceRecordStore);
+  registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
 
   const exportStore: ExportStore = {
     listCases: (includeDeleted) => caseStore.listCases(includeDeleted),

@@ -979,23 +979,272 @@ describe("operational-asset sync routes (enabled)", () => {
   });
 });
 
-// ─── Resolution-request stubs ─────────────────────────────────────────────────
+// ─── Resolution-request routes ───────────────────────────────────────────────
 
-describe("resolution-request stub routes (always 404)", () => {
-  for (const url of [
-    "/v1/sync/pending-reviews/resolution-requests",
-    "/v1/sync/pending-reviews/00000000-0000-0000-0002-000000000001/resolution"
-  ]) {
-    it(`POST ${url} returns 404 even when pending-review sync is enabled`, async () => {
-      const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }) });
+function syntheticResolutionRequest(overrides: Record<string, unknown> = {}) {
+  return {
+    contractVersion: 1 as const,
+    recordType: "pendingReviewResolutionRequest" as const,
+    stableId: "00000000-0000-0000-0002-000000000001",
+    choice: "use-iphone" as const,
+    requestedAt: "2026-06-10T13:05:00.000Z",
+    requestedByUserId: "synthetic-operator@example.invalid",
+    ...overrides
+  };
+}
+
+describe("resolution-request routes (flag off → 404 for all)", () => {
+  it("POST /v1/sync/pending-reviews/resolution-requests returns 404 while disabled", async () => {
+    const app = buildApp({ config: testConfig() });
+    for (const headers of [viewerHeaders, operatorHeaders, adminHeaders, {}]) {
       const response = await app.inject({
         method: "POST",
-        url,
-        headers: operatorHeaders,
-        payload: {}
+        url: "/v1/sync/pending-reviews/resolution-requests",
+        headers,
+        payload: syntheticResolutionRequest()
       });
       expect(response.statusCode).toBe(404);
       expect(response.json()).toEqual({ error: "not_found" });
+    }
+  });
+
+  it("GET /v1/sync/pending-reviews/resolution-requests returns 404 while disabled", async () => {
+    const app = buildApp({ config: testConfig() });
+    for (const headers of [viewerHeaders, operatorHeaders, adminHeaders, {}]) {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/sync/pending-reviews/resolution-requests",
+        headers
+      });
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+    }
+  });
+
+  it("POST /v1/sync/pending-reviews/resolution-requests/acknowledge returns 404 while disabled", async () => {
+    const app = buildApp({ config: testConfig() });
+    for (const headers of [viewerHeaders, operatorHeaders, adminHeaders, {}]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/sync/pending-reviews/resolution-requests/acknowledge",
+        headers,
+        payload: { stableIds: ["00000000-0000-0000-0002-000000000001"] }
+      });
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+    }
+  });
+});
+
+describe("resolution-request routes (enabled) — role enforcement", () => {
+  it("POST /v1/sync/pending-reviews/resolution-requests rejects viewer with 403", async () => {
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }) });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: viewerHeaders,
+      payload: syntheticResolutionRequest()
     });
-  }
+    expect(response.statusCode).toBe(403);
+  });
+
+  it("GET /v1/sync/pending-reviews/resolution-requests allows viewer", async () => {
+    const store = new MemoryCaseStore();
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }), store });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: viewerHeaders
+    });
+    expect(response.statusCode).toBe(200);
+  });
+
+  it("POST /v1/sync/pending-reviews/resolution-requests/acknowledge rejects viewer with 403", async () => {
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }) });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests/acknowledge",
+      headers: viewerHeaders,
+      payload: { stableIds: ["00000000-0000-0000-0002-000000000001"] }
+    });
+    expect(response.statusCode).toBe(403);
+  });
+});
+
+describe("resolution-request routes (enabled) — round-trip and idempotency", () => {
+  it("valid request round-trip: post → appears in GET → acknowledge → absent from GET", async () => {
+    const store = new MemoryCaseStore();
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }), store });
+
+    const stableId = "00000000-0000-0000-0002-000000000001";
+
+    // POST: save resolution request
+    const postResponse = await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: operatorHeaders,
+      payload: syntheticResolutionRequest({ stableId })
+    });
+    expect(postResponse.statusCode).toBe(200);
+    expect(postResponse.json()).toEqual({ saved: true, stableId });
+
+    // GET: appears in unacknowledged list
+    const getResponse = await app.inject({
+      method: "GET",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: viewerHeaders
+    });
+    expect(getResponse.statusCode).toBe(200);
+    const { resolutionRequests } = getResponse.json();
+    expect(resolutionRequests).toHaveLength(1);
+    expect(resolutionRequests[0].stableId).toBe(stableId);
+    expect(resolutionRequests[0].choice).toBe("use-iphone");
+    expect(resolutionRequests[0].acknowledgedAt).toBeNull();
+
+    // POST acknowledge
+    const ackResponse = await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests/acknowledge",
+      headers: operatorHeaders,
+      payload: { stableIds: [stableId] }
+    });
+    expect(ackResponse.statusCode).toBe(200);
+    expect(ackResponse.json()).toEqual({ acknowledged: 1 });
+
+    // GET: absent from unacknowledged list
+    const getAfterAck = await app.inject({
+      method: "GET",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: viewerHeaders
+    });
+    expect(getAfterAck.statusCode).toBe(200);
+    expect(getAfterAck.json().resolutionRequests).toHaveLength(0);
+  });
+
+  it("idempotent upsert: posting the same stableId twice keeps one record (last choice wins)", async () => {
+    const store = new MemoryCaseStore();
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }), store });
+
+    const stableId = "00000000-0000-0000-0002-000000000001";
+
+    await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: operatorHeaders,
+      payload: syntheticResolutionRequest({ stableId, choice: "use-iphone" })
+    });
+    await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: operatorHeaders,
+      payload: syntheticResolutionRequest({ stableId, choice: "use-web" })
+    });
+
+    const getResponse = await app.inject({
+      method: "GET",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: viewerHeaders
+    });
+    const { resolutionRequests } = getResponse.json();
+    expect(resolutionRequests).toHaveLength(1);
+    expect(resolutionRequests[0].choice).toBe("use-web");
+  });
+
+  it("rejects invalid choice with 400", async () => {
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }) });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: operatorHeaders,
+      payload: syntheticResolutionRequest({ choice: "bad-choice" })
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "invalid_body" });
+  });
+
+  it("rejects extra fields on resolution request with 400", async () => {
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }) });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: operatorHeaders,
+      payload: syntheticResolutionRequest({ fieldValues: { status: "completed" } })
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "invalid_body" });
+  });
+
+  it("acknowledge body must have stableIds array (rejects empty and missing)", async () => {
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }) });
+
+    const emptyResponse = await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests/acknowledge",
+      headers: operatorHeaders,
+      payload: { stableIds: [] }
+    });
+    expect(emptyResponse.statusCode).toBe(400);
+    expect(emptyResponse.json()).toEqual({ error: "invalid_body" });
+
+    const missingResponse = await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests/acknowledge",
+      headers: operatorHeaders,
+      payload: {}
+    });
+    expect(missingResponse.statusCode).toBe(400);
+    expect(missingResponse.json()).toEqual({ error: "invalid_body" });
+  });
+
+  it("acknowledge body rejects more than 50 stableIds", async () => {
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }) });
+    const stableIds = Array.from({ length: 51 }, (_, i) =>
+      `00000000-0000-0000-0002-${i.toString().padStart(12, "0")}`
+    );
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests/acknowledge",
+      headers: operatorHeaders,
+      payload: { stableIds }
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "invalid_body" });
+  });
+});
+
+describe("resolution-request audit events (metadata only)", () => {
+  it("audit event for web_resolution_request contains only stableId and choice in changedFields", async () => {
+    const store = new MemoryCaseStore();
+    const app = buildApp({ config: testConfig({ pendingReviewSyncEnabled: true }), store });
+
+    const stableId = "00000000-0000-0000-0002-000000000001";
+    await app.inject({
+      method: "POST",
+      url: "/v1/sync/pending-reviews/resolution-requests",
+      headers: operatorHeaders,
+      payload: syntheticResolutionRequest({ stableId })
+    });
+
+    const auditEvents = await store.listAuditEvents(stableId);
+    expect(auditEvents).toHaveLength(1);
+    const event = auditEvents[0];
+    expect(event.action).toBe("web_resolution_request");
+    expect(event.recordId).toBe(stableId);
+    // changedFields must be metadata-only: stableId and choice
+    expect(event.changedFields).toEqual(["stableId", "choice"]);
+    // No PHI-adjacent fields in changedFields
+    for (const prohibited of ["patientIdentifier", "providerName", "caseDisplayLabel", "fieldValues"]) {
+      expect(event.changedFields).not.toContain(prohibited);
+    }
+  });
+});
+
+describe("migration guard: migration audit constraint still passes", () => {
+  it("resolution-request routes do not introduce audit actions absent from migrations 002/003/004", async () => {
+    // The migrationAuditActions.test.ts covers this directly; this test confirms
+    // the two new audit actions appear in the auditActions constant.
+    const { auditActions } = await import("../src/types");
+    expect(auditActions).toContain("iphone_pending_review_push");
+    expect(auditActions).toContain("web_resolution_request");
+  });
 });

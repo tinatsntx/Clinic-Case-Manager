@@ -2,7 +2,7 @@ import { Pool } from "pg";
 import type { AuditEvent, CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../types";
 import type { LabPauseInterval, LabTaskStepTiming, LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
-import type { PendingReviewBatch, PendingReviewItem } from "../validation/pendingReview";
+import type { PendingReviewBatch, PendingReviewItem, PendingReviewResolutionRequest } from "../validation/pendingReview";
 import type { PatientEnvelope } from "../validation/patient";
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
@@ -19,6 +19,7 @@ import type {
   PendingReviewStore,
   SaveCaseOptions,
   SaveLabWorkLogOptions,
+  StoredResolutionRequest,
   TaskItemStore
 } from "./types";
 
@@ -480,6 +481,20 @@ export function rowToOperationalAssetEnvelope(row: CaseRow): OperationalAssetEnv
 }
 
 // ─── Pending-review row helpers ──────────────────────────────────────────────
+
+function rowToStoredResolutionRequest(row: CaseRow): StoredResolutionRequest {
+  return {
+    contractVersion: 1,
+    recordType: "pendingReviewResolutionRequest",
+    stableId: String(row.stable_id),
+    choice: row.choice as PendingReviewResolutionRequest["choice"],
+    requestedAt: new Date(row.requested_at as string).toISOString(),
+    requestedByUserId: String(row.requested_by_user_id),
+    acknowledgedAt: row.acknowledged_at !== null && row.acknowledged_at !== undefined
+      ? new Date(row.acknowledged_at as string).toISOString()
+      : null
+  };
+}
 
 function rowToPendingReviewItem(row: CaseRow): PendingReviewItem {
   return {
@@ -1095,6 +1110,49 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     }
 
     return projections.sort((a, b) => b.storedAt.localeCompare(a.storedAt));
+  }
+
+  async saveResolutionRequest(request: PendingReviewResolutionRequest): Promise<StoredResolutionRequest> {
+    const result = await this.pool.query(
+      `INSERT INTO pending_review_resolution_requests (
+        stable_id, choice, requested_at, requested_by_user_id, acknowledged_at
+      ) VALUES ($1, $2, $3, $4, NULL)
+      ON CONFLICT (stable_id) DO UPDATE SET
+        choice = EXCLUDED.choice,
+        requested_at = EXCLUDED.requested_at,
+        requested_by_user_id = EXCLUDED.requested_by_user_id,
+        acknowledged_at = NULL
+      RETURNING *`,
+      [
+        request.stableId,
+        request.choice,
+        request.requestedAt,
+        request.requestedByUserId
+      ]
+    );
+    return rowToStoredResolutionRequest(result.rows[0]);
+  }
+
+  async listUnacknowledgedResolutionRequests(): Promise<StoredResolutionRequest[]> {
+    const result = await this.pool.query(
+      `SELECT * FROM pending_review_resolution_requests
+       WHERE acknowledged_at IS NULL
+       ORDER BY requested_at ASC`
+    );
+    return result.rows.map(rowToStoredResolutionRequest);
+  }
+
+  async acknowledgeResolutionRequests(stableIds: string[], acknowledgedAt: string): Promise<void> {
+    if (stableIds.length === 0) {
+      return;
+    }
+    const placeholders = stableIds.map((_, i) => `$${i + 2}`).join(", ");
+    await this.pool.query(
+      `UPDATE pending_review_resolution_requests
+       SET acknowledged_at = $1
+       WHERE stable_id IN (${placeholders}) AND acknowledged_at IS NULL`,
+      [acknowledgedAt, ...stableIds]
+    );
   }
 
   // ─── PatientStore ───────────────────────────────────────────────────────────

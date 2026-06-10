@@ -1,15 +1,28 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import type { DoctorContactStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "../db/types";
+import type { AuditEvent } from "../types";
 import { doctorContactBatchSchema } from "../validation/doctorContact";
 import { operationalAssetBatchSchema } from "../validation/operationalAsset";
 import { patientBatchSchema } from "../validation/patient";
-import { pendingReviewBatchSchema } from "../validation/pendingReview";
+import { pendingReviewBatchSchema, pendingReviewResolutionRequestSchema } from "../validation/pendingReview";
 import { taskItemBatchSchema } from "../validation/taskItem";
+
+const acknowledgeBodySchema = z
+  .object({
+    stableIds: z.array(z.string().uuid()).min(1).max(50)
+  })
+  .strict();
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
+}
+
+export interface AuditWriter {
+  addAuditEvent(event: AuditEvent): Promise<void>;
 }
 
 /**
@@ -17,13 +30,14 @@ async function disabled(_request: FastifyRequest, reply: FastifyReply) {
  * and OperationalAsset projections.
  *
  * All route sets are disabled by default (404 for every role) behind their
- * respective feature flags. Resolution-request write routes are 404 stubs for
- * a later gated slice.
+ * respective feature flags. Resolution-request routes are gated behind
+ * PENDING_REVIEW_SYNC_ENABLED and require operator or higher.
  */
 export function registerDeviceRecordRoutes(
   app: FastifyInstance,
   config: AppConfig,
-  store: DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore
+  store: DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore,
+  auditWriter?: AuditWriter
 ): void {
   // ─── Doctor-Contact routes ──────────────────────────────────────────────
 
@@ -103,14 +117,80 @@ export function registerDeviceRecordRoutes(
     }
   );
 
-  // ─── Resolution-request stubs (later gated slice) ──────────────────────
+  // ─── Resolution-request routes (gated, operator+) ─────────────────────
 
-  for (const url of [
+  app.post(
     "/v1/sync/pending-reviews/resolution-requests",
-    "/v1/sync/pending-reviews/:stableId/resolution"
-  ]) {
-    app.post(url, { onRequest: disabled }, async (_request, reply) => disabled(_request, reply));
-  }
+    {
+      onRequest: async (request, reply) => {
+        if (!config.pendingReviewSyncEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      const parsed = pendingReviewResolutionRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      const stored = await store.saveResolutionRequest(parsed.data);
+
+      const actor = request.actor;
+      if (actor && auditWriter) {
+        const event: AuditEvent = {
+          id: randomUUID(),
+          actorId: actor.id,
+          role: actor.role,
+          action: "web_resolution_request",
+          recordId: parsed.data.stableId,
+          sourceClient: "web",
+          timestamp: new Date().toISOString(),
+          changedFields: ["stableId", "choice"]
+        };
+        await auditWriter.addAuditEvent(event);
+      }
+
+      return reply.code(200).send({ saved: true, stableId: stored.stableId });
+    }
+  );
+
+  app.get(
+    "/v1/sync/pending-reviews/resolution-requests",
+    {
+      onRequest: async (request, reply) => {
+        if (!config.pendingReviewSyncEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "viewer")
+    },
+    async (_request, reply) => {
+      const requests = await store.listUnacknowledgedResolutionRequests();
+      return reply.send({ resolutionRequests: requests });
+    }
+  );
+
+  app.post(
+    "/v1/sync/pending-reviews/resolution-requests/acknowledge",
+    {
+      onRequest: async (request, reply) => {
+        if (!config.pendingReviewSyncEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      const parsed = acknowledgeBodySchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      const acknowledgedAt = new Date().toISOString();
+      await store.acknowledgeResolutionRequests(parsed.data.stableIds, acknowledgedAt);
+      return reply.code(200).send({ acknowledged: parsed.data.stableIds.length });
+    }
+  );
 
   // ─── Patient routes ─────────────────────────────────────────────────────
 

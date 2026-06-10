@@ -45,6 +45,8 @@ export interface AppConfig {
   labWorkLogSyncMaxBytes: number;
   labWorkLogImportMaxBytes: number;
   executiveReportApiEnabled: boolean;
+  doctorContactSyncEnabled: boolean;
+  pendingReviewSyncEnabled: boolean;
 }
 
 function boolEnv(value: string | undefined, defaultValue: boolean): boolean {
@@ -135,6 +137,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const labWorkLogSyncMaxBytes = intEnv(env.LAB_WORKLOG_SYNC_MAX_BYTES, 1_048_576);
   const labWorkLogImportMaxBytes = intEnv(env.LAB_WORKLOG_IMPORT_MAX_BYTES, 5_242_880);
   const executiveReportApiEnabled = boolEnv(env.EXECUTIVE_REPORT_API_ENABLED, false);
+  const doctorContactSyncEnabled = boolEnv(env.DOCTOR_CONTACT_SYNC_ENABLED, false);
+  const pendingReviewSyncEnabled = boolEnv(env.PENDING_REVIEW_SYNC_ENABLED, false);
 
   if (authMode === "oidc") {
     requiredOidcValue("OIDC_ISSUER", oidcIssuer);
@@ -222,7 +226,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     labWorkLogSyncMaxBatch,
     labWorkLogSyncMaxBytes,
     labWorkLogImportMaxBytes,
-    executiveReportApiEnabled
+    executiveReportApiEnabled,
+    doctorContactSyncEnabled,
+    pendingReviewSyncEnabled
   };
 }
 
@@ -262,6 +268,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     labWorkLogSyncMaxBytes: 1_048_576,
     labWorkLogImportMaxBytes: 5_242_880,
     executiveReportApiEnabled: false,
+    doctorContactSyncEnabled: false,
+    pendingReviewSyncEnabled: false,
     ...overrides
   };
 }

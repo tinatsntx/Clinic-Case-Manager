@@ -26,6 +26,8 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     LAB_WORKLOG_IMPORT_ENABLED: "false",
     LAB_WORKLOG_IMPORT_SESSION_ENABLED: "false",
     EXECUTIVE_REPORT_API_ENABLED: "false",
+    DOCTOR_CONTACT_SYNC_ENABLED: "false",
+    PENDING_REVIEW_SYNC_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
     PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-db",
@@ -150,6 +152,26 @@ describe("PHI production resource gate", () => {
     const missing = await run({ EXECUTIVE_REPORT_API_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("EXECUTIVE_REPORT_API_ENABLED");
+  });
+
+  it("requires the doctor contact sync flag to be explicitly disabled", async () => {
+    const enabled = await run({ DOCTOR_CONTACT_SYNC_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("DOCTOR_CONTACT_SYNC_ENABLED");
+
+    const missing = await run({ DOCTOR_CONTACT_SYNC_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("DOCTOR_CONTACT_SYNC_ENABLED");
+  });
+
+  it("requires the pending review sync flag to be explicitly disabled", async () => {
+    const enabled = await run({ PENDING_REVIEW_SYNC_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("PENDING_REVIEW_SYNC_ENABLED");
+
+    const missing = await run({ PENDING_REVIEW_SYNC_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("PENDING_REVIEW_SYNC_ENABLED");
   });
 
   it("requires lab work log runtime flags to be explicitly disabled by default", async () => {

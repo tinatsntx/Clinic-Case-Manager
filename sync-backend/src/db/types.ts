@@ -72,3 +72,29 @@ export interface LabWorkLogStore {
   saveLabWorkLog(envelope: LabWorkLogEnvelope, options?: SaveLabWorkLogOptions): Promise<LabWorkLogEnvelope | null>;
   labWorkLogsSince(since?: string): Promise<LabWorkLogEnvelope[]>;
 }
+
+// ─── Doctor-Contact sync storage seam ────────────────────────────────────────
+// Defined as a standalone interface so routes can depend on it without touching
+// postgres.ts. MemoryCaseStore implements it; the Postgres mapper is a later slice.
+
+import type { DoctorContactEnvelope } from "../validation/doctorContact";
+
+export interface DoctorContactStore {
+  upsertDoctorContact(envelope: DoctorContactEnvelope): Promise<DoctorContactEnvelope>;
+  listDoctorContacts(includeDeleted?: boolean): Promise<DoctorContactEnvelope[]>;
+}
+
+// ─── Pending-Review projection storage seam ──────────────────────────────────
+
+import type { PendingReviewBatch } from "../validation/pendingReview";
+
+export interface PendingReviewProjection {
+  deviceId: string;
+  batch: PendingReviewBatch;
+  storedAt: string;
+}
+
+export interface PendingReviewStore {
+  replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch): Promise<PendingReviewProjection>;
+  listPendingReviewProjections(): Promise<PendingReviewProjection[]>;
+}

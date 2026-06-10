@@ -1,9 +1,14 @@
 import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../types";
+import type { DoctorContactEnvelope } from "../validation/doctorContact";
+import type { PendingReviewBatch } from "../validation/pendingReview";
 import type {
   CaseStore,
+  DoctorContactStore,
   ImportSessionUpdate,
   ImportSessionUpdateOptions,
   IPhoneImportSessionRecord,
+  PendingReviewProjection,
+  PendingReviewStore,
   SaveCaseOptions
 } from "./types";
 
@@ -11,11 +16,13 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export class MemoryCaseStore implements CaseStore {
+export class MemoryCaseStore implements CaseStore, DoctorContactStore, PendingReviewStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
   private readonly importSessions = new Map<string, IPhoneImportSessionRecord>();
   private iphoneDashboardSnapshot: StoredIPhoneDashboardSnapshot | null = null;
+  private readonly doctorContacts = new Map<string, DoctorContactEnvelope>();
+  private readonly pendingReviewProjections = new Map<string, PendingReviewProjection>();
 
   constructor(seed: CDLCaseSyncEnvelope[] = []) {
     for (const item of seed) {
@@ -109,5 +116,38 @@ export class MemoryCaseStore implements CaseStore {
     });
     this.importSessions.set(id, next);
     return clone(next);
+  }
+
+  // ─── DoctorContactStore ───────────────────────────────────────────────────
+
+  async upsertDoctorContact(envelope: DoctorContactEnvelope): Promise<DoctorContactEnvelope> {
+    const copy = clone(envelope);
+    this.doctorContacts.set(copy.sync.stableId, copy);
+    return clone(copy);
+  }
+
+  async listDoctorContacts(includeDeleted = false): Promise<DoctorContactEnvelope[]> {
+    return [...this.doctorContacts.values()]
+      .filter((item) => includeDeleted || item.sync.deletedAt === null)
+      .sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))
+      .map(clone);
+  }
+
+  // ─── PendingReviewStore ───────────────────────────────────────────────────
+
+  async replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch): Promise<PendingReviewProjection> {
+    const projection: PendingReviewProjection = {
+      deviceId,
+      batch: clone(batch),
+      storedAt: new Date().toISOString()
+    };
+    this.pendingReviewProjections.set(deviceId, clone(projection));
+    return clone(projection);
+  }
+
+  async listPendingReviewProjections(): Promise<PendingReviewProjection[]> {
+    return [...this.pendingReviewProjections.values()]
+      .sort((a, b) => b.storedAt.localeCompare(a.storedAt))
+      .map(clone);
   }
 }

@@ -7,8 +7,9 @@ import Fastify from "fastify";
 import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
-import type { CaseStore, LabWorkLogStore } from "./db/types";
+import type { CaseStore, DoctorContactStore, LabWorkLogStore, PendingReviewStore } from "./db/types";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
+import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerImportRoutes } from "./routes/imports";
 import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
 import { registerReportRoutes } from "./routes/reports";
@@ -30,6 +31,26 @@ function hasLabWorkLogLookup(store: CaseStore): store is CaseStore & Pick<LabWor
   return typeof (store as { getLabWorkLog?: unknown }).getLabWorkLog === "function";
 }
 
+function hasDeviceRecordStore(
+  store: CaseStore
+): store is CaseStore & DoctorContactStore & PendingReviewStore {
+  return (
+    typeof (store as { upsertDoctorContact?: unknown }).upsertDoctorContact === "function" &&
+    typeof (store as { listDoctorContacts?: unknown }).listDoctorContacts === "function" &&
+    typeof (store as { replaceDeviceProjection?: unknown }).replaceDeviceProjection === "function" &&
+    typeof (store as { listPendingReviewProjections?: unknown }).listPendingReviewProjections === "function"
+  );
+}
+
+function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore {
+  return {
+    upsertDoctorContact: async (e) => e,
+    listDoctorContacts: async () => [],
+    replaceDeviceProjection: async (deviceId, batch) => ({ deviceId, batch, storedAt: new Date().toISOString() }),
+    listPendingReviewProjections: async () => []
+  };
+}
+
 export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
@@ -48,6 +69,7 @@ export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
     config.iphoneImportSessionCodeBytes
   );
   const labWorkLogImportPlanner = new LabWorkLogImportPlanner(labWorkLogLookup);
+  const deviceRecordStore = hasDeviceRecordStore(caseStore) ? caseStore : noopDeviceRecordStore();
 
   const app = Fastify({
     logger:
@@ -111,6 +133,7 @@ export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
   registerImportRoutes(app, config, importService, importSessionService);
   registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner);
   registerReportRoutes(app, config, caseStore);
+  registerDeviceRecordRoutes(app, config, deviceRecordStore);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

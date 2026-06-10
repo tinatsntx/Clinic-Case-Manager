@@ -303,6 +303,18 @@ export function runPhiProductionGate(inputEnv = process.env) {
     "EXECUTIVE_REPORT_API_ENABLED",
     "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."
   );
+  validateFalseFlag(
+    env,
+    failures,
+    "DOCTOR_CONTACT_SYNC_ENABLED",
+    "Set DOCTOR_CONTACT_SYNC_ENABLED=false until the doctor-contact sync API is owner-approved for production."
+  );
+  validateFalseFlag(
+    env,
+    failures,
+    "PENDING_REVIEW_SYNC_ENABLED",
+    "Set PENDING_REVIEW_SYNC_ENABLED=false until the pending-review sync API is owner-approved for production."
+  );
 
   for (const name of REQUIRED_RESOURCE_NAMES) {
     const value = validateResourceValue(env, failures, name);

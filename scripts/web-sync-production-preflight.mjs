@@ -194,6 +194,18 @@ export function runPreflight(inputEnv = process.env) {
     "EXECUTIVE_REPORT_API_ENABLED",
     "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."
   );
+  pushIf(
+    failures,
+    !isExplicitFalse(env.DOCTOR_CONTACT_SYNC_ENABLED),
+    "DOCTOR_CONTACT_SYNC_ENABLED",
+    "Set DOCTOR_CONTACT_SYNC_ENABLED=false until the doctor-contact sync API is owner-approved for production."
+  );
+  pushIf(
+    failures,
+    !isExplicitFalse(env.PENDING_REVIEW_SYNC_ENABLED),
+    "PENDING_REVIEW_SYNC_ENABLED",
+    "Set PENDING_REVIEW_SYNC_ENABLED=false until the pending-review sync API is owner-approved for production."
+  );
 
   const corsOrigin = parseUrl("CORS_ORIGIN", env.CORS_ORIGIN, failures);
   if (trim(env.CORS_ORIGIN) === "*") {

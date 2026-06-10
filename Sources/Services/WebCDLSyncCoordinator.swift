@@ -9,9 +9,15 @@ protocol WebCDLSyncDashboardSnapshotClienting {
     func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse
 }
 
+protocol WebCDLResolutionCommandClienting {
+    func fetchPendingReviewResolutionRequests() async throws -> WebCDLPendingReviewResolutionRequestsResponse
+    func acknowledgePendingReviewResolutionRequests(stableIds: [String]) async throws
+}
+
 extension WebCDLSyncClient: WebCDLSyncClienting {}
 extension WebCDLSyncClient: WebCDLSyncDashboardSnapshotClienting {}
 extension WebCDLSyncClient: WebCDLDeviceRecordPushClienting {}
+extension WebCDLSyncClient: WebCDLResolutionCommandClienting {}
 
 struct WebCDLSyncCoordinator {
     private let isEnabled: Bool

@@ -360,6 +360,17 @@ struct WebCDLSyncManualActionRunner {
             sourceDeviceId: deviceId,
             capturedAt: capturedAt
         )
+        guard let commandClient = client as? WebCDLResolutionCommandClienting else { return }
+        let stateStore = stateStoreFactory(backendURLString, accountIdentifier)
+        let commandService = WebCDLSyncResolutionCommandService(
+            clientId: accountIdentifier,
+            sourceDeviceId: deviceId,
+            resolutionClient: commandClient,
+            conflictResolutionClient: client,
+            stateStore: stateStore,
+            now: now
+        )
+        _ = try? await commandService.applyResolutionCommands(in: context)
     }
 
     func resolveConflict(

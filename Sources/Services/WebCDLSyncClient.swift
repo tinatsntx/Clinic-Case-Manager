@@ -52,6 +52,56 @@ struct WebCDLSyncAuthenticatedActor: Decodable, Equatable {
     var authMode: String
 }
 
+struct WebCDLPendingReviewResolutionRequest: Decodable, Equatable {
+    var stableId: String
+    var choice: String
+    var requestedAt: String
+    var requestedByUserId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case stableId
+        case choice
+        case requestedAt
+        case requestedByUserId
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        stableId = try container.decode(String.self, forKey: .stableId)
+        choice = try container.decode(String.self, forKey: .choice)
+        requestedAt = try container.decode(String.self, forKey: .requestedAt)
+        requestedByUserId = try container.decodeIfPresent(String.self, forKey: .requestedByUserId)
+    }
+
+    init(stableId: String, choice: String, requestedAt: String, requestedByUserId: String?) {
+        self.stableId = stableId
+        self.choice = choice
+        self.requestedAt = requestedAt
+        self.requestedByUserId = requestedByUserId
+    }
+}
+
+struct WebCDLPendingReviewResolutionRequestsResponse: Decodable, Equatable {
+    var requests: [WebCDLPendingReviewResolutionRequest]
+
+    enum CodingKeys: String, CodingKey {
+        case requests
+    }
+
+    init(requests: [WebCDLPendingReviewResolutionRequest]) {
+        self.requests = requests
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        requests = try container.decodeIfPresent([WebCDLPendingReviewResolutionRequest].self, forKey: .requests) ?? []
+    }
+}
+
+struct WebCDLPendingReviewResolutionAcknowledgeRequest: Encodable, Equatable {
+    var stableIds: [String]
+}
+
 final class URLSessionWebCDLSyncHTTPClient: NSObject, WebCDLSyncHTTPClient, URLSessionTaskDelegate {
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -157,6 +207,39 @@ struct WebCDLSyncClient {
         } catch {
             throw WebCDLSyncError.invalidResponse
         }
+    }
+
+    func fetchPendingReviewResolutionRequests() async throws -> WebCDLPendingReviewResolutionRequestsResponse {
+        let urlRequest = try await buildAuthorizedRequest(
+            path: "/v1/sync/pending-reviews/resolution-requests",
+            method: "GET"
+        )
+        let (data, response) = try await self.data(for: urlRequest)
+        if response.statusCode == 404 {
+            return WebCDLPendingReviewResolutionRequestsResponse(requests: [])
+        }
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(
+                WebCDLPendingReviewResolutionRequestsResponse.self,
+                from: data
+            )
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
+    func acknowledgePendingReviewResolutionRequests(stableIds: [String]) async throws {
+        let body = WebCDLPendingReviewResolutionAcknowledgeRequest(stableIds: stableIds)
+        let urlRequest = try await buildRequest(
+            path: "/v1/sync/pending-reviews/resolution-requests/acknowledge",
+            body: body
+        )
+        let (_, response) = try await self.data(for: urlRequest)
+        if response.statusCode == 404 {
+            return
+        }
+        try Self.validateSuccess(response)
     }
 
     func postPatientBatch(_ request: WebCDLPatientBatchRequest) async throws -> WebCDLPatientBatchResponse {

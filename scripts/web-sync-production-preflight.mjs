@@ -202,31 +202,31 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
-    !isExplicitFalse(env.DOCTOR_CONTACT_SYNC_ENABLED),
+    !isExplicitFalse(env.DOCTOR_CONTACT_SYNC_ENABLED) && !boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false),
     "DOCTOR_CONTACT_SYNC_ENABLED",
     "Set DOCTOR_CONTACT_SYNC_ENABLED=false until the doctor-contact sync API is owner-approved for production."
   );
   pushIf(
     failures,
-    !isExplicitFalse(env.PENDING_REVIEW_SYNC_ENABLED),
+    !isExplicitFalse(env.PENDING_REVIEW_SYNC_ENABLED) && !boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false),
     "PENDING_REVIEW_SYNC_ENABLED",
     "Set PENDING_REVIEW_SYNC_ENABLED=false until the pending-review sync API is owner-approved for production."
   );
   pushIf(
     failures,
-    !isExplicitFalse(env.PATIENT_SYNC_ENABLED),
+    !isExplicitFalse(env.PATIENT_SYNC_ENABLED) && !boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false),
     "PATIENT_SYNC_ENABLED",
     "Set PATIENT_SYNC_ENABLED=false until the patient sync API is owner-approved for production."
   );
   pushIf(
     failures,
-    !isExplicitFalse(env.TASK_ITEM_SYNC_ENABLED),
+    !isExplicitFalse(env.TASK_ITEM_SYNC_ENABLED) && !boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false),
     "TASK_ITEM_SYNC_ENABLED",
     "Set TASK_ITEM_SYNC_ENABLED=false until the task-item sync API is owner-approved for production."
   );
   pushIf(
     failures,
-    !isExplicitFalse(env.OPERATIONAL_ASSET_SYNC_ENABLED),
+    !isExplicitFalse(env.OPERATIONAL_ASSET_SYNC_ENABLED) && !boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false),
     "OPERATIONAL_ASSET_SYNC_ENABLED",
     "Set OPERATIONAL_ASSET_SYNC_ENABLED=false until the operational-asset sync API is owner-approved for production."
   );

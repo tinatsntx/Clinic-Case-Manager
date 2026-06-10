@@ -216,6 +216,26 @@ describe("web sync production preflight", () => {
     ]));
   });
 
+  it("allows device-record sync flags during the owner-approved device-record window", async () => {
+    const result = await run({
+      DOCTOR_CONTACT_SYNC_ENABLED: "true",
+      PENDING_REVIEW_SYNC_ENABLED: "true",
+      PATIENT_SYNC_ENABLED: "true",
+      TASK_ITEM_SYNC_ENABLED: "true",
+      OPERATIONAL_ASSET_SYNC_ENABLED: "true",
+      DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW: "true"
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
+  it("still fails enabled device-record flags without the owner window", async () => {
+    const result = await run({ PATIENT_SYNC_ENABLED: "true" });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toContain("PATIENT_SYNC_ENABLED");
+  });
+
   it("allows lab work log runtime flags only during a separate owner-approved lab row window", async () => {
     const result = await run({
       LAB_WORKLOG_SYNC_ENABLED: "true",

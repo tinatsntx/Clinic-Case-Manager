@@ -309,31 +309,31 @@ export function runPhiProductionGate(inputEnv = process.env) {
     "BACKEND_EXPORT_ENABLED",
     "Set BACKEND_EXPORT_ENABLED=false until the backend data export is owner-approved for production."
   );
-  validateFalseFlag(
+  if (!boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false)) validateFalseFlag(
     env,
     failures,
     "DOCTOR_CONTACT_SYNC_ENABLED",
     "Set DOCTOR_CONTACT_SYNC_ENABLED=false until the doctor-contact sync API is owner-approved for production."
   );
-  validateFalseFlag(
+  if (!boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false)) validateFalseFlag(
     env,
     failures,
     "PENDING_REVIEW_SYNC_ENABLED",
     "Set PENDING_REVIEW_SYNC_ENABLED=false until the pending-review sync API is owner-approved for production."
   );
-  validateFalseFlag(
+  if (!boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false)) validateFalseFlag(
     env,
     failures,
     "PATIENT_SYNC_ENABLED",
     "Set PATIENT_SYNC_ENABLED=false until the patient sync API is owner-approved for production."
   );
-  validateFalseFlag(
+  if (!boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false)) validateFalseFlag(
     env,
     failures,
     "TASK_ITEM_SYNC_ENABLED",
     "Set TASK_ITEM_SYNC_ENABLED=false until the task-item sync API is owner-approved for production."
   );
-  validateFalseFlag(
+  if (!boolValue(env.DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW, false)) validateFalseFlag(
     env,
     failures,
     "OPERATIONAL_ASSET_SYNC_ENABLED",

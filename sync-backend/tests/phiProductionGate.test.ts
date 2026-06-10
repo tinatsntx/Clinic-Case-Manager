@@ -168,6 +168,19 @@ describe("PHI production resource gate", () => {
     expect(failureNames(missing)).toContain("BACKEND_EXPORT_ENABLED");
   });
 
+  it("allows device-record sync flags during the owner-approved device-record window", async () => {
+    const result = await run({
+      DOCTOR_CONTACT_SYNC_ENABLED: "true",
+      PENDING_REVIEW_SYNC_ENABLED: "true",
+      PATIENT_SYNC_ENABLED: "true",
+      TASK_ITEM_SYNC_ENABLED: "true",
+      OPERATIONAL_ASSET_SYNC_ENABLED: "true",
+      DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW: "true"
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
   it("requires the doctor contact sync flag to be explicitly disabled", async () => {
     const enabled = await run({ DOCTOR_CONTACT_SYNC_ENABLED: "true" });
     expect(enabled.ok).toBe(false);

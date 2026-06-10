@@ -1,6 +1,7 @@
 import { AlertTriangle, CalendarCheck, CheckCircle2, Clock3, Package, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
+import { ScanReceiveButton } from "../components/ScanReceiveButton";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
@@ -200,6 +201,7 @@ export function CaseListPage({
           <Search size={18} />
           <input placeholder="Search cases" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
+        <ScanReceiveButton cases={cases} onCaseFound={onOpenCase} />
         <select aria-label="Status filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
           <option value="all">All statuses</option>
           <option value="intake">{statusDisplayLabel("intake")}</option>

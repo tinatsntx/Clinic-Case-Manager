@@ -2273,3 +2273,132 @@ textarea {
 .sync-review-item button {
   justify-self: start;
 }
+
+/* ---------- Scan-to-receive ---------- */
+
+.scan-receive-trigger {
+  white-space: nowrap;
+}
+
+.scan-receive-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(22, 46, 81, 0.54);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.scan-receive-panel {
+  width: min(440px, 100%);
+  background: var(--ccm-card);
+  border: 1px solid var(--ccm-divider);
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(22, 46, 81, 0.22);
+  display: grid;
+  gap: 0;
+  overflow: hidden;
+}
+
+.scan-receive-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--ccm-divider);
+  background: var(--ccm-selected-field);
+}
+
+.scan-receive-close {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+}
+
+.scan-receive-camera-zone {
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+  border-bottom: 1px solid var(--ccm-divider);
+}
+
+.scan-receive-video {
+  width: 100%;
+  max-width: 100%;
+  border-radius: 6px;
+  background: #000;
+  display: block;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.scan-receive-status {
+  margin: 0;
+  color: var(--ccm-secondary-text);
+  font-size: 0.9rem;
+}
+
+.scan-receive-status--warn {
+  color: var(--ccm-status-late);
+}
+
+.scan-receive-status--hint {
+  color: var(--ccm-secondary-text);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.scan-receive-no-match {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid rgba(213, 67, 9, 0.38);
+  border-radius: 6px;
+  background: rgba(213, 67, 9, 0.1);
+  color: var(--ccm-status-late);
+  font-size: 0.9rem;
+}
+
+.scan-receive-no-match button {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+}
+
+.scan-receive-manual {
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.scan-receive-manual-label {
+  font-size: 0.88rem;
+  color: var(--ccm-secondary-text);
+}
+
+.scan-receive-manual-form {
+  display: grid;
+  gap: 8px;
+}
+
+.scan-receive-manual-field {
+  display: grid;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--ccm-secondary-text);
+}
+
+.scan-receive-manual-error {
+  margin: 0;
+  color: var(--ccm-status-late);
+  font-size: 0.88rem;
+}
+
+.scan-receive-go {
+  justify-self: start;
+}

@@ -135,8 +135,8 @@ Designing the loop is half the product. Every high-value workflow needs somethin
 
 ## Current Priority Themes
 
-1. Make Codex loop continuously from `VISION.md`: identify the next unmet goal, ship it safely, update handoff, then repeat until complete or blocked.
-2. Make the web app mobile/PWA-ready and close every owner-approved iOS capability gap so Chrome/Safari on iPhone and Android can serve as a dependable fallback.
+1. Owner directive (2026-06-10): full iOS-capability parity on the phone-browser web app is the top goal. Tina must be able to do everything the iPhone app can do from Chrome on a phone if the iPhone app is unavailable or she moves to Android. This has two halves that both count: (a) workflow/screen parity, and (b) data continuity — records that today live only on the iPhone (patients, tasks, equipment, row-level lab work, photos) must reach the synced backend through gated, safety-reviewed contracts, or the web fallback cannot take over.
+2. Make the agent loop continuously from `VISION.md`: identify the next unmet goal, ship it safely, update handoff, then repeat until complete or blocked.
 3. Keep web/iPhone CDL workflow parity moving in small safe slices.
 4. Keep the clean PHI production path separate from rehearsal/synthetic systems.
 5. Finish pilot-safe iPhone/web sync UX only behind explicit gates.

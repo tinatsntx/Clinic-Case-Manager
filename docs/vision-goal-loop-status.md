@@ -342,6 +342,27 @@ Owner-approved Render static web deploy `dep-d8klm9navr4c739l24l0` for `clinic-c
 
 This closes the Goal 8 "record hosted CI/deploy/live-asset proof for the web Executive Report MVP" item. Backend production deploys and `EXECUTIVE_REPORT_API_ENABLED` remain owner-gated.
 
+## iOS Capability Parity Ladder (Owner Top Goal, 2026-06-10)
+
+Owner directive: the web app on a phone browser must eventually do everything the iPhone app can do, so it can take over if the iPhone app is unavailable or the owner moves to Android. This ladder is the authoritative gap list; the loop works it top-down by value and safety. Two kinds of gaps exist: UI/workflow gaps (web screen missing) and data-continuity gaps (records that only exist on the iPhone and do not sync — these block any web fallback regardless of UI).
+
+| # | iOS capability | Type | Web status | Next safe slice |
+|---:|---|---|---|---|
+| 1 | Doctor report / late-request email dispatch (Mail draft, user-confirmed) | UI | Copy/download only; no draft handoff to a mail app | Add `mailto:` draft links (subject+body prefilled, no auto-send) to the web Reports page for doctor reports and the CDL late request; test the generated href; phone-width proof. |
+| 2 | Sync conflict review screen | UI | Backend auto-resolves paged conflicts; no review UI for `needs review` rows | Read-only conflict list first (existing audit/conflict data), then gated resolve actions mirroring iPhone Use-iPhone/Use-Web/Leave-Unresolved. |
+| 3 | In-house lab work logs (LabView row-level) | Data + UI | Snapshot counts only; contracts/validation/schema/planner/dry-run exist; sync/commit routes 404 behind default-false flags | Continue the documented `in-house-lab-runtime-plan.md` sequence behind existing flags: gated lab row pull route + read-only web lab board from synced rows; writes stay flag-gated until owner window. |
+| 4 | Patients (PatientsView/PatientDetail) | Data + UI | Absent; patient records do not sync | Define a metadata-minimized patient sync contract (display identifiers only, mirroring `patientIdentifier` style) as a docs+validation slice first; storage/routes/UI follow as gated slices. |
+| 5 | Tasks (TasksView) | Data + UI | Absent; tasks do not sync | Same contract-first ladder as patients. |
+| 6 | Equipment/assets (OperationalAssetsView) | Data + UI | Absent; equipment does not sync | Same contract-first ladder; counts already flow via dashboard snapshot. |
+| 7 | Barcode scan receive | UI | Absent | Browser `BarcodeDetector`/camera receive-scan on the case list, feature-detected with manual fallback; synthetic phone-width proof. |
+| 8 | Photo/OCR case import | UI | Absent | Browser file/camera upload into the existing quick-capture form (no OCR first slice); OCR parity later via ai-proxy if owner approves. |
+| 9 | Walkover batch sheet | UI | Absent | Web batch action on filtered walkover-queued cases after core gaps close. |
+| 10 | Backup export (`.ccmbackup`) | Data | Web imports but cannot export | Admin-gated metadata-only export endpoint + download after lab/patient/task data lands; until then iPhone backups remain the export path. |
+| 11 | Offline data entry | Platform | App-shell offline only; no offline saves | IndexedDB outbox + service-worker queue for quick capture as the first offline write slice; conflict-safe replay through existing sync versioning. |
+| 12 | Settings parity (delivery settings, backups, sync controls) | UI | Turnaround rules exist on web; other settings absent | Inventory iOS Settings into web-relevant vs iOS-only; port web-relevant ones individually. |
+
+Continuity caveat recorded for the owner: until ladder items 3-6 land, a lost iPhone strands patients, tasks, equipment, row-level lab history, and photos (recoverable only from `.ccmbackup` backups). CDL cases and dashboard counts are already safe on the backend.
+
 ## Known Gaps
 
 - PWA app-shell install/offline capability is locally and custom-domain proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.
@@ -367,4 +388,6 @@ Done (2026-06-10): backend executive report metrics builder landed (`sync-backen
 
 Done (2026-06-10): gated `GET /v1/reports/executive` landed with preflight/PHI-gate enforcement and parity-map updates. The Goal 8 backend ladder (engine + gated API) is complete up to owner-gated steps.
 
-Next: remaining owner-independent surface is thin — most open goals now require owner action (physical phone/device proof, production deploy or flag enablement, PHI GO, email delivery approval, lab write review). The next safe slice, if continued, is small docs/test housekeeping; otherwise the loop should report the owner-gated state and pause for direction. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.
+Owner re-aim (2026-06-10): full iOS-capability phone-browser parity is now the top goal — see the `iOS Capability Parity Ladder` section above, which supersedes the earlier "owner-gated pause" assessment with a concrete work queue.
+
+Next: ladder item 1 — web `mailto:` draft dispatch for doctor reports and the CDL late request (prefilled subject/body, user-confirmed send in the phone's mail app, no automatic sending), with unit tests on the generated href and mobile-width proof. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.

@@ -1,4 +1,4 @@
-import { Clipboard, Download, FileText, SlidersHorizontal } from "lucide-react";
+import { Clipboard, Download, FileText, Mail, SlidersHorizontal } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
@@ -8,6 +8,7 @@ import {
   caseTypeTurnaroundStats,
   type CdlTurnaroundRuleSettings
 } from "../domain/cdlTurnaroundPolicy";
+import { cdlLateRequestMailSubject, doctorReportMailSubject, mailtoHref } from "../domain/reportMailto";
 import type { CDLCaseSyncEnvelope } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
 
@@ -278,6 +279,18 @@ export function ReportsPage({
   const turnaroundStats = useMemo(() => caseTypeTurnaroundStats(cases, turnaroundSettings), [cases, turnaroundSettings]);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [cdlCopyStatus, setCdlCopyStatus] = useState<string | null>(null);
+  const reportMailHref = useMemo(
+    () => mailtoHref({ subject: doctorReportMailSubject(report.doctorName, report.reportDate), body: report.textBody }),
+    [report]
+  );
+  const cdlLateRequestMailHref = useMemo(
+    () =>
+      mailtoHref({
+        subject: cdlLateRequestMailSubject(cdlLateRequestReport.reportDate),
+        body: cdlLateRequestReport.textBody
+      }),
+    [cdlLateRequestReport]
+  );
 
   function updateDefaultWorkdays(value: string) {
     onTurnaroundSettingsChange({
@@ -432,6 +445,9 @@ export function ReportsPage({
               <button onClick={downloadReport}>
                 <Download size={18} /> Download text
               </button>
+              <a className="mailto-button" href={reportMailHref} aria-label="Email report draft">
+                <Mail size={18} /> Email report
+              </a>
               {copyStatus ? <span className="copy-status">{copyStatus}</span> : null}
             </div>
           </section>
@@ -478,6 +494,9 @@ export function ReportsPage({
             <button onClick={downloadCdlLateRequest}>
               <Download size={18} /> Download CDL request
             </button>
+            <a className="mailto-button" href={cdlLateRequestMailHref} aria-label="Email CDL request draft">
+              <Mail size={18} /> Email CDL request
+            </a>
             {cdlCopyStatus ? <span className="copy-status">{cdlCopyStatus}</span> : null}
           </div>
         </section>

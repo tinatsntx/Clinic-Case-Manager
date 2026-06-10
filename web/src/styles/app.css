@@ -69,6 +69,26 @@ button:hover {
   border-color: var(--ccm-primary-blue);
 }
 
+a.mailto-button {
+  min-height: 38px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 6px;
+  background: var(--ccm-card);
+  color: var(--ccm-text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+a.mailto-button:hover {
+  border-color: var(--ccm-primary-blue);
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,

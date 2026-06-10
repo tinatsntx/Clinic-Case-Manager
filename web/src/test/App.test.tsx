@@ -1009,6 +1009,14 @@ describe("Clinic Case Manager web app", () => {
     const holdSection = screen.getByRole("heading", { name: "Follow-up holds" }).closest("section");
     expect(holdSection).not.toBeNull();
     expect(within(holdSection as HTMLElement).getByText("SYNTHETIC, S0105")).toBeInTheDocument();
+
+    const cdlEmailLink = screen.getByRole("link", { name: "Email CDL request draft" }) as HTMLAnchorElement;
+    expect(cdlEmailLink.href).toContain("mailto:?subject=CDL%20Late%20Cases%20Status%20Request");
+    expect(cdlEmailLink.href).toContain("SYN-ASK-104");
+    expect(cdlEmailLink.href).not.toContain("SYN-HOLD-105");
+
+    const reportEmailLink = screen.getByRole("link", { name: "Email report draft" }) as HTMLAnchorElement;
+    expect(reportEmailLink.href).toContain("mailto:?subject=CCM%20Daily%20Case%20Status%20Report");
   });
 
   it("separates completed receipts from rework receipts in the daily report", async () => {

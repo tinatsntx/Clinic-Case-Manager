@@ -326,7 +326,7 @@ Metadata-only local verification. Added a read-only, admin-only `GET /v1/reports
 | Production gates | `web-sync-production-preflight.mjs` and `web-sync-phi-production-gate.mjs` now fail unless `EXECUTIVE_REPORT_API_ENABLED` is explicitly false; gate tests cover enabled and missing cases; `.env.example` documents the flag. | PASS |
 | Parity map | `docs/executive-reporting-parity-map.md` and its docs test now record the backend engine and gated endpoint, with report-run/metric history still missing. | PASS |
 
-Validation: `cd sync-backend && npm test` (28 files, 263 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed. Enabling the flag anywhere in production remains an owner decision.
+Validation: `cd sync-backend && npm test` (28 files, 263 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed; hosted Web Sync CI run `27276092417` passed on `82741e7` (slice 7c run `27275642358` passed on `41db5a8`). Enabling the flag anywhere in production remains an owner decision.
 
 ## Known Gaps
 

@@ -298,6 +298,21 @@ Metadata-only local verification. Added `sync-backend/src/reporting/cdlTurnaroun
 
 Validation: `cd sync-backend && npm test` (26 files, 246 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed. Pure computation; no routes, schema, or flags; nothing imports the module yet. Slice 7a hosted proof: Web Sync CI run `27232027693` passed on `12a57a7`.
 
+### 2026-06-10 Backend Executive Report Metrics Builder
+
+Metadata-only local verification. Added `sync-backend/src/reporting/executiveReport.ts` and `sync-backend/tests/reportingExecutiveReport.test.ts` (9 tests) completing the Goal 8 engine ladder's computation layer: a route-free port of the web `executiveReportMetrics` builder (plus the `hasCdlQualityIssues` quality rules) over backend `CDLCaseSyncEnvelope` rows and the optional iPhone dashboard snapshot, on clinic-local day keys.
+
+| Area | Functional checks | Result |
+|---|---|---|
+| Period ranges | Monday-start weeks (Sunday rolls back six days), calendar month/quarter/year starts, deterministic date labels. | PASS |
+| Quality rules | Web-anchor parity for required fields, LAST,/UNKNOWN identifiers, DR-only provider, missing CN, missing product+type, missing requested return, outgoing-unsent (with queued-walkover exception), incoming-unreceived, and day-key date-ordering checks. | PASS |
+| Web anchor scenario | Month ending 2026-05-25 with two synthetic rows reproduces the web engine: Created 2, Completed 1, Completion 50%, On-Time 100%, Avg 1.0 workdays, Digital 50%, snapshot-only lab cards (4 open / 1 overdue), quality-review action, provider workload text. | PASS |
+| Overdue counting | At-CDL row sent 2026-05-01 counts 15 clinic-local workdays by 2026-05-25 (Memorial Day excluded) and lands in Overdue Work, provider workload, and actions. | PASS |
+| Snapshot-missing path | `--` lab values, `No iPhone snapshot` note, and no snapshot caveat action without an uploaded snapshot. | PASS |
+| Deleted/timezone handling | Deleted rows excluded everywhere; out-of-period created rows still count in open backlog; a `2026-06-01T01:00Z` case date is May in `America/Chicago` but June under explicit `UTC`. | PASS |
+
+Validation: `cd sync-backend && npm test` (27 files, 255 tests) and `cd sync-backend && npm run build` passed; `git diff --check` and added-line sensitive-pattern scan passed. Pure computation; no routes, schema, or flags; nothing imports the module yet. Prior-slice hosted proofs: slice 6 (`ab2a7e0`/`0f4129d`) iOS Tests `27231861796` and Build iOS IPA `27231861783` passed; slice 7b (`a15b8d7`) Web Sync CI `27232206351` and Build iOS IPA `27232271189` passed.
+
 ## Known Gaps
 
 - PWA app-shell install/offline capability is locally and custom-domain proven, but physical install prompt proof and full offline operations are not claimed; `/v1/` and `/auth/` remain network-only by design.
@@ -319,4 +334,6 @@ Done (2026-06-09): backend reporting business-day engine landed (`sync-backend/s
 
 Done (2026-06-09): backend turnaround/overdue layer landed (`sync-backend/src/reporting/cdlTurnaround.ts`, 13 tests) with clinic-timezone boundary proof.
 
-Next: Goal 8 engine ladder step 3 — the executive report metrics builder: clinic-timezone period ranges (week/month/quarter/year), created/received/completed/open/overdue/review counts, completion and on-time rates, average turnaround, case-type mix, and provider workload over `CDLCaseSyncEnvelope` rows plus the optional iPhone dashboard snapshot, with tests mirroring `web/src/test/executiveReportMetrics.test.ts` anchors. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.
+Done (2026-06-10): backend executive report metrics builder landed (`sync-backend/src/reporting/executiveReport.ts`, 9 tests) — the Goal 8 engine computation layer is complete (business days -> turnaround -> report builder).
+
+Next: expose the engine through a read-only, admin-only `GET /v1/reports/executive` route gated by a new `EXECUTIVE_REPORT_API_ENABLED` flag that defaults to false (404, mirroring the lab dry-run route precedent), with the production preflight/PHI gate scripts requiring the flag to stay false in production, plus route tests for 404-by-default, role enforcement, and metadata-only output. Keep report history schema, email delivery, row-level lab metrics, and production deploys out of scope. Keep backend writes-to-enabled-routes, report history schema, automatic email sends, row-level lab metrics, and any production deploy/live-asset action out of scope until separately reviewed or owner-approved.

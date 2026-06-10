@@ -5,17 +5,7 @@ enum WebCDLSyncFeature {
 }
 
 enum WebCDLSyncCanonicalCaseValues {
-    static let maxValidationRepairRetryCount = 5
-    static let maxSyncPatientIdentifierLength = 80
-    static let maxSyncProviderNameLength = 160
-    static let maxSyncCaseTypeLength = 120
-    static let maxSyncLabNameLength = 120
-    static let maxSyncDoctorCaseIdLength = 120
-    static let maxSyncDeliveryModeLength = 80
-    static let maxSyncProductLength = 160
     static let maxSyncToothLength = 40
-    static let maxSyncShadeLength = 40
-    static let maxSyncFollowUpResponseSummaryLength = 2_000
 
     static func caseIsSyncable(_ row: CDLCaseLog) -> Bool {
         syncEligibilityIssues(for: row).isEmpty
@@ -35,24 +25,7 @@ enum WebCDLSyncCanonicalCaseValues {
         if !patientIdentifierIsValid(row.patientId) {
             issues.append("patient ID")
         }
-        if row.patientId.trimmingCharacters(in: .whitespacesAndNewlines).count > maxSyncPatientIdentifierLength {
-            issues.append("patient ID length")
-        }
-        if row.provider.count > maxSyncProviderNameLength {
-            issues.append("provider length")
-        }
-        if row.caseType.count > maxSyncCaseTypeLength {
-            issues.append("case type length")
-        }
-        let labName = row.resolvedLabName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if labName.isEmpty || labName.count > maxSyncLabNameLength {
-            issues.append("lab length")
-        }
         return issues
-    }
-
-    static func syncProjectionIsServerContractSafe(_ row: CDLCaseLog) -> Bool {
-        caseIsSyncable(row)
     }
 
     static func direction(_ value: String) -> String? {
@@ -98,30 +71,6 @@ enum WebCDLSyncCanonicalCaseValues {
 
     static func optionalToothForSync(_ value: String?) -> String? {
         optionalSyncString(value, maxLength: maxSyncToothLength)
-    }
-
-    static func optionalDoctorCaseIdForSync(_ value: String?) -> String? {
-        optionalSyncString(value, maxLength: maxSyncDoctorCaseIdLength)
-    }
-
-    static func optionalDeliveryModeForSync(_ value: String?) -> String? {
-        optionalSyncString(value, maxLength: maxSyncDeliveryModeLength)
-    }
-
-    static func optionalProductForSync(_ value: String?) -> String? {
-        optionalSyncString(value, maxLength: maxSyncProductLength)
-    }
-
-    static func optionalShadeForSync(_ value: String?) -> String? {
-        optionalSyncString(value, maxLength: maxSyncShadeLength)
-    }
-
-    static func optionalFollowUpResponseSummaryForSync(_ value: String?) -> String? {
-        optionalSyncString(value, maxLength: maxSyncFollowUpResponseSummaryLength)
-    }
-
-    static func validationRejectionCanBeRepairedByProjectionNormalization(_ reason: String) -> Bool {
-        reason == "invalid_case_record" || reason.hasPrefix("invalid_case_record_")
     }
 
     private static func normalized(_ value: String) -> String {
@@ -582,12 +531,12 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             caseType = row.caseType
             priority = WebCDLSyncCanonicalCaseValues.priority(row.priority) ?? row.priority
             labName = row.resolvedLabName
-            doctorCaseId = WebCDLSyncCanonicalCaseValues.optionalDoctorCaseIdForSync(row.docCaseId)
+            doctorCaseId = row.docCaseId
             digitalCase = row.digitalCase
-            deliveryMode = WebCDLSyncCanonicalCaseValues.optionalDeliveryModeForSync(row.deliveryMode)
-            product = WebCDLSyncCanonicalCaseValues.optionalProductForSync(row.product)
+            deliveryMode = CDLCaseLog.trimmedValue(row.deliveryMode)
+            product = row.product
             tooth = WebCDLSyncCanonicalCaseValues.optionalToothForSync(row.tooth)
-            shade = WebCDLSyncCanonicalCaseValues.optionalShadeForSync(row.shade)
+            shade = row.shade
             shipDate = row.shipDate
             estimatedArrivalAtCdl = row.estimatedArrivalAtCdl
             requestedReturnDate = row.requestedReturnDate
@@ -596,8 +545,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             receivedFromCdlAt = row.receivedFromCdlAt
             completedAt = row.completedAt
             cdlLastStatusRequestSentAt = row.cdlLastStatusRequestSentAt
-            cdlFollowUpResponseSummary = WebCDLSyncCanonicalCaseValues
-                .optionalFollowUpResponseSummaryForSync(row.cdlFollowUpResponseSummary)
+            cdlFollowUpResponseSummary = CDLCaseLog.trimmedValue(row.cdlFollowUpResponseSummary)
             cdlPromisedReturnDate = row.cdlPromisedReturnDate
             cdlFollowUpAfterDate = row.cdlFollowUpAfterDate
             cdlFollowUpRecordedAt = row.cdlFollowUpRecordedAt

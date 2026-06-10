@@ -488,7 +488,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         server.updatedAt = makeTwoWayDate(30)
         let serverEnvelope = WebCDLCaseSyncEnvelope(
             row: server,
-            sourceDeviceId: nil,
+            sourceDeviceId: "web",
             syncVersion: 7,
             baseSyncVersion: 6
         )
@@ -563,7 +563,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         server.updatedAt = makeTwoWayDate(30)
         let serverEnvelope = WebCDLCaseSyncEnvelope(
             row: server,
-            sourceDeviceId: nil,
+            sourceDeviceId: "web",
             syncVersion: 7,
             baseSyncVersion: 6
         )

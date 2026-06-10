@@ -391,114 +391,6 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         XCTAssertEqual(row.tooth, String(repeating: "synthetic-tooth-value-", count: 3))
     }
 
-    func testGenericInvalidCaseRecordCanRecoverAfterOptionalProjectionNormalization() {
-        let row = makeLedgerCase(id: 1)
-        row.product = String(repeating: "synthetic-product-value-", count: 10)
-        let key = row.id.uuidString.lowercased()
-        let state = WebCDLSyncState(
-            lastPullCursor: nil,
-            lastSuccessfulSyncAt: nil,
-            lastSyncSummary: nil,
-            perCaseServerSyncVersion: [key: 4],
-            changeLedger: [
-                key: WebCDLSyncChangeLedgerEntry(
-                    stableId: row.id,
-                    dirtySince: makeLedgerDate(4),
-                    lastKnownLocalUpdatedAt: makeLedgerDate(4),
-                    lastKnownServerSyncVersion: 4,
-                    pendingOperation: .upsert,
-                    lastAttemptedAt: makeLedgerDate(5),
-                    lastErrorReason: "invalid_case_record",
-                    conflictState: .rejected,
-                    retryCount: 1
-                )
-            ],
-            pendingItems: [
-                WebCDLSyncPendingItem(
-                    stableId: row.id,
-                    operation: .upsert,
-                    reason: "invalid_case_record",
-                    serverSyncVersion: nil,
-                    localBaseSyncVersion: nil
-                )
-            ]
-        )
-
-        let plan = WebCDLSyncChangeLedger.preparePushChanges(
-            localCases: [row],
-            state: state,
-            sourceDeviceId: "iphone-device",
-            clientId: "iphone-account",
-            localCasesAreCompleteSnapshot: false,
-            maxChanges: 100,
-            now: { makeLedgerDate(10) },
-            isSyncable: { WebCDLSyncCanonicalCaseValues.caseIsSyncable($0) }
-        )
-        let recoveredState = WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
-            localCases: [row],
-            in: state,
-            isSyncable: { WebCDLSyncCanonicalCaseValues.caseIsSyncable($0) }
-        )
-
-        XCTAssertEqual(plan.changes.map(\.stableId), [row.id])
-        XCTAssertNil(plan.changes.first?.caseRecord?.record.product)
-        XCTAssertEqual(plan.changes.first?.baseSyncVersion, 4)
-        XCTAssertEqual(plan.changeLedger[key]?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
-        XCTAssertEqual(plan.changeLedger[key]?.retryCount, 2)
-        XCTAssertNil(plan.changeLedger[key]?.lastErrorReason)
-        XCTAssertTrue(recoveredState.pendingItems.isEmpty)
-        XCTAssertEqual(row.product, String(repeating: "synthetic-product-value-", count: 10))
-    }
-
-    func testRepairableInvalidCasePendingItemCanRecoverWithoutRejectedLedgerEntry() {
-        let row = makeLedgerCase(id: 1)
-        row.product = String(repeating: "synthetic-product-value-", count: 10)
-        let key = row.id.uuidString.lowercased()
-        let state = WebCDLSyncState(
-            lastPullCursor: nil,
-            lastSuccessfulSyncAt: nil,
-            lastSyncSummary: nil,
-            perCaseServerSyncVersion: [:],
-            changeLedger: [:],
-            pendingItems: [
-                WebCDLSyncPendingItem(
-                    stableId: row.id,
-                    operation: .upsert,
-                    reason: "invalid_case_record",
-                    serverSyncVersion: nil,
-                    localBaseSyncVersion: nil
-                )
-            ]
-        )
-
-        let plan = WebCDLSyncChangeLedger.preparePushChanges(
-            localCases: [row],
-            state: state,
-            sourceDeviceId: "iphone-device",
-            clientId: "iphone-account",
-            localCasesAreCompleteSnapshot: false,
-            maxChanges: 100,
-            now: { makeLedgerDate(10) },
-            isSyncable: { WebCDLSyncCanonicalCaseValues.caseIsSyncable($0) }
-        )
-        let recoveredState = WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
-            localCases: [row],
-            in: state,
-            isSyncable: { WebCDLSyncCanonicalCaseValues.caseIsSyncable($0) }
-        )
-
-        XCTAssertEqual(plan.changes.map(\.stableId), [row.id])
-        XCTAssertEqual(plan.changes.first?.baseSyncVersion, 0)
-        XCTAssertNil(plan.changes.first?.caseRecord?.record.product)
-        XCTAssertEqual(plan.changeLedger[key]?.pendingOperation, .upsert)
-        XCTAssertEqual(plan.changeLedger[key]?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
-        XCTAssertEqual(plan.changeLedger[key]?.retryCount, 1)
-        XCTAssertTrue(recoveredState.pendingItems.isEmpty)
-        XCTAssertEqual(recoveredState.changeLedger[key]?.pendingOperation, .upsert)
-        XCTAssertEqual(recoveredState.changeLedger[key]?.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
-        XCTAssertEqual(row.product, String(repeating: "synthetic-product-value-", count: 10))
-    }
-
     func testToothValidationRejectedEntryRecoversAfterLegacyRetryLimit() {
         let row = makeLedgerCase(id: 1)
         row.tooth = String(repeating: "synthetic-tooth-value-", count: 3)
@@ -518,7 +410,7 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
                     lastAttemptedAt: makeLedgerDate(5),
                     lastErrorReason: "invalid_case_record_tooth",
                     conflictState: .rejected,
-                    retryCount: WebCDLSyncCanonicalCaseValues.maxValidationRepairRetryCount
+                    retryCount: 2
                 )
             ],
             pendingItems: [
@@ -543,10 +435,7 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
             recoveredState.changeLedger[key]?.conflictState,
             WebCDLSyncChangeLedgerEntry.ConflictState.none
         )
-        XCTAssertEqual(
-            recoveredState.changeLedger[key]?.retryCount,
-            WebCDLSyncCanonicalCaseValues.maxValidationRepairRetryCount + 1
-        )
+        XCTAssertEqual(recoveredState.changeLedger[key]?.retryCount, 3)
         XCTAssertNil(recoveredState.changeLedger[key]?.lastErrorReason)
         XCTAssertEqual(row.tooth, String(repeating: "synthetic-tooth-value-", count: 3))
     }

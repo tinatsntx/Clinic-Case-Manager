@@ -3,6 +3,9 @@ import type { AuditEvent, CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPho
 import type { LabPauseInterval, LabTaskStepTiming, LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
 import type { PendingReviewBatch, PendingReviewItem } from "../validation/pendingReview";
+import type { PatientEnvelope } from "../validation/patient";
+import type { TaskItemEnvelope } from "../validation/taskItem";
+import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import type {
   CaseStore,
   DoctorContactStore,
@@ -10,10 +13,13 @@ import type {
   ImportSessionUpdateOptions,
   IPhoneImportSessionRecord,
   LabWorkLogStore,
+  OperationalAssetStore,
+  PatientStore,
   PendingReviewProjection,
   PendingReviewStore,
   SaveCaseOptions,
-  SaveLabWorkLogOptions
+  SaveLabWorkLogOptions,
+  TaskItemStore
 } from "./types";
 
 type CaseRow = Record<string, unknown>;
@@ -289,6 +295,190 @@ export function rowToDoctorContactEnvelope(row: CaseRow): DoctorContactEnvelope 
   };
 }
 
+// ─── Patient column list ──────────────────────────────────────────────────────
+
+const PATIENT_COLUMNS = [
+  "stable_id",
+  "contract_version",
+  "record_type",
+  "last4",
+  "risk_level",
+  "display_key",
+  "created_at",
+  "updated_at",
+  "deleted_at",
+  "last_synced_at",
+  "sync_version",
+  "base_sync_version",
+  "update_source",
+  "source_device_id",
+  "updated_by_user_id",
+  "conflict_metadata"
+].join(", ");
+
+export function rowToPatientEnvelope(row: CaseRow): PatientEnvelope {
+  const stableId = String(row.stable_id);
+  return {
+    contractVersion: 1,
+    recordType: "patient",
+    record: {
+      id: stableId,
+      last4: String(row.last4),
+      riskLevel: row.risk_level as PatientEnvelope["record"]["riskLevel"],
+      displayKey: String(row.display_key),
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString()
+    },
+    sync: {
+      stableId,
+      syncVersion: Number(row.sync_version),
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString(),
+      deletedAt: nullableIso(row.deleted_at),
+      lastSyncedAt: nullableIso(row.last_synced_at),
+      baseSyncVersion: row.base_sync_version === null || row.base_sync_version === undefined ? null : Number(row.base_sync_version),
+      updateSource: row.update_source as PatientEnvelope["sync"]["updateSource"],
+      sourceDeviceId: (row.source_device_id as string | null) ?? null,
+      updatedByUserId: (row.updated_by_user_id as string | null) ?? null,
+      conflict: jsonValue<PatientEnvelope["sync"]["conflict"]>(row.conflict_metadata, null)
+    }
+  };
+}
+
+// ─── TaskItem column list ─────────────────────────────────────────────────────
+
+const TASK_ITEM_COLUMNS = [
+  "stable_id",
+  "contract_version",
+  "record_type",
+  "patient_id",
+  "due_date",
+  "status",
+  "created_at",
+  "updated_at",
+  "deleted_at",
+  "last_synced_at",
+  "sync_version",
+  "base_sync_version",
+  "update_source",
+  "source_device_id",
+  "updated_by_user_id",
+  "conflict_metadata"
+].join(", ");
+
+export function rowToTaskItemEnvelope(row: CaseRow): TaskItemEnvelope {
+  const stableId = String(row.stable_id);
+  return {
+    contractVersion: 1,
+    recordType: "taskItem",
+    record: {
+      id: stableId,
+      patientId: (row.patient_id as string | null) ?? null,
+      dueDate: nullableIso(row.due_date),
+      status: row.status as TaskItemEnvelope["record"]["status"],
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString()
+    },
+    sync: {
+      stableId,
+      syncVersion: Number(row.sync_version),
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString(),
+      deletedAt: nullableIso(row.deleted_at),
+      lastSyncedAt: nullableIso(row.last_synced_at),
+      baseSyncVersion: row.base_sync_version === null || row.base_sync_version === undefined ? null : Number(row.base_sync_version),
+      updateSource: row.update_source as TaskItemEnvelope["sync"]["updateSource"],
+      sourceDeviceId: (row.source_device_id as string | null) ?? null,
+      updatedByUserId: (row.updated_by_user_id as string | null) ?? null,
+      conflict: jsonValue<TaskItemEnvelope["sync"]["conflict"]>(row.conflict_metadata, null)
+    }
+  };
+}
+
+// ─── OperationalAsset column list ─────────────────────────────────────────────
+
+const OPERATIONAL_ASSET_COLUMNS = [
+  "stable_id",
+  "contract_version",
+  "record_type",
+  "template_key",
+  "name",
+  "category_key",
+  "status_key",
+  "manufacturer",
+  "model_name",
+  "serial_number",
+  "asset_tag",
+  "location",
+  "system_url",
+  "vendor_name",
+  "installed_at",
+  "calibration_due_at",
+  "preventive_maintenance_due_at",
+  "service_follow_up_at",
+  "warranty_expires_at",
+  "license_renews_at",
+  "record_review_due_at",
+  "service_ticket_reference",
+  "repeated_issue_count",
+  "created_at",
+  "updated_at",
+  "deleted_at",
+  "last_synced_at",
+  "sync_version",
+  "base_sync_version",
+  "update_source",
+  "source_device_id",
+  "updated_by_user_id",
+  "conflict_metadata"
+].join(", ");
+
+export function rowToOperationalAssetEnvelope(row: CaseRow): OperationalAssetEnvelope {
+  const stableId = String(row.stable_id);
+  return {
+    contractVersion: 1,
+    recordType: "operationalAsset",
+    record: {
+      id: stableId,
+      templateKey: (row.template_key as string | null) ?? null,
+      name: String(row.name),
+      categoryKey: row.category_key as OperationalAssetEnvelope["record"]["categoryKey"],
+      statusKey: row.status_key as OperationalAssetEnvelope["record"]["statusKey"],
+      manufacturer: (row.manufacturer as string | null) ?? null,
+      modelName: (row.model_name as string | null) ?? null,
+      serialNumber: (row.serial_number as string | null) ?? null,
+      assetTag: (row.asset_tag as string | null) ?? null,
+      location: (row.location as string | null) ?? null,
+      systemURL: (row.system_url as string | null) ?? null,
+      vendorName: (row.vendor_name as string | null) ?? null,
+      installedAt: nullableIso(row.installed_at),
+      calibrationDueAt: nullableIso(row.calibration_due_at),
+      preventiveMaintenanceDueAt: nullableIso(row.preventive_maintenance_due_at),
+      serviceFollowUpAt: nullableIso(row.service_follow_up_at),
+      warrantyExpiresAt: nullableIso(row.warranty_expires_at),
+      licenseRenewsAt: nullableIso(row.license_renews_at),
+      recordReviewDueAt: nullableIso(row.record_review_due_at),
+      serviceTicketReference: (row.service_ticket_reference as string | null) ?? null,
+      repeatedIssueCount: Number(row.repeated_issue_count),
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString()
+    },
+    sync: {
+      stableId,
+      syncVersion: Number(row.sync_version),
+      createdAt: new Date(row.created_at as string).toISOString(),
+      updatedAt: new Date(row.updated_at as string).toISOString(),
+      deletedAt: nullableIso(row.deleted_at),
+      lastSyncedAt: nullableIso(row.last_synced_at),
+      baseSyncVersion: row.base_sync_version === null || row.base_sync_version === undefined ? null : Number(row.base_sync_version),
+      updateSource: row.update_source as OperationalAssetEnvelope["sync"]["updateSource"],
+      sourceDeviceId: (row.source_device_id as string | null) ?? null,
+      updatedByUserId: (row.updated_by_user_id as string | null) ?? null,
+      conflict: jsonValue<OperationalAssetEnvelope["sync"]["conflict"]>(row.conflict_metadata, null)
+    }
+  };
+}
+
 // ─── Pending-review row helpers ──────────────────────────────────────────────
 
 function rowToPendingReviewItem(row: CaseRow): PendingReviewItem {
@@ -303,7 +493,7 @@ function rowToPendingReviewItem(row: CaseRow): PendingReviewItem {
   };
 }
 
-export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore {
+export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
   private readonly pool: QueryablePool;
 
   constructor(databaseUrl: string, pool?: QueryablePool) {
@@ -905,6 +1095,221 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     }
 
     return projections.sort((a, b) => b.storedAt.localeCompare(a.storedAt));
+  }
+
+  // ─── PatientStore ───────────────────────────────────────────────────────────
+
+  async upsertPatient(envelope: PatientEnvelope): Promise<PatientEnvelope> {
+    const record = envelope.record;
+    const sync = envelope.sync;
+    const result = await this.pool.query(
+      `INSERT INTO patients (
+        stable_id, last4, risk_level, display_key, created_at, updated_at,
+        deleted_at, last_synced_at, sync_version, base_sync_version,
+        update_source, source_device_id, updated_by_user_id, conflict_metadata
+      ) VALUES (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14
+      )
+      ON CONFLICT (stable_id) DO UPDATE SET
+        last4 = EXCLUDED.last4,
+        risk_level = EXCLUDED.risk_level,
+        display_key = EXCLUDED.display_key,
+        created_at = EXCLUDED.created_at,
+        updated_at = EXCLUDED.updated_at,
+        deleted_at = EXCLUDED.deleted_at,
+        last_synced_at = EXCLUDED.last_synced_at,
+        sync_version = EXCLUDED.sync_version,
+        base_sync_version = EXCLUDED.base_sync_version,
+        update_source = EXCLUDED.update_source,
+        source_device_id = EXCLUDED.source_device_id,
+        updated_by_user_id = EXCLUDED.updated_by_user_id,
+        conflict_metadata = EXCLUDED.conflict_metadata
+      RETURNING ${PATIENT_COLUMNS}`,
+      [
+        sync.stableId,
+        record.last4,
+        record.riskLevel,
+        record.displayKey,
+        record.createdAt,
+        record.updatedAt,
+        sync.deletedAt,
+        sync.lastSyncedAt,
+        sync.syncVersion,
+        sync.baseSyncVersion,
+        sync.updateSource,
+        sync.sourceDeviceId,
+        sync.updatedByUserId,
+        sync.conflict ? JSON.stringify(sync.conflict) : null
+      ]
+    );
+    return result.rows[0] ? rowToPatientEnvelope(result.rows[0]) : envelope;
+  }
+
+  async listPatients(includeDeleted = false): Promise<PatientEnvelope[]> {
+    const result = await this.pool.query(
+      `SELECT ${PATIENT_COLUMNS} FROM patients
+       WHERE ($1::boolean = true OR deleted_at IS NULL)
+       ORDER BY updated_at DESC`,
+      [includeDeleted]
+    );
+    return result.rows.map(rowToPatientEnvelope);
+  }
+
+  // ─── TaskItemStore ──────────────────────────────────────────────────────────
+
+  async upsertTaskItem(envelope: TaskItemEnvelope): Promise<TaskItemEnvelope> {
+    const record = envelope.record;
+    const sync = envelope.sync;
+    const result = await this.pool.query(
+      `INSERT INTO task_items (
+        stable_id, patient_id, due_date, status, created_at, updated_at,
+        deleted_at, last_synced_at, sync_version, base_sync_version,
+        update_source, source_device_id, updated_by_user_id, conflict_metadata
+      ) VALUES (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14
+      )
+      ON CONFLICT (stable_id) DO UPDATE SET
+        patient_id = EXCLUDED.patient_id,
+        due_date = EXCLUDED.due_date,
+        status = EXCLUDED.status,
+        created_at = EXCLUDED.created_at,
+        updated_at = EXCLUDED.updated_at,
+        deleted_at = EXCLUDED.deleted_at,
+        last_synced_at = EXCLUDED.last_synced_at,
+        sync_version = EXCLUDED.sync_version,
+        base_sync_version = EXCLUDED.base_sync_version,
+        update_source = EXCLUDED.update_source,
+        source_device_id = EXCLUDED.source_device_id,
+        updated_by_user_id = EXCLUDED.updated_by_user_id,
+        conflict_metadata = EXCLUDED.conflict_metadata
+      RETURNING ${TASK_ITEM_COLUMNS}`,
+      [
+        sync.stableId,
+        record.patientId,
+        record.dueDate,
+        record.status,
+        record.createdAt,
+        record.updatedAt,
+        sync.deletedAt,
+        sync.lastSyncedAt,
+        sync.syncVersion,
+        sync.baseSyncVersion,
+        sync.updateSource,
+        sync.sourceDeviceId,
+        sync.updatedByUserId,
+        sync.conflict ? JSON.stringify(sync.conflict) : null
+      ]
+    );
+    return result.rows[0] ? rowToTaskItemEnvelope(result.rows[0]) : envelope;
+  }
+
+  async listTaskItems(includeDeleted = false): Promise<TaskItemEnvelope[]> {
+    const result = await this.pool.query(
+      `SELECT ${TASK_ITEM_COLUMNS} FROM task_items
+       WHERE ($1::boolean = true OR deleted_at IS NULL)
+       ORDER BY updated_at DESC`,
+      [includeDeleted]
+    );
+    return result.rows.map(rowToTaskItemEnvelope);
+  }
+
+  // ─── OperationalAssetStore ──────────────────────────────────────────────────
+
+  async upsertOperationalAsset(envelope: OperationalAssetEnvelope): Promise<OperationalAssetEnvelope> {
+    const record = envelope.record;
+    const sync = envelope.sync;
+    const result = await this.pool.query(
+      `INSERT INTO operational_assets (
+        stable_id, template_key, name, category_key, status_key,
+        manufacturer, model_name, serial_number, asset_tag, location,
+        system_url, vendor_name, installed_at, calibration_due_at,
+        preventive_maintenance_due_at, service_follow_up_at,
+        warranty_expires_at, license_renews_at, record_review_due_at,
+        service_ticket_reference, repeated_issue_count,
+        created_at, updated_at, deleted_at, last_synced_at,
+        sync_version, base_sync_version, update_source, source_device_id,
+        updated_by_user_id, conflict_metadata
+      ) VALUES (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+        $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31
+      )
+      ON CONFLICT (stable_id) DO UPDATE SET
+        template_key = EXCLUDED.template_key,
+        name = EXCLUDED.name,
+        category_key = EXCLUDED.category_key,
+        status_key = EXCLUDED.status_key,
+        manufacturer = EXCLUDED.manufacturer,
+        model_name = EXCLUDED.model_name,
+        serial_number = EXCLUDED.serial_number,
+        asset_tag = EXCLUDED.asset_tag,
+        location = EXCLUDED.location,
+        system_url = EXCLUDED.system_url,
+        vendor_name = EXCLUDED.vendor_name,
+        installed_at = EXCLUDED.installed_at,
+        calibration_due_at = EXCLUDED.calibration_due_at,
+        preventive_maintenance_due_at = EXCLUDED.preventive_maintenance_due_at,
+        service_follow_up_at = EXCLUDED.service_follow_up_at,
+        warranty_expires_at = EXCLUDED.warranty_expires_at,
+        license_renews_at = EXCLUDED.license_renews_at,
+        record_review_due_at = EXCLUDED.record_review_due_at,
+        service_ticket_reference = EXCLUDED.service_ticket_reference,
+        repeated_issue_count = EXCLUDED.repeated_issue_count,
+        created_at = EXCLUDED.created_at,
+        updated_at = EXCLUDED.updated_at,
+        deleted_at = EXCLUDED.deleted_at,
+        last_synced_at = EXCLUDED.last_synced_at,
+        sync_version = EXCLUDED.sync_version,
+        base_sync_version = EXCLUDED.base_sync_version,
+        update_source = EXCLUDED.update_source,
+        source_device_id = EXCLUDED.source_device_id,
+        updated_by_user_id = EXCLUDED.updated_by_user_id,
+        conflict_metadata = EXCLUDED.conflict_metadata
+      RETURNING ${OPERATIONAL_ASSET_COLUMNS}`,
+      [
+        sync.stableId,
+        record.templateKey,
+        record.name,
+        record.categoryKey,
+        record.statusKey,
+        record.manufacturer,
+        record.modelName,
+        record.serialNumber,
+        record.assetTag,
+        record.location,
+        record.systemURL,
+        record.vendorName,
+        record.installedAt,
+        record.calibrationDueAt,
+        record.preventiveMaintenanceDueAt,
+        record.serviceFollowUpAt,
+        record.warrantyExpiresAt,
+        record.licenseRenewsAt,
+        record.recordReviewDueAt,
+        record.serviceTicketReference,
+        record.repeatedIssueCount,
+        record.createdAt,
+        record.updatedAt,
+        sync.deletedAt,
+        sync.lastSyncedAt,
+        sync.syncVersion,
+        sync.baseSyncVersion,
+        sync.updateSource,
+        sync.sourceDeviceId,
+        sync.updatedByUserId,
+        sync.conflict ? JSON.stringify(sync.conflict) : null
+      ]
+    );
+    return result.rows[0] ? rowToOperationalAssetEnvelope(result.rows[0]) : envelope;
+  }
+
+  async listOperationalAssets(includeDeleted = false): Promise<OperationalAssetEnvelope[]> {
+    const result = await this.pool.query(
+      `SELECT ${OPERATIONAL_ASSET_COLUMNS} FROM operational_assets
+       WHERE ($1::boolean = true OR deleted_at IS NULL)
+       ORDER BY updated_at DESC`,
+      [includeDeleted]
+    );
+    return result.rows.map(rowToOperationalAssetEnvelope);
   }
 
   async close(): Promise<void> {

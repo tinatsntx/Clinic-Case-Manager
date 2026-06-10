@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { PostgresCaseStore, rowToDoctorContactEnvelope, rowToLabWorkLogEnvelope, type QueryablePool } from "../src/db/postgres";
+import {
+  PostgresCaseStore,
+  rowToDoctorContactEnvelope,
+  rowToLabWorkLogEnvelope,
+  rowToOperationalAssetEnvelope,
+  rowToPatientEnvelope,
+  rowToTaskItemEnvelope,
+  type QueryablePool
+} from "../src/db/postgres";
 import { syntheticSeedCases } from "../src/db/seedData";
 import type { LabWorkLogEnvelope } from "../src/validation/labWorkLog";
 import type { DoctorContactEnvelope } from "../src/validation/doctorContact";
 import type { PendingReviewBatch } from "../src/validation/pendingReview";
+import type { PatientEnvelope } from "../src/validation/patient";
+import type { TaskItemEnvelope } from "../src/validation/taskItem";
+import type { OperationalAssetEnvelope } from "../src/validation/operationalAsset";
 
 class CapturingPool implements QueryablePool {
   readonly queries: { text: string; values?: unknown[] }[] = [];
@@ -474,5 +485,421 @@ describe("PostgresCaseStore pending-review store seam", () => {
     expect(projB!.batch.items).toHaveLength(1);
     expect(projB!.batch.items[0].conflictingFields).toEqual([]);
     expect(projB!.batch.items[0].serverSyncVersion).toBeNull();
+  });
+});
+
+// ─── PatientStore mappers ─────────────────────────────────────────────────────
+
+function patientEnvelope(overrides: Partial<PatientEnvelope> = {}): PatientEnvelope {
+  const id = uuid(50);
+  return {
+    contractVersion: 1,
+    recordType: "patient",
+    record: {
+      id,
+      last4: "0001",
+      riskLevel: "medium",
+      displayKey: "SYNTHETIC, S0001",
+      createdAt: iso(0),
+      updatedAt: iso(5)
+    },
+    sync: {
+      stableId: id,
+      syncVersion: 1,
+      createdAt: iso(0),
+      updatedAt: iso(5),
+      deletedAt: null,
+      lastSyncedAt: null,
+      baseSyncVersion: null,
+      updateSource: "iphone",
+      sourceDeviceId: "synthetic-device",
+      updatedByUserId: null,
+      conflict: null
+    },
+    ...overrides
+  };
+}
+
+function patientRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const env = patientEnvelope();
+  return {
+    stable_id: env.sync.stableId,
+    contract_version: 1,
+    record_type: "patient",
+    last4: env.record.last4,
+    risk_level: env.record.riskLevel,
+    display_key: env.record.displayKey,
+    created_at: env.record.createdAt,
+    updated_at: env.record.updatedAt,
+    deleted_at: env.sync.deletedAt,
+    last_synced_at: env.sync.lastSyncedAt,
+    sync_version: env.sync.syncVersion,
+    base_sync_version: env.sync.baseSyncVersion,
+    update_source: env.sync.updateSource,
+    source_device_id: env.sync.sourceDeviceId,
+    updated_by_user_id: env.sync.updatedByUserId,
+    conflict_metadata: env.sync.conflict,
+    ...overrides
+  };
+}
+
+describe("PostgresCaseStore patient store seam", () => {
+  it("upsertPatient writes all record and sync columns", async () => {
+    const pool = new CapturingPool();
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+    const env = patientEnvelope();
+
+    await store.upsertPatient(env);
+
+    expect(pool.queries).toHaveLength(1);
+    const { text, values } = pool.queries[0];
+    expect(text).toContain("INSERT INTO patients");
+    expect(text).toContain("ON CONFLICT (stable_id) DO UPDATE SET");
+    expect(text).toContain("last4");
+    expect(text).toContain("risk_level");
+    expect(text).toContain("display_key");
+    expect(text).toContain("RETURNING");
+    // stable_id is $1, last4 is $2, risk_level is $3, display_key is $4
+    expect(values?.[0]).toBe(env.sync.stableId);
+    expect(values?.[1]).toBe("0001");
+    expect(values?.[2]).toBe("medium");
+    expect(values?.[3]).toBe("SYNTHETIC, S0001");
+    // All 14 params present
+    expect(values).toHaveLength(14);
+  });
+
+  it("rowToPatientEnvelope round-trips a patients row back to an envelope", () => {
+    const row = patientRow();
+    const env = rowToPatientEnvelope(row);
+
+    expect(env.recordType).toBe("patient");
+    expect(env.contractVersion).toBe(1);
+    expect(env.record.last4).toBe("0001");
+    expect(env.record.riskLevel).toBe("medium");
+    expect(env.record.displayKey).toBe("SYNTHETIC, S0001");
+    expect(env.sync.stableId).toBe(env.record.id);
+    expect(env.sync.syncVersion).toBe(1);
+    expect(env.sync.updateSource).toBe("iphone");
+    expect(env.sync.conflict).toBeNull();
+    expect(env.sync.deletedAt).toBeNull();
+  });
+
+  it("rowToPatientEnvelope round-trips a conflict object from a JSON string", () => {
+    const conflict = {
+      code: "sync_conflict" as const,
+      conflictingFields: ["riskLevel"],
+      serverSyncVersion: 3,
+      clientBaseSyncVersion: 2,
+      resolutionRequired: true as const
+    };
+    const row = patientRow({ conflict_metadata: JSON.stringify(conflict) });
+    const env = rowToPatientEnvelope(row);
+
+    expect(env.sync.conflict).toEqual(conflict);
+  });
+
+  it("listPatients excludes deleted rows by default and includes them when flag is true", async () => {
+    const pool = new CapturingPool();
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+
+    await store.listPatients();
+    await store.listPatients(true);
+
+    expect(pool.queries[0].text).toContain("FROM patients");
+    expect(pool.queries[0].text).toContain("deleted_at IS NULL");
+    expect(pool.queries[0].text).toContain("ORDER BY updated_at DESC");
+    expect(pool.queries[0].text).not.toContain("SELECT *");
+    expect(pool.queries[1].values?.[0]).toBe(true);
+  });
+});
+
+// ─── TaskItemStore mappers ────────────────────────────────────────────────────
+
+function taskItemEnvelope(overrides: Partial<TaskItemEnvelope> = {}): TaskItemEnvelope {
+  const id = uuid(60);
+  return {
+    contractVersion: 1,
+    recordType: "taskItem",
+    record: {
+      id,
+      patientId: uuid(50),
+      dueDate: iso(120),
+      status: "pending",
+      createdAt: iso(0),
+      updatedAt: iso(5)
+    },
+    sync: {
+      stableId: id,
+      syncVersion: 1,
+      createdAt: iso(0),
+      updatedAt: iso(5),
+      deletedAt: null,
+      lastSyncedAt: null,
+      baseSyncVersion: null,
+      updateSource: "web",
+      sourceDeviceId: null,
+      updatedByUserId: "synthetic-user",
+      conflict: null
+    },
+    ...overrides
+  };
+}
+
+function taskItemRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const env = taskItemEnvelope();
+  return {
+    stable_id: env.sync.stableId,
+    contract_version: 1,
+    record_type: "taskItem",
+    patient_id: env.record.patientId,
+    due_date: env.record.dueDate,
+    status: env.record.status,
+    created_at: env.record.createdAt,
+    updated_at: env.record.updatedAt,
+    deleted_at: env.sync.deletedAt,
+    last_synced_at: env.sync.lastSyncedAt,
+    sync_version: env.sync.syncVersion,
+    base_sync_version: env.sync.baseSyncVersion,
+    update_source: env.sync.updateSource,
+    source_device_id: env.sync.sourceDeviceId,
+    updated_by_user_id: env.sync.updatedByUserId,
+    conflict_metadata: env.sync.conflict,
+    ...overrides
+  };
+}
+
+describe("PostgresCaseStore task-item store seam", () => {
+  it("upsertTaskItem writes all record and sync columns", async () => {
+    const pool = new CapturingPool();
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+    const env = taskItemEnvelope();
+
+    await store.upsertTaskItem(env);
+
+    expect(pool.queries).toHaveLength(1);
+    const { text, values } = pool.queries[0];
+    expect(text).toContain("INSERT INTO task_items");
+    expect(text).toContain("ON CONFLICT (stable_id) DO UPDATE SET");
+    expect(text).toContain("patient_id");
+    expect(text).toContain("due_date");
+    expect(text).toContain("status");
+    expect(text).toContain("RETURNING");
+    // stable_id is $1, patient_id is $2, due_date is $3, status is $4
+    expect(values?.[0]).toBe(env.sync.stableId);
+    expect(values?.[1]).toBe(uuid(50));
+    expect(values?.[2]).toBe(iso(120));
+    expect(values?.[3]).toBe("pending");
+    // All 14 params present
+    expect(values).toHaveLength(14);
+  });
+
+  it("rowToTaskItemEnvelope round-trips a task_items row back to an envelope", () => {
+    const row = taskItemRow();
+    const env = rowToTaskItemEnvelope(row);
+
+    expect(env.recordType).toBe("taskItem");
+    expect(env.contractVersion).toBe(1);
+    expect(env.record.patientId).toBe(uuid(50));
+    expect(env.record.status).toBe("pending");
+    expect(env.sync.stableId).toBe(env.record.id);
+    expect(env.sync.syncVersion).toBe(1);
+    expect(env.sync.updateSource).toBe("web");
+    expect(env.sync.updatedByUserId).toBe("synthetic-user");
+    expect(env.sync.conflict).toBeNull();
+    expect(env.sync.deletedAt).toBeNull();
+  });
+
+  it("rowToTaskItemEnvelope handles null patientId and null dueDate", () => {
+    const row = taskItemRow({ patient_id: null, due_date: null });
+    const env = rowToTaskItemEnvelope(row);
+
+    expect(env.record.patientId).toBeNull();
+    expect(env.record.dueDate).toBeNull();
+  });
+
+  it("listTaskItems excludes deleted rows by default and includes them when flag is true", async () => {
+    const pool = new CapturingPool();
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+
+    await store.listTaskItems();
+    await store.listTaskItems(true);
+
+    expect(pool.queries[0].text).toContain("FROM task_items");
+    expect(pool.queries[0].text).toContain("deleted_at IS NULL");
+    expect(pool.queries[0].text).toContain("ORDER BY updated_at DESC");
+    expect(pool.queries[0].text).not.toContain("SELECT *");
+    expect(pool.queries[1].values?.[0]).toBe(true);
+  });
+});
+
+// ─── OperationalAssetStore mappers ───────────────────────────────────────────
+
+function operationalAssetEnvelope(overrides: Partial<OperationalAssetEnvelope> = {}): OperationalAssetEnvelope {
+  const id = uuid(70);
+  return {
+    contractVersion: 1,
+    recordType: "operationalAsset",
+    record: {
+      id,
+      templateKey: null,
+      name: "Synthetic Scanner",
+      categoryKey: "scanner",
+      statusKey: "active",
+      manufacturer: "Synth Corp",
+      modelName: "X-1000",
+      serialNumber: "SYN-0001",
+      assetTag: null,
+      location: "Lab A",
+      systemURL: null,
+      vendorName: null,
+      installedAt: iso(0),
+      calibrationDueAt: iso(240),
+      preventiveMaintenanceDueAt: null,
+      serviceFollowUpAt: null,
+      warrantyExpiresAt: null,
+      licenseRenewsAt: null,
+      recordReviewDueAt: null,
+      serviceTicketReference: null,
+      repeatedIssueCount: 0,
+      createdAt: iso(0),
+      updatedAt: iso(5)
+    },
+    sync: {
+      stableId: id,
+      syncVersion: 1,
+      createdAt: iso(0),
+      updatedAt: iso(5),
+      deletedAt: null,
+      lastSyncedAt: null,
+      baseSyncVersion: null,
+      updateSource: "web",
+      sourceDeviceId: null,
+      updatedByUserId: "synthetic-user",
+      conflict: null
+    },
+    ...overrides
+  };
+}
+
+function operationalAssetRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const env = operationalAssetEnvelope();
+  return {
+    stable_id: env.sync.stableId,
+    contract_version: 1,
+    record_type: "operationalAsset",
+    template_key: env.record.templateKey,
+    name: env.record.name,
+    category_key: env.record.categoryKey,
+    status_key: env.record.statusKey,
+    manufacturer: env.record.manufacturer,
+    model_name: env.record.modelName,
+    serial_number: env.record.serialNumber,
+    asset_tag: env.record.assetTag,
+    location: env.record.location,
+    system_url: env.record.systemURL,
+    vendor_name: env.record.vendorName,
+    installed_at: env.record.installedAt,
+    calibration_due_at: env.record.calibrationDueAt,
+    preventive_maintenance_due_at: env.record.preventiveMaintenanceDueAt,
+    service_follow_up_at: env.record.serviceFollowUpAt,
+    warranty_expires_at: env.record.warrantyExpiresAt,
+    license_renews_at: env.record.licenseRenewsAt,
+    record_review_due_at: env.record.recordReviewDueAt,
+    service_ticket_reference: env.record.serviceTicketReference,
+    repeated_issue_count: env.record.repeatedIssueCount,
+    created_at: env.record.createdAt,
+    updated_at: env.record.updatedAt,
+    deleted_at: env.sync.deletedAt,
+    last_synced_at: env.sync.lastSyncedAt,
+    sync_version: env.sync.syncVersion,
+    base_sync_version: env.sync.baseSyncVersion,
+    update_source: env.sync.updateSource,
+    source_device_id: env.sync.sourceDeviceId,
+    updated_by_user_id: env.sync.updatedByUserId,
+    conflict_metadata: env.sync.conflict,
+    ...overrides
+  };
+}
+
+describe("PostgresCaseStore operational-asset store seam", () => {
+  it("upsertOperationalAsset writes all record and sync columns", async () => {
+    const pool = new CapturingPool();
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+    const env = operationalAssetEnvelope();
+
+    await store.upsertOperationalAsset(env);
+
+    expect(pool.queries).toHaveLength(1);
+    const { text, values } = pool.queries[0];
+    expect(text).toContain("INSERT INTO operational_assets");
+    expect(text).toContain("ON CONFLICT (stable_id) DO UPDATE SET");
+    expect(text).toContain("template_key");
+    expect(text).toContain("name");
+    expect(text).toContain("category_key");
+    expect(text).toContain("status_key");
+    expect(text).toContain("manufacturer");
+    expect(text).toContain("model_name");
+    expect(text).toContain("serial_number");
+    expect(text).toContain("calibration_due_at");
+    expect(text).toContain("repeated_issue_count");
+    expect(text).toContain("RETURNING");
+    // stable_id is $1, template_key is $2, name is $3, category_key is $4, status_key is $5
+    expect(values?.[0]).toBe(env.sync.stableId);
+    expect(values?.[1]).toBeNull(); // templateKey
+    expect(values?.[2]).toBe("Synthetic Scanner");
+    expect(values?.[3]).toBe("scanner");
+    expect(values?.[4]).toBe("active");
+    // All 31 params present
+    expect(values).toHaveLength(31);
+  });
+
+  it("rowToOperationalAssetEnvelope round-trips an operational_assets row back to an envelope", () => {
+    const row = operationalAssetRow();
+    const env = rowToOperationalAssetEnvelope(row);
+
+    expect(env.recordType).toBe("operationalAsset");
+    expect(env.contractVersion).toBe(1);
+    expect(env.record.name).toBe("Synthetic Scanner");
+    expect(env.record.categoryKey).toBe("scanner");
+    expect(env.record.statusKey).toBe("active");
+    expect(env.record.manufacturer).toBe("Synth Corp");
+    expect(env.record.modelName).toBe("X-1000");
+    expect(env.record.serialNumber).toBe("SYN-0001");
+    expect(env.record.templateKey).toBeNull();
+    expect(env.record.assetTag).toBeNull();
+    expect(env.record.repeatedIssueCount).toBe(0);
+    expect(env.sync.stableId).toBe(env.record.id);
+    expect(env.sync.syncVersion).toBe(1);
+    expect(env.sync.updateSource).toBe("web");
+    expect(env.sync.conflict).toBeNull();
+    expect(env.sync.deletedAt).toBeNull();
+  });
+
+  it("rowToOperationalAssetEnvelope round-trips a conflict object from a JSON string", () => {
+    const conflict = {
+      code: "sync_conflict" as const,
+      conflictingFields: ["statusKey"],
+      serverSyncVersion: 5,
+      clientBaseSyncVersion: 4,
+      resolutionRequired: true as const
+    };
+    const row = operationalAssetRow({ conflict_metadata: JSON.stringify(conflict) });
+    const env = rowToOperationalAssetEnvelope(row);
+
+    expect(env.sync.conflict).toEqual(conflict);
+  });
+
+  it("listOperationalAssets excludes deleted rows by default and includes them when flag is true", async () => {
+    const pool = new CapturingPool();
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+
+    await store.listOperationalAssets();
+    await store.listOperationalAssets(true);
+
+    expect(pool.queries[0].text).toContain("FROM operational_assets");
+    expect(pool.queries[0].text).toContain("deleted_at IS NULL");
+    expect(pool.queries[0].text).toContain("ORDER BY updated_at DESC");
+    expect(pool.queries[0].text).not.toContain("SELECT *");
+    expect(pool.queries[1].values?.[0]).toBe(true);
   });
 });

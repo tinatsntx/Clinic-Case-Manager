@@ -2018,4 +2018,121 @@ describe("Clinic Case Manager web app", () => {
     // Should show id suffix (last 8 chars of patientId)
     expect(screen.getByText(/…00002099/)).toBeInTheDocument();
   });
+
+  it("navigates to Settings and displays sync surface status with default null mocks", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listDoctorContacts: vi.fn().mockResolvedValue(null),
+          listPendingReviews: vi.fn().mockResolvedValue(null),
+          listPatients: vi.fn().mockResolvedValue(null),
+          listTaskItems: vi.fn().mockResolvedValue(null),
+          listOperationalAssets: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    const settingsButton = within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: /Settings/ });
+    await userEvent.click(settingsButton);
+
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByText(/Configuration and system status/)).toBeInTheDocument();
+
+    // CDL Turnaround Rules section
+    expect(screen.getByText(/CDL Turnaround Rules/)).toBeInTheDocument();
+    expect(screen.getByText(/workdays global/)).toBeInTheDocument();
+    expect(screen.getAllByText(/case-type overrides/)[0]).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit in Reports" })).toBeInTheDocument();
+
+    // Connection section
+    expect(screen.getByText(/API base:/)).toBeInTheDocument();
+    expect(screen.getByText("Auth mode:")).toBeInTheDocument();
+    expect(screen.getByText("Token")).toBeInTheDocument();
+
+    // Sync surfaces - all should show "Dark (owner gate)" with default null mocks
+    expect(screen.getAllByText("Dark (owner gate)")).toHaveLength(5);
+    expect(screen.getByText("Doctor Contacts")).toBeInTheDocument();
+    expect(screen.getByText("Pending Reviews")).toBeInTheDocument();
+    expect(screen.getByText("Patients")).toBeInTheDocument();
+    expect(screen.getByText("Tasks")).toBeInTheDocument();
+    expect(screen.getByText("Equipment & Systems")).toBeInTheDocument();
+
+    // About section
+    expect(screen.getAllByText("Clinic Case Manager").length).toBeGreaterThanOrEqual(2); // In sidebar and About
+    expect(screen.getByText(/Photo and OCR retention settings are iPhone-only/)).toBeInTheDocument();
+  });
+
+  it("shows Synced status for Patients after visiting device-records then Settings", async () => {
+    const patientData: PatientEnvelope[] = [
+      {
+        contractVersion: 1,
+        recordType: "patient",
+        record: {
+          id: "00000000-0000-0000-0000-000000003001",
+          displayKey: "SYNTHETIC, P3001",
+          last4: "1234",
+          riskLevel: "low",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        },
+        sync: {
+          stableId: "00000000-0000-0000-0000-000000003001",
+          syncVersion: 1,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null
+        }
+      }
+    ];
+
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(patientData),
+          listDoctorContacts: vi.fn().mockResolvedValue(null),
+          listPendingReviews: vi.fn().mockResolvedValue(null),
+          listTaskItems: vi.fn().mockResolvedValue(null),
+          listOperationalAssets: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    // First navigate to device-records to load the sync data
+    const deviceRecordsButton = within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: /iPhone Records/ });
+    await userEvent.click(deviceRecordsButton);
+    await screen.findByRole("heading", { name: "iPhone Records" });
+
+    // Then navigate to Settings
+    const settingsButton = within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: /Settings/ });
+    await userEvent.click(settingsButton);
+
+    await screen.findByRole("heading", { name: "Settings" });
+    // Patients should show "Synced" since listPatients returned data
+    const patientsItem = screen.getByText("Patients").closest(".settings-sync-item");
+    expect(patientsItem?.textContent).toContain("Synced");
+  });
+
+  it("clicking Edit in Reports button navigates to Reports page", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listDoctorContacts: vi.fn().mockResolvedValue(null),
+          listPendingReviews: vi.fn().mockResolvedValue(null),
+          listPatients: vi.fn().mockResolvedValue(null),
+          listTaskItems: vi.fn().mockResolvedValue(null),
+          listOperationalAssets: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    await screen.findByRole("heading", { name: "Settings" });
+    await userEvent.click(screen.getByRole("button", { name: "Edit in Reports" }));
+
+    expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+  });
 });

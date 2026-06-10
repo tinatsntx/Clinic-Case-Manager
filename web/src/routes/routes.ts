@@ -12,4 +12,5 @@ export type AppRoute =
   | { name: "edit"; id: string }
   | { name: "import" }
   | { name: "sync-review" }
-  | { name: "device-records" };
+  | { name: "device-records" }
+  | { name: "settings" };

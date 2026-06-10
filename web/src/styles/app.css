@@ -2608,3 +2608,72 @@ textarea {
     width: auto;
   }
 }
+
+.settings-cdl-summary {
+  display: grid;
+  gap: 12px;
+}
+
+.settings-cdl-summary p {
+  margin: 0;
+  color: var(--ccm-secondary-text);
+  font-size: 0.9rem;
+}
+
+.settings-connection-info,
+.settings-about-info {
+  display: grid;
+  gap: 10px;
+}
+
+.settings-info-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+
+.settings-label {
+  color: var(--ccm-secondary-text);
+  font-weight: 650;
+  font-size: 0.9rem;
+}
+
+.settings-info-row code {
+  background: var(--ccm-selected-field);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 0.85rem;
+  font-family: monospace;
+  overflow-wrap: break-word;
+}
+
+.settings-sync-list {
+  display: grid;
+  gap: 10px;
+}
+
+.settings-sync-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ccm-divider);
+}
+
+.settings-sync-item:last-child {
+  border-bottom: none;
+}
+
+.settings-sync-label {
+  color: var(--ccm-text);
+  font-size: 0.9rem;
+}
+
+.settings-about-note {
+  margin: 6px 0 0;
+  color: var(--ccm-secondary-text);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}

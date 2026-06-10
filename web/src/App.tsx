@@ -25,6 +25,7 @@ import { LabOperationsPage } from "./pages/LabOperationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SyncReviewPage } from "./pages/SyncReviewPage";
 import { DeviceRecordsPage } from "./pages/DeviceRecordsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import type { AppRoute, CaseRouteFilter } from "./routes/routes";
 import type {
   AuditEvent,
@@ -669,6 +670,18 @@ function AppContent({
         patients={syncPatients}
         taskItems={syncTaskItems}
         operationalAssets={syncOperationalAssets}
+      />
+    );
+  } else if (route.name === "settings") {
+    page = (
+      <SettingsPage
+        turnaroundSettings={turnaroundSettings}
+        onOpenReports={() => setRoute({ name: "reports" })}
+        doctorContactsAvailable={doctorContacts !== null}
+        pendingReviewsAvailable={pendingReviews !== null}
+        patientsAvailable={syncPatients !== null}
+        taskItemsAvailable={syncTaskItems !== null}
+        operationalAssetsAvailable={syncOperationalAssets !== null}
       />
     );
   } else {

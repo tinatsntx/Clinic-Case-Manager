@@ -9,9 +9,13 @@
  * Bodies are normalized to CRLF and percent-encoded per RFC 6068.
  */
 
-export function mailtoHref({ subject, body, to = "" }: { subject: string; body: string; to?: string }): string {
+export function mailtoHref({ subject, body, to = "", cc = "" }: { subject: string; body: string; to?: string; cc?: string }): string {
   const normalizedBody = body.replace(/\r\n|\r|\n/g, "\r\n");
-  const query = [`subject=${encodeURIComponent(subject)}`, `body=${encodeURIComponent(normalizedBody)}`].join("&");
+  const parts = [`subject=${encodeURIComponent(subject)}`, `body=${encodeURIComponent(normalizedBody)}`];
+  if (cc) {
+    parts.push(`cc=${encodeURIComponent(cc)}`);
+  }
+  const query = parts.join("&");
   return `mailto:${encodeURIComponent(to)}?${query}`;
 }
 

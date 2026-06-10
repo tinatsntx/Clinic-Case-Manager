@@ -1,6 +1,6 @@
-import { GitMerge } from "lucide-react";
+import { GitMerge, Smartphone } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
-import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
+import type { AuditEvent, CDLCaseSyncEnvelope, PendingReviewProjection } from "../types";
 
 interface ConflictRow {
   event: AuditEvent;
@@ -45,11 +45,13 @@ export function SyncReviewPage({
   events,
   error,
   cases,
+  pendingReviews,
   onOpenCase
 }: {
   events: AuditEvent[];
   error: string | null;
   cases: CDLCaseSyncEnvelope[];
+  pendingReviews?: PendingReviewProjection[] | null;
   onOpenCase: (id: string) => void;
 }) {
   const rows = events.map(parseConflict);
@@ -68,6 +70,45 @@ export function SyncReviewPage({
           <StatusPill tone={rows.length ? "warn" : "good"}>{`${rows.length} recorded ${rows.length === 1 ? "conflict" : "conflicts"}`}</StatusPill>
         </div>
       </header>
+
+      {pendingReviews !== null && pendingReviews !== undefined ? (
+        <section className="content-band" aria-label="Live pending on iPhone">
+          <div className="section-heading">
+            <div>
+              <h2>Live pending on iPhone</h2>
+              <span>{pendingReviews.length} {pendingReviews.length === 1 ? "device" : "devices"} with pending reviews</span>
+            </div>
+            <Smartphone size={20} />
+          </div>
+          {pendingReviews.length === 0 ? (
+            <div className="empty-state">No pending reviews on any iPhone device.</div>
+          ) : (
+            <ul className="sync-review-list" aria-label="Live pending iPhone reviews">
+              {pendingReviews.map((projection) => (
+                <li key={projection.deviceId} className="sync-review-item">
+                  <div className="sync-review-headline">
+                    <strong>Device: {projection.deviceId}</strong>
+                    <span className="sync-review-time">{projection.batch.items.length} {projection.batch.items.length === 1 ? "item" : "items"}</span>
+                  </div>
+                  {projection.batch.items.map((item) => {
+                    const caseLabel = caseNumberById.get(item.stableId) ?? "Case not in current sync view";
+                    return (
+                      <div key={item.stableId} className="sync-review-meta">
+                        <StatusPill tone="warn">{reasonLabel(item.reason)}</StatusPill>
+                        <span>{caseLabel}</span>
+                        {item.conflictingFields.length ? <span>Fields: {item.conflictingFields.join(", ")}</span> : null}
+                        {caseNumberById.has(item.stableId) ? (
+                          <button onClick={() => onOpenCase(item.stableId)}>Open case</button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
 
       <section className="content-band">
         <div className="section-heading">

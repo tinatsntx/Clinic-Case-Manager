@@ -9,7 +9,7 @@ import {
   type CdlTurnaroundRuleSettings
 } from "../domain/cdlTurnaroundPolicy";
 import { cdlLateRequestMailSubject, doctorReportMailSubject, mailtoHref } from "../domain/reportMailto";
-import type { CDLCaseSyncEnvelope } from "../types";
+import type { CDLCaseSyncEnvelope, DoctorContactEnvelope } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
 
 interface DoctorReport {
@@ -257,17 +257,28 @@ export function ReportsPage({
   cases,
   turnaroundSettings,
   onTurnaroundSettingsChange,
-  onOpenCase
+  onOpenCase,
+  doctorContacts
 }: {
   cases: CDLCaseSyncEnvelope[];
   turnaroundSettings: CdlTurnaroundRuleSettings;
   onTurnaroundSettingsChange: (settings: CdlTurnaroundRuleSettings) => void;
   onOpenCase: (id: string) => void;
+  doctorContacts?: DoctorContactEnvelope[] | null;
 }) {
   const [reportDate, setReportDate] = useState(() => toDateInputValue(new Date()));
   const doctorNames = useMemo(() => [...new Set(cases.map(doctorNameFor))].sort((a, b) => a.localeCompare(b)), [cases]);
   const [selectedDoctor, setSelectedDoctor] = useState<string>("");
   const activeDoctor = selectedDoctor || doctorNames[0] || "";
+  const activeDoctorContact = useMemo(() => {
+    if (!doctorContacts || !activeDoctor) return null;
+    const normalizedActive = activeDoctor.toLowerCase().trim();
+    return (
+      doctorContacts.find(
+        (env) => env.sync.deletedAt === null && env.record.doctorDisplayName.toLowerCase().trim() === normalizedActive
+      ) ?? null
+    );
+  }, [doctorContacts, activeDoctor]);
   const report = useMemo(
     () => buildReport(cases, activeDoctor, reportDate, turnaroundSettings),
     [activeDoctor, cases, reportDate, turnaroundSettings]
@@ -280,8 +291,14 @@ export function ReportsPage({
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [cdlCopyStatus, setCdlCopyStatus] = useState<string | null>(null);
   const reportMailHref = useMemo(
-    () => mailtoHref({ subject: doctorReportMailSubject(report.doctorName, report.reportDate), body: report.textBody }),
-    [report]
+    () =>
+      mailtoHref({
+        subject: doctorReportMailSubject(report.doctorName, report.reportDate),
+        body: report.textBody,
+        to: activeDoctorContact?.record.emailTo ?? "",
+        cc: activeDoctorContact?.record.emailCC ?? ""
+      }),
+    [report, activeDoctorContact]
   );
   const cdlLateRequestMailHref = useMemo(
     () =>
@@ -448,6 +465,11 @@ export function ReportsPage({
               <a className="mailto-button" href={reportMailHref} aria-label="Email report draft">
                 <Mail size={18} /> Email report
               </a>
+              {activeDoctorContact ? (
+                <span className="muted-note">
+                  To: {activeDoctorContact.record.emailTo} (from iPhone sync)
+                </span>
+              ) : null}
               {copyStatus ? <span className="copy-status">{copyStatus}</span> : null}
             </div>
           </section>

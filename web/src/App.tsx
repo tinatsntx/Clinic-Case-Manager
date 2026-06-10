@@ -28,8 +28,10 @@ import type {
   AuthenticatedActor,
   CDLCaseSyncEnvelope,
   ConflictResponse,
+  DoctorContactEnvelope,
   HealthResponse,
   IPhoneDashboardSnapshot,
+  PendingReviewProjection,
   Session,
   WebAuthMode
 } from "./types";
@@ -105,6 +107,8 @@ function AppContent({
   const [route, setRoute] = useState<AppRoute>({ name: "dashboard" });
   const [cases, setCases] = useState<CDLCaseSyncEnvelope[]>([]);
   const [iphoneDashboardSnapshot, setIphoneDashboardSnapshot] = useState<IPhoneDashboardSnapshot | null>(null);
+  const [doctorContacts, setDoctorContacts] = useState<DoctorContactEnvelope[] | null>(null);
+  const [pendingReviews, setPendingReviews] = useState<PendingReviewProjection[] | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -240,10 +244,11 @@ function AppContent({
     setError(null);
     setRefreshState("refreshing");
     try {
-      const [healthResult, caseResult, dashboardSnapshotResult] = await Promise.all([
+      const [healthResult, caseResult, dashboardSnapshotResult, doctorContactsResult] = await Promise.all([
         apiClient.health(),
         apiClient.listCases(),
-        apiClient.getIphoneDashboardSnapshot()
+        apiClient.getIphoneDashboardSnapshot(),
+        apiClient.listDoctorContacts()
       ]);
       const currentRoute = routeRef.current;
       const currentSelectedCase = selectedCaseRef.current;
@@ -253,6 +258,7 @@ function AppContent({
       setHealth(healthResult);
       setCases(caseResult);
       setIphoneDashboardSnapshot(dashboardSnapshotResult);
+      setDoctorContacts(doctorContactsResult);
       setStale(false);
       setLastRefreshedAt(new Date().toISOString());
       setRefreshState("idle");
@@ -349,10 +355,14 @@ function AppContent({
     let cancelled = false;
     (async () => {
       try {
-        const events = await apiClient.listSyncConflictAudit();
+        const [events, pendingReviewsResult] = await Promise.all([
+          apiClient.listSyncConflictAudit(),
+          apiClient.listPendingReviews()
+        ]);
         if (!cancelled) {
           setSyncConflictEvents(events);
           setSyncConflictError(null);
+          setPendingReviews(pendingReviewsResult);
         }
       } catch {
         if (!cancelled) {
@@ -523,6 +533,7 @@ function AppContent({
         turnaroundSettings={turnaroundSettings}
         onTurnaroundSettingsChange={updateTurnaroundSettings}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
+        doctorContacts={doctorContacts}
       />
     );
   } else if (route.name === "new") {
@@ -564,6 +575,7 @@ function AppContent({
         events={syncConflictEvents}
         error={syncConflictError}
         cases={cases}
+        pendingReviews={pendingReviews}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
       />
     );

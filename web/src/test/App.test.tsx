@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
-import type { CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, Session } from "../types";
+import type { CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, PendingReviewProjection, Session } from "../types";
 
 const operatorSession: Session = {
   userId: "synthetic-operator",
@@ -171,6 +171,8 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     ]),
     listSyncConflictAudit: vi.fn().mockResolvedValue([]),
     getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
+    listDoctorContacts: vi.fn().mockResolvedValue(null),
+    listPendingReviews: vi.fn().mockResolvedValue(null),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
       sourceType: "metadata_json",
@@ -1569,5 +1571,107 @@ describe("Clinic Case Manager web app", () => {
     for (const fragment of ["Bearer ", "OPENAI_API_KEY", "DATABASE_URL", "postgres://", "sk-", "REAL_PATIENT_NAME", "REAL_DOCTOR_NAME"]) {
       expect(json).not.toContain(fragment);
     }
+  });
+
+  it("prefills mailto To/CC from doctor contacts when contacts are available", async () => {
+    const doctorContacts: DoctorContactEnvelope[] = [
+      {
+        contractVersion: 1,
+        recordType: "doctorContact",
+        record: {
+          id: "00000000-0000-0000-0000-000000001001",
+          doctorDisplayName: "Synthetic Provider Alpha",
+          emailTo: "dr.alpha.synthetic@example.invalid",
+          emailCC: "front.alpha.synthetic@example.invalid",
+          sendDailyReport: true,
+          preferredTimezone: "America/New_York",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        },
+        sync: {
+          stableId: "00000000-0000-0000-0000-000000001001",
+          syncVersion: 1,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null
+        }
+      }
+    ];
+
+    render(
+      <App
+        apiClient={makeApi({ listDoctorContacts: vi.fn().mockResolvedValue(doctorContacts) })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Reports" }));
+    expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+
+    const emailLink = screen.getByRole("link", { name: "Email report draft" }) as HTMLAnchorElement;
+    expect(emailLink.href).toContain("mailto:dr.alpha.synthetic%40example.invalid");
+    expect(emailLink.href).toContain("cc=front.alpha.synthetic%40example.invalid");
+    expect(screen.getByText(/To: dr\.alpha\.synthetic@example\.invalid \(from iPhone sync\)/)).toBeInTheDocument();
+  });
+
+  it("leaves mailto To: empty when doctor contacts are null (feature off)", async () => {
+    render(<App apiClient={makeApi({ listDoctorContacts: vi.fn().mockResolvedValue(null) })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Reports" }));
+    expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+
+    const emailLink = screen.getByRole("link", { name: "Email report draft" }) as HTMLAnchorElement;
+    expect(emailLink.href).toMatch(/^mailto:\?subject=CCM/);
+    expect(screen.queryByText(/from iPhone sync/)).not.toBeInTheDocument();
+  });
+
+  it("renders live pending iPhone section when pending reviews are available", async () => {
+    const pendingReviews: PendingReviewProjection[] = [
+      {
+        deviceId: "iphone-synthetic-device-01",
+        batch: {
+          deviceId: "iphone-synthetic-device-01",
+          items: [
+            {
+              stableId: cases[0].record.id,
+              conflictingFields: ["status", "providerName"],
+              serverSyncVersion: 2,
+              clientBaseSyncVersion: 1,
+              reason: "stale_base",
+              detectedAt: "2026-06-09T10:00:00.000Z"
+            }
+          ]
+        },
+        storedAt: "2026-06-09T10:01:00.000Z"
+      }
+    ];
+
+    render(
+      <App
+        apiClient={makeApi({ listPendingReviews: vi.fn().mockResolvedValue(pendingReviews) })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /Sync Review/i }));
+
+    expect(await screen.findByRole("heading", { name: "Sync Review" })).toBeInTheDocument();
+    const liveSection = screen.getByRole("region", { name: "Live pending on iPhone" });
+    expect(liveSection).toBeInTheDocument();
+    expect(within(liveSection).getByText(/1 device with pending reviews/)).toBeInTheDocument();
+    expect(within(liveSection).getByText("Changed on both iPhone and web")).toBeInTheDocument();
+    expect(within(liveSection).getByText("Fields: status, providerName")).toBeInTheDocument();
+    expect(within(liveSection).getByText("SYN-CASE-101")).toBeInTheDocument();
+    expect(within(liveSection).getByRole("button", { name: "Open case" })).toBeInTheDocument();
+  });
+
+  it("omits live pending section when pending reviews are null (feature off)", async () => {
+    render(<App apiClient={makeApi({ listPendingReviews: vi.fn().mockResolvedValue(null) })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /Sync Review/i }));
+
+    expect(await screen.findByRole("heading", { name: "Sync Review" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Live pending on iPhone" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/from iPhone sync/)).not.toBeInTheDocument();
   });
 });

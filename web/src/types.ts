@@ -183,3 +183,47 @@ export interface CreateIPhoneImportSessionResponse {
   uploadCode: string;
   expiresAt: string;
 }
+
+export interface DoctorContactRecord {
+  id: string;
+  doctorDisplayName: string;
+  emailTo: string;
+  emailCC: string;
+  sendDailyReport: boolean;
+  preferredTimezone: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DoctorContactEnvelope {
+  contractVersion: 1;
+  recordType: "doctorContact";
+  record: DoctorContactRecord;
+  sync: {
+    stableId: string;
+    syncVersion: number;
+    createdAt: string;
+    updatedAt: string;
+    deletedAt: string | null;
+  };
+}
+
+export interface PendingReviewItem {
+  stableId: string;
+  conflictingFields: string[];
+  serverSyncVersion: number;
+  clientBaseSyncVersion: number;
+  reason: string;
+  detectedAt: string;
+}
+
+export interface PendingReviewBatch {
+  deviceId: string;
+  items: PendingReviewItem[];
+}
+
+export interface PendingReviewProjection {
+  deviceId: string;
+  batch: PendingReviewBatch;
+  storedAt: string;
+}

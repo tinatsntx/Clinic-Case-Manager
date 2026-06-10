@@ -2,11 +2,13 @@ import type {
   AuditEvent,
   AuthenticatedActor,
   CDLCaseSyncEnvelope,
+  DoctorContactEnvelope,
   HealthResponse,
   IPhoneDashboardSnapshot,
   CreateIPhoneImportSessionResponse,
   IPhoneBackupImportSummary,
   IPhoneImportSession,
+  PendingReviewProjection,
   Session,
   WebAuthMode
 } from "../types";
@@ -23,6 +25,8 @@ export interface ApiClient {
   auditForCase(id: string): Promise<AuditEvent[]>;
   listSyncConflictAudit(): Promise<AuditEvent[]>;
   getIphoneDashboardSnapshot(): Promise<IPhoneDashboardSnapshot | null>;
+  listDoctorContacts(): Promise<DoctorContactEnvelope[] | null>;
+  listPendingReviews(): Promise<PendingReviewProjection[] | null>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   createIphoneImportSession(): Promise<CreateIPhoneImportSessionResponse>;
@@ -122,6 +126,26 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     getIphoneDashboardSnapshot: async () => {
       try {
         return (await request<{ snapshot: IPhoneDashboardSnapshot | null }>("/v1/sync/iphone-dashboard")).snapshot;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    listDoctorContacts: async () => {
+      try {
+        return (await request<{ data: DoctorContactEnvelope[] }>("/v1/sync/doctor-contacts")).data;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    listPendingReviews: async () => {
+      try {
+        return (await request<{ data: PendingReviewProjection[] }>("/v1/sync/pending-reviews")).data;
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;

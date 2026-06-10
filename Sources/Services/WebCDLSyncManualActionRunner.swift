@@ -76,6 +76,7 @@ struct WebCDLSyncManualActionRunner {
     private let authTokenProvider: () async throws -> String?
     private let isPaused: Bool
     private let completeSnapshotSyncApproved: Bool
+    private let deviceRecordPushEnabled: Bool
     private let sourceDeviceId: String
     private let clientFactory: WebCDLSyncManualClientMaking
     private let stateStoreFactory: (String, String) -> WebCDLSyncStateStore
@@ -90,6 +91,7 @@ struct WebCDLSyncManualActionRunner {
         authTokenProvider: (() async throws -> String?)? = nil,
         isPaused: Bool,
         completeSnapshotSyncApproved: Bool = false,
+        deviceRecordPushEnabled: Bool = false,
         sourceDeviceId: String = WebCDLSyncDeviceIdentifierStore().loadOrCreate(),
         clientFactory: WebCDLSyncManualClientMaking = WebCDLSyncManualClientFactory(),
         stateStoreFactory: @escaping (String, String) -> WebCDLSyncStateStore = { backendIdentifier, accountIdentifier in
@@ -108,6 +110,7 @@ struct WebCDLSyncManualActionRunner {
         self.authTokenProvider = authTokenProvider ?? { bearerToken }
         self.isPaused = isPaused
         self.completeSnapshotSyncApproved = completeSnapshotSyncApproved
+        self.deviceRecordPushEnabled = deviceRecordPushEnabled
         self.sourceDeviceId = sourceDeviceId
         self.clientFactory = clientFactory
         self.stateStoreFactory = stateStoreFactory
@@ -326,6 +329,14 @@ struct WebCDLSyncManualActionRunner {
             in: context,
             client: client,
             deviceId: deviceId,
+            capturedAt: capturedAt
+        )
+        guard deviceRecordPushEnabled, let deviceId = deviceId else { return }
+        let contacts = (try? context.fetch(FetchDescriptor<DoctorContact>())) ?? []
+        _ = await WebCDLDeviceRecordPushService.pushDoctorContactsIfSupported(
+            contacts: contacts,
+            client: client,
+            sourceDeviceId: deviceId,
             capturedAt: capturedAt
         )
     }

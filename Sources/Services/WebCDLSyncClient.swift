@@ -131,6 +131,34 @@ struct WebCDLSyncClient {
         }
     }
 
+    func postDoctorContactBatch(_ request: WebCDLDoctorContactBatchRequest) async throws -> WebCDLDoctorContactBatchResponse {
+        let urlRequest = try await buildRequest(path: "/v1/sync/doctor-contacts/push", body: request)
+        let (data, response) = try await data(for: urlRequest)
+        if response.statusCode == 404 {
+            return WebCDLDoctorContactBatchResponse(upserted: 0)
+        }
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLDoctorContactBatchResponse.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
+    func postPendingReviewBatch(_ request: WebCDLPendingReviewBatchRequest) async throws -> WebCDLPendingReviewBatchResponse {
+        let urlRequest = try await buildRequest(path: "/v1/sync/pending-reviews/push", body: request)
+        let (data, response) = try await data(for: urlRequest)
+        if response.statusCode == 404 {
+            return WebCDLPendingReviewBatchResponse(replaced: false)
+        }
+        try Self.validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLPendingReviewBatchResponse.self, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+
     func me() async throws -> WebCDLSyncAuthenticatedActor {
         let urlRequest = try await buildAuthorizedRequest(path: "/v1/me", method: "GET")
         let (data, response) = try await data(for: urlRequest)

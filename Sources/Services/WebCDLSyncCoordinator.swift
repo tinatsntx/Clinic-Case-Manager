@@ -11,6 +11,7 @@ protocol WebCDLSyncDashboardSnapshotClienting {
 
 extension WebCDLSyncClient: WebCDLSyncClienting {}
 extension WebCDLSyncClient: WebCDLSyncDashboardSnapshotClienting {}
+extension WebCDLSyncClient: WebCDLDeviceRecordPushClienting {}
 
 struct WebCDLSyncCoordinator {
     private let isEnabled: Bool

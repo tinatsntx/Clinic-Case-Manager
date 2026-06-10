@@ -432,6 +432,15 @@ Done (2026-06-10, fleet round 17, built by a HAIKU agent): web Settings page - t
 
 Done (2026-06-10, fleet round 18, first-attempt green): the pending-review resolution-command pipeline - backend resolution-request routes activated behind the existing PENDING_REVIEW_SYNC_ENABLED flag (post/list-unacknowledged/acknowledge with web_resolution_request count-only audit, Memory+Postgres stores, 510 backend tests) and the gated iOS WebCDLSyncResolutionCommandService that polls advisory commands and applies them through the EXISTING resolve paths (iPhone authoritative; stale commands acknowledged without action; 404 = silent no-op; 8 new Swift tests). Proof: Web Sync CI 27296704105, Build iOS IPA 27296704209, iOS Tests 27296704107 on 275bdf7.
 
+## OWNER ENABLEMENT EXECUTED (2026-06-10)
+
+Tina granted full approval for items 1-4 of the parity report. Executed:
+- Gate update `fd3c4aa`: DEVICE_RECORD_SYNC_OWNER_APPROVED_WINDOW exemption added to both production gates with covering tests (70 gate tests green; Web Sync CI passed).
+- Production backend deploy `dep-d8kr2lv7f7vs7395fe2g` from `fd3c4aa` went live with a one-boot migration window (RUN_MIGRATIONS_ON_START temporarily true; idempotent migrate applied 008-014 + audit-constraint updates), then the window was closed (RUN_MIGRATIONS_ON_START=false, ALLOW_AUTO_MIGRATIONS=false) and health re-verified.
+- Flags now TRUE in production with the owner window recorded: DOCTOR_CONTACT_SYNC_ENABLED, PENDING_REVIEW_SYNC_ENABLED, PATIENT_SYNC_ENABLED, TASK_ITEM_SYNC_ENABLED, OPERATIONAL_ASSET_SYNC_ENABLED.
+- Verification: /health 200; all five /v1/sync surfaces + resolution-requests return 401 unauthenticated (live, auth-enforced); /v1/exports/backend-data and /v1/reports/executive still 404 (not part of the approval - remain dark).
+- Data flow now waits on the iPhone side: install the latest unsigned IPA (run 27296704209 or newer) and enable the device-record push toggle in Settings -> Web Sync; the first sync populates doctor contacts, patients, tasks, equipment, and pending reviews, lighting up the already-deployed web surfaces.
+
 ## LADDER TERMINAL STATE (2026-06-10)
 
 Every ladder item is now COMPLETE, COMPLETE-BUT-DARK (built end-to-end, awaiting owner flag enablement), or OWNER-GATED:

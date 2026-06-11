@@ -38,7 +38,8 @@ export const auditActions = [
   "lab_work_log_sync_pull",
   "lab_work_log_sync_push",
   "lab_work_log_sync_conflict",
-  "lab_work_log_sync_archive"
+  "lab_work_log_sync_archive",
+  "ai_case_extraction"
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 

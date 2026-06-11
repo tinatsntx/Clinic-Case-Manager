@@ -339,6 +339,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
     "OPERATIONAL_ASSET_SYNC_ENABLED",
     "Set OPERATIONAL_ASSET_SYNC_ENABLED=false until the operational-asset sync API is owner-approved for production."
   );
+  if (!boolValue(env.AI_EXTRACT_OWNER_APPROVED_WINDOW, false)) validateFalseFlag(
+    env,
+    failures,
+    "AI_EXTRACT_ENABLED",
+    "Set AI_EXTRACT_ENABLED=false until the AI case extraction relay is owner-approved for production."
+  );
 
   for (const name of REQUIRED_RESOURCE_NAMES) {
     const value = validateResourceValue(env, failures, name);

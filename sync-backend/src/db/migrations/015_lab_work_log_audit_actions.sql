@@ -24,5 +24,6 @@ ALTER TABLE audit_events
     'lab_work_log_sync_pull',
     'lab_work_log_sync_push',
     'lab_work_log_sync_conflict',
-    'lab_work_log_sync_archive'
+    'lab_work_log_sync_archive',
+    'ai_case_extraction'
   ));

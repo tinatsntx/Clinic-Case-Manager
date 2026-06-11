@@ -51,6 +51,9 @@ export interface AppConfig {
   patientSyncEnabled: boolean;
   taskItemSyncEnabled: boolean;
   operationalAssetSyncEnabled: boolean;
+  aiExtractEnabled: boolean;
+  aiProxyUrl?: string;
+  aiProxyBearerToken?: string;
 }
 
 function boolEnv(value: string | undefined, defaultValue: boolean): boolean {
@@ -147,6 +150,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const patientSyncEnabled = boolEnv(env.PATIENT_SYNC_ENABLED, false);
   const taskItemSyncEnabled = boolEnv(env.TASK_ITEM_SYNC_ENABLED, false);
   const operationalAssetSyncEnabled = boolEnv(env.OPERATIONAL_ASSET_SYNC_ENABLED, false);
+  const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
+  const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
+  const aiProxyBearerToken = env.AI_PROXY_BEARER_TOKEN?.trim() || undefined;
 
   if (authMode === "oidc") {
     requiredOidcValue("OIDC_ISSUER", oidcIssuer);
@@ -240,7 +246,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     pendingReviewSyncEnabled,
     patientSyncEnabled,
     taskItemSyncEnabled,
-    operationalAssetSyncEnabled
+    operationalAssetSyncEnabled,
+    aiExtractEnabled,
+    aiProxyUrl,
+    aiProxyBearerToken
   };
 }
 
@@ -286,6 +295,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     patientSyncEnabled: false,
     taskItemSyncEnabled: false,
     operationalAssetSyncEnabled: false,
+    aiExtractEnabled: false,
     ...overrides
   };
 }

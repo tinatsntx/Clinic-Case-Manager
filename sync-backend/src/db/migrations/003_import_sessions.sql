@@ -37,5 +37,6 @@ ALTER TABLE audit_events
     'iphone_sync_archive',
     'backend_export',
     'iphone_pending_review_push',
-    'web_resolution_request'
+    'web_resolution_request',
+    'ai_case_extraction'
   ));

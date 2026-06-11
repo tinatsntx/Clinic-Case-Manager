@@ -10,6 +10,7 @@ import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
 import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
+import { registerAIExtractRoutes, type FetchFn } from "./routes/aiExtract";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
@@ -28,6 +29,7 @@ export interface BuildAppOptions {
   config: AppConfig;
   store?: CaseStore;
   labWorkLogStore?: LabWorkLogStore;
+  fetchFn?: FetchFn;
 }
 
 function hasLabWorkLogStore(store: CaseStore): store is CaseStore & LabWorkLogStore {
@@ -85,7 +87,7 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
   };
 }
 
-export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
+export function buildApp({ config, store, labWorkLogStore, fetchFn }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
   const resolvedLabWorkLogStore: LabWorkLogStore =
@@ -129,7 +131,9 @@ export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
               "access_token",
               "id_token",
               "*.access_token",
-              "*.id_token"
+              "*.id_token",
+              "AI_PROXY_BEARER_TOKEN",
+              "aiProxyBearerToken"
             ]
           },
     bodyLimit: config.requestBodyLimitBytes
@@ -182,6 +186,7 @@ export function buildApp({ config, store, labWorkLogStore }: BuildAppOptions) {
     listOperationalAssets: (includeDeleted) => deviceRecordStore.listOperationalAssets(includeDeleted)
   };
   registerExportRoutes(app, config, exportStore);
+  registerAIExtractRoutes(app, config, caseStore, fetchFn);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

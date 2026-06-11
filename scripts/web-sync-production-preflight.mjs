@@ -230,6 +230,12 @@ export function runPreflight(inputEnv = process.env) {
     "OPERATIONAL_ASSET_SYNC_ENABLED",
     "Set OPERATIONAL_ASSET_SYNC_ENABLED=false until the operational-asset sync API is owner-approved for production."
   );
+  pushIf(
+    failures,
+    !isExplicitFalse(env.AI_EXTRACT_ENABLED) && !boolValue(env.AI_EXTRACT_OWNER_APPROVED_WINDOW, false),
+    "AI_EXTRACT_ENABLED",
+    "Set AI_EXTRACT_ENABLED=false until the AI case extraction relay is owner-approved for production."
+  );
 
   const corsOrigin = parseUrl("CORS_ORIGIN", env.CORS_ORIGIN, failures);
   if (trim(env.CORS_ORIGIN) === "*") {

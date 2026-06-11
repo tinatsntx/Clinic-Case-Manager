@@ -441,6 +441,26 @@ Tina granted full approval for items 1-4 of the parity report. Executed:
 - Verification: /health 200; all five /v1/sync surfaces + resolution-requests return 401 unauthenticated (live, auth-enforced); /v1/exports/backend-data and /v1/reports/executive still 404 (not part of the approval - remain dark).
 - Data flow now waits on the iPhone side: install the latest unsigned IPA (run 27296704209 or newer) and enable the device-record push toggle in Settings -> Web Sync; the first sync populates doctor contacts, patients, tasks, equipment, and pending reviews, lighting up the already-deployed web surfaces.
 
+## RX SCAN LIVE + PHASE 2 LADDER (2026-06-11, fleet round 20)
+
+Owner feedback: "I still cannot scan an rx into the web app and many other things yet." Round 20 shipped the Rx scan end to end and re-audited the whole app from the user-action level.
+
+Rx scan-to-case (LIVE): gated backend relay POST /v1/ai/extract-case (AI_EXTRACT_ENABLED + AI_EXTRACT_OWNER_APPROVED_WINDOW now true in production; AI_PROXY_URL points at the existing clinic-case-manager-ai-proxy; bearer token stays server-side and is redacted from logs; upstream errors map to 502 without echo; metadata-only ai_case_extraction audit via migration 016) + web "Scan & fill" on the New Case photo aid (client-side downscale to 2200px JPEG 0.68 mirroring iOS, fills only empty fields, .ai-filled marking with low-confidence review hints, "Clear scan fills" revert, availability probe so the button hides when the flag is dark). Proof: backend deploy dep-d8lbukflk1mc73cp9nn0 (route 401 unauth; migration window closed; health 200), web deploy dep-d8lbvrcvikkc73ck7190 (bundle assets/index-C8xcB_3Q.js contains the scan strings); 546 backend + 216 web tests.
+
+PHASE 2 LADDER (from the fresh user-action audit; haiku-sourced - each slice re-verifies its own gap before building):
+| # | Theme | Web gap |
+|---:|---|---|
+| P1 | Patients interactivity | No patient pages: list/search/risk filters, detail with linked cases/lab/appointments, create (incl. scan-assisted), edit, delete, notes |
+| P2 | Tasks interactivity | No task creation, status changes, completion, deletion; no patient-linked task views |
+| P3 | Lab interactivity | No quick-log entry, card scan-to-fill, queue filters, timers/steps, detail editing (row-level lab sync still dark by plan) |
+| P4 | Case actions on web form/detail | No add-case button on list, no delete case, no clear-follow-up action, no case photo attach/view (attachment contract drafted) |
+| P5 | Report exports + dispatch | No executive PDF generation, daily lab report export, doctor report dispatch view, source/timing filters |
+| P6 | Settings depth | No report delivery config, lab settings, AI config UI, backup/restore surfaces (web export exists dark) |
+| P7 | Appointments + agent chat | No appointment views/creation; no AgentView equivalent |
+Audit corrections noted: scan-to-receive, walkover batch, and receive buttons ARE live on web (audit under-credited them); web add-case exists via the sidebar New Case button.
+
+Sequencing note: P1/P2 write paths need patient/task WRITE routes (current sync surfaces are iPhone-push + web-read); web-originated edits require update routes with the same envelope/conflict semantics as cdl-cases - contract-consistent, owner window already covers the record types.
+
 ## ITEM 4 EXECUTION (2026-06-10, fleet round 19)
 
 - Attachment contract drafted (haiku agent): `docs/web-sync/case-attachment-sync-contract.md` - maximal posture (sha256 content addressing, client-side EXIF strip, 2 MB cap, bytea storage to avoid a new BAA surface, authenticated-download-only outside the service worker, CASE_ATTACHMENT_SYNC_ENABLED=false + gates), grounded in the real ImageStorageService behavior; build follows its 6-step sequencing as future rounds.

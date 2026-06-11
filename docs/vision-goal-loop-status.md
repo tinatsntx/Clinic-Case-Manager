@@ -441,6 +441,12 @@ Tina granted full approval for items 1-4 of the parity report. Executed:
 - Verification: /health 200; all five /v1/sync surfaces + resolution-requests return 401 unauthenticated (live, auth-enforced); /v1/exports/backend-data and /v1/reports/executive still 404 (not part of the approval - remain dark).
 - Data flow now waits on the iPhone side: install the latest unsigned IPA (run 27296704209 or newer) and enable the device-record push toggle in Settings -> Web Sync; the first sync populates doctor contacts, patients, tasks, equipment, and pending reviews, lighting up the already-deployed web surfaces.
 
+## ROUNDS 21-22 LIVE (2026-06-11)
+
+Round 22 - Entra sign-in persistence fix (owner complaint: re-login required all the time). Diagnosis confirmed two root causes: (H4 primary) both Keychain stores used WhenUnlocked accessibility so locked-phone background sync could never read the session (errSecInteractionNotAllowed -> treated as signed out) - changed to AfterFirstUnlockThisDeviceOnly; (H2) Entra invalid_grant was retried forever instead of clearing the session for one clean re-auth - new sessionExpiredRequiresSignIn path, non-retriable, clears session+token with a user-facing message. Rotation/401/expiry/scopes verified clean. 7 new Swift tests; first-attempt green (iOS Tests 27352970457, Build IPA 27352971386 on 9d606ce). Takes effect when the owner installs the next IPA and signs in once more.
+
+Round 21 - Phase 2 P1+P2 LIVE: web write routes for patients and task-items (CDL-style baseSyncVersion conflict semantics, web updateSource enforced, soft deletes, six new audit actions via migration 017; 579 backend tests) + interactive Patients and Tasks pages (search, risk/status filter chips, create/edit/soft-delete, per-row task status changes with 409 conflict toasts, overdue highlighting, patient picker; 227 web tests). Production: backend deploy dep-d8lc985dt1ts73a1chvg with one-boot 017 migration window (closed, health 200; POST /v1/sync/patients 401 unauth verified), web deploy dep-d8lcae9o3t8c73cgq20g (bundle assets/index-BQ_sW4zu.js verified). Known join limitation recorded: patients use UUID ids while CDL rows carry displayKey identifiers, so the patient detail panel links tasks but not CDL cases until a join key exists - candidate next slice.
+
 ## RX SCAN LIVE + PHASE 2 LADDER (2026-06-11, fleet round 20)
 
 Owner feedback: "I still cannot scan an rx into the web app and many other things yet." Round 20 shipped the Rx scan end to end and re-audited the whole app from the user-action level.

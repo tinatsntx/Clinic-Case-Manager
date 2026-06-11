@@ -113,7 +113,13 @@ export interface PendingReviewStore {
 
 import type { PatientEnvelope } from "../validation/patient";
 
+export interface SavePatientOptions {
+  expectedSyncVersion?: number | null;
+}
+
 export interface PatientStore {
+  getPatient(stableId: string): Promise<PatientEnvelope | null>;
+  savePatient(envelope: PatientEnvelope, options?: SavePatientOptions): Promise<PatientEnvelope | null>;
   upsertPatient(envelope: PatientEnvelope): Promise<PatientEnvelope>;
   listPatients(includeDeleted?: boolean): Promise<PatientEnvelope[]>;
 }
@@ -122,7 +128,13 @@ export interface PatientStore {
 
 import type { TaskItemEnvelope } from "../validation/taskItem";
 
+export interface SaveTaskItemOptions {
+  expectedSyncVersion?: number | null;
+}
+
 export interface TaskItemStore {
+  getTaskItem(stableId: string): Promise<TaskItemEnvelope | null>;
+  saveTaskItem(envelope: TaskItemEnvelope, options?: SaveTaskItemOptions): Promise<TaskItemEnvelope | null>;
   upsertTaskItem(envelope: TaskItemEnvelope): Promise<TaskItemEnvelope>;
   listTaskItems(includeDeleted?: boolean): Promise<TaskItemEnvelope[]>;
 }

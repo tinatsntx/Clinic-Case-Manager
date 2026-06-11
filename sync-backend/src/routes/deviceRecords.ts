@@ -5,17 +5,21 @@ import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import type { DoctorContactStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "../db/types";
 import type { AuditEvent } from "../types";
+import { PatientService, NotFoundError as PatientNotFoundError, SyncConflictError as PatientSyncConflictError } from "../services/patientService";
+import { TaskItemService, NotFoundError as TaskItemNotFoundError, SyncConflictError as TaskItemSyncConflictError } from "../services/taskItemService";
 import { doctorContactBatchSchema } from "../validation/doctorContact";
 import { operationalAssetBatchSchema } from "../validation/operationalAsset";
-import { patientBatchSchema } from "../validation/patient";
+import { patientBatchSchema, patientEnvelopeSchema } from "../validation/patient";
 import { pendingReviewBatchSchema, pendingReviewResolutionRequestSchema } from "../validation/pendingReview";
-import { taskItemBatchSchema } from "../validation/taskItem";
+import { taskItemBatchSchema, taskItemEnvelopeSchema } from "../validation/taskItem";
 
 const acknowledgeBodySchema = z
   .object({
     stableIds: z.array(z.string().uuid()).min(1).max(50)
   })
   .strict();
+
+const stableIdParamsSchema = z.object({ stableId: z.string().uuid() }).strict();
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -36,9 +40,11 @@ export interface AuditWriter {
 export function registerDeviceRecordRoutes(
   app: FastifyInstance,
   config: AppConfig,
-  store: DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore,
+  store: DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore & AuditWriter,
   auditWriter?: AuditWriter
 ): void {
+  const patientService = new PatientService(store);
+  const taskItemService = new TaskItemService(store);
   // ─── Doctor-Contact routes ──────────────────────────────────────────────
 
   app.post(
@@ -232,6 +238,106 @@ export function registerDeviceRecordRoutes(
     }
   );
 
+  app.post(
+    "/v1/sync/patients",
+    {
+      onRequest: async (request, reply) => {
+        if (!config.patientSyncEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      const parsed = patientEnvelopeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      if (parsed.data.sync.updateSource !== "web") {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      try {
+        const saved = await patientService.createPatient(parsed.data, request.actor!);
+        return reply.code(201).send(saved);
+      } catch (error) {
+        if (error instanceof PatientNotFoundError) {
+          return reply.code(404).send({ error: "not_found" });
+        }
+        if (error instanceof PatientSyncConflictError) {
+          return reply.code(409).send(error.response);
+        }
+        throw error;
+      }
+    }
+  );
+
+  app.put(
+    "/v1/sync/patients/:stableId",
+    {
+      onRequest: async (request, reply) => {
+        if (!config.patientSyncEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      const paramsParsed = stableIdParamsSchema.safeParse(request.params);
+      if (!paramsParsed.success) {
+        return reply.code(400).send({ error: "invalid_params" });
+      }
+      const parsed = patientEnvelopeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      if (parsed.data.sync.updateSource !== "web") {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      try {
+        const saved = await patientService.updatePatient(paramsParsed.data.stableId, parsed.data, request.actor!);
+        return reply.send(saved);
+      } catch (error) {
+        if (error instanceof PatientNotFoundError) {
+          return reply.code(404).send({ error: "not_found" });
+        }
+        if (error instanceof PatientSyncConflictError) {
+          return reply.code(409).send(error.response);
+        }
+        throw error;
+      }
+    }
+  );
+
+  app.delete(
+    "/v1/sync/patients/:stableId",
+    {
+      onRequest: async (request, reply) => {
+        if (!config.patientSyncEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "admin")
+    },
+    async (request, reply) => {
+      const paramsParsed = stableIdParamsSchema.safeParse(request.params);
+      if (!paramsParsed.success) {
+        return reply.code(400).send({ error: "invalid_params" });
+      }
+      try {
+        const saved = await patientService.softDeletePatient(paramsParsed.data.stableId, request.actor!);
+        return reply.send(saved);
+      } catch (error) {
+        if (error instanceof PatientNotFoundError) {
+          return reply.code(404).send({ error: "not_found" });
+        }
+        if (error instanceof PatientSyncConflictError) {
+          return reply.code(409).send(error.response);
+        }
+        throw error;
+      }
+    }
+  );
+
   // ─── TaskItem routes ────────────────────────────────────────────────────
 
   app.post(
@@ -269,6 +375,106 @@ export function registerDeviceRecordRoutes(
     async (_request, reply) => {
       const taskItems = await store.listTaskItems(false);
       return reply.send({ taskItems });
+    }
+  );
+
+  app.post(
+    "/v1/sync/task-items",
+    {
+      onRequest: async (request, reply) => {
+        if (!config.taskItemSyncEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      const parsed = taskItemEnvelopeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      if (parsed.data.sync.updateSource !== "web") {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      try {
+        const saved = await taskItemService.createTaskItem(parsed.data, request.actor!);
+        return reply.code(201).send(saved);
+      } catch (error) {
+        if (error instanceof TaskItemNotFoundError) {
+          return reply.code(404).send({ error: "not_found" });
+        }
+        if (error instanceof TaskItemSyncConflictError) {
+          return reply.code(409).send(error.response);
+        }
+        throw error;
+      }
+    }
+  );
+
+  app.put(
+    "/v1/sync/task-items/:stableId",
+    {
+      onRequest: async (request, reply) => {
+        if (!config.taskItemSyncEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "operator")
+    },
+    async (request, reply) => {
+      const paramsParsed = stableIdParamsSchema.safeParse(request.params);
+      if (!paramsParsed.success) {
+        return reply.code(400).send({ error: "invalid_params" });
+      }
+      const parsed = taskItemEnvelopeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      if (parsed.data.sync.updateSource !== "web") {
+        return reply.code(400).send({ error: "invalid_body" });
+      }
+      try {
+        const saved = await taskItemService.updateTaskItem(paramsParsed.data.stableId, parsed.data, request.actor!);
+        return reply.send(saved);
+      } catch (error) {
+        if (error instanceof TaskItemNotFoundError) {
+          return reply.code(404).send({ error: "not_found" });
+        }
+        if (error instanceof TaskItemSyncConflictError) {
+          return reply.code(409).send(error.response);
+        }
+        throw error;
+      }
+    }
+  );
+
+  app.delete(
+    "/v1/sync/task-items/:stableId",
+    {
+      onRequest: async (request, reply) => {
+        if (!config.taskItemSyncEnabled) {
+          return disabled(request, reply);
+        }
+      },
+      preHandler: requireRole(config, "admin")
+    },
+    async (request, reply) => {
+      const paramsParsed = stableIdParamsSchema.safeParse(request.params);
+      if (!paramsParsed.success) {
+        return reply.code(400).send({ error: "invalid_params" });
+      }
+      try {
+        const saved = await taskItemService.softDeleteTaskItem(paramsParsed.data.stableId, request.actor!);
+        return reply.send(saved);
+      } catch (error) {
+        if (error instanceof TaskItemNotFoundError) {
+          return reply.code(404).send({ error: "not_found" });
+        }
+        if (error instanceof TaskItemSyncConflictError) {
+          return reply.code(409).send(error.response);
+        }
+        throw error;
+      }
     }
   );
 

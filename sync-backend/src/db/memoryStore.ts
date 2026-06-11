@@ -18,6 +18,8 @@ import type {
   PendingReviewStore,
   SaveCaseOptions,
   SaveLabWorkLogOptions,
+  SavePatientOptions,
+  SaveTaskItemOptions,
   StoredResolutionRequest,
   TaskItemStore
 } from "./types";
@@ -219,6 +221,26 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
 
   // ─── PatientStore ─────────────────────────────────────────────────────────
 
+  async getPatient(stableId: string): Promise<PatientEnvelope | null> {
+    const item = this.patients.get(stableId);
+    return item ? clone(item) : null;
+  }
+
+  async savePatient(envelope: PatientEnvelope, options: SavePatientOptions = {}): Promise<PatientEnvelope | null> {
+    const existing = this.patients.get(envelope.sync.stableId);
+    if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+      if (!existing || existing.sync.syncVersion !== options.expectedSyncVersion) {
+        return null;
+      }
+    } else if (existing) {
+      // No expectedSyncVersion provided and record exists → reject to force explicit CAS
+      return null;
+    }
+    const copy = clone(envelope);
+    this.patients.set(copy.sync.stableId, copy);
+    return clone(copy);
+  }
+
   async upsertPatient(envelope: PatientEnvelope): Promise<PatientEnvelope> {
     const copy = clone(envelope);
     this.patients.set(copy.sync.stableId, copy);
@@ -233,6 +255,26 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   }
 
   // ─── TaskItemStore ────────────────────────────────────────────────────────
+
+  async getTaskItem(stableId: string): Promise<TaskItemEnvelope | null> {
+    const item = this.taskItems.get(stableId);
+    return item ? clone(item) : null;
+  }
+
+  async saveTaskItem(envelope: TaskItemEnvelope, options: SaveTaskItemOptions = {}): Promise<TaskItemEnvelope | null> {
+    const existing = this.taskItems.get(envelope.sync.stableId);
+    if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+      if (!existing || existing.sync.syncVersion !== options.expectedSyncVersion) {
+        return null;
+      }
+    } else if (existing) {
+      // No expectedSyncVersion provided and record exists → reject to force explicit CAS
+      return null;
+    }
+    const copy = clone(envelope);
+    this.taskItems.set(copy.sync.stableId, copy);
+    return clone(copy);
+  }
 
   async upsertTaskItem(envelope: TaskItemEnvelope): Promise<TaskItemEnvelope> {
     const copy = clone(envelope);

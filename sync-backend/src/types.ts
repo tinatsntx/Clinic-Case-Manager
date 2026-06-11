@@ -39,7 +39,13 @@ export const auditActions = [
   "lab_work_log_sync_push",
   "lab_work_log_sync_conflict",
   "lab_work_log_sync_archive",
-  "ai_case_extraction"
+  "ai_case_extraction",
+  "patient_web_create",
+  "patient_web_update",
+  "patient_web_soft_delete",
+  "task_item_web_create",
+  "task_item_web_update",
+  "task_item_web_soft_delete"
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 

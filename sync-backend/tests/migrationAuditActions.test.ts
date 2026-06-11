@@ -8,16 +8,20 @@ function readMigration(name: string): string {
 }
 
 // Audit actions that existed before lab-work-log actions were added (migrations 002-004 era).
-// These migrations predate lab_work_log_ actions and need only cover the pre-lab set.
-// The ai_case_extraction action is also expected in 002-004 (added as a rerunnable constraint update).
+// These migrations predate lab_work_log_ actions, patient/task-item web write actions, and need
+// only cover the pre-lab set. The ai_case_extraction action is also expected in 002-004 (added
+// as a rerunnable constraint update).
 const preLab15AuditActions = auditActions.filter(
-  (action) => !action.startsWith("lab_work_log_")
+  (action) =>
+    !action.startsWith("lab_work_log_") &&
+    !action.startsWith("patient_web_") &&
+    !action.startsWith("task_item_web_")
 );
 
 describe("audit action migrations", () => {
   it("keeps every rerunnable audit constraint migration compatible with current audit actions", () => {
-    // 016 is the current canonical constraint and must match all audit actions.
-    const latestMigration = "016_ai_case_extraction_audit_action.sql";
+    // 017 is the current canonical constraint and must match all audit actions.
+    const latestMigration = "017_patient_task_item_web_write_audit_actions.sql";
     const sql = readMigration(latestMigration);
 
     for (const action of auditActions) {

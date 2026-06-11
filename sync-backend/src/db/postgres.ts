@@ -19,6 +19,8 @@ import type {
   PendingReviewStore,
   SaveCaseOptions,
   SaveLabWorkLogOptions,
+  SavePatientOptions,
+  SaveTaskItemOptions,
   StoredResolutionRequest,
   TaskItemStore
 } from "./types";
@@ -1157,6 +1159,73 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
 
   // ─── PatientStore ───────────────────────────────────────────────────────────
 
+  async getPatient(stableId: string): Promise<PatientEnvelope | null> {
+    const result = await this.pool.query(
+      `SELECT ${PATIENT_COLUMNS} FROM patients WHERE stable_id = $1`,
+      [stableId]
+    );
+    return result.rows[0] ? rowToPatientEnvelope(result.rows[0]) : null;
+  }
+
+  async savePatient(envelope: PatientEnvelope, options: SavePatientOptions = {}): Promise<PatientEnvelope | null> {
+    const record = envelope.record;
+    const sync = envelope.sync;
+    const values = [
+      sync.stableId,
+      record.last4,
+      record.riskLevel,
+      record.displayKey,
+      record.createdAt,
+      record.updatedAt,
+      sync.deletedAt,
+      sync.lastSyncedAt,
+      sync.syncVersion,
+      sync.baseSyncVersion,
+      sync.updateSource,
+      sync.sourceDeviceId,
+      sync.updatedByUserId,
+      sync.conflict ? JSON.stringify(sync.conflict) : null
+    ];
+
+    if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+      const result = await this.pool.query(
+        `UPDATE patients SET
+          last4 = $2,
+          risk_level = $3,
+          display_key = $4,
+          created_at = $5,
+          updated_at = $6,
+          deleted_at = $7,
+          last_synced_at = $8,
+          sync_version = $9,
+          base_sync_version = $10,
+          update_source = $11,
+          source_device_id = $12,
+          updated_by_user_id = $13,
+          conflict_metadata = $14
+        WHERE stable_id = $1 AND sync_version = $15
+        RETURNING ${PATIENT_COLUMNS}`,
+        [...values, options.expectedSyncVersion]
+      );
+      return result.rows[0] ? rowToPatientEnvelope(result.rows[0]) : null;
+    }
+
+    // Insert-only path (new record): fail if already exists
+    const result = await this.pool.query(
+      `INSERT INTO patients (
+        stable_id, last4, risk_level, display_key, created_at, updated_at,
+        deleted_at, last_synced_at, sync_version, base_sync_version,
+        update_source, source_device_id, updated_by_user_id, conflict_metadata
+      ) VALUES (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14
+      )
+      ON CONFLICT (stable_id) DO NOTHING
+      RETURNING ${PATIENT_COLUMNS}`,
+      values
+    );
+    return result.rows[0] ? rowToPatientEnvelope(result.rows[0]) : null;
+  }
+
   async upsertPatient(envelope: PatientEnvelope): Promise<PatientEnvelope> {
     const record = envelope.record;
     const sync = envelope.sync;
@@ -1214,6 +1283,73 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   // ─── TaskItemStore ──────────────────────────────────────────────────────────
+
+  async getTaskItem(stableId: string): Promise<TaskItemEnvelope | null> {
+    const result = await this.pool.query(
+      `SELECT ${TASK_ITEM_COLUMNS} FROM task_items WHERE stable_id = $1`,
+      [stableId]
+    );
+    return result.rows[0] ? rowToTaskItemEnvelope(result.rows[0]) : null;
+  }
+
+  async saveTaskItem(envelope: TaskItemEnvelope, options: SaveTaskItemOptions = {}): Promise<TaskItemEnvelope | null> {
+    const record = envelope.record;
+    const sync = envelope.sync;
+    const values = [
+      sync.stableId,
+      record.patientId,
+      record.dueDate,
+      record.status,
+      record.createdAt,
+      record.updatedAt,
+      sync.deletedAt,
+      sync.lastSyncedAt,
+      sync.syncVersion,
+      sync.baseSyncVersion,
+      sync.updateSource,
+      sync.sourceDeviceId,
+      sync.updatedByUserId,
+      sync.conflict ? JSON.stringify(sync.conflict) : null
+    ];
+
+    if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+      const result = await this.pool.query(
+        `UPDATE task_items SET
+          patient_id = $2,
+          due_date = $3,
+          status = $4,
+          created_at = $5,
+          updated_at = $6,
+          deleted_at = $7,
+          last_synced_at = $8,
+          sync_version = $9,
+          base_sync_version = $10,
+          update_source = $11,
+          source_device_id = $12,
+          updated_by_user_id = $13,
+          conflict_metadata = $14
+        WHERE stable_id = $1 AND sync_version = $15
+        RETURNING ${TASK_ITEM_COLUMNS}`,
+        [...values, options.expectedSyncVersion]
+      );
+      return result.rows[0] ? rowToTaskItemEnvelope(result.rows[0]) : null;
+    }
+
+    // Insert-only path (new record): fail if already exists
+    const result = await this.pool.query(
+      `INSERT INTO task_items (
+        stable_id, patient_id, due_date, status, created_at, updated_at,
+        deleted_at, last_synced_at, sync_version, base_sync_version,
+        update_source, source_device_id, updated_by_user_id, conflict_metadata
+      ) VALUES (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14
+      )
+      ON CONFLICT (stable_id) DO NOTHING
+      RETURNING ${TASK_ITEM_COLUMNS}`,
+      values
+    );
+    return result.rows[0] ? rowToTaskItemEnvelope(result.rows[0]) : null;
+  }
 
   async upsertTaskItem(envelope: TaskItemEnvelope): Promise<TaskItemEnvelope> {
     const record = envelope.record;

@@ -8,6 +8,7 @@ import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
+import type { AuditWriter } from "./routes/deviceRecords";
 import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerAIExtractRoutes, type FetchFn } from "./routes/aiExtract";
@@ -51,7 +52,7 @@ function noopLabWorkLogStore(): LabWorkLogStore {
 
 function hasDeviceRecordStore(
   store: CaseStore
-): store is CaseStore & DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore {
+): store is CaseStore & DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore & AuditWriter {
   return (
     typeof (store as { upsertDoctorContact?: unknown }).upsertDoctorContact === "function" &&
     typeof (store as { listDoctorContacts?: unknown }).listDoctorContacts === "function" &&
@@ -62,14 +63,19 @@ function hasDeviceRecordStore(
     typeof (store as { acknowledgeResolutionRequests?: unknown }).acknowledgeResolutionRequests === "function" &&
     typeof (store as { upsertPatient?: unknown }).upsertPatient === "function" &&
     typeof (store as { listPatients?: unknown }).listPatients === "function" &&
+    typeof (store as { getPatient?: unknown }).getPatient === "function" &&
+    typeof (store as { savePatient?: unknown }).savePatient === "function" &&
     typeof (store as { upsertTaskItem?: unknown }).upsertTaskItem === "function" &&
     typeof (store as { listTaskItems?: unknown }).listTaskItems === "function" &&
+    typeof (store as { getTaskItem?: unknown }).getTaskItem === "function" &&
+    typeof (store as { saveTaskItem?: unknown }).saveTaskItem === "function" &&
     typeof (store as { upsertOperationalAsset?: unknown }).upsertOperationalAsset === "function" &&
-    typeof (store as { listOperationalAssets?: unknown }).listOperationalAssets === "function"
+    typeof (store as { listOperationalAssets?: unknown }).listOperationalAssets === "function" &&
+    typeof (store as { addAuditEvent?: unknown }).addAuditEvent === "function"
   );
 }
 
-function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore {
+function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore & AuditWriter {
   return {
     upsertDoctorContact: async (e) => e,
     listDoctorContacts: async () => [],
@@ -78,12 +84,17 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
     saveResolutionRequest: async (r) => ({ ...r, acknowledgedAt: null }),
     listUnacknowledgedResolutionRequests: async () => [],
     acknowledgeResolutionRequests: async () => undefined,
+    getPatient: async () => null,
+    savePatient: async () => null,
     upsertPatient: async (e) => e,
     listPatients: async () => [],
+    getTaskItem: async () => null,
+    saveTaskItem: async () => null,
     upsertTaskItem: async (e) => e,
     listTaskItems: async () => [],
     upsertOperationalAsset: async (e) => e,
-    listOperationalAssets: async () => []
+    listOperationalAssets: async () => [],
+    addAuditEvent: async () => undefined
   };
 }
 

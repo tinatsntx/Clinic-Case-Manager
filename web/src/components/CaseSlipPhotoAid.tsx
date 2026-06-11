@@ -185,10 +185,20 @@ export function CaseSlipPhotoAid({
         required_fields: EXTRACTABLE_FIELDS,
         draft_fields: currentDraftFields
       };
-      const result = await onExtract(payload);
+      // The AI service can cold-start; retry once after a short pause before
+      // giving up so the first scan of the day does not fail spuriously.
+      let result = null;
+      try {
+        result = await onExtract(payload);
+      } catch {
+        setScanError("Scan service warming up — retrying…");
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+        result = await onExtract(payload);
+      }
       if (result === null) {
         setScanError("Scan unavailable — enter manually.");
       } else {
+        setScanError(null);
         onExtracted(result.values, result.confidence_by_field);
       }
     } catch {

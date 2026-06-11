@@ -12,7 +12,9 @@ const MAX_DRAFT_FIELD_VALUE_LENGTH = 200;
 const MAX_DRAFT_FIELDS = 20;
 const MAX_REQUIRED_FIELDS = 20;
 const MAX_REQUIRED_FIELD_LENGTH = 80;
-const UPSTREAM_TIMEOUT_MS = 20_000;
+// Generous timeout: the AI proxy can cold-start on its hosting tier, and
+// vision extraction itself takes several seconds.
+const UPSTREAM_TIMEOUT_MS = 45_000;
 
 const aiExtractBodySchema = z
   .object({
@@ -70,9 +72,18 @@ export function registerAIExtractRoutes(
       const imageBytes = Math.ceil((body.image_base64.length * 3) / 4);
       const fieldCount = Object.keys(body.draft_fields ?? {}).length;
 
+      // The upstream proxy requires a non-empty ocr_text (the iPhone always
+      // sends on-device Vision OCR). Browsers have no OCR, so substitute an
+      // instructive placeholder - the proxy sends the image itself to a
+      // vision model, which reads the slip directly.
+      const trimmedOcrText = (body.ocr_text ?? "").trim();
+      const effectiveOcrText = trimmedOcrText.length > 0
+        ? trimmedOcrText
+        : "(no device OCR text available; read every field directly from the attached image)";
+
       const upstreamBody: Record<string, unknown> = {
         image_base64: body.image_base64,
-        ocr_text: body.ocr_text ?? "",
+        ocr_text: effectiveOcrText,
         draft_fields: body.draft_fields ?? {},
         required_fields: body.required_fields ?? []
       };

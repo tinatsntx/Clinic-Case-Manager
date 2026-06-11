@@ -263,6 +263,36 @@ describe("POST /v1/ai/extract-case (enabled, upstream relay)", () => {
     expect(sentBody).toHaveProperty("required_fields");
   });
 
+  it("substitutes an instructive placeholder when ocr_text is missing or empty", async () => {
+    const capturedCalls: Array<{ url: string; init: RequestInit }> = [];
+    const mockFetch: FetchFn = async (url, init) => {
+      capturedCalls.push({ url, init });
+      return { status: 200, json: async () => ({}) };
+    };
+    const app = buildApp({
+      config: testConfig({ aiExtractEnabled: true, aiProxyUrl: "https://ai.example.invalid" }),
+      fetchFn: mockFetch
+    });
+
+    const missing = validBody();
+    delete (missing as Record<string, unknown>).ocr_text;
+    await app.inject({ method: "POST", url: "/v1/ai/extract-case", headers: operatorHeaders, payload: missing });
+    await app.inject({
+      method: "POST",
+      url: "/v1/ai/extract-case",
+      headers: operatorHeaders,
+      payload: validBody({ ocr_text: "   " })
+    });
+
+    expect(capturedCalls).toHaveLength(2);
+    for (const call of capturedCalls) {
+      const sentBody = JSON.parse(call.init.body as string) as Record<string, unknown>;
+      expect(sentBody.ocr_text).toBe(
+        "(no device OCR text available; read every field directly from the attached image)"
+      );
+    }
+  });
+
   it("does not include Authorization header when aiProxyBearerToken is not configured", async () => {
     const capturedCalls: Array<{ url: string; init: RequestInit }> = [];
     const mockFetch: FetchFn = async (url, init) => {

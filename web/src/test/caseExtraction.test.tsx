@@ -406,9 +406,15 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
 
     fireEvent.click(screen.getByRole("button", { name: /scan.*fill/i }));
+    // First failure shows the warming-up retry notice; the retry (about 4s
+    // later) also fails and the final error lands. Two attempts total.
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent(/warming up/i);
 
-    expect(screen.getByRole("alert")).toHaveTextContent(/scan failed/i);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/scan failed/i), {
+      timeout: 8000
+    });
+    expect(onExtract).toHaveBeenCalledTimes(2);
   });
 });
 

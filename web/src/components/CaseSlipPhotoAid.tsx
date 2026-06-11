@@ -1,12 +1,124 @@
 import { useEffect, useRef, useState } from "react";
+import type { ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
 
-interface CaseSlipPhotoAidProps {
-  /** When this key changes the component resets (e.g. pass a form-reset counter). */
-  resetKey?: number | string;
+// Fields the AI can return — used to build the required_fields list for the request.
+export const EXTRACTABLE_FIELDS: ExtractableField[] = [
+  "patient_id",
+  "doctor",
+  "product",
+  "case_type",
+  "tooth",
+  "shade"
+];
+
+/**
+ * Downscale a File/Blob to at most maxDimension px on the longest side,
+ * then return a base64-encoded JPEG (WITHOUT the "data:…" prefix).
+ *
+ * Mirrors the iOS behaviour in ImageStorageService:
+ *   maxSavedImageDimension = 2200, jpegCompressionQuality = 0.68
+ *
+ * When the canvas API is unavailable (e.g. some test environments) the
+ * function falls back to reading the file as-is and base64-encoding it
+ * directly (no resize/recompress).
+ */
+export async function downscaleImageToBase64(
+  file: File,
+  maxDimension = 2200,
+  quality = 0.68
+): Promise<string> {
+  // Feature-detect canvas — jsdom does not implement canvas.getContext and
+  // will throw (not return null) when called. Catch that too.
+  if (typeof document !== "undefined") {
+    const testCanvas = document.createElement("canvas");
+    try {
+      if (typeof testCanvas.getContext === "function" && testCanvas.getContext("2d")) {
+        return downscaleViaCanvas(file, maxDimension, quality);
+      }
+    } catch {
+      // canvas not available — fall through to FileReader fallback
+    }
+  }
+  // Fallback: convert the raw file bytes to base64 without resizing.
+  return fileToBase64(file);
 }
 
-export function CaseSlipPhotoAid({ resetKey }: CaseSlipPhotoAidProps) {
+async function downscaleViaCanvas(
+  file: File,
+  maxDimension: number,
+  quality: number
+): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const { width, height } = bitmap;
+  const longest = Math.max(width, height);
+
+  let targetW = width;
+  let targetH = height;
+  if (longest > maxDimension) {
+    const scale = maxDimension / longest;
+    targetW = Math.floor(width * scale);
+    targetH = Math.floor(height * scale);
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+  bitmap.close();
+
+  const dataUrl = canvas.toDataURL("image/jpeg", quality);
+  // Strip the "data:image/jpeg;base64," prefix.
+  return dataUrl.split(",")[1] ?? "";
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      // Strip data-URL prefix if present.
+      const base64 = result.includes(",") ? result.split(",")[1] : result;
+      resolve(base64 ?? "");
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+export interface CaseSlipPhotoAidProps {
+  /** When this key changes the component resets (e.g. pass a form-reset counter). */
+  resetKey?: number | string;
+  /**
+   * When true a "Scan & fill" button is shown after a photo is selected.
+   * Requires onExtracted to also be provided.
+   */
+  extractAvailable?: boolean;
+  /**
+   * Current non-empty form values used as draft_fields hints for the extraction.
+   * Key = ExtractableField raw value, value = current field string.
+   */
+  currentDraftFields?: Partial<Record<ExtractableField, string>>;
+  /**
+   * Called when the backend returns extracted field values.
+   * The parent should fill only currently-empty fields.
+   */
+  onExtracted?: (values: ExtractResponse["values"], confidenceByField: ExtractResponse["confidence_by_field"]) => void;
+  /** Called to execute the extraction request. */
+  onExtract?: (payload: ExtractCasePayload) => Promise<ExtractResponse | null>;
+}
+
+export function CaseSlipPhotoAid({
+  resetKey,
+  extractAvailable = false,
+  currentDraftFields,
+  onExtracted,
+  onExtract
+}: CaseSlipPhotoAidProps) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const currentUrlRef = useRef<string | null>(null);
 
@@ -23,6 +135,8 @@ export function CaseSlipPhotoAid({ resetKey }: CaseSlipPhotoAidProps) {
     if (resetKey === undefined) return;
     revokeCurrentUrl();
     setPreviewUrl(null);
+    setSelectedFile(null);
+    setScanError(null);
     if (inputRef.current) {
       inputRef.current.value = "";
     }
@@ -46,15 +160,45 @@ export function CaseSlipPhotoAid({ resetKey }: CaseSlipPhotoAidProps) {
     const url = URL.createObjectURL(file);
     currentUrlRef.current = url;
     setPreviewUrl(url);
+    setSelectedFile(file);
+    setScanError(null);
   }
 
   function handleRemove() {
     revokeCurrentUrl();
     setPreviewUrl(null);
+    setSelectedFile(null);
+    setScanError(null);
     if (inputRef.current) {
       inputRef.current.value = "";
     }
   }
+
+  async function handleScanAndFill() {
+    if (!selectedFile || !onExtract || !onExtracted || scanning) return;
+    setScanning(true);
+    setScanError(null);
+    try {
+      const base64 = await downscaleImageToBase64(selectedFile);
+      const payload: ExtractCasePayload = {
+        image_base64: base64,
+        required_fields: EXTRACTABLE_FIELDS,
+        draft_fields: currentDraftFields
+      };
+      const result = await onExtract(payload);
+      if (result === null) {
+        setScanError("Scan unavailable — enter manually.");
+      } else {
+        onExtracted(result.values, result.confidence_by_field);
+      }
+    } catch {
+      setScanError("Scan failed — enter manually.");
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  const showScanButton = extractAvailable && !!selectedFile && !!onExtract && !!onExtracted;
 
   return (
     <div className="case-slip-photo-aid">
@@ -101,6 +245,22 @@ export function CaseSlipPhotoAid({ resetKey }: CaseSlipPhotoAidProps) {
               Remove photo
             </button>
           </div>
+          {showScanButton && (
+            <div className="case-slip-scan-row">
+              <button
+                type="button"
+                className="case-slip-scan-btn"
+                onClick={handleScanAndFill}
+                disabled={scanning}
+                aria-label="Scan photo and fill form fields"
+              >
+                {scanning ? "Scanning…" : "Scan & fill"}
+              </button>
+              {scanError ? (
+                <span className="case-slip-scan-error" role="alert">{scanError}</span>
+              ) : null}
+            </div>
+          )}
         </div>
       )}
 

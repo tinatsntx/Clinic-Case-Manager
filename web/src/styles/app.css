@@ -2478,6 +2478,88 @@ textarea {
   font-size: 0.82rem;
 }
 
+/* ---------- Scan & fill button ---------- */
+
+.case-slip-scan-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.case-slip-scan-btn {
+  background: var(--ccm-primary-blue);
+  color: #fff;
+  border-color: var(--ccm-primary-blue);
+  font-weight: 650;
+}
+
+.case-slip-scan-btn:hover:not(:disabled) {
+  background: var(--ccm-digital-blue);
+  border-color: var(--ccm-digital-blue);
+}
+
+.case-slip-scan-error {
+  color: var(--ccm-status-late);
+  font-size: 0.88rem;
+}
+
+/* ---------- AI-fill highlighting ---------- */
+
+label.ai-filled {
+  background: #eef4fb;
+  border-radius: 6px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--ccm-digital-blue);
+}
+
+.ai-fill-tag {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ccm-primary-blue);
+  background: #deeaf7;
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.ai-fill-tag.ai-fill-tag-low {
+  color: #7a4800;
+  background: #fff3cd;
+}
+
+.ai-fill-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: #eef4fb;
+  border: 1px solid var(--ccm-digital-blue);
+  border-radius: 6px;
+  font-size: 0.9rem;
+  color: var(--ccm-primary-blue);
+}
+
+.ai-fill-clear-link {
+  border: none;
+  background: none;
+  color: var(--ccm-primary-blue);
+  font-size: 0.88rem;
+  font-weight: 650;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+  min-height: unset;
+  margin-left: auto;
+}
+
+.ai-fill-clear-link:hover {
+  color: var(--ccm-digital-blue);
+  border: none;
+}
+
 /* ── Walkover batch panel ───────────────────────────────────────── */
 
 .walkover-batch-panel {

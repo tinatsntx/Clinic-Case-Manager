@@ -3,6 +3,8 @@ import type {
   AuthenticatedActor,
   CDLCaseSyncEnvelope,
   DoctorContactEnvelope,
+  ExtractCasePayload,
+  ExtractResponse,
   HealthResponse,
   IPhoneDashboardSnapshot,
   CreateIPhoneImportSessionResponse,
@@ -39,6 +41,22 @@ export interface ApiClient {
   createIphoneImportSession(): Promise<CreateIPhoneImportSessionResponse>;
   getIphoneImportSession(id: string): Promise<IPhoneImportSession>;
   cancelIphoneImportSession(id: string): Promise<IPhoneImportSession>;
+  /**
+   * Extract case fields from an image via the AI proxy.
+   * Returns null when the feature is disabled (404) or the caller lacks access (403).
+   */
+  extractCaseFields(payload: ExtractCasePayload): Promise<ExtractResponse | null>;
+  /**
+   * Probe whether the AI extract endpoint is available for this session.
+   *
+   * Strategy: POST an intentionally empty/invalid body to /v1/ai/extract-case.
+   *   - 404 => route not registered => feature disabled => false
+   *   - 403 => route exists but caller lacks permission => disabled => false
+   *   - 400 => route exists and rejected the bad body => AVAILABLE => true
+   *   - 2xx or any other status => treat as available => true
+   * This avoids wasting an actual image upload just to probe availability.
+   */
+  aiExtractAvailable(): Promise<boolean>;
 }
 
 export interface BackendExportDocument {
@@ -227,6 +245,41 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       (await request<{ session: IPhoneImportSession }>(`/v1/imports/iphone-backup/sessions/${id}`)).session,
     cancelIphoneImportSession: async (id) =>
       (await request<{ session: IPhoneImportSession }>(`/v1/imports/iphone-backup/sessions/${id}/cancel`, { method: "POST" }))
-        .session
+        .session,
+    extractCaseFields: async (payload) => {
+      try {
+        return await request<ExtractResponse>("/v1/ai/extract-case", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    aiExtractAvailable: async () => {
+      try {
+        // POST an empty body — backend should return 400 (invalid body) if the route
+        // exists, or 404/403 if the feature is disabled or the caller lacks access.
+        await request<unknown>("/v1/ai/extract-case", {
+          method: "POST",
+          body: JSON.stringify({})
+        });
+        // A 2xx means available (e.g. backend chose to accept an empty probe).
+        return true;
+      } catch (error) {
+        if (error instanceof ApiError) {
+          if (error.status === 404 || error.status === 403) {
+            return false;
+          }
+          // 400 => route exists, body was invalid => feature IS available.
+          return true;
+        }
+        // Network error or other unexpected error — assume unavailable.
+        return false;
+      }
+    }
   };
 }

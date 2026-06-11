@@ -67,6 +67,8 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     createIphoneImportSession: vi.fn().mockResolvedValue({ session: { id: "abc", status: "pending", expiresAt: "2026-06-11T00:00:00.000Z" }, uploadCode: "ABCD-1234" }),
     getIphoneImportSession: vi.fn().mockResolvedValue(null),
     cancelIphoneImportSession: vi.fn().mockResolvedValue(null),
+    extractCaseFields: vi.fn().mockResolvedValue(null),
+    aiExtractAvailable: vi.fn().mockResolvedValue(false),
     ...overrides
   };
 }

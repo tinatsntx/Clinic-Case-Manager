@@ -317,3 +317,35 @@ export interface OperationalAssetEnvelope {
     deletedAt: string | null;
   };
 }
+
+// ---------------------------------------------------------------------------
+// AI case-field extraction
+// ---------------------------------------------------------------------------
+
+/** Fields the backend proxy can extract from a case-slip image. */
+export type ExtractableField =
+  | "patient_id"
+  | "doctor"
+  | "product"
+  | "case_type"
+  | "tooth"
+  | "shade";
+
+export interface ExtractCasePayload {
+  /** Base64-encoded JPEG, WITHOUT the "data:..." prefix. */
+  image_base64: string;
+  ocr_text?: string;
+  /** Current non-empty form values as extraction hints. */
+  draft_fields?: Partial<Record<ExtractableField, string>>;
+  /** Fields the caller wants extracted. */
+  required_fields?: ExtractableField[];
+}
+
+export interface ExtractResponse {
+  /** Extracted field values, keyed by ExtractableField. */
+  values: Partial<Record<ExtractableField, string>>;
+  /** Source per field ("parser" | "ai" | unknown). */
+  field_sources?: Partial<Record<ExtractableField, string>>;
+  /** Confidence per field, 0–1. */
+  confidence_by_field?: Partial<Record<ExtractableField, number>>;
+}

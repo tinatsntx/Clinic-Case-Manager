@@ -133,6 +133,9 @@ function AppContent({
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const [refreshState, setRefreshState] = useState<"idle" | "refreshing" | "failed">("idle");
   const [formDirty, setFormDirty] = useState(false);
+  // Whether the AI extract endpoint is available — probed lazily when "new" route first opens.
+  const [extractAvailable, setExtractAvailable] = useState(false);
+  const extractProbeRanRef = useRef(false);
   const [pendingFormUpdate, setPendingFormUpdate] = useState(false);
   const [turnaroundSettings, setTurnaroundSettings] = useState<CdlTurnaroundRuleSettings>(() => loadCdlTurnaroundRuleSettings());
   const [outboxCount, setOutboxCount] = useState(0);
@@ -420,6 +423,15 @@ function AppContent({
     };
   }, [apiClient, route]);
 
+  // Lazily probe AI extract availability the first time the "new" route opens.
+  // We do NOT probe on every navigation — one probe per session is enough.
+  useEffect(() => {
+    if (route.name !== "new") return;
+    if (extractProbeRanRef.current) return;
+    extractProbeRanRef.current = true;
+    void apiClient.aiExtractAvailable().then(setExtractAvailable);
+  }, [apiClient, route.name]);
+
   useEffect(() => {
     if (route.name !== "device-records") {
       return;
@@ -631,6 +643,8 @@ function AppContent({
         onCancel={() => setRoute({ name: "cases" })}
         externalUpdateAvailable={pendingFormUpdate}
         onDirtyChange={setFormDirty}
+        extractAvailable={extractAvailable}
+        apiClient={apiClient}
       />
     );
   } else if (route.name === "edit") {

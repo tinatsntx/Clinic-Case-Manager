@@ -253,6 +253,8 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
       sourceType: null
     }),
     exportBackendData: vi.fn().mockRejectedValue(new ApiError(404, { error: "not_found" })),
+    extractCaseFields: vi.fn().mockResolvedValue(null),
+    aiExtractAvailable: vi.fn().mockResolvedValue(false),
     ...overrides
   };
 }

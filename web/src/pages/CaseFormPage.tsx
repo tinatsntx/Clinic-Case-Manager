@@ -1,10 +1,11 @@
 import { AlertTriangle, Save } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { CaseSlipPhotoAid } from "../components/CaseSlipPhotoAid";
+import { CaseSlipPhotoAid, EXTRACTABLE_FIELDS } from "../components/CaseSlipPhotoAid";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
-import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse } from "../types";
+import type { ApiClient } from "../api/client";
+import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse, ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
 
 const patientPattern = /^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$/u;
 
@@ -73,6 +74,22 @@ function followUpFieldsChanged(
   );
 }
 
+/**
+ * Map from ExtractableField raw value to CDLCaseRecord key.
+ * Only includes fields that can be filled as plain strings.
+ */
+const EXTRACT_FIELD_TO_RECORD_KEY: Partial<Record<ExtractableField, keyof CDLCaseRecord>> = {
+  patient_id: "patientIdentifier",
+  doctor: "providerName",
+  product: "product",
+  case_type: "caseType",
+  tooth: "tooth",
+  shade: "shade"
+};
+
+/** Track which record keys were filled by the AI scan so they can be reverted. */
+type AiFillMap = Partial<Record<keyof CDLCaseRecord, string | null>>;
+
 export function CaseFormPage({
   existing,
   cases,
@@ -81,7 +98,9 @@ export function CaseFormPage({
   onSubmit,
   onCancel,
   externalUpdateAvailable = false,
-  onDirtyChange
+  onDirtyChange,
+  extractAvailable = false,
+  apiClient
 }: {
   existing?: CDLCaseSyncEnvelope;
   cases: CDLCaseSyncEnvelope[];
@@ -91,6 +110,10 @@ export function CaseFormPage({
   onCancel: () => void;
   externalUpdateAvailable?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Set to true when the AI extract endpoint is available for this session. */
+  extractAvailable?: boolean;
+  /** API client used for the extract call (only needed when extractAvailable is true). */
+  apiClient?: ApiClient;
 }) {
   const { session } = useAuth();
   const [baselineRecord, setBaselineRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
@@ -100,6 +123,13 @@ export function CaseFormPage({
     () => requestedReturnFeasibility(record, turnaroundSettings, cases),
     [cases, record, turnaroundSettings]
   );
+
+  // Track which fields were AI-filled (key => value before fill, so we can revert).
+  const [aiFillMap, setAiFillMap] = useState<AiFillMap>({});
+  const hasAiFills = Object.keys(aiFillMap).length > 0;
+
+  // Confidence map for AI-filled fields (record key => confidence 0-1).
+  const [aiConfidenceMap, setAiConfidenceMap] = useState<Partial<Record<keyof CDLCaseRecord, number>>>({});
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -124,7 +154,104 @@ export function CaseFormPage({
   const showValidation = Boolean(validation && dirty);
 
   function update<K extends keyof CDLCaseRecord>(key: K, value: CDLCaseRecord[K]) {
+    // If the user edits an AI-filled field, remove it from the AI fill map.
+    setAiFillMap((prev) => {
+      if (key in prev) {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return prev;
+    });
+    setAiConfidenceMap((prev) => {
+      if (key in prev) {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return prev;
+    });
     setRecord((current) => ({ ...current, [key]: value }));
+  }
+
+  /** Build the draft_fields payload from the current non-empty form values. */
+  function buildDraftFields(): ExtractCasePayload["draft_fields"] {
+    const draft: Partial<Record<ExtractableField, string>> = {};
+    for (const field of EXTRACTABLE_FIELDS) {
+      const recordKey = EXTRACT_FIELD_TO_RECORD_KEY[field];
+      if (!recordKey) continue;
+      const val = record[recordKey];
+      if (typeof val === "string" && val.trim()) {
+        draft[field] = val.trim();
+      }
+    }
+    return Object.keys(draft).length > 0 ? draft : undefined;
+  }
+
+  async function handleExtract(payload: ExtractCasePayload): Promise<ExtractResponse | null> {
+    if (!apiClient) return null;
+    return apiClient.extractCaseFields(payload);
+  }
+
+  function handleExtracted(
+    values: ExtractResponse["values"],
+    confidenceByField: ExtractResponse["confidence_by_field"]
+  ) {
+    const nextRecord = { ...record };
+    const newFillMap: AiFillMap = { ...aiFillMap };
+    const newConfMap: Partial<Record<keyof CDLCaseRecord, number>> = { ...aiConfidenceMap };
+
+    for (const extractField of EXTRACTABLE_FIELDS) {
+      const extracted = values[extractField];
+      if (!extracted || !extracted.trim()) continue;
+
+      const recordKey = EXTRACT_FIELD_TO_RECORD_KEY[extractField];
+      if (!recordKey) continue;
+
+      const currentVal = nextRecord[recordKey];
+      const isCurrentlyEmpty =
+        currentVal === null ||
+        currentVal === undefined ||
+        (typeof currentVal === "string" && !currentVal.trim());
+
+      if (!isCurrentlyEmpty) {
+        // Never overwrite user-typed values.
+        continue;
+      }
+
+      // Store the "before" value so we can revert.
+      if (!(recordKey in newFillMap)) {
+        newFillMap[recordKey] = (currentVal as string | null) ?? null;
+      }
+
+      // patient_id maps to patientIdentifier which must be uppercased.
+      const fillValue = extractField === "patient_id"
+        ? extracted.trim().toUpperCase()
+        : extracted.trim();
+
+      (nextRecord as Record<string, unknown>)[recordKey] = fillValue;
+
+      const conf = confidenceByField?.[extractField];
+      if (conf !== undefined) {
+        newConfMap[recordKey] = conf;
+      }
+    }
+
+    setRecord(nextRecord);
+    setAiFillMap(newFillMap);
+    setAiConfidenceMap(newConfMap);
+  }
+
+  function clearScanFills() {
+    setRecord((current) => {
+      const next = { ...current };
+      for (const [key, beforeValue] of Object.entries(aiFillMap) as [keyof CDLCaseRecord, string | null][]) {
+        (next as Record<string, unknown>)[key] = beforeValue ?? "";
+      }
+      return next;
+    });
+    setAiFillMap({});
+    setAiConfidenceMap({});
   }
 
   async function submit() {
@@ -176,6 +303,30 @@ export function CaseFormPage({
     await onSubmit(payload);
     setSaving(false);
     setPhotoResetKey((k) => k + 1);
+    setAiFillMap({});
+    setAiConfidenceMap({});
+  }
+
+  /** Return true if a record key currently holds an AI-filled value. */
+  function isAiFilled(key: keyof CDLCaseRecord): boolean {
+    return key in aiFillMap;
+  }
+
+  /** Return the AI confidence for a record key (undefined if not AI-filled). */
+  function aiConfidence(key: keyof CDLCaseRecord): number | undefined {
+    return aiConfidenceMap[key];
+  }
+
+  /** Render a small "from scan" tag next to AI-filled fields. */
+  function AiTag({ recordKey }: { recordKey: keyof CDLCaseRecord }) {
+    if (!isAiFilled(recordKey)) return null;
+    const conf = aiConfidence(recordKey);
+    const lowConf = conf !== undefined && conf < 0.85;
+    return (
+      <span className={`ai-fill-tag${lowConf ? " ai-fill-tag-low" : ""}`} aria-label="Filled from scan">
+        from scan{lowConf ? " — please review" : ""}
+      </span>
+    );
   }
 
   return (
@@ -210,15 +361,32 @@ export function CaseFormPage({
         </section>
       ) : null}
 
-      <CaseSlipPhotoAid resetKey={photoResetKey} />
+      <CaseSlipPhotoAid
+        resetKey={photoResetKey}
+        extractAvailable={extractAvailable}
+        currentDraftFields={buildDraftFields()}
+        onExtracted={handleExtracted}
+        onExtract={handleExtract}
+      />
+
+      {hasAiFills ? (
+        <div className="ai-fill-banner" role="status">
+          <span>Some fields were filled from the scan.</span>
+          <button type="button" className="ai-fill-clear-link" onClick={clearScanFills}>
+            Clear scan fills
+          </button>
+        </div>
+      ) : null}
 
       <section className="form-grid">
-        <label>
+        <label className={isAiFilled("patientIdentifier") ? "ai-filled" : undefined}>
           Patient identifier
+          <AiTag recordKey="patientIdentifier" />
           <input value={record.patientIdentifier} onChange={(event) => update("patientIdentifier", event.target.value.toUpperCase())} />
         </label>
-        <label>
+        <label className={isAiFilled("providerName") ? "ai-filled" : undefined}>
           Provider
+          <AiTag recordKey="providerName" />
           <input value={record.providerName} onChange={(event) => update("providerName", event.target.value)} />
         </label>
         <label>
@@ -262,8 +430,9 @@ export function CaseFormPage({
             <option value="rework">{statusDisplayLabel("rework")}</option>
           </select>
         </label>
-        <label>
+        <label className={isAiFilled("caseType") ? "ai-filled" : undefined}>
           Case type
+          <AiTag recordKey="caseType" />
           <input value={record.caseType} onChange={(event) => update("caseType", event.target.value)} />
         </label>
         <label>
@@ -274,16 +443,19 @@ export function CaseFormPage({
             <option value="rush">rush</option>
           </select>
         </label>
-        <label>
+        <label className={isAiFilled("product") ? "ai-filled" : undefined}>
           Product
+          <AiTag recordKey="product" />
           <input value={record.product ?? ""} onChange={(event) => update("product", event.target.value)} />
         </label>
-        <label>
+        <label className={isAiFilled("tooth") ? "ai-filled" : undefined}>
           Tooth
+          <AiTag recordKey="tooth" />
           <input value={record.tooth ?? ""} onChange={(event) => update("tooth", event.target.value)} />
         </label>
-        <label>
+        <label className={isAiFilled("shade") ? "ai-filled" : undefined}>
           Shade
+          <AiTag recordKey="shade" />
           <input value={record.shade ?? ""} onChange={(event) => update("shade", event.target.value)} />
         </label>
         <label>

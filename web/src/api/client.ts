@@ -326,10 +326,25 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         .session,
     extractCaseFields: async (payload) => {
       try {
-        return await request<ExtractResponse>("/v1/ai/extract-case", {
+        // The AI proxy returns extracted fields at the TOP LEVEL of the JSON
+        // alongside confidence_by_field / source_by_field metadata keys (there
+        // is no "values" wrapper) - normalize into ExtractResponse here.
+        const raw = await request<Record<string, unknown>>("/v1/ai/extract-case", {
           method: "POST",
           body: JSON.stringify(payload)
         });
+        const metadataKeys = new Set(["confidence_by_field", "source_by_field", "request_id"]);
+        const values: Record<string, string> = {};
+        for (const [key, value] of Object.entries(raw ?? {})) {
+          if (!metadataKeys.has(key) && typeof value === "string" && value.trim() !== "") {
+            values[key] = value;
+          }
+        }
+        return {
+          values: values as ExtractResponse["values"],
+          field_sources: (raw?.source_by_field ?? undefined) as ExtractResponse["field_sources"],
+          confidence_by_field: (raw?.confidence_by_field ?? undefined) as ExtractResponse["confidence_by_field"]
+        };
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;

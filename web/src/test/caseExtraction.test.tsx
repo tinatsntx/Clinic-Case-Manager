@@ -151,12 +151,34 @@ describe("ApiClient.extractCaseFields", () => {
     });
   }
 
-  it("returns the response body on 200", async () => {
-    const expected = makeExtractResponse();
-    fetchMock.mockResolvedValue(makeResponse(200, expected));
+  it("normalizes the proxy's top-level field shape into ExtractResponse", async () => {
+    // Real shape captured from the live AI proxy: extracted fields sit at the
+    // TOP LEVEL alongside confidence_by_field / source_by_field - there is no
+    // "values" wrapper.
+    fetchMock.mockResolvedValue(
+      makeResponse(200, {
+        patient_id: "SYNTHETIC, S0000",
+        doctor: "Dr Synthetic",
+        product: "",
+        confidence_by_field: { patient_id: 0.93, doctor: 0.7 },
+        source_by_field: { patient_id: "ai", doctor: "ai" },
+        request_id: "synthetic-request"
+      })
+    );
     const client = makeClient();
     const result = await client.extractCaseFields({ image_base64: "abc" });
-    expect(result).toEqual(expected);
+    expect(result).toEqual({
+      values: { patient_id: "SYNTHETIC, S0000", doctor: "Dr Synthetic" },
+      field_sources: { patient_id: "ai", doctor: "ai" },
+      confidence_by_field: { patient_id: 0.93, doctor: 0.7 }
+    });
+  });
+
+  it("returns empty values when the proxy extracts nothing", async () => {
+    fetchMock.mockResolvedValue(makeResponse(200, { confidence_by_field: {}, source_by_field: {} }));
+    const client = makeClient();
+    const result = await client.extractCaseFields({ image_base64: "abc" });
+    expect(result).toEqual({ values: {}, field_sources: {}, confidence_by_field: {} });
   });
 
   it("returns null on 404", async () => {

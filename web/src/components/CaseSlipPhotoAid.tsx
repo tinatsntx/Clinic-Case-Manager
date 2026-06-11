@@ -24,8 +24,12 @@ export const EXTRACTABLE_FIELDS: ExtractableField[] = [
  */
 export async function downscaleImageToBase64(
   file: File,
-  maxDimension = 2200,
-  quality = 0.68
+  // Tighter than the iOS storage settings (2200/0.68): this image is only
+  // uploaded transiently for extraction, and a smaller payload halves the
+  // upload time on clinic phone networks while staying easily readable for
+  // the vision model.
+  maxDimension = 1600,
+  quality = 0.62
 ): Promise<string> {
   // Feature-detect canvas — jsdom does not implement canvas.getContext and
   // will throw (not return null) when called. Catch that too.

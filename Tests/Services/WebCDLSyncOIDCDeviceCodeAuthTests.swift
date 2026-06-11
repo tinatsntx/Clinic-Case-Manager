@@ -162,6 +162,81 @@ final class WebCDLSyncOIDCDeviceCodeAuthTests: XCTestCase {
         }
     }
 
+    func testRefreshRotationPersistsRotatedRefreshToken() async throws {
+        let httpClient = FakeOIDCHTTPClient(responses: [
+            (200, """
+            {
+              "access_token": "synthetic-access-token-2",
+              "refresh_token": "synthetic-refresh-token-2",
+              "expires_in": 3600,
+              "token_type": "Bearer",
+              "scope": "ClinicCaseManager.Access"
+            }
+            """)
+        ])
+        let auth = WebCDLSyncOIDCDeviceCodeAuthenticator(
+            httpClient: httpClient,
+            now: { Date(timeIntervalSince1970: 500) }
+        )
+
+        let session = try await auth.refreshAccessToken(refreshToken: "synthetic-refresh-token-1")
+
+        XCTAssertEqual(session.accessToken, "synthetic-access-token-2")
+        XCTAssertEqual(session.refreshToken, "synthetic-refresh-token-2",
+                       "Rotated refresh token from response must be persisted, not the old one")
+        XCTAssertEqual(session.expiresAt, Date(timeIntervalSince1970: 500 + 3600))
+    }
+
+    func testRefreshWithMissingRotatedRefreshTokenFallsBackToOldToken() async throws {
+        let httpClient = FakeOIDCHTTPClient(responses: [
+            (200, """
+            {
+              "access_token": "synthetic-access-token-2",
+              "expires_in": 3600,
+              "token_type": "Bearer"
+            }
+            """)
+        ])
+        let auth = WebCDLSyncOIDCDeviceCodeAuthenticator(httpClient: httpClient)
+
+        let session = try await auth.refreshAccessToken(refreshToken: "synthetic-refresh-token-1")
+
+        XCTAssertEqual(session.refreshToken, "synthetic-refresh-token-1",
+                       "When provider omits refresh_token in response the existing token must be kept as fallback")
+    }
+
+    func testInvalidGrantRefreshYieldsSessionExpiredError() async throws {
+        let httpClient = FakeOIDCHTTPClient(responses: [
+            (400, #"{"error":"invalid_grant","error_description":"Refresh token has expired."}"#)
+        ])
+        let auth = WebCDLSyncOIDCDeviceCodeAuthenticator(httpClient: httpClient)
+
+        do {
+            _ = try await auth.refreshAccessToken(refreshToken: "synthetic-refresh-token-1")
+            XCTFail("Expected sessionExpiredRequiresSignIn")
+        } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+            XCTAssertEqual(error, .sessionExpiredRequiresSignIn)
+        }
+    }
+
+    func testNetworkFailureDuringRefreshDoesNotYieldSessionExpiredError() async throws {
+        let httpClient = FakeOIDCHTTPClient(responses: [
+            (503, #"{"error":"temporarily_unavailable"}"#)
+        ])
+        let auth = WebCDLSyncOIDCDeviceCodeAuthenticator(httpClient: httpClient)
+
+        do {
+            _ = try await auth.refreshAccessToken(refreshToken: "synthetic-refresh-token-1")
+            XCTFail("Expected serverRejected, not sessionExpiredRequiresSignIn")
+        } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+            XCTAssertNotEqual(error, .sessionExpiredRequiresSignIn,
+                              "Transient 5xx must not clear the session")
+            if case .serverRejected = error { } else {
+                XCTFail("Expected serverRejected for 5xx, got \(error)")
+            }
+        }
+    }
+
     func testAADSTSErrorCodeIsSafeToShowWithoutDescription() async throws {
         let httpClient = FakeOIDCHTTPClient(responses: [
             (400, """

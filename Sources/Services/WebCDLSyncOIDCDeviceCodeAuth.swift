@@ -11,6 +11,7 @@ enum WebCDLSyncOIDCDeviceCodeAuthError: Error, Equatable {
     case networkUnavailable
     case serverRejected(String)
     case tokenStorageFailed
+    case sessionExpiredRequiresSignIn
 
     var userMessage: String {
         switch self {
@@ -35,6 +36,8 @@ enum WebCDLSyncOIDCDeviceCodeAuthError: Error, Equatable {
             return "Microsoft sign-in was rejected by the identity provider."
         case .tokenStorageFailed:
             return "Secure sign-in storage failed. Sign in again before syncing."
+        case .sessionExpiredRequiresSignIn:
+            return "Microsoft sign-in has expired. Sign in again before syncing."
         }
     }
 
@@ -154,7 +157,7 @@ struct WebCDLSyncOIDCKeychainSessionStore: WebCDLSyncOIDCSessionStoring {
         try deleteSession()
         var item = Self.baseQuery
         item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else {
@@ -332,6 +335,8 @@ struct WebCDLSyncOIDCDeviceCodeAuthenticator: WebCDLSyncOIDCAuthenticating {
             return .authorizationDeclined
         case "expired_token":
             return .authorizationExpired
+        case "invalid_grant":
+            return .sessionExpiredRequiresSignIn
         default:
             return .serverRejected(code)
         }

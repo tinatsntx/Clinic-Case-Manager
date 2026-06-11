@@ -65,7 +65,7 @@ struct WebCDLSyncKeychainTokenStore: WebCDLSyncSecureTokenStoring {
 
         var item = Self.baseQuery
         item[kSecValueData as String] = Data(normalized.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else {
@@ -390,9 +390,17 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             }
             return nil
         }
-        let refreshed = try await oidcAuthenticator.refreshAccessToken(refreshToken: refreshToken)
-        try saveOIDCSession(refreshed)
-        return refreshed.accessToken
+        do {
+            let refreshed = try await oidcAuthenticator.refreshAccessToken(refreshToken: refreshToken)
+            try saveOIDCSession(refreshed)
+            return refreshed.accessToken
+        } catch WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn {
+            try? oidcSessionStore.deleteSession()
+            try? tokenStore.deleteToken()
+            bearerToken = ""
+            tokenStorageMessage = WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn.userMessage
+            throw WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn
+        }
     }
 
     func pause() {

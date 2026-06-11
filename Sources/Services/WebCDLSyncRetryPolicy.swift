@@ -155,6 +155,8 @@ struct WebCDLSyncRetryPolicy: Equatable {
             return .authTemporarilyUnavailable
         case .authorizationDeclined, .authorizationExpired, .missingRefreshToken, .serverRejected, .tokenStorageFailed:
             return .authTemporarilyUnavailable
+        case .sessionExpiredRequiresSignIn:
+            return .validationRejected
         }
     }
 

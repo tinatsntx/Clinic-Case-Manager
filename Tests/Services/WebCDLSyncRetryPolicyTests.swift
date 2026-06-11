@@ -35,6 +35,18 @@ final class WebCDLSyncRetryPolicyTests: XCTestCase {
         XCTAssertFalse(policy.category(for: WebCDLSyncError.payloadTooLarge).isRetriable)
         XCTAssertEqual(policy.category(for: WebCDLSyncError.syncDisabled), .syncDisabled)
         XCTAssertFalse(policy.category(for: WebCDLSyncError.syncDisabled).isRetriable)
+        XCTAssertEqual(
+            policy.category(for: WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn),
+            .validationRejected
+        )
+        XCTAssertFalse(
+            policy.category(for: WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn).isRetriable,
+            "invalid_grant (sessionExpiredRequiresSignIn) must not be treated as retriable — user must sign in again"
+        )
+        XCTAssertTrue(
+            policy.category(for: WebCDLSyncOIDCDeviceCodeAuthError.networkUnavailable).isRetriable,
+            "Network failure during OIDC refresh must be retriable — session must be kept"
+        )
     }
 
     func testRetrySnapshotCountsDueAndBlockedEntriesWithoutPayloads() throws {

@@ -834,6 +834,71 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(authenticator.refreshTokens, ["refresh-token-value"])
     }
 
+    func testValidAccessTokenInvalidGrantClearsSessionAndRequiresSignIn() async throws {
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "synthetic-access-token-1")
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
+            accessToken: "synthetic-access-token-1",
+            refreshToken: "synthetic-refresh-token-1",
+            expiresAt: Date(timeIntervalSince1970: 50),
+            tokenType: "Bearer",
+            scope: nil
+        ))
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        authenticator.refreshError = WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore,
+            oidcAuthenticator: authenticator,
+            now: { Date(timeIntervalSince1970: 1_000) },
+            syncFeatureEnabled: true
+        )
+
+        do {
+            _ = try await settings.validAccessTokenForSync()
+            XCTFail("Expected sessionExpiredRequiresSignIn to be rethrown")
+        } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+            XCTAssertEqual(error, .sessionExpiredRequiresSignIn)
+        }
+        XCTAssertNil(sessionStore.session, "Session must be deleted on invalid_grant so re-login is required")
+        XCTAssertEqual(tokenStore.token, "", "Bearer token must be cleared on invalid_grant")
+        XCTAssertEqual(settings.bearerToken, "")
+        XCTAssertNotNil(settings.tokenStorageMessage,
+                        "User-facing message must be surfaced after invalid_grant clears the session")
+    }
+
+    func testValidAccessTokenTransientRefreshFailureKeepsSession() async throws {
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "synthetic-access-token-1")
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
+            accessToken: "synthetic-access-token-1",
+            refreshToken: "synthetic-refresh-token-1",
+            expiresAt: Date(timeIntervalSince1970: 50),
+            tokenType: "Bearer",
+            scope: nil
+        ))
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        authenticator.refreshError = WebCDLSyncOIDCDeviceCodeAuthError.networkUnavailable
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore,
+            oidcAuthenticator: authenticator,
+            now: { Date(timeIntervalSince1970: 1_000) },
+            syncFeatureEnabled: true
+        )
+
+        do {
+            _ = try await settings.validAccessTokenForSync()
+            XCTFail("Expected networkUnavailable to be rethrown")
+        } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
+            XCTAssertEqual(error, .networkUnavailable)
+        }
+        XCTAssertNotNil(sessionStore.session,
+                        "Session must be kept on transient network failure so next sync can retry")
+        XCTAssertEqual(tokenStore.token, "synthetic-access-token-1",
+                       "Bearer token must not be cleared on transient refresh failure")
+    }
+
     func testDisconnectClearsTokenAndScopedSyncState() throws {
         let defaults = makeDefaults()
         let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "local-secret-token")
@@ -1007,6 +1072,7 @@ private final class FakeWebCDLSyncOIDCAuthenticator: WebCDLSyncOIDCAuthenticatin
         tokenType: "Bearer",
         scope: nil
     )
+    var refreshError: Error?
     private(set) var refreshTokens: [String] = []
 
     func requestDeviceCode() async throws -> WebCDLSyncOIDCDeviceCodeChallenge {
@@ -1026,6 +1092,9 @@ private final class FakeWebCDLSyncOIDCAuthenticator: WebCDLSyncOIDCAuthenticatin
 
     func refreshAccessToken(refreshToken: String) async throws -> WebCDLSyncOIDCTokenSession {
         refreshTokens.append(refreshToken)
+        if let refreshError = refreshError {
+            throw refreshError
+        }
         return refreshedSession
     }
 }

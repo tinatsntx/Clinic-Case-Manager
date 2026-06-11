@@ -1,4 +1,4 @@
-import { Activity, ChartBar, ClipboardList, FileText, GitMerge, LogOut, Microscope, Plus, Settings, Smartphone, Stethoscope, Upload } from "lucide-react";
+import { Activity, ChartBar, ClipboardCheck, ClipboardList, FileText, GitMerge, LogOut, Microscope, Plus, Settings, Smartphone, Stethoscope, Upload, Users } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
@@ -76,6 +76,12 @@ export function Shell({
           </button>
           <button className={route.name === "device-records" ? "active" : ""} onClick={() => setRoute({ name: "device-records" })}>
             <Smartphone size={18} /> iPhone Records
+          </button>
+          <button className={route.name === "patients" ? "active" : ""} onClick={() => setRoute({ name: "patients" })}>
+            <Users size={18} /> Patients
+          </button>
+          <button className={route.name === "tasks" ? "active" : ""} onClick={() => setRoute({ name: "tasks" })}>
+            <ClipboardCheck size={18} /> Tasks
           </button>
           <button className={route.name === "settings" ? "active" : ""} onClick={() => setRoute({ name: "settings" })}>
             <Settings size={18} /> Settings

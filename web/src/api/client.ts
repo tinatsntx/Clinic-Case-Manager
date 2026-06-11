@@ -33,7 +33,13 @@ export interface ApiClient {
   listDoctorContacts(): Promise<DoctorContactEnvelope[] | null>;
   listPendingReviews(): Promise<PendingReviewProjection[] | null>;
   listPatients(): Promise<PatientEnvelope[] | null>;
+  createPatient(payload: PatientEnvelope): Promise<PatientEnvelope | null>;
+  updatePatient(stableId: string, payload: PatientEnvelope): Promise<PatientEnvelope | null>;
+  deletePatient(stableId: string): Promise<PatientEnvelope | null>;
   listTaskItems(): Promise<TaskItemEnvelope[] | null>;
+  createTaskItem(payload: TaskItemEnvelope): Promise<TaskItemEnvelope | null>;
+  updateTaskItem(stableId: string, payload: TaskItemEnvelope): Promise<TaskItemEnvelope | null>;
+  deleteTaskItem(stableId: string): Promise<TaskItemEnvelope | null>;
   listOperationalAssets(): Promise<OperationalAssetEnvelope[] | null>;
   exportBackendData(): Promise<BackendExportDocument>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
@@ -208,9 +214,81 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
         throw error;
       }
     },
+    createPatient: async (payload) => {
+      try {
+        return await request<PatientEnvelope>("/v1/sync/patients", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    updatePatient: async (stableId, payload) => {
+      try {
+        return await request<PatientEnvelope>(`/v1/sync/patients/${stableId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload)
+        });
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    deletePatient: async (stableId) => {
+      try {
+        return await request<PatientEnvelope>(`/v1/sync/patients/${stableId}`, { method: "DELETE" });
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
     listTaskItems: async () => {
       try {
         return (await request<{ data: TaskItemEnvelope[] }>("/v1/sync/task-items")).data;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    createTaskItem: async (payload) => {
+      try {
+        return await request<TaskItemEnvelope>("/v1/sync/task-items", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    updateTaskItem: async (stableId, payload) => {
+      try {
+        return await request<TaskItemEnvelope>(`/v1/sync/task-items/${stableId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload)
+        });
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    deleteTaskItem: async (stableId) => {
+      try {
+        return await request<TaskItemEnvelope>(`/v1/sync/task-items/${stableId}`, { method: "DELETE" });
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;

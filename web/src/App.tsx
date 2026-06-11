@@ -25,6 +25,8 @@ import { LabOperationsPage } from "./pages/LabOperationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SyncReviewPage } from "./pages/SyncReviewPage";
 import { DeviceRecordsPage } from "./pages/DeviceRecordsPage";
+import { PatientsPage } from "./pages/PatientsPage";
+import { TasksPage } from "./pages/TasksPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import type { AppRoute, CaseRouteFilter } from "./routes/routes";
 import type {
@@ -433,20 +435,40 @@ function AppContent({
   }, [apiClient, route.name]);
 
   useEffect(() => {
-    if (route.name !== "device-records") {
+    if (route.name !== "device-records" && route.name !== "patients" && route.name !== "tasks") {
       return;
     }
     let cancelled = false;
     (async () => {
-      const [patientsResult, taskItemsResult, operationalAssetsResult] = await Promise.all([
-        apiClient.listPatients(),
-        apiClient.listTaskItems(),
-        apiClient.listOperationalAssets()
-      ]);
-      if (!cancelled) {
-        setSyncPatients(patientsResult);
-        setSyncTaskItems(taskItemsResult);
-        setSyncOperationalAssets(operationalAssetsResult);
+      if (route.name === "device-records") {
+        const [patientsResult, taskItemsResult, operationalAssetsResult] = await Promise.all([
+          apiClient.listPatients(),
+          apiClient.listTaskItems(),
+          apiClient.listOperationalAssets()
+        ]);
+        if (!cancelled) {
+          setSyncPatients(patientsResult);
+          setSyncTaskItems(taskItemsResult);
+          setSyncOperationalAssets(operationalAssetsResult);
+        }
+      } else if (route.name === "patients") {
+        const [patientsResult, taskItemsResult] = await Promise.all([
+          apiClient.listPatients(),
+          apiClient.listTaskItems()
+        ]);
+        if (!cancelled) {
+          setSyncPatients(patientsResult);
+          setSyncTaskItems(taskItemsResult);
+        }
+      } else if (route.name === "tasks") {
+        const [patientsResult, taskItemsResult] = await Promise.all([
+          apiClient.listPatients(),
+          apiClient.listTaskItems()
+        ]);
+        if (!cancelled) {
+          setSyncPatients(patientsResult);
+          setSyncTaskItems(taskItemsResult);
+        }
       }
     })();
     return () => {
@@ -684,6 +706,45 @@ function AppContent({
         patients={syncPatients}
         taskItems={syncTaskItems}
         operationalAssets={syncOperationalAssets}
+        onNavigate={setRoute}
+      />
+    );
+  } else if (route.name === "patients") {
+    page = (
+      <PatientsPage
+        patients={syncPatients}
+        taskItems={syncTaskItems}
+        canEdit={canEdit}
+        canArchive={canArchive}
+        apiClient={apiClient}
+        userId={session?.userId ?? null}
+        onRefreshPatients={async () => {
+          const [patientsResult, taskItemsResult] = await Promise.all([
+            apiClient.listPatients(),
+            apiClient.listTaskItems()
+          ]);
+          setSyncPatients(patientsResult);
+          setSyncTaskItems(taskItemsResult);
+        }}
+      />
+    );
+  } else if (route.name === "tasks") {
+    page = (
+      <TasksPage
+        patients={syncPatients}
+        taskItems={syncTaskItems}
+        canEdit={canEdit}
+        canArchive={canArchive}
+        apiClient={apiClient}
+        userId={session?.userId ?? null}
+        onRefreshTaskItems={async () => {
+          const [patientsResult, taskItemsResult] = await Promise.all([
+            apiClient.listPatients(),
+            apiClient.listTaskItems()
+          ]);
+          setSyncPatients(patientsResult);
+          setSyncTaskItems(taskItemsResult);
+        }}
       />
     );
   } else if (route.name === "settings") {

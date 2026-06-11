@@ -1,0 +1,505 @@
+import { AlertTriangle, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { useState } from "react";
+import { ApiError, type ApiClient } from "../api/client";
+import type { PatientEnvelope, PatientRecord, TaskItemEnvelope } from "../types";
+
+type RiskFilter = "all" | "low" | "medium" | "high";
+
+function buildPatientEnvelope(
+  record: PatientRecord,
+  existing: PatientEnvelope | null,
+  userId: string | null
+): PatientEnvelope {
+  const now = new Date().toISOString();
+  return {
+    contractVersion: 1,
+    recordType: "patient",
+    record: {
+      ...record,
+      updatedAt: now
+    },
+    sync: {
+      stableId: record.id,
+      syncVersion: existing?.sync.syncVersion ?? 1,
+      createdAt: existing?.sync.createdAt ?? now,
+      updatedAt: now,
+      deletedAt: null,
+      baseSyncVersion: existing?.sync.syncVersion ?? null,
+      updateSource: "web"
+    }
+  };
+}
+
+function isConflict409(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409;
+}
+
+function NotEnabledHint() {
+  return (
+    <div className="empty-state">
+      Patient sync is not enabled on this backend. Enable <code>SYNC_PATIENTS</code> after owner approval.
+    </div>
+  );
+}
+
+function riskTone(level: string): string {
+  if (level === "high") return "danger";
+  if (level === "medium") return "warn";
+  return "neutral";
+}
+
+export function PatientsPage({
+  patients,
+  taskItems,
+  canEdit,
+  canArchive,
+  apiClient,
+  userId,
+  onRefreshPatients
+}: {
+  patients: PatientEnvelope[] | null;
+  taskItems: TaskItemEnvelope[] | null;
+  canEdit: boolean;
+  canArchive: boolean;
+  apiClient: ApiClient;
+  userId: string | null;
+  onRefreshPatients: () => Promise<void>;
+}) {
+  const [query, setQuery] = useState("");
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
+  const [selected, setSelected] = useState<PatientEnvelope | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PatientEnvelope | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [conflictMsg, setConflictMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Create / edit form state
+  const [formDisplayKey, setFormDisplayKey] = useState("");
+  const [formLast4, setFormLast4] = useState("");
+  const [formRiskLevel, setFormRiskLevel] = useState("low");
+
+  const lowerQuery = query.trim().toLowerCase();
+  const visiblePatients = patients
+    ? patients
+        .filter((p) => !p.sync.deletedAt)
+        .filter((p) => riskFilter === "all" || p.record.riskLevel === riskFilter)
+        .filter((p) => {
+          if (!lowerQuery) return true;
+          return (
+            p.record.displayKey.toLowerCase().includes(lowerQuery) ||
+            p.record.last4.includes(lowerQuery)
+          );
+        })
+    : null;
+
+  function taskCountFor(patientId: string): number {
+    if (!taskItems) return 0;
+    return taskItems.filter((t) => t.record.patientId === patientId && !t.sync.deletedAt).length;
+  }
+
+  function linkedTasksFor(patientId: string): TaskItemEnvelope[] {
+    if (!taskItems) return [];
+    return taskItems.filter((t) => t.record.patientId === patientId && !t.sync.deletedAt);
+  }
+
+  function openCreate() {
+    setFormDisplayKey("");
+    setFormLast4("");
+    setFormRiskLevel("low");
+    setConflictMsg(null);
+    setErrorMsg(null);
+    setShowCreate(true);
+    setShowEdit(false);
+    setSelected(null);
+  }
+
+  function openEdit(patient: PatientEnvelope) {
+    setFormDisplayKey(patient.record.displayKey);
+    setFormLast4(patient.record.last4);
+    setFormRiskLevel(patient.record.riskLevel);
+    setConflictMsg(null);
+    setErrorMsg(null);
+    setShowEdit(true);
+    setShowCreate(false);
+    setSelected(patient);
+  }
+
+  async function handleCreate() {
+    if (saving) return;
+    const dk = formDisplayKey.trim();
+    const l4 = formLast4.trim();
+    if (!dk || !l4) return;
+    setSaving(true);
+    setConflictMsg(null);
+    setErrorMsg(null);
+    const now = new Date().toISOString();
+    const record: PatientRecord = {
+      id: crypto.randomUUID(),
+      displayKey: dk,
+      last4: l4,
+      riskLevel: formRiskLevel,
+      createdAt: now,
+      updatedAt: now
+    };
+    const envelope = buildPatientEnvelope(record, null, userId);
+    try {
+      const result = await apiClient.createPatient(envelope);
+      if (result === null) {
+        setErrorMsg("Patient sync is not enabled on this backend.");
+        setSaving(false);
+        return;
+      }
+      setShowCreate(false);
+      await onRefreshPatients();
+    } catch (err) {
+      if (isConflict409(err)) {
+        setConflictMsg("Conflict: a patient with this ID already exists on the server. Refresh and try again.");
+      } else {
+        setErrorMsg("Save failed. Check your role and backend connection.");
+      }
+    }
+    setSaving(false);
+  }
+
+  async function handleEdit() {
+    if (saving || !selected) return;
+    const dk = formDisplayKey.trim();
+    const l4 = formLast4.trim();
+    if (!dk || !l4) return;
+    setSaving(true);
+    setConflictMsg(null);
+    setErrorMsg(null);
+    const now = new Date().toISOString();
+    const record: PatientRecord = {
+      ...selected.record,
+      displayKey: dk,
+      last4: l4,
+      riskLevel: formRiskLevel,
+      updatedAt: now
+    };
+    const envelope = buildPatientEnvelope(record, selected, userId);
+    try {
+      const result = await apiClient.updatePatient(selected.sync.stableId, envelope);
+      if (result === null) {
+        setErrorMsg("Patient sync is not enabled on this backend.");
+        setSaving(false);
+        return;
+      }
+      setShowEdit(false);
+      setSelected(null);
+      await onRefreshPatients();
+    } catch (err) {
+      if (isConflict409(err)) {
+        setConflictMsg(
+          "Sync conflict: the server has a newer version of this patient. Refresh the list and re-enter your changes."
+        );
+      } else {
+        setErrorMsg("Save failed. Check your role and backend connection.");
+      }
+    }
+    setSaving(false);
+  }
+
+  async function handleDelete() {
+    if (saving || !deleteTarget) return;
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const result = await apiClient.deletePatient(deleteTarget.sync.stableId);
+      if (result === null) {
+        setErrorMsg("Patient sync is not enabled on this backend.");
+        setSaving(false);
+        setDeleteTarget(null);
+        return;
+      }
+      setDeleteTarget(null);
+      if (selected?.sync.stableId === deleteTarget.sync.stableId) {
+        setSelected(null);
+        setShowEdit(false);
+      }
+      await onRefreshPatients();
+    } catch {
+      setErrorMsg("Delete failed. Check your role and backend connection.");
+    }
+    setSaving(false);
+  }
+
+  const riskFilters: RiskFilter[] = ["all", "low", "medium", "high"];
+  const riskCounts = patients
+    ? riskFilters.reduce(
+        (acc, f) => {
+          acc[f] =
+            f === "all"
+              ? patients.filter((p) => !p.sync.deletedAt).length
+              : patients.filter((p) => !p.sync.deletedAt && p.record.riskLevel === f).length;
+          return acc;
+        },
+        {} as Record<RiskFilter, number>
+      )
+    : null;
+
+  return (
+    <div className="page-stack">
+      <header className="page-header">
+        <div>
+          <h1>Patients</h1>
+          <p>Manage synced patient records from the iPhone app.</p>
+        </div>
+        <div className="status-cluster">
+          <Users size={20} />
+          {canEdit ? (
+            <button className="primary-button" onClick={openCreate}>
+              <UserPlus size={16} /> New Patient
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      {errorMsg ? (
+        <div className="error-banner" role="alert">
+          {errorMsg}
+        </div>
+      ) : null}
+      {conflictMsg ? (
+        <div className="conflict-panel" role="alert">
+          <AlertTriangle size={18} />
+          <span>{conflictMsg}</span>
+        </div>
+      ) : null}
+
+      {patients === null ? (
+        <NotEnabledHint />
+      ) : (
+        <>
+          <section className="toolbar">
+            <label className="search-box">
+              <Search size={18} />
+              <input
+                placeholder="Search patients"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+            <div className="segmented-control" aria-label="Risk filter">
+              {riskFilters.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={riskFilter === f ? "active" : ""}
+                  onClick={() => setRiskFilter(f)}
+                  aria-label={f === "all" ? "All risks" : `${f} risk`}
+                >
+                  <span className="segment-label">{f === "all" ? "All" : f.charAt(0).toUpperCase() + f.slice(1)}</span>
+                  {riskCounts ? (
+                    <span className="segment-count" aria-hidden="true">
+                      {riskCounts[f]}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {(showCreate || showEdit) && canEdit ? (
+            <section className="content-band" aria-label={showCreate ? "New patient form" : "Edit patient form"}>
+              <div className="section-heading">
+                <h2>{showCreate ? "New Patient" : "Edit Patient"}</h2>
+              </div>
+              <div className="form-grid">
+                <label>
+                  Display Key
+                  <input
+                    value={formDisplayKey}
+                    onChange={(e) => setFormDisplayKey(e.target.value)}
+                    placeholder="LAST, I0000"
+                  />
+                </label>
+                <label>
+                  Last 4
+                  <input
+                    value={formLast4}
+                    onChange={(e) => setFormLast4(e.target.value)}
+                    placeholder="0000"
+                    maxLength={4}
+                  />
+                </label>
+                <label>
+                  Risk Level
+                  <select value={formRiskLevel} onChange={(e) => setFormRiskLevel(e.target.value)}>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                  </select>
+                </label>
+              </div>
+              <div className="form-actions">
+                <button
+                  onClick={() => {
+                    setShowCreate(false);
+                    setShowEdit(false);
+                    setConflictMsg(null);
+                    setErrorMsg(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="primary-button"
+                  disabled={saving || !formDisplayKey.trim() || !formLast4.trim()}
+                  onClick={showCreate ? handleCreate : handleEdit}
+                >
+                  <Save size={16} /> {saving ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {deleteTarget ? (
+            <div className="conflict-panel" role="alertdialog" aria-label="Confirm delete">
+              <AlertTriangle size={18} />
+              <div>
+                <strong>Delete patient {deleteTarget.record.displayKey}?</strong>
+                <p>This is a soft delete. The record will be archived on the backend.</p>
+                <div className="form-actions">
+                  <button onClick={() => setDeleteTarget(null)}>Cancel</button>
+                  <button className="primary-button" disabled={saving} onClick={handleDelete}>
+                    {saving ? "Deleting..." : "Confirm Delete"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {visiblePatients && visiblePatients.length === 0 ? (
+            <div className="empty-state">No patients match this filter.</div>
+          ) : null}
+
+          <div className="page-two-col">
+            <section className="content-band" aria-label="Patient list">
+              {visiblePatients && visiblePatients.length > 0 ? (
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Display Key</th>
+                        <th>Last 4</th>
+                        <th>Risk</th>
+                        <th>Tasks</th>
+                        {(canEdit || canArchive) ? <th>Actions</th> : null}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visiblePatients.map((p) => (
+                        <tr
+                          key={p.record.id}
+                          className={selected?.record.id === p.record.id ? "selected-row" : ""}
+                          onClick={() => {
+                            setSelected(p);
+                            setShowCreate(false);
+                            setShowEdit(false);
+                            setConflictMsg(null);
+                          }}
+                          style={{ cursor: "pointer" }}
+                        >
+                          <td>{p.record.displayKey}</td>
+                          <td>{p.record.last4}</td>
+                          <td>
+                            <span className={`status-pill status-pill-${riskTone(p.record.riskLevel)}`}>
+                              {p.record.riskLevel}
+                            </span>
+                          </td>
+                          <td>{taskCountFor(p.record.id)}</td>
+                          {(canEdit || canArchive) ? (
+                            <td>
+                              <div style={{ display: "flex", gap: "4px" }}>
+                                {canEdit ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`Edit ${p.record.displayKey}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openEdit(p);
+                                    }}
+                                  >
+                                    Edit
+                                  </button>
+                                ) : null}
+                                {canArchive ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete ${p.record.displayKey}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setDeleteTarget(p);
+                                      setErrorMsg(null);
+                                    }}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                ) : null}
+                              </div>
+                            </td>
+                          ) : null}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </section>
+
+            {selected && !showEdit ? (
+              <section className="content-band" aria-label={`Patient detail: ${selected.record.displayKey}`}>
+                <div className="section-heading">
+                  <h2>{selected.record.displayKey}</h2>
+                </div>
+                <dl className="detail-list">
+                  <dt>Display Key</dt>
+                  <dd>{selected.record.displayKey}</dd>
+                  <dt>Last 4</dt>
+                  <dd>{selected.record.last4}</dd>
+                  <dt>Risk Level</dt>
+                  <dd>
+                    <span className={`status-pill status-pill-${riskTone(selected.record.riskLevel)}`}>
+                      {selected.record.riskLevel}
+                    </span>
+                  </dd>
+                </dl>
+                <h3>Linked Tasks ({linkedTasksFor(selected.record.id).length})</h3>
+                {linkedTasksFor(selected.record.id).length === 0 ? (
+                  <div className="empty-state">No tasks linked to this patient.</div>
+                ) : (
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Status</th>
+                          <th>Due Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {linkedTasksFor(selected.record.id).map((t) => {
+                          const dueDate = t.record.dueDate
+                            ? new Date(t.record.dueDate).toLocaleDateString()
+                            : "—";
+                          return (
+                            <tr key={t.record.id}>
+                              <td>{t.record.status}</td>
+                              <td>{dueDate}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            ) : null}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

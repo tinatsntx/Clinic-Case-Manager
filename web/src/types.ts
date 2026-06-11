@@ -247,6 +247,8 @@ export interface PatientEnvelope {
     createdAt: string;
     updatedAt: string;
     deletedAt: string | null;
+    baseSyncVersion?: number | null;
+    updateSource?: string;
   };
 }
 
@@ -269,6 +271,8 @@ export interface TaskItemEnvelope {
     createdAt: string;
     updatedAt: string;
     deletedAt: string | null;
+    baseSyncVersion?: number | null;
+    updateSource?: string;
   };
 }
 

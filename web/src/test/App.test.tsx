@@ -174,7 +174,13 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     listDoctorContacts: vi.fn().mockResolvedValue(null),
     listPendingReviews: vi.fn().mockResolvedValue(null),
     listPatients: vi.fn().mockResolvedValue(null),
+    createPatient: vi.fn().mockImplementation((payload: PatientEnvelope) => Promise.resolve(payload)),
+    updatePatient: vi.fn().mockImplementation((_id: string, payload: PatientEnvelope) => Promise.resolve({ ...payload, sync: { ...payload.sync, syncVersion: (payload.sync.syncVersion ?? 1) + 1 } })),
+    deletePatient: vi.fn().mockImplementation((stableId: string) => Promise.resolve({ contractVersion: 1 as const, recordType: "patient" as const, record: { id: stableId, displayKey: "", last4: "", riskLevel: "low", createdAt: "", updatedAt: "" }, sync: { stableId, syncVersion: 1, createdAt: "", updatedAt: "", deletedAt: new Date().toISOString() } })),
     listTaskItems: vi.fn().mockResolvedValue(null),
+    createTaskItem: vi.fn().mockImplementation((payload: TaskItemEnvelope) => Promise.resolve(payload)),
+    updateTaskItem: vi.fn().mockImplementation((_id: string, payload: TaskItemEnvelope) => Promise.resolve({ ...payload, sync: { ...payload.sync, syncVersion: (payload.sync.syncVersion ?? 1) + 1 } })),
+    deleteTaskItem: vi.fn().mockImplementation((stableId: string) => Promise.resolve({ contractVersion: 1 as const, recordType: "taskItem" as const, record: { id: stableId, patientId: "", dueDate: "", status: "canceled", createdAt: "", updatedAt: "" }, sync: { stableId, syncVersion: 1, createdAt: "", updatedAt: "", deletedAt: new Date().toISOString() } })),
     listOperationalAssets: vi.fn().mockResolvedValue(null),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
@@ -500,7 +506,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open executive report" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
-    expect(screen.getByText("Patients")).toBeInTheDocument();
+    expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);
     expect(screen.getByRole("complementary", { name: "Data status" })).toBeInTheDocument();
     expect(screen.getByText("Phone capture")).toBeInTheDocument();
     expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
@@ -2056,8 +2062,8 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText("Dark (owner gate)")).toHaveLength(5);
     expect(screen.getByText("Doctor Contacts")).toBeInTheDocument();
     expect(screen.getByText("Pending Reviews")).toBeInTheDocument();
-    expect(screen.getByText("Patients")).toBeInTheDocument();
-    expect(screen.getByText("Tasks")).toBeInTheDocument();
+    expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Tasks").length).toBeGreaterThan(0);
     expect(screen.getByText("Equipment & Systems")).toBeInTheDocument();
 
     // About section
@@ -2112,7 +2118,8 @@ describe("Clinic Case Manager web app", () => {
 
     await screen.findByRole("heading", { name: "Settings" });
     // Patients should show "Synced" since listPatients returned data
-    const patientsItem = screen.getByText("Patients").closest(".settings-sync-item");
+    const patientsTexts = screen.getAllByText("Patients");
+    const patientsItem = patientsTexts.map((el) => el.closest(".settings-sync-item")).find((el) => el !== null);
     expect(patientsItem?.textContent).toContain("Synced");
   });
 
@@ -2136,5 +2143,337 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: "Edit in Reports" }));
 
     expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+  });
+
+  // ── Patients page ─────────────────────────────────────────────────────────
+
+  const syntheticPatientsForTests: PatientEnvelope[] = [
+    {
+      contractVersion: 1,
+      recordType: "patient",
+      record: {
+        id: "00000000-0000-0000-0000-000000005001",
+        displayKey: "SYNTHETIC, P5001",
+        last4: "5001",
+        riskLevel: "low",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      },
+      sync: {
+        stableId: "00000000-0000-0000-0000-000000005001",
+        syncVersion: 2,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        deletedAt: null
+      }
+    },
+    {
+      contractVersion: 1,
+      recordType: "patient",
+      record: {
+        id: "00000000-0000-0000-0000-000000005002",
+        displayKey: "SYNTHETIC, P5002",
+        last4: "5002",
+        riskLevel: "high",
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z"
+      },
+      sync: {
+        stableId: "00000000-0000-0000-0000-000000005002",
+        syncVersion: 1,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        deletedAt: null
+      }
+    }
+  ];
+
+  const syntheticTasksForTests: TaskItemEnvelope[] = [
+    {
+      contractVersion: 1,
+      recordType: "taskItem",
+      record: {
+        id: "00000000-0000-0000-0000-000000006001",
+        patientId: "00000000-0000-0000-0000-000000005001",
+        dueDate: "2026-06-20T10:00:00.000Z",
+        status: "pending",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      },
+      sync: {
+        stableId: "00000000-0000-0000-0000-000000006001",
+        syncVersion: 3,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        deletedAt: null
+      }
+    }
+  ];
+
+  it("shows Patients nav button and renders Patients page with patient list", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5001")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+  });
+
+  it("shows not-enabled hint when patients list is null on Patients page", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(null),
+          listTaskItems: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
+    expect(screen.getByText(/Patient sync is not enabled/i)).toBeInTheDocument();
+  });
+
+  it("filters patients by risk level on Patients page", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+
+    // Both show by default (all filter)
+    expect(screen.getByText("SYNTHETIC, P5001")).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+
+    // Filter to high risk
+    await userEvent.click(screen.getByRole("button", { name: "high risk" }));
+
+    expect(screen.queryByText("SYNTHETIC, P5001")).not.toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
+  });
+
+  it("creates a patient with correct web updateSource envelope", async () => {
+    const createPatient = vi.fn().mockImplementation((payload: PatientEnvelope) => Promise.resolve(payload));
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests),
+          createPatient
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+
+    await userEvent.click(screen.getByRole("button", { name: /New Patient/i }));
+    await userEvent.type(screen.getByPlaceholderText("LAST, I0000"), "SYNTHETIC, P9999");
+    await userEvent.type(screen.getByPlaceholderText("0000"), "9999");
+    await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+
+    await waitFor(() => expect(createPatient).toHaveBeenCalledTimes(1));
+    const payload = createPatient.mock.calls[0][0] as PatientEnvelope;
+    expect(payload.sync.updateSource).toBe("web");
+    expect(payload.recordType).toBe("patient");
+    expect(payload.record.displayKey).toBe("SYNTHETIC, P9999");
+    expect(payload.record.last4).toBe("9999");
+  });
+
+  it("shows conflict message when createPatient returns 409 on Patients page", async () => {
+    const createPatient = vi.fn().mockRejectedValue(new ApiError(409, { code: "conflict" }));
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests),
+          createPatient
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+
+    await userEvent.click(screen.getByRole("button", { name: /New Patient/i }));
+    await userEvent.type(screen.getByPlaceholderText("LAST, I0000"), "SYNTHETIC, P8888");
+    await userEvent.type(screen.getByPlaceholderText("0000"), "8888");
+    await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+
+    expect(await screen.findByText(/Conflict/i)).toBeInTheDocument();
+  });
+
+  it("shows not-enabled hint when createPatient returns null", async () => {
+    const createPatient = vi.fn().mockResolvedValue(null);
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests),
+          createPatient
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+
+    await userEvent.click(screen.getByRole("button", { name: /New Patient/i }));
+    await userEvent.type(screen.getByPlaceholderText("LAST, I0000"), "SYNTHETIC, P7777");
+    await userEvent.type(screen.getByPlaceholderText("0000"), "7777");
+    await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+
+    expect(await screen.findByText(/not enabled/i)).toBeInTheDocument();
+  });
+
+  it("shows Tasks nav button and renders Tasks page with task list", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Tasks" }));
+
+    expect(await screen.findByRole("heading", { name: "Tasks" })).toBeInTheDocument();
+    expect(screen.getByText("SYNTHETIC, P5001")).toBeInTheDocument();
+    expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
+  });
+
+  it("shows not-enabled hint when taskItems list is null on Tasks page", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(null),
+          listTaskItems: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Tasks" }));
+
+    expect(await screen.findByRole("heading", { name: "Tasks" })).toBeInTheDocument();
+    expect(screen.getByText(/Task sync is not enabled/i)).toBeInTheDocument();
+  });
+
+  it("filters tasks by status on Tasks page", async () => {
+    const completedTask: TaskItemEnvelope = {
+      ...syntheticTasksForTests[0],
+      record: {
+        ...syntheticTasksForTests[0].record,
+        id: "00000000-0000-0000-0000-000000006002",
+        status: "completed"
+      },
+      sync: {
+        ...syntheticTasksForTests[0].sync,
+        stableId: "00000000-0000-0000-0000-000000006002"
+      }
+    };
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue([...syntheticTasksForTests, completedTask])
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Tasks" }));
+    await screen.findByRole("heading", { name: "Tasks" });
+
+    // Show all filter
+    const allBtn = screen.getByRole("button", { name: "All statuses" });
+    expect(allBtn).toHaveClass("active");
+
+    // Filter to pending only
+    await userEvent.click(screen.getByRole("button", { name: "Pending" }));
+    // Both patients appear but only pending tasks shown
+    const rows = screen.getAllByText("Pending");
+    expect(rows.length).toBeGreaterThan(0);
+    // Completed should not be in status column (only in filter buttons possibly)
+    const statusCells = screen.queryAllByRole("cell");
+    const completedCells = statusCells.filter((c) => c.textContent === "Completed");
+    expect(completedCells).toHaveLength(0);
+  });
+
+  it("status menu sends correct baseSyncVersion and shows conflict toast on 409", async () => {
+    const updateTaskItem = vi.fn().mockRejectedValue(new ApiError(409, { code: "conflict" }));
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests),
+          updateTaskItem
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Tasks" }));
+    await screen.findByRole("heading", { name: "Tasks" });
+
+    // Change task status via the dropdown
+    const statusSelect = screen.getByLabelText(/Status for SYNTHETIC, P5001 task/i);
+    await userEvent.selectOptions(statusSelect, "completed");
+
+    await waitFor(() => expect(updateTaskItem).toHaveBeenCalledTimes(1));
+    const payload = updateTaskItem.mock.calls[0][1] as TaskItemEnvelope;
+    // baseSyncVersion should be the original syncVersion (3)
+    expect(payload.sync.baseSyncVersion).toBe(3);
+    expect(payload.sync.updateSource).toBe("web");
+    expect(payload.record.status).toBe("completed");
+
+    // 409 conflict toast
+    expect(await screen.findByText(/Sync conflict/i)).toBeInTheDocument();
+  });
+
+  it("iPhone Records page shows Manage buttons linking to Patients and Tasks pages", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests),
+          listOperationalAssets: vi.fn().mockResolvedValue(null)
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "iPhone Records" }));
+    await screen.findByRole("heading", { name: "iPhone Records" });
+
+    // Click Manage in Patients section
+    const patientSection = screen.getByRole("region", { name: "Patients" });
+    await userEvent.click(within(patientSection).getByRole("button", { name: "Manage" }));
+    expect(await screen.findByRole("heading", { name: "Patients" })).toBeInTheDocument();
   });
 });

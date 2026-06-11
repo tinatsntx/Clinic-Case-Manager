@@ -47,7 +47,13 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     listDoctorContacts: vi.fn().mockResolvedValue(null),
     listPendingReviews: vi.fn().mockResolvedValue(null),
     listPatients: vi.fn().mockResolvedValue(null),
+    createPatient: vi.fn().mockResolvedValue(null),
+    updatePatient: vi.fn().mockResolvedValue(null),
+    deletePatient: vi.fn().mockResolvedValue(null),
     listTaskItems: vi.fn().mockResolvedValue(null),
+    createTaskItem: vi.fn().mockResolvedValue(null),
+    updateTaskItem: vi.fn().mockResolvedValue(null),
+    deleteTaskItem: vi.fn().mockResolvedValue(null),
     listOperationalAssets: vi.fn().mockResolvedValue(null),
     exportBackendData: vi.fn().mockRejectedValue(new ApiError(404, { error: "not_found" })),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({

@@ -1,4 +1,5 @@
 import { Smartphone } from "lucide-react";
+import type { AppRoute } from "../routes/routes";
 import type { OperationalAssetEnvelope, PatientEnvelope, TaskItemEnvelope } from "../types";
 
 function NotSyncedHint({ flag }: { flag: string }) {
@@ -52,11 +53,13 @@ function statusLabel(key: OperationalAssetEnvelope["record"]["statusKey"]): stri
 export function DeviceRecordsPage({
   patients,
   taskItems,
-  operationalAssets
+  operationalAssets,
+  onNavigate
 }: {
   patients: PatientEnvelope[] | null;
   taskItems: TaskItemEnvelope[] | null;
   operationalAssets: OperationalAssetEnvelope[] | null;
+  onNavigate?: (route: AppRoute) => void;
 }) {
   const patientDisplayKeyById = patients
     ? new Map(patients.map((p) => [p.record.id, p.record.displayKey]))
@@ -77,6 +80,11 @@ export function DeviceRecordsPage({
       <section className="content-band" aria-label="Patients">
         <div className="section-heading">
           <h2>Patients</h2>
+          {onNavigate ? (
+            <button type="button" onClick={() => onNavigate({ name: "patients" })}>
+              Manage
+            </button>
+          ) : null}
         </div>
         {patients === null ? (
           <NotSyncedHint flag="SYNC_PATIENTS" />
@@ -109,6 +117,11 @@ export function DeviceRecordsPage({
       <section className="content-band" aria-label="Tasks">
         <div className="section-heading">
           <h2>Tasks</h2>
+          {onNavigate ? (
+            <button type="button" onClick={() => onNavigate({ name: "tasks" })}>
+              Manage
+            </button>
+          ) : null}
         </div>
         {taskItems === null ? (
           <NotSyncedHint flag="SYNC_TASK_ITEMS" />

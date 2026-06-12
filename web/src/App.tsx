@@ -142,6 +142,46 @@ function AppContent({
   const [turnaroundSettings, setTurnaroundSettings] = useState<CdlTurnaroundRuleSettings>(() => loadCdlTurnaroundRuleSettings());
   const [outboxCount, setOutboxCount] = useState(0);
   const [outboxMessage, setOutboxMessage] = useState<string | null>(null);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+
+  // Long-lived tabs and installed PWAs keep running stale bundles forever.
+  // Poll the build stamp the static host serves and offer a one-tap reload
+  // when a newer build is live.
+  useEffect(() => {
+    const currentBuildId = import.meta.env.VITE_BUILD_ID as string | undefined;
+    if (!currentBuildId) return;
+    let cancelled = false;
+    async function checkVersion() {
+      try {
+        const response = await fetch("/version.json", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = (await response.json()) as { buildId?: string };
+        if (!cancelled && data.buildId && data.buildId !== currentBuildId) {
+          setUpdateAvailable(true);
+        }
+      } catch {
+        // Offline or transient failure - try again next interval.
+      }
+    }
+    void checkVersion();
+    const interval = setInterval(() => void checkVersion(), 5 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+
+  const applyUpdate = useCallback(() => {
+    const finishReload = () => window.location.reload();
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .getRegistration()
+        .then((registration) => registration?.update())
+        .then(finishReload, finishReload);
+    } else {
+      finishReload();
+    }
+  }, []);
   const [, setLocationVersion] = useState(0);
   const casesRef = useRef(cases);
   const routeRef = useRef(route);
@@ -794,6 +834,12 @@ function AppContent({
       pendingUpdate={pendingFormUpdate}
       outboxCount={outboxCount}
     >
+      {updateAvailable ? (
+        <div className="update-banner" role="status">
+          <span>A new version of Clinic Case Manager is available.</span>
+          <button type="button" onClick={applyUpdate}>Update now</button>
+        </div>
+      ) : null}
       {error ? <div className="error-banner">{error}</div> : null}
       {outboxMessage ? (
         <div className="outbox-status-banner" role="status" aria-live="polite">

@@ -166,6 +166,12 @@ export function CaseSlipPhotoAid({
     setPreviewUrl(url);
     setSelectedFile(file);
     setScanError(null);
+
+    // Mirror the iPhone: scanning starts the moment a photo is chosen -
+    // no extra tap required. The button remains as a manual re-scan.
+    if (extractAvailable && onExtract && onExtracted) {
+      void scanFile(file);
+    }
   }
 
   function handleRemove() {
@@ -179,11 +185,16 @@ export function CaseSlipPhotoAid({
   }
 
   async function handleScanAndFill() {
-    if (!selectedFile || !onExtract || !onExtracted || scanning) return;
+    if (!selectedFile) return;
+    await scanFile(selectedFile);
+  }
+
+  async function scanFile(file: File) {
+    if (!onExtract || !onExtracted || scanning) return;
     setScanning(true);
     setScanError(null);
     try {
-      const base64 = await downscaleImageToBase64(selectedFile);
+      const base64 = await downscaleImageToBase64(file);
       const payload: ExtractCasePayload = {
         image_base64: base64,
         required_fields: EXTRACTABLE_FIELDS,
@@ -261,15 +272,20 @@ export function CaseSlipPhotoAid({
           </div>
           {showScanButton && (
             <div className="case-slip-scan-row">
-              <button
-                type="button"
-                className="case-slip-scan-btn"
-                onClick={handleScanAndFill}
-                disabled={scanning}
-                aria-label="Scan photo and fill form fields"
-              >
-                {scanning ? "Scanning…" : "Scan & fill"}
-              </button>
+              {scanning ? (
+                <span className="case-slip-scan-status" role="status" aria-live="polite">
+                  Reading photo&hellip;
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="case-slip-scan-btn"
+                  onClick={handleScanAndFill}
+                  aria-label="Scan photo and fill form fields"
+                >
+                  Re-scan photo
+                </button>
+              )}
               {scanError ? (
                 <span className="case-slip-scan-error" role="alert">{scanError}</span>
               ) : null}

@@ -334,7 +334,7 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
         onExtracted={vi.fn()}
       />
     );
-    expect(screen.queryByRole("button", { name: /scan.*fill/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /scan photo and fill/i })).not.toBeInTheDocument();
   });
 
   it("does not show Scan & fill when extractAvailable is false even with photo", () => {
@@ -347,20 +347,22 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     );
     const input = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
-    expect(screen.queryByRole("button", { name: /scan.*fill/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /scan photo and fill/i })).not.toBeInTheDocument();
   });
 
-  it("shows Scan & fill button when photo selected and extractAvailable=true", () => {
+  it("auto-scans on photo selection and then offers Re-scan", async () => {
+    const onExtract = vi.fn().mockResolvedValue(makeExtractResponse());
     render(
       <CaseSlipPhotoAid
         extractAvailable={true}
-        onExtract={vi.fn()}
+        onExtract={onExtract}
         onExtracted={vi.fn()}
       />
     );
     const input = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
-    expect(screen.getByRole("button", { name: /scan.*fill/i })).toBeInTheDocument();
+    await waitFor(() => expect(onExtract).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: /scan photo and fill/i })).toBeInTheDocument());
   });
 
   it("calls onExtract and onExtracted with extracted values", async () => {
@@ -379,7 +381,7 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     const input = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
 
-    fireEvent.click(screen.getByRole("button", { name: /scan.*fill/i }));
+    // auto-scan fires on photo selection - no click needed
     await waitFor(() => expect(onExtracted).toHaveBeenCalled());
 
     expect(onExtract).toHaveBeenCalledTimes(1);
@@ -407,7 +409,7 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     const input = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
 
-    fireEvent.click(screen.getByRole("button", { name: /scan.*fill/i }));
+    // auto-scan fires on photo selection - no click needed
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
 
     expect(screen.getByRole("alert")).toHaveTextContent(/scan unavailable/i);
@@ -427,7 +429,7 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     const input = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
 
-    fireEvent.click(screen.getByRole("button", { name: /scan.*fill/i }));
+    // auto-scan fires on photo selection - no click needed
     // First failure shows the warming-up retry notice; the retry (about 4s
     // later) also fails and the final error lands. Two attempts total.
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
@@ -479,11 +481,9 @@ describe("CaseFormPage scan-and-fill behaviour", () => {
     const photoInput = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(photoInput, { target: { files: [syntheticImageFile()] } });
 
-    // Click "Scan & fill".
-    const scanBtn = await screen.findByRole("button", { name: /scan.*fill/i });
-    fireEvent.click(scanBtn);
-    // Wait until scanning completes (button text returns to "Scan & fill").
-    await waitFor(() => expect(scanBtn).toHaveTextContent(/Scan & fill/i));
+    // Auto-scan fires on photo selection; wait for it to complete (the
+    // Re-scan button appears once scanning finishes).
+    await waitFor(() => expect(screen.getByRole("button", { name: /scan photo and fill/i })).toBeInTheDocument());
   }
 
   it("fills empty fields after a successful scan", async () => {
@@ -515,11 +515,8 @@ describe("CaseFormPage scan-and-fill behaviour", () => {
     const photoInput = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(photoInput, { target: { files: [syntheticImageFile()] } });
 
-    const scanBtn = await screen.findByRole("button", { name: /scan.*fill/i });
-    await act(async () => {
-      fireEvent.click(scanBtn);
-      await waitFor(() => expect(screen.queryByText(/Scanning/i)).not.toBeInTheDocument());
-    });
+    // Auto-scan fires on photo selection; wait for completion.
+    await waitFor(() => expect(screen.getByRole("button", { name: /scan photo and fill/i })).toBeInTheDocument());
 
     // Provider should NOT be overwritten.
     expect(providerInput.value).toBe("Original Doctor");

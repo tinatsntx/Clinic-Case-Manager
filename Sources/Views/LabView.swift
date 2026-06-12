@@ -60,6 +60,8 @@ struct LabView: View {
     @State private var selectedTaskFilter: String = "All"
     @State private var queueSearchText: String = ""
     @State private var toastMessage: String?
+    @State private var activeQueueReminder: LabQueueAgingReminder?
+    @State private var queueReminderSnoozedUntil: [UUID: Date] = [:]
 
     var body: some View {
         NavigationStack {
@@ -127,9 +129,45 @@ struct LabView: View {
             } message: {
                 Text(toastMessage ?? "")
             }
+            .alert("Still working on this lab case?", isPresented: Binding(
+                get: { activeQueueReminder != nil },
+                set: { if !$0 { activeQueueReminder = nil } }
+            )) {
+                if let reminder = activeQueueReminder {
+                    if reminder.status == .received {
+                        Button("Begin Work") {
+                            beginReminderCase(reminder)
+                        }
+                    } else {
+                        Button("Still Working") {
+                            snoozeQueueReminder(reminder)
+                        }
+                    }
+                    Button("Mark Complete") {
+                        completeReminderCase(reminder)
+                    }
+                    Button("Remind Later", role: .cancel) {
+                        snoozeQueueReminder(reminder)
+                    }
+                }
+            } message: {
+                if let activeQueueReminder {
+                    Text(queueReminderMessage(activeQueueReminder))
+                }
+            }
             .scrollDismissesKeyboard(.immediately)
+            .onAppear {
+                checkForAgedQueueCase()
+            }
             .onChange(of: selectedSection) { _, _ in
                 AppHaptics.selection()
+                checkForAgedQueueCase()
+            }
+            .onChange(of: labRows.map(\.updatedAt)) { _, _ in
+                checkForAgedQueueCase()
+            }
+            .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now in
+                checkForAgedQueueCase(now: now)
             }
         }
     }
@@ -215,6 +253,100 @@ struct LabView: View {
 
     private var runningBenchRows: [LabWorkLog] {
         labRows.filter { $0.isTimerRunning && !$0.isArchived }
+    }
+
+    private func checkForAgedQueueCase(now: Date = Date()) {
+        guard labSettings.queueAgingReminderEnabled else {
+            activeQueueReminder = nil
+            return
+        }
+        guard activeQueueReminder == nil, toastMessage == nil else { return }
+
+        queueReminderSnoozedUntil = queueReminderSnoozedUntil.filter { $0.value > now }
+        let metrics = LabTaskPerformanceService.metricsByTask(labRows: labRows)
+        activeQueueReminder = LabTaskPerformanceService
+            .queueAgingReminders(for: labRows, metricsByTask: metrics, now: now)
+            .first { reminder in
+                (queueReminderSnoozedUntil[reminder.rowID] ?? .distantPast) <= now
+            }
+
+        if activeQueueReminder != nil {
+            AppHaptics.selection()
+        }
+    }
+
+    private func queueReminderMessage(_ reminder: LabQueueAgingReminder) -> String {
+        let elapsed = labDurationLabel(reminder.elapsedMinutes)
+        let expected = labDurationLabel(reminder.expectedMinutes)
+        let agePhrase = reminder.status == .received ? "has been waiting" : "has been in progress"
+        return "\(reminder.patientDisplayKey) for \(reminder.doctorName) \(agePhrase) \(elapsed). \(reminder.taskLabel) usually takes about \(expected)."
+    }
+
+    private func snoozeQueueReminder(_ reminder: LabQueueAgingReminder, minutes: Int = 30) {
+        queueReminderSnoozedUntil[reminder.rowID] = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        activeQueueReminder = nil
+        AppHaptics.selection()
+    }
+
+    private func beginReminderCase(_ reminder: LabQueueAgingReminder) {
+        updateReminderCase(
+            reminder,
+            to: .inProgress,
+            successMessage: "Started lab timer. I will check this case again later."
+        )
+    }
+
+    private func completeReminderCase(_ reminder: LabQueueAgingReminder) {
+        updateReminderCase(
+            reminder,
+            to: .completed,
+            successMessage: "Marked lab case completed."
+        )
+    }
+
+    private func updateReminderCase(
+        _ reminder: LabQueueAgingReminder,
+        to newStatus: LabWorkStatus,
+        successMessage: String
+    ) {
+        guard let row = labRows.first(where: { $0.id == reminder.rowID }) else {
+            activeQueueReminder = nil
+            handleQuickLogSaved(message: "That lab case is no longer in the queue.", isError: true)
+            return
+        }
+
+        let before = LabWorkSnapshot(row: row)
+        let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+        let timestamp = Date()
+        if labSettings.autoPauseEnabled {
+            _ = LabTimerAutoPauseService.applyEligibleTransitionsBeforeStatusChange(
+                for: row,
+                targetStatus: newStatus,
+                referenceDate: timestamp,
+                cutoffMinutesAfterMidnight: labSettings.autoPauseCutoffMinutesAfterMidnight,
+                resumeMinutesAfterMidnight: labSettings.autoResumeMinutesAfterMidnight,
+                actorName: actorName
+            )
+        }
+        row.updateStatus(newStatus, actorName: actorName, timestamp: timestamp)
+        if row.status == .inProgress,
+           row.activeTaskStepKeyForTiming == nil,
+           let firstStep = row.incompleteTaskStepKeys.first {
+            row.startTaskStep(firstStep, actorName: actorName, timestamp: timestamp)
+        }
+
+        do {
+            try modelContext.save()
+            let summary = LabWorkAuditService.changeSummary(from: before, to: row)
+            LabWorkAuditService.log(action: "status-changed", row: row, details: summary.isEmpty ? newStatus.displayName : summary)
+            SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
+            queueReminderSnoozedUntil.removeValue(forKey: reminder.rowID)
+            activeQueueReminder = nil
+            handleQuickLogSaved(message: successMessage, isError: false)
+        } catch {
+            activeQueueReminder = nil
+            handleQuickLogSaved(message: "Could not update lab case: \(error.localizedDescription)", isError: true)
+        }
     }
 
     private func pauseRunningBenchTimers() {

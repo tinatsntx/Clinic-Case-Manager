@@ -16,6 +16,73 @@ private enum SettingsExportSheet: String, Identifiable {
     var id: String { rawValue }
 }
 
+private enum SettingsRoute: String, CaseIterable, Hashable {
+    case syncImport
+    case labReports
+    case cdlRules
+    case doctors
+    case equipment
+    case storageBackup
+    case about
+
+    var title: String {
+        switch self {
+        case .syncImport:
+            return "Sync & Import"
+        case .labReports:
+            return "Lab & Reports"
+        case .cdlRules:
+            return "CDL Rules"
+        case .doctors:
+            return "Doctors"
+        case .equipment:
+            return "Equipment"
+        case .storageBackup:
+            return "Storage & Backup"
+        case .about:
+            return "About"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .syncImport:
+            return "Sheets, AI assist, and web sync"
+        case .labReports:
+            return "In-house lab workflow and report email"
+        case .cdlRules:
+            return "Late-case timing and delivery"
+        case .doctors:
+            return "Report recipients and duplicate cleanup"
+        case .equipment:
+            return "Equipment register and reminders"
+        case .storageBackup:
+            return "Case photos, exports, and restore"
+        case .about:
+            return "Version and data notes"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .syncImport:
+            return "arrow.triangle.2.circlepath"
+        case .labReports:
+            return "flask"
+        case .cdlRules:
+            return "calendar.badge.exclamationmark"
+        case .doctors:
+            return "person.2"
+        case .equipment:
+            return "wrench.and.screwdriver"
+        case .storageBackup:
+            return "externaldrive"
+        case .about:
+            return "info.circle"
+        }
+    }
+}
+
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
@@ -162,559 +229,16 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section("Google Sheets Webhook") {
-                TextField("Apps Script Web App URL", text: $sheets.endpointURL)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                Toggle("Auto-post to Sheets on save", isOn: $sheets.autoPost)
-                Button("Save") { saveSheetsWebhookSettings() }
-                if let webhookValidationMessage {
-                    Text(webhookValidationMessage)
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                } else if sheets.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("Leave blank to disable webhook posting.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+        NavigationStack {
+            Form {
+                settingsDirectorySections
             }
-
-            Section("AI OCR Assist") {
-                TextField("AI Proxy URL or Endpoint", text: $aiProxy.endpointURL)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                SecureField("Bearer token (optional)", text: $aiProxy.bearerToken)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Toggle("Enable AI fallback for paperwork import and case-card scans", isOn: $aiProxy.fallbackEnabled)
-                Button("Save") { saveAIImportFallbackSettings() }
-                Button(aiConnectionTesting ? "Testing..." : "Test AI Connection") {
-                    Task { await testAIConnection() }
-                }
-                .disabled(aiConnectionTesting)
-
-                if let aiValidationMessage {
-                    Text(aiValidationMessage)
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                } else if aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("Leave blank to run parser-only import.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Tip: you can paste only the Render base URL and the app will use /v1/cdl/extract-fields automatically.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                Text("Privacy mode: app sends OCR text + photo only to your configured proxy and requests no retention.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                Text("If your proxy requires authentication, this token is stored securely on-device and sent as an Authorization bearer token.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                if let tokenStorageMessage = aiProxy.tokenStorageMessage {
-                    Text(tokenStorageMessage)
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                }
-
-                if let aiConnectionMessage {
-                    Text(aiConnectionMessage)
-                        .font(.caption2)
-                        .foregroundStyle(aiConnectionIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
-                }
-            }
-
-            Section("Equipment & Systems Register") {
-                NavigationLink {
-                    OperationalAssetsView()
-                } label: {
-                    HStack {
-                        Label("Open register", systemImage: "wrench.and.screwdriver.fill")
-                        Spacer()
-                        Text("\(operationalAssets.count)")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    SettingsStatusPill(text: "\(operationalDueNowCount) due now", tint: ClinicVAColor.statusLate)
-                    SettingsStatusPill(text: "\(operationalDueSoonCount) due soon", tint: ClinicVAColor.statusDueSoon)
-                    SettingsStatusPill(text: "\(operationalMissingDataCount) missing", tint: ClinicVAColor.primaryBlue)
-                }
-
-                Button("Install starter records") {
-                    installOperationalAssetStarterRecords()
-                }
-
-                if let operationalAssetMessage {
-                    Text(operationalAssetMessage)
-                        .font(.caption2)
-                        .foregroundStyle(operationalAssetMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
-                }
-            }
-
-            Section("Audit") {
-                TextField("Your name/initials", text: $actorName)
-                    .onChange(of: actorName) { _, newValue in
-                        CDLCaseAuditService.setActorName(newValue)
-                    }
-                Text("Used for case change history entries.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("In-House Lab Workflow") {
-                TextField("Doctor presets (comma or newline separated)", text: $labSettings.doctorPresetsText, axis: .vertical)
-                TextField("Default technician name", text: $labSettings.defaultTechnicianName)
-                Toggle("Include combined operational report sections", isOn: $labSettings.combinedSectionsEnabled)
-                Toggle("Include lab quick logs in webhook export", isOn: $labSettings.labExportEnabled)
-                Toggle("Auto-pause running timers daily", isOn: $labSettings.autoPauseEnabled)
-                if labSettings.autoPauseEnabled {
-                    DatePicker(
-                        "Auto-pause at",
-                        selection: autoPauseCutoffBinding,
-                        displayedComponents: .hourAndMinute
-                    )
-                    DatePicker(
-                        "Auto-resume next business day at",
-                        selection: autoResumeTimeBinding,
-                        displayedComponents: .hourAndMinute
-                    )
-                    Text("Default is pause at 3:15 PM and resume at 8:00 AM on the next weekday that is not a federal holiday. Set resume to 7:30 AM if you want timers to restart at business opening.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Lab task types")
-                        .font(.caption2.weight(.semibold))
-
-                    ForEach($labSettings.taskCatalog) { $task in
-                        let isBuiltIn = task.isBuiltIn
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(isBuiltIn ? "Built-in" : "Custom")
-                                    .font(.caption2.weight(.semibold))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background((isBuiltIn ? ClinicVAColor.navy : ClinicVAColor.healthAccent).opacity(0.14), in: Capsule())
-                                    .foregroundStyle(isBuiltIn ? ClinicVAColor.navy : ClinicVAColor.healthAccent)
-                                Spacer()
-                            }
-
-                            TextField("Task name", text: $task.displayName)
-                            TextField("Work unit label", text: $task.defaultWorkUnitLabel)
-                                .textInputAutocapitalization(.never)
-
-                            Stepper(value: $task.defaultTurnaroundDays, in: 1...10) {
-                                Text("Default turnaround: \(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Text("Examples: crowns, arches, trays, teeth.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(10)
-                        .background(ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(ClinicVAColor.divider, lineWidth: 1)
-                        )
-                    }
-
-                    Button("Add custom lab task type") {
-                        addCustomLabTaskType()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-
-                Button("Save") { saveLabWorkflowSettings() }
-
-                Text("Patient display key guidance: prefer chart number or masked internal ID, not full patient name.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                Text("Task changes update the Lab quick-log picker, workload labels, and lab turnaround reference after you save.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Daily lab report email") {
-                TextField("Recipient email", text: $dailyLabDelivery.recipientEmail)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.emailAddress)
-                Button("Save") { saveDailyLabRecipientSettings() }
-
-                if let dailyLabRecipientValidationMessage {
-                    Text(dailyLabRecipientValidationMessage)
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                } else {
-                    Text("Used by Reports -> Daily lab printout to auto-attach the report to email.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Executive report delivery") {
-                TextField("Extra executive emails (comma-separated)", text: $executiveReportDelivery.extraRecipientsText)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.emailAddress)
-                Button("Save") { saveExecutiveReportDeliverySettings() }
-                    .disabled(executiveReportExtraRecipientsValidationMessage != nil)
-
-                if let executiveReportExtraRecipientsValidationMessage {
-                    Text(executiveReportExtraRecipientsValidationMessage)
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                } else {
-                    Text("Monthly executive report email includes every doctor contact with Email To, plus these extra leaders.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Doctor daily report delivery") {
-                TextField("Your From / To-self address", text: $doctorReportDelivery.fromAddress)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.emailAddress)
-                Button("Save") { saveDoctorReportDeliverySettings() }
-                    .disabled(doctorReportDeliveryValidationMessage != nil)
-
-                if let doctorReportDeliveryValidationMessage {
-                    Text(doctorReportDeliveryValidationMessage)
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                } else {
-                    Text("Used as the preferred sender and the To-self address for combined Bcc doctor report drafts.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("CDL turnaround rules") {
-                Stepper(value: $cdlTurnaroundPolicy.globalOverdueWorkdays, in: CDLTurnaroundPolicyService.minWorkdays...CDLTurnaroundPolicyService.maxWorkdays) {
-                    Text("Global overdue rule: \(cdlTurnaroundPolicy.globalOverdueWorkdays) workdays")
-                }
-                Text("Cases become late after they have been at CDL longer than the global rule or the case-type override below. Requested return dates are advisory; they no longer make a case late by themselves.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                let summaries = cdlTurnaroundPolicy.policySummaries(from: cdlRows)
-                if summaries.isEmpty {
-                    Text("No case types yet. Add an override manually or import/save CDL cases first.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(summaries) { summary in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(summary.displayName)
-                                    .font(.caption.weight(.semibold))
-                                Spacer()
-                                if summary.overrideWorkdays != nil {
-                                    Text("Override")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(ClinicVAColor.healthAccent)
-                                }
-                            }
-                            Stepper(
-                                value: Binding(
-                                    get: { summary.overrideWorkdays ?? summary.configuredWorkdays },
-                                    set: { cdlTurnaroundPolicy.setCaseTypeOverride(caseType: summary.displayName, workdays: $0) }
-                                ),
-                                in: CDLTurnaroundPolicyService.minWorkdays...CDLTurnaroundPolicyService.maxWorkdays
-                            ) {
-                                Text("\(summary.overrideWorkdays ?? summary.configuredWorkdays) workdays")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if let average = summary.averageCompletedWorkdays {
-                                Text(String(format: "Completed average: %.1f workdays across %d case(s). Effective warning rule: %d workdays.", average, summary.completedSampleCount, summary.effectiveWorkdays))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Text("No completed turnaround samples yet. Effective warning rule: \(summary.effectiveWorkdays) workdays.")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if summary.overrideWorkdays != nil {
-                                Button("Use global rule") {
-                                    cdlTurnaroundPolicy.clearCaseTypeOverride(caseType: summary.displayName)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-
-                TextField("Add case type override", text: $newCDLTurnaroundCaseType)
-                    .textInputAutocapitalization(.words)
-                Button("Add override") {
-                    addCDLTurnaroundOverride()
-                }
-                .disabled(newCDLTurnaroundCaseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Button("Save") { saveCDLTurnaroundPolicySettings() }
-
-                if let cdlTurnaroundMessage {
-                    Text(cdlTurnaroundMessage)
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusCompleted)
-                }
-            }
-
-            Section("CDL late-case request delivery") {
-                TextField("CDL To emails (comma-separated)", text: $cdlLateCaseDelivery.cdlToEmails)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.emailAddress)
-                TextField("CDL CC emails (optional)", text: $cdlLateCaseDelivery.cdlCCEmails)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.emailAddress)
-                TextField("Your government email (copy)", text: $cdlLateCaseDelivery.reviewCopyEmail)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.emailAddress)
-                Button("Save") { saveLateCaseDeliverySettings() }
-
-                if let lateCaseReviewCopyValidationMessage {
-                    Text(lateCaseReviewCopyValidationMessage)
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                } else {
-                    Text("Reports -> CDL late-case request sends to CDL and always copies your government email.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Doctor contacts") {
-                TextField("Search doctor contacts", text: $doctorContactSearch)
-                    .textInputAutocapitalization(.never)
-
-                if filteredDoctorContacts.isEmpty {
-                    Text(doctorContacts.isEmpty ? "No doctor contacts yet. Add each doctor and their report emails." : "No doctor contacts match your search.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(filteredDoctorContacts) { doctor in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(doctor.name).bold()
-                                Spacer()
-                                if !doctor.sendDailyReport {
-                                    Text("Paused")
-                                        .font(.caption2.weight(.semibold))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(ClinicVAColor.divider.opacity(0.85), in: Capsule())
-                                }
-                            }
-                            Text("To: \(doctor.emailTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Not set" : doctor.emailTo)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            if let emailCC = doctor.emailCC, !emailCC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text("CC: \(emailCC)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            HStack(spacing: 10) {
-                                Button("Edit") {
-                                    selectedDoctorForEdit = doctor
-                                    showDoctorEditor = true
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-
-                                Button("Delete", role: .destructive) {
-                                    deleteDoctorContact(doctor)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-
-                Button("Add doctor contact") {
-                    selectedDoctorForEdit = nil
-                    showDoctorEditor = true
-                }
-
-                if let doctorContactMessage {
-                    Text(doctorContactMessage)
-                        .font(.caption2)
-                        .foregroundStyle(doctorContactMessageIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
-                }
-            }
-
-            Section("Doctor duplicate review (AI-assisted)") {
-                if duplicateDoctorSuggestions.isEmpty {
-                    Text("No likely duplicate doctor contacts found.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(duplicateDoctorSuggestions) { suggestion in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("\(suggestion.primary.name)  <>  \(suggestion.duplicate.name)")
-                                .font(.caption.weight(.semibold))
-                            Text("Confidence: \(Int((min(max(suggestion.confidence, 0), 1)) * 100))%")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Button("Merge into \(suggestion.primary.name)") {
-                                mergeDoctorContacts(primary: suggestion.primary, duplicate: suggestion.duplicate)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-            }
-
-            Section("Case photo storage") {
-                Picker("Storage location", selection: $casePhotoStorageLocation) {
-                    ForEach(CasePhotoStorageLocation.allCases) { location in
-                        Text(location.title).tag(location)
-                    }
-                }
-                Text(casePhotoStorageLocation.helperText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                if casePhotoStorageLocation == .externalFolder {
-                    if let displayPath = ImageStorageService.shared.externalStorageFolderDisplayPath {
-                        Text("Selected folder: \(displayPath)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("No Files folder selected yet.")
-                            .font(.caption2)
-                            .foregroundStyle(ClinicVAColor.statusDueSoon)
-                    }
-
-                    Button("Create cloud photo storage folder") {
-                        preparePhotoStorageFolderExport()
-                    }
-
-                    Text("Choose where Files should save the app's managed photo folder. iCloud Drive and SMB destinations both work.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    if ImageStorageService.shared.hasExternalStorageFolder {
-                        Button("Clear selected photo storage folder", role: .destructive) {
-                            clearExternalPhotoStorageFolder()
-                        }
-                    }
-                }
-
-                Button("Save photo storage setting") {
-                    saveCasePhotoStorageLocation()
-                }
-
-                Button("Move existing case photos to selected location") {
-                    migrateCasePhotosToSelectedLocation()
-                }
-
-                Button("Clean up unreferenced photo files") {
-                    cleanupUnreferencedCasePhotos()
-                }
-                .foregroundStyle(ClinicVAColor.statusDueSoon)
-
-                if isRefreshingCasePhotoStorageUsage {
-                    Text("Calculating local case photo usage...")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else if !casePhotoStorageUsageLine.isEmpty {
-                    Text(casePhotoStorageUsageLine)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                if let casePhotoStorageMessage {
-                    Text(casePhotoStorageMessage)
-                        .font(.caption)
-                        .foregroundStyle(casePhotoStorageMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
-                }
-            }
-
-            Section("Web sync") {
-                NavigationLink {
-                    WebCDLSyncSettingsView()
-                } label: {
-                    HStack {
-                        Label("Open live two-way sync", systemImage: "arrow.triangle.2.circlepath")
-                        Spacer()
-                        Text(WebCDLSyncFeature.isEnabled ? "Ready" : "Off")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(WebCDLSyncFeature.isEnabled ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
-                    }
-                }
-
-                Text("Use this for the live two-way CDL case sync path that keeps the iPhone and web app up to date. It stays paused until you sign in, the backend verifies your role, and you resume sync on this iPhone.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Data backup") {
-                Button(isCreatingBackup ? "Creating backup..." : "Create backup and choose destination") {
-                    Task { await createBackup() }
-                }
-                .disabled(isCreatingBackup)
-
-                Button("Restore from backup bundle or JSON file") {
-                    activeDocumentSheet = .restoreBackup
-                }
-                .foregroundStyle(ClinicVAColor.statusDueSoon)
-
-                Button("One-time backup upload (not live sync)") {
-                    showWebUpload = true
-                }
-
-                Text("Backup export uses a Files picker so you can save directly to iCloud Drive, SMB servers, or another cloud provider.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                Text("Restore replaces all local CDL cases, lab logs, equipment records, and managed case photos on this device.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                Text("For always-up-to-date iPhone/web case activity, use Web Sync above. Backup upload is a separate one-time import tool.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                if let lastExportedBackupName {
-                    Text("Last exported backup: \(lastExportedBackupName)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                if let backupMessage {
-                    Text(backupMessage)
-                        .font(.caption)
-                        .foregroundStyle(backupMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
-                }
-            }
-
-            Section("About") {
-                Text(appVersionLine).font(.footnote)
-                Text("Pan label format: LASTNAME FIRST_INITIAL LAST4").font(.footnote)
-                Text("Overdue rule: at-CDL > \(cdlTurnaroundPolicy.globalOverdueWorkdays) workdays by default since 'Sent to CDL', with case-type overrides above. Weekends and U.S. federal holidays are excluded.").font(.footnote)
-                Text("Stored OCR excerpts are retained for case-type repair; operational case photos are retained.")
-                    .font(.footnote)
+            .clinicScreenSurface()
+            .navigationTitle("Settings")
+            .navigationDestination(for: SettingsRoute.self) { route in
+                settingsDestination(for: route)
             }
         }
-        .clinicScreenSurface()
-        .navigationTitle("Settings")
         .onAppear {
             actorName = CDLCaseAuditService.actorName
             casePhotoStorageLocation = ImageStorageService.shared.storageLocation
@@ -797,6 +321,664 @@ struct SettingsView: View {
             }
         } message: {
             Text("This will replace all local data and case photos on this device.")
+        }
+    }
+
+    @ViewBuilder
+    private var settingsDirectorySections: some View {
+        Section("Clinic Connections") {
+            NavigationLink(value: SettingsRoute.syncImport) {
+                SettingsDirectoryRow(
+                    route: .syncImport,
+                    detail: WebCDLSyncFeature.isEnabled ? "Web sync ready" : "Web sync off"
+                )
+            }
+            NavigationLink(value: SettingsRoute.labReports) {
+                SettingsDirectoryRow(route: .labReports, detail: labSettings.queueAgingReminderEnabled ? "Queue reminders on" : "Queue reminders off")
+            }
+            NavigationLink(value: SettingsRoute.cdlRules) {
+                SettingsDirectoryRow(route: .cdlRules, detail: "\(cdlTurnaroundPolicy.globalOverdueWorkdays) workday late rule")
+            }
+        }
+
+        Section("People & Operations") {
+            NavigationLink(value: SettingsRoute.doctors) {
+                SettingsDirectoryRow(route: .doctors, detail: "\(doctorContacts.count) contact\(doctorContacts.count == 1 ? "" : "s")")
+            }
+            NavigationLink(value: SettingsRoute.equipment) {
+                SettingsDirectoryRow(route: .equipment, detail: "\(operationalDueNowCount) due now")
+            }
+        }
+
+        Section("Device") {
+            NavigationLink(value: SettingsRoute.storageBackup) {
+                SettingsDirectoryRow(route: .storageBackup, detail: casePhotoStorageLocation.title)
+            }
+            NavigationLink(value: SettingsRoute.about) {
+                SettingsDirectoryRow(route: .about, detail: appVersionLine)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func settingsDestination(for route: SettingsRoute) -> some View {
+        Form {
+            settingsSections(for: route)
+        }
+        .clinicScreenSurface()
+        .navigationTitle(route.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private func settingsSections(for route: SettingsRoute) -> some View {
+        switch route {
+        case .syncImport:
+            googleSheetsWebhookSection
+            aiOCRAssistSection
+            webSyncSection
+        case .labReports:
+            auditSection
+            inHouseLabWorkflowSection
+            dailyLabReportSection
+            executiveReportDeliverySection
+            doctorDailyReportDeliverySection
+        case .cdlRules:
+            cdlTurnaroundRulesSection
+            cdlLateCaseRequestDeliverySection
+        case .doctors:
+            doctorContactsSection
+            doctorDuplicateReviewSection
+        case .equipment:
+            equipmentRegisterSection
+        case .storageBackup:
+            casePhotoStorageSection
+            dataBackupSection
+        case .about:
+            aboutSection
+        }
+    }
+
+    private var googleSheetsWebhookSection: some View {
+        Section("Google Sheets Webhook") {
+            TextField("Apps Script Web App URL", text: $sheets.endpointURL)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
+            Toggle("Auto-post to Sheets on save", isOn: $sheets.autoPost)
+            Button("Save") { saveSheetsWebhookSettings() }
+            if let webhookValidationMessage {
+                Text(webhookValidationMessage)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            } else if sheets.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("Leave blank to disable webhook posting.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var aiOCRAssistSection: some View {
+        Section("AI OCR Assist") {
+            TextField("AI Proxy URL or Endpoint", text: $aiProxy.endpointURL)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
+            SecureField("Bearer token (optional)", text: $aiProxy.bearerToken)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Toggle("Enable AI fallback for paperwork import and case-card scans", isOn: $aiProxy.fallbackEnabled)
+            Button("Save") { saveAIImportFallbackSettings() }
+            Button(aiConnectionTesting ? "Testing..." : "Test AI Connection") {
+                Task { await testAIConnection() }
+            }
+            .disabled(aiConnectionTesting)
+
+            if let aiValidationMessage {
+                Text(aiValidationMessage)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            } else if aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("Leave blank to run parser-only import.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Tip: you can paste only the Render base URL and the app will use /v1/cdl/extract-fields automatically.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("Privacy mode: app sends OCR text + photo only to your configured proxy and requests no retention.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Text("If your proxy requires authentication, this token is stored securely on-device and sent as an Authorization bearer token.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            if let tokenStorageMessage = aiProxy.tokenStorageMessage {
+                Text(tokenStorageMessage)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            }
+
+            if let aiConnectionMessage {
+                Text(aiConnectionMessage)
+                    .font(.caption2)
+                    .foregroundStyle(aiConnectionIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
+            }
+        }
+    }
+
+    private var equipmentRegisterSection: some View {
+        Section("Equipment & Systems Register") {
+            NavigationLink {
+                OperationalAssetsView()
+            } label: {
+                HStack {
+                    Label("Open register", systemImage: "wrench.and.screwdriver.fill")
+                    Spacer()
+                    Text("\(operationalAssets.count)")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(spacing: 8) {
+                SettingsStatusPill(text: "\(operationalDueNowCount) due now", tint: ClinicVAColor.statusLate)
+                SettingsStatusPill(text: "\(operationalDueSoonCount) due soon", tint: ClinicVAColor.statusDueSoon)
+                SettingsStatusPill(text: "\(operationalMissingDataCount) missing", tint: ClinicVAColor.primaryBlue)
+            }
+
+            Button("Install starter records") {
+                installOperationalAssetStarterRecords()
+            }
+
+            if let operationalAssetMessage {
+                Text(operationalAssetMessage)
+                    .font(.caption2)
+                    .foregroundStyle(operationalAssetMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
+            }
+        }
+    }
+
+    private var auditSection: some View {
+        Section("Audit") {
+            TextField("Your name/initials", text: $actorName)
+                .onChange(of: actorName) { _, newValue in
+                    CDLCaseAuditService.setActorName(newValue)
+                }
+            Text("Used for case change history entries.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var inHouseLabWorkflowSection: some View {
+        Section("In-House Lab Workflow") {
+            TextField("Doctor presets (comma or newline separated)", text: $labSettings.doctorPresetsText, axis: .vertical)
+            TextField("Default technician name", text: $labSettings.defaultTechnicianName)
+            Toggle("Include combined operational report sections", isOn: $labSettings.combinedSectionsEnabled)
+            Toggle("Include lab quick logs in webhook export", isOn: $labSettings.labExportEnabled)
+            Toggle("Notify when open lab cases run longer than expected", isOn: $labSettings.queueAgingReminderEnabled)
+            Toggle("Auto-pause running timers daily", isOn: $labSettings.autoPauseEnabled)
+            if labSettings.autoPauseEnabled {
+                DatePicker(
+                    "Auto-pause at",
+                    selection: autoPauseCutoffBinding,
+                    displayedComponents: .hourAndMinute
+                )
+                DatePicker(
+                    "Auto-resume next business day at",
+                    selection: autoResumeTimeBinding,
+                    displayedComponents: .hourAndMinute
+                )
+                Text("Default is pause at 3:15 PM and resume at 8:00 AM on the next weekday that is not a federal holiday. Set resume to 7:30 AM if you want timers to restart at business opening.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Lab task types")
+                    .font(.caption2.weight(.semibold))
+
+                ForEach($labSettings.taskCatalog) { $task in
+                    let isBuiltIn = task.isBuiltIn
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(isBuiltIn ? "Built-in" : "Custom")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background((isBuiltIn ? ClinicVAColor.navy : ClinicVAColor.healthAccent).opacity(0.14), in: Capsule())
+                                .foregroundStyle(isBuiltIn ? ClinicVAColor.navy : ClinicVAColor.healthAccent)
+                            Spacer()
+                        }
+
+                        TextField("Task name", text: $task.displayName)
+                        TextField("Work unit label", text: $task.defaultWorkUnitLabel)
+                            .textInputAutocapitalization(.never)
+
+                        Stepper(value: $task.defaultTurnaroundDays, in: 1...10) {
+                            Text("Default turnaround: \(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Text("Examples: crowns, arches, trays, teeth.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(10)
+                    .background(ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(ClinicVAColor.divider, lineWidth: 1)
+                    )
+                }
+
+                Button("Add custom lab task type") {
+                    addCustomLabTaskType()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            Button("Save") { saveLabWorkflowSettings() }
+
+            Text("Patient display key guidance: prefer chart number or masked internal ID, not full patient name.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Text("Task changes update the Lab quick-log picker, workload labels, and lab turnaround reference after you save.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var dailyLabReportSection: some View {
+        Section("Daily lab report email") {
+            TextField("Recipient email", text: $dailyLabDelivery.recipientEmail)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.emailAddress)
+            Button("Save") { saveDailyLabRecipientSettings() }
+
+            if let dailyLabRecipientValidationMessage {
+                Text(dailyLabRecipientValidationMessage)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            } else {
+                Text("Used by Reports -> Daily lab printout to auto-attach the report to email.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var executiveReportDeliverySection: some View {
+        Section("Executive report delivery") {
+            TextField("Extra executive emails (comma-separated)", text: $executiveReportDelivery.extraRecipientsText)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.emailAddress)
+            Button("Save") { saveExecutiveReportDeliverySettings() }
+                .disabled(executiveReportExtraRecipientsValidationMessage != nil)
+
+            if let executiveReportExtraRecipientsValidationMessage {
+                Text(executiveReportExtraRecipientsValidationMessage)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            } else {
+                Text("Monthly executive report email includes every doctor contact with Email To, plus these extra leaders.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var doctorDailyReportDeliverySection: some View {
+        Section("Doctor daily report delivery") {
+            TextField("Your From / To-self address", text: $doctorReportDelivery.fromAddress)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.emailAddress)
+            Button("Save") { saveDoctorReportDeliverySettings() }
+                .disabled(doctorReportDeliveryValidationMessage != nil)
+
+            if let doctorReportDeliveryValidationMessage {
+                Text(doctorReportDeliveryValidationMessage)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            } else {
+                Text("Used as the preferred sender and the To-self address for combined Bcc doctor report drafts.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var cdlTurnaroundRulesSection: some View {
+        Section("CDL turnaround rules") {
+            Stepper(value: $cdlTurnaroundPolicy.globalOverdueWorkdays, in: CDLTurnaroundPolicyService.minWorkdays...CDLTurnaroundPolicyService.maxWorkdays) {
+                Text("Global overdue rule: \(cdlTurnaroundPolicy.globalOverdueWorkdays) workdays")
+            }
+            Text("Cases become late after they have been at CDL longer than the global rule or the case-type override below. Requested return dates are advisory; they no longer make a case late by themselves.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            let summaries = cdlTurnaroundPolicy.policySummaries(from: cdlRows)
+            if summaries.isEmpty {
+                Text("No case types yet. Add an override manually or import/save CDL cases first.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(summaries) { summary in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(summary.displayName)
+                                .font(.caption.weight(.semibold))
+                            Spacer()
+                            if summary.overrideWorkdays != nil {
+                                Text("Override")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(ClinicVAColor.healthAccent)
+                            }
+                        }
+                        Stepper(
+                            value: Binding(
+                                get: { summary.overrideWorkdays ?? summary.configuredWorkdays },
+                                set: { cdlTurnaroundPolicy.setCaseTypeOverride(caseType: summary.displayName, workdays: $0) }
+                            ),
+                            in: CDLTurnaroundPolicyService.minWorkdays...CDLTurnaroundPolicyService.maxWorkdays
+                        ) {
+                            Text("\(summary.overrideWorkdays ?? summary.configuredWorkdays) workdays")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let average = summary.averageCompletedWorkdays {
+                            Text(String(format: "Completed average: %.1f workdays across %d case(s). Effective warning rule: %d workdays.", average, summary.completedSampleCount, summary.effectiveWorkdays))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("No completed turnaround samples yet. Effective warning rule: \(summary.effectiveWorkdays) workdays.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        if summary.overrideWorkdays != nil {
+                            Button("Use global rule") {
+                                cdlTurnaroundPolicy.clearCaseTypeOverride(caseType: summary.displayName)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
+            TextField("Add case type override", text: $newCDLTurnaroundCaseType)
+                .textInputAutocapitalization(.words)
+            Button("Add override") {
+                addCDLTurnaroundOverride()
+            }
+            .disabled(newCDLTurnaroundCaseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            Button("Save") { saveCDLTurnaroundPolicySettings() }
+
+            if let cdlTurnaroundMessage {
+                Text(cdlTurnaroundMessage)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusCompleted)
+            }
+        }
+    }
+
+    private var cdlLateCaseRequestDeliverySection: some View {
+        Section("CDL late-case request delivery") {
+            TextField("CDL To emails (comma-separated)", text: $cdlLateCaseDelivery.cdlToEmails)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.emailAddress)
+            TextField("CDL CC emails (optional)", text: $cdlLateCaseDelivery.cdlCCEmails)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.emailAddress)
+            TextField("Your government email (copy)", text: $cdlLateCaseDelivery.reviewCopyEmail)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.emailAddress)
+            Button("Save") { saveLateCaseDeliverySettings() }
+
+            if let lateCaseReviewCopyValidationMessage {
+                Text(lateCaseReviewCopyValidationMessage)
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            } else {
+                Text("Reports -> CDL late-case request sends to CDL and always copies your government email.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var doctorContactsSection: some View {
+        Section("Doctor contacts") {
+            TextField("Search doctor contacts", text: $doctorContactSearch)
+                .textInputAutocapitalization(.never)
+
+            if filteredDoctorContacts.isEmpty {
+                Text(doctorContacts.isEmpty ? "No doctor contacts yet. Add each doctor and their report emails." : "No doctor contacts match your search.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(filteredDoctorContacts) { doctor in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(doctor.name).bold()
+                            Spacer()
+                            if !doctor.sendDailyReport {
+                                Text("Paused")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(ClinicVAColor.divider.opacity(0.85), in: Capsule())
+                            }
+                        }
+                        Text("To: \(doctor.emailTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Not set" : doctor.emailTo)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        if let emailCC = doctor.emailCC, !emailCC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text("CC: \(emailCC)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 10) {
+                            Button("Edit") {
+                                selectedDoctorForEdit = doctor
+                                showDoctorEditor = true
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button("Delete", role: .destructive) {
+                                deleteDoctorContact(doctor)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
+            Button("Add doctor contact") {
+                selectedDoctorForEdit = nil
+                showDoctorEditor = true
+            }
+
+            if let doctorContactMessage {
+                Text(doctorContactMessage)
+                    .font(.caption2)
+                    .foregroundStyle(doctorContactMessageIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
+            }
+        }
+    }
+
+    private var doctorDuplicateReviewSection: some View {
+        Section("Doctor duplicate review (AI-assisted)") {
+            if duplicateDoctorSuggestions.isEmpty {
+                Text("No likely duplicate doctor contacts found.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(duplicateDoctorSuggestions) { suggestion in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(suggestion.primary.name)  <>  \(suggestion.duplicate.name)")
+                            .font(.caption.weight(.semibold))
+                        Text("Confidence: \(Int((min(max(suggestion.confidence, 0), 1)) * 100))%")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Button("Merge into \(suggestion.primary.name)") {
+                            mergeDoctorContacts(primary: suggestion.primary, duplicate: suggestion.duplicate)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    private var casePhotoStorageSection: some View {
+        Section("Case photo storage") {
+            Picker("Storage location", selection: $casePhotoStorageLocation) {
+                ForEach(CasePhotoStorageLocation.allCases) { location in
+                    Text(location.title).tag(location)
+                }
+            }
+            Text(casePhotoStorageLocation.helperText)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            if casePhotoStorageLocation == .externalFolder {
+                if let displayPath = ImageStorageService.shared.externalStorageFolderDisplayPath {
+                    Text("Selected folder: \(displayPath)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("No Files folder selected yet.")
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                }
+
+                Button("Create cloud photo storage folder") {
+                    preparePhotoStorageFolderExport()
+                }
+
+                Text("Choose where Files should save the app's managed photo folder. iCloud Drive and SMB destinations both work.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                if ImageStorageService.shared.hasExternalStorageFolder {
+                    Button("Clear selected photo storage folder", role: .destructive) {
+                        clearExternalPhotoStorageFolder()
+                    }
+                }
+            }
+
+            Button("Save photo storage setting") {
+                saveCasePhotoStorageLocation()
+            }
+
+            Button("Move existing case photos to selected location") {
+                migrateCasePhotosToSelectedLocation()
+            }
+
+            Button("Clean up unreferenced photo files") {
+                cleanupUnreferencedCasePhotos()
+            }
+            .foregroundStyle(ClinicVAColor.statusDueSoon)
+
+            if isRefreshingCasePhotoStorageUsage {
+                Text("Calculating local case photo usage...")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else if !casePhotoStorageUsageLine.isEmpty {
+                Text(casePhotoStorageUsageLine)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if let casePhotoStorageMessage {
+                Text(casePhotoStorageMessage)
+                    .font(.caption)
+                    .foregroundStyle(casePhotoStorageMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
+            }
+        }
+    }
+
+    private var webSyncSection: some View {
+        Section("Web sync") {
+            NavigationLink {
+                WebCDLSyncSettingsView()
+            } label: {
+                HStack {
+                    Label("Open live two-way sync", systemImage: "arrow.triangle.2.circlepath")
+                    Spacer()
+                    Text(WebCDLSyncFeature.isEnabled ? "Ready" : "Off")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(WebCDLSyncFeature.isEnabled ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
+                }
+            }
+
+            Text("Use this for the live two-way CDL case sync path that keeps the iPhone and web app up to date. It stays paused until you sign in, the backend verifies your role, and you resume sync on this iPhone.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var dataBackupSection: some View {
+        Section("Data backup") {
+            Button(isCreatingBackup ? "Creating backup..." : "Create backup and choose destination") {
+                Task { await createBackup() }
+            }
+            .disabled(isCreatingBackup)
+
+            Button("Restore from backup bundle or JSON file") {
+                activeDocumentSheet = .restoreBackup
+            }
+            .foregroundStyle(ClinicVAColor.statusDueSoon)
+
+            Button("One-time backup upload (not live sync)") {
+                showWebUpload = true
+            }
+
+            Text("Backup export uses a Files picker so you can save directly to iCloud Drive, SMB servers, or another cloud provider.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Text("Restore replaces all local CDL cases, lab logs, equipment records, and managed case photos on this device.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Text("For always-up-to-date iPhone/web case activity, use Web Sync above. Backup upload is a separate one-time import tool.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            if let lastExportedBackupName {
+                Text("Last exported backup: \(lastExportedBackupName)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let backupMessage {
+                Text(backupMessage)
+                    .font(.caption)
+                    .foregroundStyle(backupMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
+            }
+        }
+    }
+
+    private var aboutSection: some View {
+        Section("About") {
+            Text(appVersionLine).font(.footnote)
+            Text("Pan label format: LASTNAME FIRST_INITIAL LAST4").font(.footnote)
+            Text("Overdue rule: at-CDL > \(cdlTurnaroundPolicy.globalOverdueWorkdays) workdays by default since 'Sent to CDL', with case-type overrides above. Weekends and U.S. federal holidays are excluded.").font(.footnote)
+            Text("Stored OCR excerpts are retained for case-type repair; operational case photos are retained.")
+                .font(.footnote)
         }
     }
 
@@ -1180,5 +1362,25 @@ private struct SettingsStatusPill: View {
             .padding(.vertical, 4)
             .background(tint.opacity(0.15), in: Capsule())
             .foregroundStyle(tint)
+    }
+}
+
+private struct SettingsDirectoryRow: View {
+    let route: SettingsRoute
+    let detail: String
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(route.title)
+                Text(detail.isEmpty ? route.subtitle : detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        } icon: {
+            Image(systemName: route.systemImage)
+                .foregroundStyle(ClinicVAColor.primaryBlue)
+        }
     }
 }

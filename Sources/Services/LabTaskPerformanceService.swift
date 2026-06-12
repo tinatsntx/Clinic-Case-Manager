@@ -29,7 +29,46 @@ struct LabTaskPerformanceMetrics: Equatable {
     }
 }
 
+struct LabQueueAgingReminder: Identifiable, Equatable {
+    let id: UUID
+    let rowID: UUID
+    let patientDisplayKey: String
+    let doctorName: String
+    let taskLabel: String
+    let status: LabWorkStatus
+    let elapsedMinutes: Double
+    let expectedMinutes: Double
+    let startedAt: Date
+
+    var overageMinutes: Double {
+        max(0, elapsedMinutes - expectedMinutes)
+    }
+
+    init(
+        rowID: UUID,
+        patientDisplayKey: String,
+        doctorName: String,
+        taskLabel: String,
+        status: LabWorkStatus,
+        elapsedMinutes: Double,
+        expectedMinutes: Double,
+        startedAt: Date
+    ) {
+        self.id = rowID
+        self.rowID = rowID
+        self.patientDisplayKey = patientDisplayKey
+        self.doctorName = doctorName
+        self.taskLabel = taskLabel
+        self.status = status
+        self.elapsedMinutes = elapsedMinutes
+        self.expectedMinutes = expectedMinutes
+        self.startedAt = startedAt
+    }
+}
+
 enum LabTaskPerformanceService {
+    private static let minimumQueueAgingReminderMinutes: Double = 15
+
     static func metricsByTask(labRows: [LabWorkLog]) -> [String: LabTaskPerformanceMetrics] {
         let settings = LabSettingsService.shared
         let analytics = OperationalReportingService.buildLabTimingAnalytics(labRows: labRows)
@@ -76,5 +115,63 @@ enum LabTaskPerformanceService {
         let trimmedTaskKey = taskKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTaskKey.isEmpty else { return nil }
         return metricsByTask(labRows: labRows)[trimmedTaskKey]
+    }
+
+    static func queueAgingReminders(
+        for labRows: [LabWorkLog],
+        metricsByTask: [String: LabTaskPerformanceMetrics],
+        now: Date = .now
+    ) -> [LabQueueAgingReminder] {
+        labRows
+            .compactMap { queueAgingReminder(for: $0, metricsByTask: metricsByTask, now: now) }
+            .sorted { lhs, rhs in
+                if abs(lhs.overageMinutes - rhs.overageMinutes) > 0.001 {
+                    return lhs.overageMinutes > rhs.overageMinutes
+                }
+                return lhs.startedAt < rhs.startedAt
+            }
+    }
+
+    static func queueAgingReminder(
+        for row: LabWorkLog,
+        metricsByTask: [String: LabTaskPerformanceMetrics],
+        now: Date = .now
+    ) -> LabQueueAgingReminder? {
+        guard row.isOpen, !row.isArchived else { return nil }
+        guard row.status == .received || row.status == .inProgress else { return nil }
+
+        let startedAt: Date
+        switch row.status {
+        case .inProgress:
+            startedAt = row.startedAt ?? row.receivedAt
+        default:
+            startedAt = row.receivedAt
+        }
+
+        guard now > startedAt else { return nil }
+
+        let taskKey = row.primaryTaskKeyForAnalytics ?? LabWorkTaskType.other.rawValue
+        let workUnitCount = row.workUnitCountForTimingAnalytics(taskKey: taskKey)
+        let expectedMinutes = max(
+            minimumQueueAgingReminderMinutes,
+            metricsByTask[taskKey]?.estimatedBenchMinutes(forWorkUnitCount: workUnitCount)
+                ?? LabTimingSanityService.defaultExpectedBenchMinutes(
+                    forTaskKey: taskKey,
+                    workUnitCount: workUnitCount
+                )
+        )
+        let elapsedMinutes = now.timeIntervalSince(startedAt) / 60
+        guard elapsedMinutes > expectedMinutes else { return nil }
+
+        return LabQueueAgingReminder(
+            rowID: row.id,
+            patientDisplayKey: row.patientDisplayKey,
+            doctorName: row.doctorName,
+            taskLabel: metricsByTask[taskKey]?.taskLabel ?? LabSettingsService.shared.displayName(forTaskKey: taskKey),
+            status: row.status,
+            elapsedMinutes: elapsedMinutes,
+            expectedMinutes: expectedMinutes,
+            startedAt: startedAt
+        )
     }
 }

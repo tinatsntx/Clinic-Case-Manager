@@ -125,6 +125,7 @@ final class LabSettingsService: ObservableObject {
         static let autoPauseEnabled = "LabAutoPauseEnabled"
         static let autoPauseCutoffMinutes = "LabAutoPauseCutoffMinutes"
         static let autoResumeMinutes = "LabAutoResumeMinutes"
+        static let queueAgingReminderEnabled = "LabQueueAgingReminderEnabled"
     }
 
     @Published var doctorPresetsText: String
@@ -135,6 +136,7 @@ final class LabSettingsService: ObservableObject {
     @Published var autoPauseEnabled: Bool
     @Published var autoPauseCutoffMinutesAfterMidnight: Int
     @Published var autoResumeMinutesAfterMidnight: Int
+    @Published var queueAgingReminderEnabled: Bool
 
     private init() {
         doctorPresetsText = UserDefaults.standard.string(forKey: Keys.doctorPresets) ?? ""
@@ -167,6 +169,11 @@ final class LabSettingsService: ObservableObject {
             autoResumeMinutesAfterMidnight = Self.normalizedCutoffMinutes(
                 UserDefaults.standard.integer(forKey: Keys.autoResumeMinutes)
             )
+        }
+        if UserDefaults.standard.object(forKey: Keys.queueAgingReminderEnabled) == nil {
+            queueAgingReminderEnabled = true
+        } else {
+            queueAgingReminderEnabled = UserDefaults.standard.bool(forKey: Keys.queueAgingReminderEnabled)
         }
         taskCatalog = Self.loadTaskCatalog()
     }
@@ -284,6 +291,7 @@ final class LabSettingsService: ObservableObject {
         UserDefaults.standard.set(combinedSectionsEnabled, forKey: Keys.combinedSectionsEnabled)
         UserDefaults.standard.set(labExportEnabled, forKey: Keys.labExportEnabled)
         UserDefaults.standard.set(autoPauseEnabled, forKey: Keys.autoPauseEnabled)
+        UserDefaults.standard.set(queueAgingReminderEnabled, forKey: Keys.queueAgingReminderEnabled)
         UserDefaults.standard.set(
             Self.normalizedCutoffMinutes(autoPauseCutoffMinutesAfterMidnight),
             forKey: Keys.autoPauseCutoffMinutes

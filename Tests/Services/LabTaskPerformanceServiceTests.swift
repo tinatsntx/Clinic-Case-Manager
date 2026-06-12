@@ -68,6 +68,101 @@ final class LabTaskPerformanceServiceTests: XCTestCase {
         XCTAssertEqual(metrics[LabWorkTaskType.basePlate.rawValue]?.averageTurnaroundBusinessDays ?? 0, 2, accuracy: 0.001)
     }
 
+    func testQueueAgingReminderUsesCompletedBenchAverageForOpenCase() {
+        let completedBaseline = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0),
+            completedAt: makeDate(year: 2026, month: 4, day: 6, hour: 10, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 2,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+        let openCase = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "JONES, B5678",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 2,
+            statusKey: LabWorkStatus.inProgress.rawValue
+        )
+        let metrics = LabTaskPerformanceService.metricsByTask(labRows: [completedBaseline, openCase])
+
+        let reminder = LabTaskPerformanceService.queueAgingReminder(
+            for: openCase,
+            metricsByTask: metrics,
+            now: makeDate(year: 2026, month: 4, day: 7, hour: 10, minute: 1)
+        )
+
+        XCTAssertNotNil(reminder)
+        XCTAssertEqual(reminder?.rowID, openCase.id)
+        XCTAssertEqual(reminder?.expectedMinutes ?? 0, 120, accuracy: 0.001)
+        XCTAssertEqual(reminder?.elapsedMinutes ?? 0, 121, accuracy: 0.001)
+    }
+
+    func testQueueAgingReminderFallsBackToTaskDefaultWhenNoHistoryExists() {
+        let openCase = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "JONES, B5678",
+            taskTypeKeys: [LabWorkTaskType.addTooth.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.addTooth.rawValue,
+            workUnitCount: 1,
+            statusKey: LabWorkStatus.received.rawValue
+        )
+
+        let reminder = LabTaskPerformanceService.queueAgingReminder(
+            for: openCase,
+            metricsByTask: [:],
+            now: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 46)
+        )
+
+        XCTAssertNotNil(reminder)
+        XCTAssertEqual(reminder?.expectedMinutes ?? 0, LabWorkTaskType.addTooth.defaultBenchMinutesPerUnit, accuracy: 0.001)
+    }
+
+    func testQueueAgingReminderIgnoresCasesBeforeThresholdAndPausedWork() {
+        let activeCase = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "JONES, B5678",
+            taskTypeKeys: [LabWorkTaskType.addTooth.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.addTooth.rawValue,
+            workUnitCount: 1,
+            statusKey: LabWorkStatus.inProgress.rawValue
+        )
+        let pausedCase = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            pausedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 15),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.addTooth.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.addTooth.rawValue,
+            statusKey: LabWorkStatus.onHold.rawValue
+        )
+
+        XCTAssertNil(
+            LabTaskPerformanceService.queueAgingReminder(
+                for: activeCase,
+                metricsByTask: [:],
+                now: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 44)
+            )
+        )
+        XCTAssertNil(
+            LabTaskPerformanceService.queueAgingReminder(
+                for: pausedCase,
+                metricsByTask: [:],
+                now: makeDate(year: 2026, month: 4, day: 7, hour: 10, minute: 0)
+            )
+        )
+    }
+
     private func makeDate(year: Int, month: Int, day: Int, hour: Int, minute: Int) -> Date {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Chicago") ?? .current

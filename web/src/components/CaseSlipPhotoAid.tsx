@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ApiError } from "../api/client";
 import type { ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
 
 // Fields the AI can return — used to build the required_fields list for the request.
@@ -10,6 +11,23 @@ export const EXTRACTABLE_FIELDS: ExtractableField[] = [
   "tooth",
   "shade"
 ];
+
+const MAX_EXTRACT_IMAGE_BASE64_LENGTH = 2_750_000;
+const RETRY_NOTICE_DELAY_MS = 4_000;
+const MAX_FAST_RETRY_FAILURE_MS = 15_000;
+
+type PreparedImage = {
+  width: number;
+  height: number;
+  draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
+  close: () => void;
+};
+
+class ScanImagePreparationError extends Error {
+  constructor(readonly reason: "unsupported_image" | "image_too_large") {
+    super(reason);
+  }
+}
 
 /**
  * Downscale a File/Blob to at most maxDimension px on the longest side,
@@ -24,12 +42,11 @@ export const EXTRACTABLE_FIELDS: ExtractableField[] = [
  */
 export async function downscaleImageToBase64(
   file: File,
-  // Tighter than the iOS storage settings (2200/0.68): this image is only
-  // uploaded transiently for extraction, and a smaller payload halves the
-  // upload time on clinic phone networks while staying easily readable for
-  // the vision model.
-  maxDimension = 1600,
-  quality = 0.62
+  // Tighter than the iOS storage settings (2200/0.68): this image is uploaded
+  // transiently for extraction, and smaller JPEGs are much less likely to hit
+  // mobile-network or model timeout edges.
+  maxDimension = 1280,
+  quality = 0.56
 ): Promise<string> {
   // Feature-detect canvas — jsdom does not implement canvas.getContext and
   // will throw (not return null) when called. Catch that too.
@@ -52,27 +69,92 @@ async function downscaleViaCanvas(
   maxDimension: number,
   quality: number
 ): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const { width, height } = bitmap;
-  const longest = Math.max(width, height);
+  const image = await loadImageForCanvas(file);
+  const { width, height } = image;
 
   let targetW = width;
   let targetH = height;
+  const longest = Math.max(width, height);
   if (longest > maxDimension) {
     const scale = maxDimension / longest;
     targetW = Math.floor(width * scale);
     targetH = Math.floor(height * scale);
   }
 
-  const canvas = document.createElement("canvas");
-  canvas.width = targetW;
-  canvas.height = targetH;
-  const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(bitmap, 0, 0, targetW, targetH);
-  bitmap.close();
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d")!;
+    image.draw(ctx, targetW, targetH);
 
+    let nextQuality = quality;
+    let base64 = canvasToJpegBase64(canvas, nextQuality);
+    while (base64.length > MAX_EXTRACT_IMAGE_BASE64_LENGTH && nextQuality > 0.42) {
+      nextQuality = Math.max(0.42, nextQuality - 0.08);
+      base64 = canvasToJpegBase64(canvas, nextQuality);
+    }
+    if (base64.length > MAX_EXTRACT_IMAGE_BASE64_LENGTH) {
+      throw new ScanImagePreparationError("image_too_large");
+    }
+    return base64;
+  } finally {
+    image.close();
+  }
+}
+
+async function loadImageForCanvas(file: File): Promise<PreparedImage> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        width: bitmap.width,
+        height: bitmap.height,
+        draw: (ctx, width, height) => ctx.drawImage(bitmap, 0, 0, width, height),
+        close: () => bitmap.close()
+      };
+    } catch {
+      // Some mobile browsers cannot create ImageBitmap from camera/photo-library
+      // blobs they can still render in an <img>. Try that path before failing.
+    }
+  }
+
+  return loadHtmlImage(file);
+}
+
+async function loadHtmlImage(file: File): Promise<PreparedImage> {
+  if (typeof Image === "undefined") {
+    throw new ScanImagePreparationError("unsupported_image");
+  }
+
+  const url = URL.createObjectURL(file);
+  const image = new Image();
+  image.decoding = "async";
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new ScanImagePreparationError("unsupported_image"));
+      image.src = url;
+      if (typeof image.decode === "function") {
+        image.decode().then(resolve, () => undefined);
+      }
+    });
+
+    return {
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      draw: (ctx, width, height) => ctx.drawImage(image, 0, 0, width, height),
+      close: () => URL.revokeObjectURL(url)
+    };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
+function canvasToJpegBase64(canvas: HTMLCanvasElement, quality: number): string {
   const dataUrl = canvas.toDataURL("image/jpeg", quality);
-  // Strip the "data:image/jpeg;base64," prefix.
   return dataUrl.split(",")[1] ?? "";
 }
 
@@ -88,6 +170,53 @@ async function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
+}
+
+function errorStatus(error: unknown): number | null {
+  if (error instanceof ApiError) {
+    return error.status;
+  }
+  if (typeof error === "object" && error !== null && "status" in error) {
+    const status = Number((error as { status?: unknown }).status);
+    return Number.isFinite(status) ? status : null;
+  }
+  return null;
+}
+
+function shouldRetryScanError(error: unknown, elapsedMs: number): boolean {
+  if (elapsedMs > MAX_FAST_RETRY_FAILURE_MS) {
+    return false;
+  }
+  const status = errorStatus(error);
+  if (status !== null) {
+    return [429, 502, 503, 504].includes(status);
+  }
+  return error instanceof TypeError;
+}
+
+function nowMs(): number {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+function scanFailureMessage(error: unknown, elapsedMs: number): string {
+  if (error instanceof ScanImagePreparationError) {
+    return error.reason === "image_too_large"
+      ? "Photo is too large — take a closer, flatter photo and try again."
+      : "Scan needs a JPEG, PNG, WebP, or a photo this browser can convert.";
+  }
+  const status = errorStatus(error);
+  if (status === 401 || status === 403) {
+    return "Sign in again to use scan fill.";
+  }
+  if (status === 400 || status === 413 || status === 422) {
+    return "Scan could not read that image — take a clearer JPEG/PNG photo or enter manually.";
+  }
+  if (elapsedMs > 30_000) {
+    return "Scan timed out — take a closer, flatter photo or enter manually.";
+  }
+  return "Scan failed — enter manually.";
 }
 
 export interface CaseSlipPhotoAidProps {
@@ -193,6 +322,7 @@ export function CaseSlipPhotoAid({
     if (!onExtract || !onExtracted || scanning) return;
     setScanning(true);
     setScanError(null);
+    let lastFailureElapsedMs = 0;
     try {
       const base64 = await downscaleImageToBase64(file);
       const payload: ExtractCasePayload = {
@@ -200,15 +330,28 @@ export function CaseSlipPhotoAid({
         required_fields: EXTRACTABLE_FIELDS,
         draft_fields: currentDraftFields
       };
-      // The AI service can cold-start; retry once after a short pause before
-      // giving up so the first scan of the day does not fail spuriously.
+      // The AI service can cold-start; retry once only for fast transient
+      // failures. Slow timeouts and validation errors should not resend the
+      // same photo and make the user wait through the same failure again.
       let result = null;
+      let attemptStarted = nowMs();
       try {
         result = await onExtract(payload);
-      } catch {
+      } catch (error) {
+        const elapsedMs = nowMs() - attemptStarted;
+        lastFailureElapsedMs = elapsedMs;
+        if (!shouldRetryScanError(error, elapsedMs)) {
+          throw error;
+        }
         setScanError("Scan service warming up — retrying…");
-        await new Promise((resolve) => setTimeout(resolve, 4000));
-        result = await onExtract(payload);
+        await new Promise((resolve) => setTimeout(resolve, RETRY_NOTICE_DELAY_MS));
+        attemptStarted = nowMs();
+        try {
+          result = await onExtract(payload);
+        } catch (retryError) {
+          lastFailureElapsedMs = nowMs() - attemptStarted;
+          throw retryError;
+        }
       }
       if (result === null) {
         setScanError("Scan unavailable — enter manually.");
@@ -216,8 +359,8 @@ export function CaseSlipPhotoAid({
         setScanError(null);
         onExtracted(result.values, result.confidence_by_field);
       }
-    } catch {
-      setScanError("Scan failed — enter manually.");
+    } catch (error) {
+      setScanError(scanFailureMessage(error, lastFailureElapsedMs));
     } finally {
       setScanning(false);
     }

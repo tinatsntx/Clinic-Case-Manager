@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
-import type { FetchFn } from "../src/routes/aiExtract";
+import { UPSTREAM_TIMEOUT_MS, type FetchFn } from "../src/routes/aiExtract";
 
 // ─── Synthetic actors ─────────────────────────────────────────────────────────
 
@@ -225,6 +225,10 @@ describe("POST /v1/ai/extract-case (enabled, body validation)", () => {
 // ─── Route: upstream relay ────────────────────────────────────────────────────
 
 describe("POST /v1/ai/extract-case (enabled, upstream relay)", () => {
+  it("keeps the backend relay timeout above long-running vision extraction", () => {
+    expect(UPSTREAM_TIMEOUT_MS).toBeGreaterThanOrEqual(90_000);
+  });
+
   it("relays a valid body to the upstream AI proxy URL with correct path and headers", async () => {
     const capturedCalls: Array<{ url: string; init: RequestInit }> = [];
     const mockFetch: FetchFn = async (url, init) => {
@@ -379,6 +383,45 @@ describe("POST /v1/ai/extract-case (enabled, upstream relay)", () => {
 
     expect(response.statusCode).toBe(502);
     expect(response.json()).toEqual({ error: "extraction_failed" });
+  });
+
+  it("maps unsupported-image upstream failures to a non-retryable 422", async () => {
+    const app = buildApp({
+      config: testConfig({ aiExtractEnabled: true, aiProxyUrl: "https://ai.example.invalid" }),
+      fetchFn: fakeFetch(502, {
+        error:
+          "AI provider error (400): You uploaded an unsupported image. Please make sure your image has one of the supported formats."
+      })
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/ai/extract-case",
+      headers: operatorHeaders,
+      payload: validBody()
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toEqual({ error: "invalid_image" });
+    expect(response.body).not.toContain("uploaded an unsupported image");
+  });
+
+  it("maps upstream image-size failures to 413 without echoing upstream body", async () => {
+    const app = buildApp({
+      config: testConfig({ aiExtractEnabled: true, aiProxyUrl: "https://ai.example.invalid" }),
+      fetchFn: fakeFetch(413, { error: "body too large" })
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/ai/extract-case",
+      headers: operatorHeaders,
+      payload: validBody()
+    });
+
+    expect(response.statusCode).toBe(413);
+    expect(response.json()).toEqual({ error: "image_too_large" });
+    expect(response.body).not.toContain("body too large");
   });
 
   it("returns 502 when the upstream fetch throws a network error", async () => {

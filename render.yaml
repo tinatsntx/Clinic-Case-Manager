@@ -17,7 +17,7 @@ services:
       - key: OPENAI_MODEL_FALLBACKS
         value: gpt-5.2,gpt-4.1
       - key: REQUEST_TIMEOUT_MS
-        value: "20000"
+        value: "90000"
       - key: MAX_RETRIES
         value: "2"
       - key: MAX_IMAGE_BYTES

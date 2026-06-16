@@ -415,8 +415,8 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/scan unavailable/i);
   });
 
-  it("shows error message when onExtract throws", async () => {
-    const onExtract = vi.fn().mockRejectedValue(new Error("network failure"));
+  it("retries once for a fast transient scan failure", async () => {
+    const onExtract = vi.fn().mockRejectedValue(new TypeError("network failure"));
 
     render(
       <CaseSlipPhotoAid
@@ -439,6 +439,26 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
       timeout: 8000
     });
     expect(onExtract).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry non-retryable invalid-image failures", async () => {
+    const onExtract = vi.fn().mockRejectedValue(new ApiError(422, { error: "invalid_image" }));
+
+    render(
+      <CaseSlipPhotoAid
+        extractAvailable={true}
+        onExtract={onExtract}
+        onExtracted={vi.fn()}
+      />
+    );
+
+    const input = screen.getByLabelText("Add case slip photo (reference only)");
+    fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
+
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent(/could not read that image/i);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/warming up/i);
+    expect(onExtract).toHaveBeenCalledTimes(1);
   });
 });
 

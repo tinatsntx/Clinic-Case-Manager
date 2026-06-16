@@ -12,9 +12,10 @@ const MAX_DRAFT_FIELD_VALUE_LENGTH = 200;
 const MAX_DRAFT_FIELDS = 20;
 const MAX_REQUIRED_FIELDS = 20;
 const MAX_REQUIRED_FIELD_LENGTH = 80;
-// Generous timeout: the AI proxy can cold-start on its hosting tier, and
-// vision extraction itself takes several seconds.
-const UPSTREAM_TIMEOUT_MS = 45_000;
+// Vision extraction can take close to a minute on noisy phone photos. Keep the
+// relay timeout above the proxy/provider timeout so the backend does not abort
+// a still-healthy scan first.
+export const UPSTREAM_TIMEOUT_MS = 120_000;
 
 const aiExtractBodySchema = z
   .object({
@@ -108,6 +109,13 @@ export function registerAIExtractRoutes(
       }
 
       if (upstreamResponse.status !== 200) {
+        const upstreamError = await readUpstreamJson(upstreamResponse);
+        if (isInvalidImageError(upstreamError)) {
+          return reply.code(422).send({ error: "invalid_image" });
+        }
+        if (upstreamResponse.status === 413) {
+          return reply.code(413).send({ error: "image_too_large" });
+        }
         return reply.code(502).send({ error: "extraction_failed" });
       }
 
@@ -144,4 +152,29 @@ async function defaultFetch(
     status: response.status,
     json: () => response.json() as Promise<unknown>
   };
+}
+
+async function readUpstreamJson(response: { json: () => Promise<unknown> }): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function isInvalidImageError(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object") {
+    return false;
+  }
+  const error = (payload as { error?: unknown }).error;
+  if (typeof error !== "string") {
+    return false;
+  }
+  const normalized = error.toLowerCase();
+  return (
+    normalized.includes("unsupported image") ||
+    normalized.includes("image is valid") ||
+    normalized.includes("following formats") ||
+    normalized.includes("invalid_image")
+  );
 }

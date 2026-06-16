@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
+import { BACKEND_EXPORT_AUDIT_RECORD_ID } from "../src/routes/exports";
 import type { CDLCaseSyncEnvelope } from "../src/types";
 
 // ─── Synthetic actors ─────────────────────────────────────────────────────────
@@ -179,12 +180,12 @@ describe("GET /v1/exports/backend-data (enabled)", () => {
     const response = await app.inject({ method: "GET", url: "/v1/exports/backend-data", headers: adminHeaders });
 
     expect(response.statusCode).toBe(200);
-    const auditEvents = await store.listAuditEvents("backend-data");
+    const auditEvents = await store.listAuditEvents(BACKEND_EXPORT_AUDIT_RECORD_ID);
     expect(auditEvents).toHaveLength(1);
     const event = auditEvents[0];
     expect(event.action).toBe("backend_export");
     expect(event.role).toBe("admin");
-    expect(event.recordId).toBe("backend-data");
+    expect(event.recordId).toBe(BACKEND_EXPORT_AUDIT_RECORD_ID);
     expect(event.sourceClient).toBe("web");
     // changedFields contains count summaries, not identifiers
     expect(event.changedFields.some((field) => field.startsWith("cdlCases:"))).toBe(true);
@@ -202,7 +203,7 @@ describe("GET /v1/exports/backend-data (enabled)", () => {
     const response = await app.inject({ method: "GET", url: "/v1/exports/backend-data", headers: adminHeaders });
 
     expect(response.statusCode).toBe(200);
-    const auditEvents = await store.listAuditEvents("backend-data");
+    const auditEvents = await store.listAuditEvents(BACKEND_EXPORT_AUDIT_RECORD_ID);
     // audit changedFields only contain count metadata
     const changedFields = auditEvents[0]?.changedFields ?? [];
     for (const field of changedFields) {

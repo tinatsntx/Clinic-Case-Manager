@@ -42,6 +42,8 @@ export interface AuditWriter {
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<{ status: number; json: () => Promise<unknown> }>;
 
+export const AI_EXTRACT_AUDIT_RECORD_ID = "00000000-0000-4000-8000-000000000001";
+
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
 }
@@ -131,7 +133,7 @@ export function registerAIExtractRoutes(
         actorId: actor.id,
         role: actor.role,
         action: "ai_case_extraction",
-        recordId: "ai-extract",
+        recordId: AI_EXTRACT_AUDIT_RECORD_ID,
         sourceClient: "web",
         timestamp: new Date().toISOString(),
         changedFields: [`imageBytes:${imageBytes}`, `fields:${fieldCount}`]

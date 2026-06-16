@@ -26,6 +26,8 @@ export interface ExportStore {
   listOperationalAssets(includeDeleted?: boolean): Promise<OperationalAssetEnvelope[]>;
 }
 
+export const BACKEND_EXPORT_AUDIT_RECORD_ID = "00000000-0000-4000-8000-000000000002";
+
 /**
  * Backend data export route.
  *
@@ -85,7 +87,7 @@ export function registerExportRoutes(app: FastifyInstance, config: AppConfig, st
         actorId: actor.id,
         role: actor.role,
         action: "backend_export",
-        recordId: "backend-data",
+        recordId: BACKEND_EXPORT_AUDIT_RECORD_ID,
         sourceClient: "web",
         timestamp: exportedAt,
         changedFields: Object.entries(counts).map(([key, value]) => `${key}:${value}`)

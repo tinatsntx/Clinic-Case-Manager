@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
-import { UPSTREAM_TIMEOUT_MS, type FetchFn } from "../src/routes/aiExtract";
+import { AI_EXTRACT_AUDIT_RECORD_ID, UPSTREAM_TIMEOUT_MS, type FetchFn } from "../src/routes/aiExtract";
 
 // ─── Synthetic actors ─────────────────────────────────────────────────────────
 
@@ -467,12 +467,12 @@ describe("POST /v1/ai/extract-case (enabled, audit)", () => {
 
     expect(response.statusCode).toBe(200);
 
-    const auditEvents = await store.listAuditEvents("ai-extract");
+    const auditEvents = await store.listAuditEvents(AI_EXTRACT_AUDIT_RECORD_ID);
     expect(auditEvents).toHaveLength(1);
     const event = auditEvents[0];
     expect(event.action).toBe("ai_case_extraction");
     expect(event.role).toBe("operator");
-    expect(event.recordId).toBe("ai-extract");
+    expect(event.recordId).toBe(AI_EXTRACT_AUDIT_RECORD_ID);
     expect(event.sourceClient).toBe("web");
 
     // changedFields must contain ONLY count metadata — no PHI

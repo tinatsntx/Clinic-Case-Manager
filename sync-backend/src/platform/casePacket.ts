@@ -34,7 +34,7 @@ export const casePacketRequirementSchema = z
   })
   .strict();
 
-const casePacketBaseSchema = z
+export const casePacketBaseSchema = z
   .object({
     packetId: boundedIdentifier,
     sourceAccountId: boundedIdentifier,

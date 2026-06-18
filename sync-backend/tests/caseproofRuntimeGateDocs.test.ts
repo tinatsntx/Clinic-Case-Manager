@@ -139,12 +139,11 @@ describe("CaseProof runtime gate planning docs", () => {
       ...filesInDirectory("deploy/render", ".yaml"),
       ...filesInDirectory("deploy/render", ".yml")
     ];
+    const filesDefiningCaseProofFlags = existingFiles(flagFiles).filter((relativePath) =>
+      /CASEPROOF_/.test(readRepoFile(relativePath))
+    );
 
-    for (const relativePath of existingFiles(flagFiles)) {
-      expect(readRepoFile(relativePath), `${relativePath} should not parse CASEPROOF_ flags yet`).not.toMatch(
-        /CASEPROOF_/
-      );
-    }
+    expect(filesDefiningCaseProofFlags).toEqual([]);
   });
 
   it("does not register CaseProof runtime routes yet", () => {
@@ -155,12 +154,11 @@ describe("CaseProof runtime gate planning docs", () => {
       ...filesInDirectory("sync-backend/src/routes", ".ts"),
       ...existingFiles(webRuntimeBoundaryFiles)
     ];
+    const filesRegisteringCaseProofRoutes = runtimeRouteFiles.filter((relativePath) =>
+      routePattern.test(readRepoFile(relativePath))
+    );
 
-    for (const relativePath of runtimeRouteFiles) {
-      expect(readRepoFile(relativePath), `${relativePath} should not register CaseProof routes yet`).not.toMatch(
-        routePattern
-      );
-    }
+    expect(filesRegisteringCaseProofRoutes).toEqual([]);
   });
 
   it("keeps the risk register anchored on the future runtime risk categories", () => {

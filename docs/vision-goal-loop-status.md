@@ -31,6 +31,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 - Auth and account-scoped authorization design.
 - Schema-only migration plan.
 - Production migration execution design.
+- Feature-flag and config design.
 - Production preflight and PHI gate additions.
 - Route manifest and disabled-route proof.
 - Verified-lab onboarding and live-lookup gate.
@@ -44,7 +45,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 
 Slice 11 planning docs now define this runtime-gate ladder in `docs/caseproof-runtime-gate-plan.md`, with supporting account persistence, schema migration, production gate, and risk-register plans. Every runtime gate remains not started.
 
-Next safe owner-independent slice: preflight/PHI-gate TODO scaffolding tests or documentation-only policy checks. Do not add migrations, routes, UI, auth changes, config parsing, feature flags, public links, sending, uploads, storage, AI calls, live lab lookup, or PHI behavior until the next gate is reviewed.
+Next safe owner-independent slice: schema-only account persistence design test scaffolding, still without migrations. Do not add migrations, routes, UI, auth changes, config parsing, feature flags, public links, sending, uploads, storage, AI calls, live lab lookup, or PHI behavior until the next gate is reviewed.
 
 ## Vision Goal Backlog
 
@@ -411,6 +412,8 @@ Continuity caveat recorded for the owner: until ladder items 3-6 land, a lost iP
 - Production PHI readiness remains blocked until owner/business GO and final safety evidence are recorded.
 
 ## Next Slice
+
+Done (2026-06-18): Static CaseProof runtime-gate policy checks landed in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`. The test verifies planning docs exist, future flags are documented as placeholders only, current runtime/config/deploy/CI boundary files do not define `CASEPROOF_` flags, current runtime/web route boundaries do not register CaseProof routes, and key risk-register categories remain present.
 
 Done (2026-06-18): CaseProof runtime gate planning landed in `docs/caseproof-runtime-gate-plan.md`, `docs/caseproof-account-persistence-plan.md`, `docs/caseproof-schema-migration-plan.md`, `docs/caseproof-production-gates-plan.md`, and `docs/caseproof-runtime-risk-register.md`. This is docs-only planning; every runtime gate remains not started.
 

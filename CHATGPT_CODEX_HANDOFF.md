@@ -600,4 +600,12 @@ Please give Codex the first implementation step.
 - Slice 11 added docs-only runtime planning: `docs/caseproof-runtime-gate-plan.md`, `docs/caseproof-account-persistence-plan.md`, `docs/caseproof-schema-migration-plan.md`, `docs/caseproof-production-gates-plan.md`, and `docs/caseproof-runtime-risk-register.md`.
 - The new plans mark every runtime gate not started: account persistence, auth/account-scoped authorization, schema migration design, production migration execution, config/feature-flag design, production preflight, PHI gate, route manifest/disabled-route proof, verified-lab lookup/onboarding, read-only web proof, human-review UI, external exchange/send, public links, attachments/photos, AI runtime, and limited pilot.
 - No routes, migrations, schema, UI, auth behavior, config parsing, feature flags, public/no-login links, sending, uploads, storage, AI execution, live lab lookup, verified lab onboarding, or production PHI behavior changed.
-- Next safe slice: preflight/PHI-gate TODO scaffolding tests or documentation-only policy checks for future CaseProof flags; still no runtime routes, migrations, or data behavior.
+- Follow-up status: Slice 12 added static runtime-gate policy checks in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`. The next safe slice is schema-only account persistence design test scaffolding, still without migrations, routes, config parsing, feature flags, or data behavior.
+
+## 2026-06-18 CaseProof Runtime Gate Static Policy Checks
+
+- Slice 12 added a static, side-effect-free Vitest guard for the runtime-gate docs and current non-wiring boundary.
+- The test reads files as text only and verifies required planning docs exist, planned `CASEPROOF_*` flags are placeholders only, current runtime/config/deploy/CI files do not define `CASEPROOF_` flags, current route/web boundary files do not register CaseProof routes, and key risk-register categories remain present.
+- Late review follow-up tightened the negative assertions so future failures report only offending file paths, not full file contents.
+- No runtime routes, migrations, schema, UI, auth behavior, config parsing, feature flags, preflight code, PHI gate code, uploads, storage, AI execution, lab lookup, or PHI behavior changed.
+- Next safe slice: schema-only account persistence design test scaffolding, still without migrations.

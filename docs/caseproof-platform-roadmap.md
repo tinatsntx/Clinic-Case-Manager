@@ -1,0 +1,370 @@
+# CaseProof Platform Roadmap
+
+Generated: 2026-06-18
+Status: proposed owner-approved direction, docs-first implementation plan.
+
+## One-line strategy
+
+Build CaseProof as a platform with **Clinic Case Manager** as the doctor-office module and **CaseProof Dental** as the lab module, connected by an account-isolated case-exchange backend.
+
+## Product thesis
+
+Doctor offices need one place to create, send, track, receive, and report lab cases across all labs. Dental labs need one place to review incoming cases, hold incomplete cases, request missing info, and document remake/rework causes.
+
+The product becomes uniquely valuable when it verifies the case packet before handoff:
+
+- rules/checklists first;
+- AI-assisted evidence review second;
+- human approval always;
+- CaseProof-to-CaseProof automation when both sides participate;
+- universal unmanaged-lab export when they do not.
+
+## Architecture overview
+
+```text
+CaseProof Platform
+|
+|-- Clinic Case Manager module
+|   |-- doctor-office dashboard
+|   |-- any-lab send
+|   |-- case packet preview/export
+|   |-- missing-info responses
+|   |-- receive/rework/remake tracking
+|   |-- doctor reports
+|   |-- in-house lab
+|   |-- patients/tasks/equipment where already in scope
+|
+|-- CaseProof Dental module
+|   |-- lab dashboard
+|   |-- incoming cases
+|   |-- intake requirements
+|   |-- missing-info holds
+|   |-- production readiness
+|   |-- remake/rework root causes
+|   |-- dentist/practice scorecards
+|
+|-- Shared backend
+|   |-- organizations/accounts
+|   |-- users/memberships/roles
+|   |-- lab profiles/connections
+|   |-- case packets
+|   |-- requirements/checklists
+|   |-- missing-info requests
+|   |-- exchange/status events
+|   |-- AI review runs/results
+|   |-- audit events
+```
+
+## Strategic sequence
+
+Do not start by building AI or a public marketplace. Start by making the current app safe for multi-account, any-lab routing, and deterministic completeness checks.
+
+### Phase 0 — Product direction documentation
+
+**Goal:** Get Codex and future agents aligned.
+
+Deliverables:
+
+- Replace root `VISION.md`.
+- Replace/update root `MASTER_GOAL_PROMPT.md`.
+- Add this roadmap.
+- Add account/lab routing contract.
+- Add AI case-packet review contract.
+- Append handoff entry.
+
+Risk: low, docs-only.
+
+Exit criteria:
+
+- Docs committed.
+- No runtime changes.
+- `git diff --check` and secret/PII scan pass.
+
+### Phase 1 — Account isolation foundation
+
+**Goal:** Make separate VA, doctor-office, lab, and demo/test accounts possible before routing data between organizations.
+
+Deliverables:
+
+- Organization/account contract.
+- Backend types for organization-scoped records.
+- Membership/role contract.
+- Cross-account denial tests.
+- Migration plan, but no production migration until owner-approved.
+- Web account context design.
+
+Do first:
+
+- Create neutral types in backend validation modules only.
+- Add tests proving unscoped requests fail in synthetic data.
+- Keep current single-account behavior intact.
+
+Exit criteria:
+
+- Every future route has a required organization scope design.
+- VA/commercial mixing is explicitly blocked by tests or documented hard gates.
+
+### Phase 2 — Universal lab directory and routing
+
+**Goal:** A clinic can choose any destination lab.
+
+Deliverables:
+
+- `LabProfile` contract.
+- `ClinicLabConnection` contract.
+- Route kinds: `unmanaged`, `caseproof`, `in_house`.
+- Web lab settings/read-only directory.
+- Synthetic lab fixtures.
+
+Unmanaged lab behavior:
+
+- create packet;
+- download/copy/print/email manually;
+- track sent/received/promised/late manually.
+
+CaseProof lab behavior:
+
+- direct structured exchange after connection approval;
+- missing-info and status events sync both ways.
+
+Exit criteria:
+
+- Current CDL workflows can be mapped to a neutral lab route without breaking existing views.
+
+### Phase 3 — Case packet foundation
+
+**Goal:** Define exactly what is being sent.
+
+Deliverables:
+
+- `CasePacket` projection from current case fields.
+- `CasePacketItem` or `CasePacketEvidence` contract.
+- Requirement templates for:
+  - single crown;
+  - bridge;
+  - implant crown.
+- Deterministic checklist engine.
+- Preview page for packet completeness.
+
+Do not add AI yet.
+
+Exit criteria:
+
+- A synthetic case can show required items, missing items, waived items, and packet readiness.
+
+### Phase 4 — Unmanaged lab send MVP
+
+**Goal:** Make CCM useful with any lab even before labs adopt CaseProof.
+
+Deliverables:
+
+- Case packet preview.
+- Download/copy text packet.
+- Manual delivery record.
+- Manual status update.
+- Follow-up reminder.
+- Audit event.
+
+Owner gates:
+
+- automatic email sending;
+- real PHI packet generation;
+- public/no-login response links.
+
+Exit criteria:
+
+- User can create a case, choose an unmanaged lab, generate a packet, mark sent, and track follow-up using synthetic data.
+
+### Phase 5 — CaseProof lab exchange MVP
+
+**Goal:** Make routing automatic when the lab uses CaseProof Dental.
+
+Deliverables:
+
+- Disabled-by-default exchange routes.
+- Clinic-lab connection records.
+- Incoming lab case queue.
+- Accept/hold/status events.
+- Missing-info request and response loop.
+- Human review on both sides.
+
+Exit criteria:
+
+- Synthetic clinic sends to synthetic lab.
+- Lab holds for missing info.
+- Clinic sees request.
+- Clinic answers.
+- Lab accepts.
+- Status updates appear on both sides.
+
+### Phase 6 — AI-assisted case-packet review
+
+**Goal:** Add AI as a human-reviewed completeness assistant.
+
+Deliverables:
+
+- `AIReviewRun` contract.
+- `AIObservation` contract.
+- `RequirementReviewResult` contract.
+- Human override/correction flow.
+- Synthetic photo/file fixture tests.
+- Feature flag: `AI_CASE_PACKET_REVIEW_ENABLED=false` by default.
+
+Initial supported checks:
+
+- case slip/Rx appears present;
+- doctor/provider visible;
+- patient/case identifier visible;
+- tooth visible;
+- product/material/case type visible;
+- shade visible;
+- requested return visible;
+- expected file/photo categories appear present or unclear.
+
+Do not claim:
+
+- diagnosis;
+- treatment planning;
+- clinical adequacy;
+- shade accuracy;
+- scan quality accuracy;
+- implant component exactness without human confirmation.
+
+Exit criteria:
+
+- AI can mark observations as `present`, `missing`, `unclear`, or `not_applicable` with confidence.
+- Human must confirm before the case can be marked AI-reviewed.
+
+### Phase 7 — Receive/rework/remake proof
+
+**Goal:** Close the loop after the case returns or fails.
+
+Deliverables:
+
+- Receive packet review.
+- Rework/remake event model.
+- Root-cause taxonomy.
+- Responsibility category: lab, office, shared, patient, unknown/disputed.
+- Evidence links.
+- Doctor/practice scorecard inputs.
+
+Exit criteria:
+
+- A remake can be documented with reason and included in a dentist scorecard without exposing raw sensitive evidence in logs/reports.
+
+### Phase 8 — Reporting and scorecards
+
+**Goal:** Turn missing-info and remake history into improvement.
+
+Deliverables:
+
+- Dentist/practice submission-quality scorecard.
+- Lab owner dashboard.
+- Office owner dashboard.
+- Repeated missing-item trends.
+- Remake/rework trends.
+- Time-on-hold and late-case impact.
+
+Exit criteria:
+
+- Synthetic monthly report shows cases submitted, incomplete rate, top missing items, holds, remakes/rework, and recommendations.
+
+### Phase 9 — Pilot readiness
+
+**Goal:** Make the system safe enough for limited real-world pilot planning.
+
+Deliverables:
+
+- BAA/vendor posture checklist.
+- PHI production gate expansion.
+- Backup/restore plan.
+- Role matrix.
+- Logging review.
+- AI payload retention proof.
+- Support/rollback owner.
+- Pilot scope: one office account, one lab account, one unmanaged lab route, no open marketplace.
+
+Exit criteria:
+
+- Owner signs explicit GO before real PHI use.
+
+## First three Codex slices
+
+### Slice 1 — Docs-only compass update
+
+Files:
+
+- `VISION.md`
+- `MASTER_GOAL_PROMPT.md`
+- `docs/caseproof-platform-roadmap.md`
+- `docs/account-isolation-and-lab-routing-contract.md`
+- `docs/caseproof-ai-case-packet-review-contract.md`
+- `CHATGPT_CODEX_HANDOFF.md`
+
+Checks:
+
+- `git diff --check`
+- changed-line secret/PII scan
+
+### Slice 2 — Data contract skeletons only
+
+Add backend validation/type files with no routes and no runtime behavior:
+
+- organization/account contract types;
+- lab profile/connection route kinds;
+- case packet DTOs;
+- requirement DTOs.
+
+Checks:
+
+- backend tests for validation only;
+- backend build.
+
+### Slice 3 — Disabled feature flags and gates
+
+Add env flags defaulting false:
+
+- `CASEPROOF_PLATFORM_ENABLED`
+- `ACCOUNT_ISOLATION_ENABLED`
+- `LAB_ROUTING_ENABLED`
+- `CASE_PACKETS_ENABLED`
+- `CASEPROOF_LAB_EXCHANGE_ENABLED`
+- `AI_CASE_PACKET_REVIEW_ENABLED`
+
+Add preflight/PHI gate required-false checks with tests.
+
+No public routes yet.
+
+## Owner approval points
+
+Tina must approve before:
+
+- replacing production vision/goals;
+- creating schema migrations for accounts/orgs;
+- enabling any flag in production;
+- creating public/no-login links;
+- handling real attachments/case photos in web/backend;
+- enabling AI review on real cases;
+- mixing or sharing VA case data externally;
+- running a real pilot.
+
+## Kill criteria
+
+Do not keep building this direction if:
+
+- account isolation becomes too complex to make safe;
+- labs refuse to engage unless it replaces their full LMS immediately;
+- offices refuse to confirm AI review decisions;
+- AI produces too many confident false positives/negatives in synthetic/controlled testing;
+- the product drifts into marketplace/network-effect dependence before single-office/single-lab value is proven;
+- PHI/security requirements make the MVP uneconomic.
+
+## Double-down criteria
+
+Double down if:
+
+- a clinic can send to any lab with less work than the current process;
+- a lab can place/clear missing-info holds faster than phone/text/email;
+- AI catches obvious missing packet items that staff would otherwise miss;
+- staff trust AI as a checklist assistant rather than a black-box decision maker;
+- at least one lab and one office agree to a paid or serious pilot for the connected loop.

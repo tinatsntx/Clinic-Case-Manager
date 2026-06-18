@@ -1,82 +1,181 @@
-# CCM Master Goal Prompt
+# CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-06-10. This is the single document to start or restart the autonomous loop for Clinic Case Manager. It supersedes `CODEX_AUTONOMOUS_HANDOFF_V2.md` and works for any implementation agent (Claude, Codex, or other).
+Updated: 2026-06-18. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+
+It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
 ## The Goal (paste this to start the loop)
 
-```
+```text
 /goal Run the autonomous loop from MASTER_GOAL_PROMPT.md on origin/main.
-TOP GOAL: full iPhone-app parity in the phone-browser web app — Tina must be
-able to do EVERYTHING the iPhone app can do from Chrome on a phone if the
-iPhone app is unavailable or she moves to Android. That means both workflow
-parity (screens/actions) AND data continuity (records that today live only on
-the iPhone must reach the synced backend through gated contracts).
-Until every ladder item in docs/vision-goal-loop-status.md is complete or
-hard-blocked: pick the top unmet safe slice, implement, test, commit, push to
-origin/main, update the backlog and handoff, then immediately start the next
-slice. Never stop after one slice.
+TOP GOAL: evolve Clinic Case Manager into the doctor-office module of the CaseProof Platform while preserving current CCM/iPhone functionality and safety.
+
+CaseProof Platform direction:
+- CCM is the doctor-office/clinic-side module.
+- CaseProof Dental is the lab-side module.
+- A clinic must be able to send a case to any lab.
+- If the lab has CaseProof, routing/status/missing-info/remake feedback is seamless and structured.
+- If the lab does not have CaseProof, CCM still creates a safe universal case packet and tracks the case manually.
+- CCM must support separate accounts/workspaces, including Tina's VA account isolated from other doctor-office and lab accounts.
+- AI-assisted case-packet review is a future upgrade: it may help identify missing or unclear case information from photos/files, but it must stay human-reviewed, non-diagnostic, and gated.
+
+FIRST PRIORITY: docs/data-contract foundation only. Do not add runtime sharing, public lab links, AI packet review, attachment sync, or production PHI exchange until account isolation, lab routing, case packet, AI evidence, and safety contracts are documented and gated.
+
+Loop: read VISION.md -> read docs/caseproof-platform-roadmap.md -> read docs/vision-goal-loop-status.md -> choose the highest-value unmet safe slice -> implement -> test -> commit -> guarded push to origin/main -> update roadmap/status and CHATGPT_CODEX_HANDOFF.md -> continue. Never stop after one slice unless every remaining slice is owner-gated or hard-blocked.
 ```
 
 ## Required Reading Before Work (in order)
 
-1. `MASTER_GOAL_PROMPT.md` (this file) — operating rules.
-2. `VISION.md` — product compass; priority theme 1 is the owner parity directive.
-3. `docs/vision-goal-loop-status.md` — live backlog; the **iOS Capability Parity Ladder** section is the authoritative work queue; the **Next Slice** section says where the last agent stopped.
-4. `CHATGPT_CODEX_HANDOFF.md` — implementation audit trail; read the most recent dated entries.
+1. `MASTER_GOAL_PROMPT.md` — operating rules.
+2. `VISION.md` — product compass for CaseProof Platform + CCM.
+3. `docs/caseproof-platform-roadmap.md` — ordered roadmap and slices.
+4. `docs/account-isolation-and-lab-routing-contract.md` — account/workspace/lab routing contract.
+5. `docs/caseproof-ai-case-packet-review-contract.md` — AI review contract and safety boundaries.
+6. `docs/vision-goal-loop-status.md` — current parity/status scoreboard; keep it accurate.
+7. `CHATGPT_CODEX_HANDOFF.md` — implementation audit trail; read the most recent dated entries.
 
 ## Why This Goal (owner context)
 
-- Tina runs clinic dental-lab case tracking on the iPhone app today; the web app is the insurance policy. A patient once drove in from Oklahoma for a case that was not ready — the late-CDL follow-up workflow exists to prevent that, and it must work from a phone browser too.
-- The deepest risk is not missing screens: **only CDL cases and dashboard snapshot counts sync today.** Patients, tasks, equipment, row-level lab work, photos, and doctor contact emails live iPhone-only; if the iPhone died they would be recoverable only from `.ccmbackup` backups. Closing those data gaps (contract-first, flag-gated) is what makes the web a true fallback.
+- Tina wants CCM to remain valuable for her own clinic work and eventually support a separate VA account plus separately created doctor-office accounts.
+- Tina also wants doctor offices to send to any lab, with seamless automatic exchange when the lab uses CaseProof Dental.
+- The highest-value differentiator is AI-assisted case-packet review: before shipping or receiving, the app can help verify whether required items appear present, readable, and matched to the case.
+- This must be built carefully: no diagnostic AI claims, no unreviewed auto-decisions, no mixed-account data, and no real PHI/attachment/AI payload expansion without explicit owner gates.
 
 ## Loop Mechanics
 
-Each cycle: read the ladder -> pick the highest-value unmet **owner-independent** slice (smallest safe step) -> implement -> test locally -> commit -> guarded push to `origin/main` -> update `docs/vision-goal-loop-status.md` and `CHATGPT_CODEX_HANDOFF.md` with metadata-only proof -> name the next slice -> continue. A passing slice is not completion; keep looping.
+Each cycle:
 
-After every pushed slice report: commit SHA, files changed, tests/checks run (with counts and CI run IDs), skipped checks with reasons, parity impact, and the next slice now starting.
+1. Read the current roadmap/status.
+2. Pick the highest-value unmet owner-independent slice.
+3. Keep the slice small and safe.
+4. Add or update tests/docs/gates.
+5. Run local checks.
+6. Commit.
+7. `git fetch origin` immediately before push.
+8. If `origin/main` moved, stop and reconcile.
+9. Push to `origin/main` only after reconciling.
+10. Update `docs/vision-goal-loop-status.md`, `docs/caseproof-platform-roadmap.md` if status changed, and `CHATGPT_CODEX_HANDOFF.md` with metadata-only proof.
+11. Name the next slice and continue.
 
-## Mainline and Writer Rules
+A passing slice is not completion. Keep looping.
 
-- Work directly on `main` tracking `origin/main`. No feature branches, no PRs.
-- **Guarded pushes are mandatory:** `git fetch origin` immediately before every push; if `origin/main` moved from the commit you built on, stop and reconcile — another agent may be writing.
-- One writer at a time. The owner's primary checkout is `C:\Users\mstin\code\Clinic-Case-Manager` (may be detached on the main tip); legacy Codex worktrees under `C:\Users\mstin\.codex\worktrees\` must be left alone.
+## Mainline And Writer Rules
+
+- Work directly on `main` tracking `origin/main`, unless Tina explicitly says otherwise.
+- Guarded pushes are mandatory.
+- No force-push or history rewrite.
+- Do not disturb legacy worktrees unless explicitly instructed.
+- If another agent moved `origin/main`, stop and reconcile before pushing.
 
 ## Verification Matrix
 
-- **Web:** `cd web && npm test` and `npm run build` locally; Web Sync CI proves it hosted.
-- **Backend:** `cd sync-backend && npm test` and `npm run build` locally; Web Sync CI hosted.
-- **iOS/Swift:** cannot compile on this Windows host. Push, then prove via GitHub Actions `iOS Tests` + `Build iOS IPA (unsigned)` and record run IDs. Write Swift conservatively (explicit types in closures/reduce; this repo has shipped compile breaks from inference before).
-- CI workflows are path-filtered: web/backend-only pushes trigger Web Sync CI; Swift pushes trigger the iOS workflows; docs-only pushes trigger nothing.
-- Established perf pattern for Swift: never call per-row turnaround/overdue helpers with `comparisonRows:` in loops — build one `CDLTurnaroundPolicyService.evaluationContext(comparisonRows:)` per render/report (see commits `82fd81d`, `57e345e`, `c8b12aa`, `a7b2c93`, `ab2a7e0`).
-- Clinic timezone for any backend/report date math: `America/Chicago` (`DEFAULT_CLINIC_TIME_ZONE` in `sync-backend/src/reporting/businessDays.ts`).
+- **Docs-only:** `git diff --check`; changed-line secret/PII scan; no PHI/examples with real identifiers.
+- **Web:** `cd web && npm test`; `cd web && npm run build`.
+- **Backend:** `cd sync-backend && npm test`; `cd sync-backend && npm run build`.
+- **iOS/Swift:** local Windows host may not compile; push conservative Swift only when necessary, then prove through GitHub Actions `iOS Tests` and `Build iOS IPA (unsigned)` and record run IDs.
+- **Security gates:** any risky new backend surface must be disabled-by-default, return 404 when disabled, and be added to production preflight / PHI gate checks with covering tests.
+- **Timezone:** clinic reporting math uses `America/Chicago` unless a future organization-level timezone contract says otherwise.
 
-## Safety Rules (non-negotiable)
+## Safety Rules (Non-Negotiable)
 
-- Never write PHI, patient identifiers, case photos, OCR dumps, notes, raw payloads, screenshots with sensitive data, credentials, tokens, JWTs, credentialed URLs, or real account identifiers into commits, docs, tests, or messages. Synthetic data only (`SYNTHETIC, S0000` style).
-- Scan added lines for secret patterns before every commit; run `git diff --check`.
-- Metadata-only proof: route names, test names/counts, commit SHAs, CI run IDs, deploy IDs, HTTP codes, PASS/FAIL.
-- New risky surfaces ship disabled-by-default behind env flags, return 404 until enabled, and get added to BOTH `scripts/web-sync-production-preflight.mjs` and `scripts/web-sync-phi-production-gate.mjs` as required-false, with covering tests (precedents: `LAB_WORKLOG_*`, `EXECUTIVE_REPORT_API_ENABLED`).
+- Never write PHI, real patient identifiers, case photos, OCR dumps, raw AI responses, raw payloads, notes, screenshots with sensitive data, credentials, tokens, JWTs, credentialed URLs, or real account identifiers into commits, docs, tests, logs, or messages.
+- Synthetic data only.
+- New cross-account behavior must fail closed.
+- VA account data must remain isolated from other doctor-office/lab/demo/commercial accounts.
+- New public/no-login links must be contract-first, short-lived, scoped, auditable, and disabled until approved.
+- New AI review behavior must be human-reviewed, non-diagnostic, and disabled until approved.
+- Do not enable automatic email sending; mailto/draft flows that the user confirms are acceptable only where already approved.
+- Do not expand attachment/photo/AI-payload storage without explicit owner approval and documented PHI posture.
 
-## Owner Gates (require Tina's explicit approval each time)
+## Owner Gates
 
-- Enabling any feature flag in production (e.g. `EXECUTIVE_REPORT_API_ENABLED`, lab write flags).
-- Backend production deploys (the backend does NOT auto-deploy).
-- Automatic email sending of any kind (mailto drafts the user confirms are fine).
-- Real-PHI actions, schema changes that store new PHI categories, destructive/paid actions.
-- Physical-device proof sessions (agent cannot do these).
-- Web static-site deploys: Tina has approved these during active sessions; treat a fresh session as needing a fresh approval unless she says otherwise.
+Require Tina's explicit approval before:
 
-## Render Access (deploys)
+- Enabling any production feature flag.
+- Deploying backend changes to production.
+- Adding real PHI to new surfaces.
+- Creating public/no-login lab response links.
+- Enabling attachment/photo upload or sync beyond existing approved behavior.
+- Enabling AI case-packet review for real cases.
+- Sending automatic emails.
+- Mixing or sharing VA data with any external lab/account.
+- Performing physical-device proof sessions.
+- Taking paid/destructive/vendor actions.
 
-- `RENDER_API_KEY` is set in the local environment; use the REST API (`https://api.render.com/v1/...`); no CLI installed. Never print the key.
-- Workspace "My Workspace" also contains unrelated projects (Verami, otdzen, duet) — never touch them.
-- CCM services: `clinic-case-manager-web-phi-production` (static site, www.cliniccasemanager.app), `clinic-case-manager-sync-backend-phi-production` (api.cliniccasemanager.app), `clinic-case-manager-ai-proxy`, `clinic-case-manager-sync-phi-production-db`.
-- Web deploy procedure: wait for Web Sync CI green on the pushed SHA -> `POST /v1/services/{id}/deploys` -> poll to `live` -> verify web root 200 + new bundle contains the expected feature strings -> record deploy ID/bundle/checks in the backlog doc.
+## Ordered Work Queue
 
-## The Work Queue
+### Phase 0 — Documentation and compass update
 
-The **iOS Capability Parity Ladder** in `docs/vision-goal-loop-status.md` is the authoritative, ordered gap list (12 items: mailto dispatch DONE 2026-06-10; conflict review UI; row-level lab; patients/tasks/equipment sync contracts; barcode receive; photo import; walkover batch; backup export; offline writes; settings/contact parity). Update item statuses in place as slices land. Data-continuity items (3-6) follow the contract-first ladder: docs+validation contract -> schema-only migration -> gated routes -> read-only web UI -> gated writes, mirroring `docs/in-house-lab-runtime-plan.md`.
+1. Replace `VISION.md` with the CaseProof platform vision.
+2. Replace/update `MASTER_GOAL_PROMPT.md` with this goal.
+3. Add `docs/caseproof-platform-roadmap.md`.
+4. Add `docs/account-isolation-and-lab-routing-contract.md`.
+5. Add `docs/caseproof-ai-case-packet-review-contract.md`.
+6. Add a handoff entry explaining that this is a docs-only product-direction update.
+
+### Phase 1 — Account isolation foundation
+
+1. Contract-first organization/account model.
+2. Backend validation types for organization scope.
+3. Tests proving no unscoped access.
+4. Web account switcher mock/read-only surface with synthetic accounts.
+5. No external lab sharing yet.
+
+### Phase 2 — Universal lab directory and routing contract
+
+1. Lab profile/connection contract.
+2. Unmanaged-lab routing contract.
+3. CaseProof-lab routing contract.
+4. Disabled backend validation only.
+5. Web read-only lab directory/settings surface.
+
+### Phase 3 — Case packet foundation
+
+1. Case packet projection from current CDL/LabCase fields.
+2. Requirement template contract for crown, bridge, implant crown.
+3. Deterministic checklist validation.
+4. Case packet preview/download/copy for unmanaged labs.
+5. No automatic email or public links yet.
+
+### Phase 4 — CaseProof lab exchange foundation
+
+1. Disabled-by-default CaseProof lab exchange routes.
+2. Clinic-lab connection handshake contract.
+3. Missing-info request contract.
+4. Status event contract.
+5. Read-only web views for synthetic connected-lab cases.
+
+### Phase 5 — AI case-packet review prototype
+
+1. Synthetic-only AI review fixtures.
+2. Evidence/observation/result data contracts.
+3. Human override contract.
+4. Web prototype for review result display.
+5. No real photos/PHI until owner gate.
+
+### Phase 6 — Receive/rework/remake loop
+
+1. Remake/rework event contract.
+2. Reason taxonomy.
+3. Lab/office responsibility categories.
+4. Scorecard inputs.
+5. Reporting preview.
+
+### Phase 7 — Production readiness and commercialization
+
+1. Tenant billing/pricing model contract.
+2. BAA/vendor posture checklist.
+3. Production preflight expansion.
+4. Limited pilot plan.
+5. Validation metrics and kill criteria.
 
 ## Stop Conditions
 
-Stop only when every remaining ladder item is blocked by: owner decision, PHI/compliance approval, physical-device access, credential access, paid/destructive approval, or a direct-main push block. If stopping, update both state docs, then end the report with `NEXT LOOP PROMPT:` followed by the exact restart prompt (point it at this file).
+Stop only when every remaining item is blocked by owner decision, PHI/compliance approval, physical-device access, credentials, paid/destructive approval, or direct-main push conflict.
+
+If stopping, update all state docs and end the report with:
+
+```text
+NEXT LOOP PROMPT:
+/goal Run the autonomous loop from MASTER_GOAL_PROMPT.md on origin/main. Continue from the next unmet CaseProof platform roadmap slice.
+```

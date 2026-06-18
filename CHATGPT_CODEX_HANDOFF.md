@@ -570,3 +570,18 @@ Current repository summary from Codex:
 
 Please give Codex the first implementation step.
 ```
+
+## 2026-06-18 CaseProof Platform Vision Update — proposed append
+
+- Owner direction captured: Clinic Case Manager should become the doctor-office/clinic-side module of a broader CaseProof Platform. CaseProof Dental should be the lab-side module.
+- Core product direction: a clinic can send a lab case to any lab. If the lab uses CaseProof, the exchange is structured and automatic. If the lab does not use CaseProof, CCM still creates a universal case packet and tracks the case manually.
+- Account direction: CCM needs separate accounts/workspaces. Tina's VA account must be isolated from all other doctor-office, lab, demo, or commercial accounts. Other doctor-office accounts can be created separately.
+- AI direction: AI-assisted case-packet review should become an upgrade path. The app should help identify whether required information and visible packet items appear present/missing/unclear before shipping, receiving, or lab intake. This is operational completeness assistance only, not diagnosis or autonomous approval.
+- Docs prepared for owner/Codex review:
+  - `VISION.md` replacement: CaseProof Platform Vision.
+  - `MASTER_GOAL_PROMPT.md` replacement: CaseProof / CCM autonomous loop.
+  - `docs/caseproof-platform-roadmap.md`.
+  - `docs/account-isolation-and-lab-routing-contract.md`.
+  - `docs/caseproof-ai-case-packet-review-contract.md`.
+- First safe Codex slice should be docs-only: commit the vision/goal/roadmap/contracts and this handoff update. No runtime behavior, schema, public links, AI review, attachment handling, external lab sharing, or production PHI changes in the first slice.
+- Next owner-independent runtime slice after docs: add backend validation/type skeletons for account isolation, lab routing, case packets, and requirements with synthetic tests only; no routes or migrations until approved.

@@ -1,12 +1,18 @@
 # Vision Goal Loop Status
 
-Generated: 2026-06-09
+Generated: 2026-06-18
 
-This is the live scoreboard for `VISION.md` and `CODEX_AUTONOMOUS_LOOP.md`. Update it after every pushed slice before choosing the next unmet goal.
+This is the live scoreboard for `VISION.md`, `MASTER_GOAL_PROMPT.md`, `docs/caseproof-platform-roadmap.md`, and the legacy CCM parity backlog. Update it after every pushed slice before choosing the next unmet goal.
 
 Sensitive evidence rule: do not paste or attach PHI, patient identifiers, case photos, OCR dumps, notes, screenshots, raw logs, backups, exports, secrets, tokens, JWTs, credentialed URLs, database URLs, or real account identifiers. Use metadata-only proof such as route names, test names, commit SHAs, CI run IDs, safe status codes, count summaries, and PASS/FAIL results.
 
 Status values for parity evidence: `complete`, `partial`, `blocked by browser/device constraint`, `blocked by owner/safety gate`, or `intentionally iOS-only`.
+
+## Current CaseProof Platform Loop
+
+- 2026-06-18 docs-only compass update landed the CaseProof Platform direction into `VISION.md`, `MASTER_GOAL_PROMPT.md`, `docs/caseproof-platform-roadmap.md`, `docs/account-isolation-and-lab-routing-contract.md`, and `docs/caseproof-ai-case-packet-review-contract.md`.
+- This update is documentation only: no runtime code, schema, routes, auth behavior, public/no-login links, attachment handling, AI review execution, external lab sharing, or production PHI paths are enabled.
+- Next safe owner-independent slice: contract-only/type-only account isolation and lab routing planning with synthetic tests only. Do not implement live multi-tenant behavior until the contracts are explicit and reviewed.
 
 ## Vision Goal Backlog
 

@@ -571,7 +571,7 @@ Current repository summary from Codex:
 Please give Codex the first implementation step.
 ```
 
-## 2026-06-18 CaseProof Platform Vision Update — proposed append
+## 2026-06-18 CaseProof Platform Vision Update
 
 - Owner direction captured: Clinic Case Manager should become the doctor-office/clinic-side module of a broader CaseProof Platform. CaseProof Dental should be the lab-side module.
 - Core product direction: a clinic can send a lab case to any lab. If the lab uses CaseProof, the exchange is structured and automatic. If the lab does not use CaseProof, CCM still creates a universal case packet and tracks the case manually.
@@ -584,4 +584,13 @@ Please give Codex the first implementation step.
   - `docs/account-isolation-and-lab-routing-contract.md`.
   - `docs/caseproof-ai-case-packet-review-contract.md`.
 - First safe Codex slice should be docs-only: commit the vision/goal/roadmap/contracts and this handoff update. No runtime behavior, schema, public links, AI review, attachment handling, external lab sharing, or production PHI changes in the first slice.
-- Next owner-independent runtime slice after docs: add backend validation/type skeletons for account isolation, lab routing, case packets, and requirements with synthetic tests only; no routes or migrations until approved.
+- Follow-up status: the pure contract ladder has since completed through routing decision integration; the next owner-independent slice is runtime-gate planning only, with no routes or migrations until approved.
+
+## 2026-06-18 CaseProof Contract Ladder Completion
+
+- Slices 2-9 landed the pure CaseProof platform contract ladder: account isolation, lab routing, neutral CasePacket validation, CDL-to-CasePacket adapter, requirement templates, packet review and missing-info drafts, inert AI case-review contracts, lab directory contracts, and the conservative routing decision contract.
+- Slice 10 transition: added the discoverability-only `sync-backend/src/platform/index.ts` barrel and `docs/caseproof-platform-contract-index.md` so future runtime work can find the pure modules without importing runtime routes or services.
+- All CaseProof platform modules remain unwired. No runtime routes, schema migrations, UI, auth changes, public/no-login links, email/SMS/portal sending, uploads, storage, AI model calls, live lab lookup, or production PHI behavior are enabled by these slices.
+- Slice 10 local verification passed: `cd sync-backend && npm test -- platform` (10 files, 99 tests), `cd sync-backend && npm run build`, `cd sync-backend && npm test` (53 files, 682 tests), `git diff --check`, and changed-line sensitive-pattern scan.
+- Next safe slice: runtime-gate planning only, starting with docs/TODO contracts for account-isolation persistence, schema-only migration planning, and production preflight/PHI-gate additions. Do not create migrations or routes yet.
+- Coordination note: Computer Use remains blocked by the local `@oai/sky` setup/export error; Chrome control fallback is acceptable for the ChatGPT coordination tab. The unrelated `.claude/` directory remains untouched.

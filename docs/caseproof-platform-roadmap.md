@@ -288,7 +288,7 @@ Exit criteria:
 
 - Owner signs explicit GO before real PHI use.
 
-## First three Codex slices
+## CaseProof Contract Slice Ledger
 
 ### Slice 1 — Docs-only compass update
 
@@ -306,34 +306,51 @@ Checks:
 - `git diff --check`
 - changed-line secret/PII scan
 
-### Slice 2 — Data contract skeletons only
+### Slices 2-9 — Pure contract ladder complete
 
-Add backend validation/type files with no routes and no runtime behavior:
+Completed pure modules and docs:
 
-- organization/account contract types;
-- lab profile/connection route kinds;
-- case packet DTOs;
-- requirement DTOs.
+- account isolation;
+- lab routing;
+- neutral CasePacket validation;
+- CDL-to-CasePacket adapter;
+- CaseProof requirement templates;
+- packet review and missing-info draft;
+- inert AI case-review contracts;
+- lab directory contracts;
+- conservative CaseProof routing decision integration.
 
 Checks:
 
-- backend tests for validation only;
-- backend build.
+- `cd sync-backend && npm test -- platform`
+- `cd sync-backend && npm run build`
+- `cd sync-backend && npm test`
+- `git diff --check`
+- changed-line sensitive-pattern scan
 
-### Slice 3 — Disabled feature flags and gates
+Status:
 
-Add env flags defaulting false:
+- Contract/docs/test only.
+- No runtime routes, schema migrations, UI, auth changes, public/no-login links, sending, uploads, storage, AI calls, live lab lookup, or production PHI behavior are enabled.
+- Inventory: `docs/caseproof-platform-contract-index.md`.
+- Discoverability barrel: `sync-backend/src/platform/index.ts`.
 
-- `CASEPROOF_PLATFORM_ENABLED`
-- `ACCOUNT_ISOLATION_ENABLED`
-- `LAB_ROUTING_ENABLED`
-- `CASE_PACKETS_ENABLED`
-- `CASEPROOF_LAB_EXCHANGE_ENABLED`
-- `AI_CASE_PACKET_REVIEW_ENABLED`
+### Slice 10+ — Runtime gate ladder not started
 
-Add preflight/PHI gate required-false checks with tests.
+Future planning-only sequence before any implementation:
 
-No public routes yet.
+1. Account isolation persistence design.
+2. Schema-only migration plan.
+3. Production preflight and PHI gate additions.
+4. Admin-only synthetic route proof.
+5. Read-only internal web proof.
+6. Human-review UI proof.
+7. No-login/public-link contract.
+8. Attachment/photo contract.
+9. AI runtime gate.
+10. Limited pilot gate.
+
+Do not create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior until the relevant gate is documented, reviewed, and explicitly approved.
 
 ## Owner approval points
 

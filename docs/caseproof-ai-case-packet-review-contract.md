@@ -1,7 +1,7 @@
 # CaseProof AI Case Packet Review Contract
 
 Generated: 2026-06-18
-Status: contract-first proposal. No real-case AI review should run until owner approval.
+Status: contract-first planning note, superseded for current implementation by `docs/caseproof-ai-case-review-contract.md` and the pure `aiCasePacketReview` module. No routes, flags, model calls, uploads, storage, or real-case AI review exist.
 
 ## Purpose
 
@@ -58,7 +58,7 @@ Examples:
 
 ### Lab intake review
 
-Used by a CaseProof lab before accepting a case for production.
+Future intended use by a CaseProof lab before accepting a case for production.
 
 Goal: block incomplete cases and request missing information with structured evidence.
 
@@ -263,6 +263,8 @@ Disallowed phrasing:
 
 ## Feature flags
 
+These are future Slice 10+ runtime gate names only. They are not implemented flags in the current CaseProof contract ladder, and no routes exist for them.
+
 ```text
 AI_CASE_PACKET_REVIEW_ENABLED=false
 AI_CASE_PACKET_REVIEW_SYNTHETIC_ONLY=true
@@ -311,7 +313,7 @@ AI suggestions do not change readiness until user confirms.
 
 ### Step 5 — connected-lab use
 
-CaseProof labs can send missing-info requests based on finalized review results.
+Future CaseProof labs can send missing-info requests based on finalized review results after the connected-lab runtime gate is separately approved and implemented.
 
 ## Test fixtures
 

@@ -1,0 +1,38 @@
+# CaseProof Platform Contract Index
+
+Generated: 2026-06-18
+
+This inventory lists the pure CaseProof platform contracts now available under `sync-backend/src/platform`. They are discoverability and planning contracts only. None of these modules is wired into runtime routes, storage, UI, auth, public links, sending, uploads, AI execution, or production PHI behavior.
+
+| Module | Purpose | Runtime wired? | Main tests | Future use | Safety notes |
+|---|---|---|---|---|---|
+| `accountIsolation` | Validates explicit account scope and rejects cross-account, VA/commercial, and demo/production mixing. | No | `platformAccountIsolation.test.ts` | Account-scoped runtime gates and persistence design. | Fails closed; display labels must never prove identity. |
+| `labRouting` | Evaluates unmanaged, CaseProof, and in-house lab routing eligibility from scoped synthetic inputs. | No | `platformLabRouting.test.ts` | Future lab directory settings and exchange preflight. | VA external exchange requires explicit owner approval; in-house stays internal. |
+| `casePacket` | Defines the neutral `CasePacket` shape plus completeness and exchange-eligibility checks. | No | `platformCasePacket.test.ts` | Universal packet preview, manual packet generation, and later exchange inputs. | Completeness is not approval; every packet remains human-reviewed. |
+| `cdlCasePacketAdapter` | Projects existing CDL case records into neutral CaseProof packets without changing CDL source models. | No | `platformCdlCasePacketAdapter.test.ts` | Future adapter layer between current CCM cases and CaseProof packets. | Patient display keys remain display-only; lab names do not prove lab identity. |
+| `caseRequirementTemplates` | Provides deterministic crown, bridge, and implant crown requirement templates. | No | `platformCaseRequirementTemplates.test.ts` | Checklist-driven packet review and missing-info workflows. | Templates are metadata contracts, not clinical or production approval. |
+| `casePacketReview` | Applies a template to a packet and can draft a missing-info request result. | No | `platformCasePacketReview.test.ts` | Human-reviewed missing-info hold and manual packet workflows. | Drafts are not sent automatically and do not approve production. |
+| `aiCasePacketReview` | Defines inert AI-review input/output, evidence, confidence, and not-run contracts. | No | `platformAiCasePacketReview.test.ts` | Future AI-assisted review display and strict runtime gates. | No model calls; non-diagnostic; human review required for every result. |
+| `labDirectory` | Normalizes lab identities into verified CaseProof, unmanaged, or in-house directory entries. | No | `platformLabDirectory.test.ts` | Verified-lab lookup, manual lab selection, and exchange preflight. | Display names are untrusted; pending, revoked, inactive, or unverified labs are not exchange-ready. |
+| `caseProofRoutingDecision` | Combines account scope, lab directory, packet, and template review into a conservative routing decision. | No | `platformCaseProofRoutingDecision.test.ts` | Future runtime gate that explains why a packet is manual-only, draft-missing-info, internal, or exchange-candidate. | Always human-reviewed; autonomous send and production approval remain forbidden. |
+
+## Discoverability Export
+
+`sync-backend/src/platform/index.ts` re-exports only the modules above. It is not imported by runtime routes or services in this slice. `platformIndex.test.ts` verifies that the barrel imports expected helpers and directly references no runtime route, server, app, config, database, migration, auth, email, SMS, upload, or storage surface.
+
+## Future Runtime Gate Ladder
+
+The next ladder is not started. Future work should remain docs/TODO-contract first until reviewed:
+
+1. Account isolation persistence design.
+2. Schema-only migration plan.
+3. Production preflight and PHI gate additions.
+4. Admin-only synthetic route proof.
+5. Read-only internal web proof.
+6. Human-review UI proof.
+7. No-login/public-link contract.
+8. Attachment/photo contract.
+9. AI runtime gate.
+10. Limited pilot gate.
+
+Do not use this index to bypass those gates. A module being exported here means it is importable for future planning and tests, not enabled for production behavior.

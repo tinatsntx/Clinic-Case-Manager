@@ -262,7 +262,7 @@ A user may access a case packet if:
 
 ## Feature flags
 
-Recommended default-false flags:
+Recommended future default-false flags. These are proposed runtime gates only; no CaseProof runtime flags or routes are implemented by the pure contract ladder.
 
 ```text
 CASEPROOF_PLATFORM_ENABLED=false

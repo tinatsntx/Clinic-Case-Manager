@@ -1,0 +1,77 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import * as platform from "../src/platform";
+
+const expectedExportTargets = [
+  "accountIsolation",
+  "labRouting",
+  "casePacket",
+  "cdlCasePacketAdapter",
+  "caseRequirementTemplates",
+  "casePacketReview",
+  "aiCasePacketReview",
+  "labDirectory",
+  "caseProofRoutingDecision"
+];
+
+const srcRoot = fileURLToPath(new URL("../src", import.meta.url));
+
+function sourceFilesUnder(pathname: string): string[] {
+  const entries = readdirSync(pathname);
+  const files: string[] = [];
+
+  for (const entry of entries) {
+    const fullPath = join(pathname, entry);
+    const stat = statSync(fullPath);
+
+    if (stat.isDirectory()) {
+      files.push(...sourceFilesUnder(fullPath));
+    } else if (entry.endsWith(".ts")) {
+      files.push(fullPath);
+    }
+  }
+
+  return files;
+}
+
+describe("CaseProof platform index", () => {
+  it("imports the pure platform contract helpers through one discoverability barrel", () => {
+    expect(typeof platform.validateAccountScope).toBe("function");
+    expect(typeof platform.evaluateLabRouting).toBe("function");
+    expect(typeof platform.validateCasePacket).toBe("function");
+    expect(typeof platform.buildCasePacketFromCDLCase).toBe("function");
+    expect(typeof platform.listRequirementTemplates).toBe("function");
+    expect(typeof platform.reviewCasePacketWithTemplate).toBe("function");
+    expect(typeof platform.buildAiCaseReviewNotRunResult).toBe("function");
+    expect(typeof platform.validateLabDirectoryEntry).toBe("function");
+    expect(typeof platform.decideCaseProofRouting).toBe("function");
+    expect(platform.caseProofRoutingDecisionStatusSchema.options).toContain("human_review_required");
+  });
+
+  it("exports only pure platform modules and does not reference runtime surfaces", () => {
+    const source = readFileSync(new URL("../src/platform/index.ts", import.meta.url), "utf8");
+    const exportTargets = Array.from(source.matchAll(/export \* from "\.\/([^"]+)";/g)).map((match) => match[1]);
+
+    expect(exportTargets).toEqual(expectedExportTargets);
+    expect(source).not.toMatch(/\.\./);
+    expect(source).not.toMatch(/\b(route|routes|server|app|config|db|database|migration|auth|email|sms|upload|storage)\b/i);
+  });
+
+  it("is not imported by runtime source files", () => {
+    const runtimeFiles = sourceFilesUnder(srcRoot).filter((file) => {
+      const relativePath = relative(srcRoot, file);
+      return !relativePath.startsWith(`platform${sep}`);
+    });
+    const runtimePlatformImports = runtimeFiles
+      .map((file) => {
+        const source = readFileSync(file, "utf8");
+        const relativePath = relative(srcRoot, file);
+        return { relativePath, source };
+      })
+      .filter(({ source }) => /(?:from|require|import)\s*\(?["'][^"']*platform(?:\/index)?(?:["']|\/)/.test(source));
+
+    expect(runtimePlatformImports.map(({ relativePath }) => relativePath)).toEqual([]);
+  });
+});

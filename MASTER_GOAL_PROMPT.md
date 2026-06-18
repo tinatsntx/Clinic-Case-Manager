@@ -19,7 +19,7 @@ CaseProof Platform direction:
 - CCM must support separate accounts/workspaces, including Tina's VA account isolated from other doctor-office and lab accounts.
 - AI-assisted case-packet review is a future upgrade: it may help identify missing or unclear case information from photos/files, but it must stay human-reviewed, non-diagnostic, and gated.
 
-FIRST PRIORITY: docs/data-contract foundation only. Do not add runtime sharing, public lab links, AI packet review, attachment sync, or production PHI exchange until account isolation, lab routing, case packet, AI evidence, and safety contracts are documented and gated.
+CURRENT PRIORITY: the pure docs/data-contract foundation is complete through the routing decision contract. Continue with runtime-gate planning only. Do not add runtime sharing, public lab links, AI packet review, attachment sync, migrations, routes, UI, or production PHI exchange until each runtime gate is documented, reviewed, and explicitly approved.
 
 Loop: read VISION.md -> read docs/caseproof-platform-roadmap.md -> read docs/vision-goal-loop-status.md -> choose the highest-value unmet safe slice -> implement -> test -> commit -> guarded push to origin/main -> update roadmap/status and CHATGPT_CODEX_HANDOFF.md -> continue. Never stop after one slice unless every remaining slice is owner-gated or hard-blocked.
 ```
@@ -103,6 +103,21 @@ Require Tina's explicit approval before:
 - Taking paid/destructive/vendor actions.
 
 ## Ordered Work Queue
+
+Status as of 2026-06-18: the pure CaseProof contract ladder is complete through account isolation, lab routing, neutral case packets, CDL adapter, requirement templates, packet review, missing-info drafts, inert AI review contracts, lab directory, and routing decision integration. The next safe ladder is runtime-gate planning only; migrations, routes, UI, public links, sending, uploads, storage, AI calls, and PHI behavior are not started.
+
+### Runtime Gate Ladder — Not Started
+
+1. Account isolation persistence design.
+2. Schema-only migration plan.
+3. Production preflight and PHI gate additions.
+4. Admin-only synthetic route proof.
+5. Read-only internal web proof.
+6. Human-review UI proof.
+7. No-login/public-link contract.
+8. Attachment/photo contract.
+9. AI runtime gate.
+10. Limited pilot gate.
 
 ### Phase 0 — Documentation and compass update
 

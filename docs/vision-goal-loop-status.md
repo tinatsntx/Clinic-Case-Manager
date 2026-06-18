@@ -11,8 +11,34 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 ## Current CaseProof Platform Loop
 
 - 2026-06-18 docs-only compass update landed the CaseProof Platform direction into `VISION.md`, `MASTER_GOAL_PROMPT.md`, `docs/caseproof-platform-roadmap.md`, `docs/account-isolation-and-lab-routing-contract.md`, and `docs/caseproof-ai-case-packet-review-contract.md`.
-- This update is documentation only: no runtime code, schema, routes, auth behavior, public/no-login links, attachment handling, AI review execution, external lab sharing, or production PHI paths are enabled.
-- Next safe owner-independent slice: contract-only/type-only account isolation and lab routing planning with synthetic tests only. Do not implement live multi-tenant behavior until the contracts are explicit and reviewed.
+- 2026-06-18 pure CaseProof platform contract ladder is now complete through the routing decision layer. The contract inventory lives in `docs/caseproof-platform-contract-index.md`; the discoverability-only barrel is `sync-backend/src/platform/index.ts`.
+- These updates are contract/docs/test only: no runtime routes, schema migrations, UI, auth behavior, public/no-login links, attachment/photo handling, sending, AI execution, external lab sharing, or production PHI paths are enabled.
+
+### CaseProof Contract Ladder (Complete)
+
+- Docs-first platform vision, roadmap, and autonomous loop prompt.
+- Account isolation and lab-routing contracts.
+- CDL-to-CasePacket adapter.
+- CaseProof requirement templates.
+- Packet review and missing-info draft contracts.
+- AI case-review contract stubs and not-run results.
+- Lab directory contracts for verified CaseProof, unmanaged, and in-house labs.
+- Routing decision integration combining account scope, lab directory, packet, and template review while preserving human-review/no-autosend/no-production-approval invariants.
+
+### Runtime Gate Ladder (Not Started)
+
+- Account isolation persistence design.
+- Schema-only migration plan.
+- Production preflight and PHI gate additions.
+- Admin-only synthetic route proof.
+- Read-only internal web proof.
+- Human-review UI proof.
+- No-login/public-link contract.
+- Attachment/photo contract.
+- AI runtime gate.
+- Limited pilot gate.
+
+Next safe owner-independent slice: runtime-gate planning only. Do not add migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI calls, live lab lookup, or PHI behavior until the next gate is documented and reviewed.
 
 ## Vision Goal Backlog
 
@@ -379,6 +405,8 @@ Continuity caveat recorded for the owner: until ladder items 3-6 land, a lost iP
 - Production PHI readiness remains blocked until owner/business GO and final safety evidence are recorded.
 
 ## Next Slice
+
+Done (2026-06-18): CaseProof pure contract ladder completed through `sync-backend/src/platform/caseProofRoutingDecision.ts`, then indexed with `sync-backend/src/platform/index.ts` and inventoried in `docs/caseproof-platform-contract-index.md`. All CaseProof platform modules remain unwired runtime contracts; the next safe slice is runtime-gate planning only.
 
 Done (2026-06-09): added direct web unit coverage for the CDL turnaround policy engine (`web/src/test/cdlTurnaroundPolicy.test.ts`), pinning the configurable 11-workday global rule, per-case-type overrides, observed-average effective thresholds, and the requested-return feasibility warning that protects against unrealistic doctor-requested return dates.
 

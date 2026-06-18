@@ -594,3 +594,10 @@ Please give Codex the first implementation step.
 - Slice 10 local verification passed: `cd sync-backend && npm test -- platform` (10 files, 99 tests), `cd sync-backend && npm run build`, `cd sync-backend && npm test` (53 files, 682 tests), `git diff --check`, and changed-line sensitive-pattern scan.
 - Next safe slice: runtime-gate planning only, starting with docs/TODO contracts for account-isolation persistence, schema-only migration planning, and production preflight/PHI-gate additions. Do not create migrations or routes yet.
 - Coordination note: Computer Use remains blocked by the local `@oai/sky` setup/export error; Chrome control fallback is acceptable for the ChatGPT coordination tab. The unrelated `.claude/` directory remains untouched.
+
+## 2026-06-18 CaseProof Runtime Gate Planning
+
+- Slice 11 added docs-only runtime planning: `docs/caseproof-runtime-gate-plan.md`, `docs/caseproof-account-persistence-plan.md`, `docs/caseproof-schema-migration-plan.md`, `docs/caseproof-production-gates-plan.md`, and `docs/caseproof-runtime-risk-register.md`.
+- The new plans mark every runtime gate not started: account persistence, auth/account-scoped authorization, schema migration design, production migration execution, config/feature-flag design, production preflight, PHI gate, route manifest/disabled-route proof, verified-lab lookup/onboarding, read-only web proof, human-review UI, external exchange/send, public links, attachments/photos, AI runtime, and limited pilot.
+- No routes, migrations, schema, UI, auth behavior, config parsing, feature flags, public/no-login links, sending, uploads, storage, AI execution, live lab lookup, verified lab onboarding, or production PHI behavior changed.
+- Next safe slice: preflight/PHI-gate TODO scaffolding tests or documentation-only policy checks for future CaseProof flags; still no runtime routes, migrations, or data behavior.

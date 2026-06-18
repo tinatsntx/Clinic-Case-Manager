@@ -28,17 +28,23 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 ### Runtime Gate Ladder (Not Started)
 
 - Account isolation persistence design.
+- Auth and account-scoped authorization design.
 - Schema-only migration plan.
+- Production migration execution design.
 - Production preflight and PHI gate additions.
-- Admin-only synthetic route proof.
+- Route manifest and disabled-route proof.
+- Verified-lab onboarding and live-lookup gate.
 - Read-only internal web proof.
 - Human-review UI proof.
+- External exchange and send gate.
 - No-login/public-link contract.
 - Attachment/photo contract.
 - AI runtime gate.
 - Limited pilot gate.
 
-Next safe owner-independent slice: runtime-gate planning only. Do not add migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI calls, live lab lookup, or PHI behavior until the next gate is documented and reviewed.
+Slice 11 planning docs now define this runtime-gate ladder in `docs/caseproof-runtime-gate-plan.md`, with supporting account persistence, schema migration, production gate, and risk-register plans. Every runtime gate remains not started.
+
+Next safe owner-independent slice: preflight/PHI-gate TODO scaffolding tests or documentation-only policy checks. Do not add migrations, routes, UI, auth changes, config parsing, feature flags, public links, sending, uploads, storage, AI calls, live lab lookup, or PHI behavior until the next gate is reviewed.
 
 ## Vision Goal Backlog
 
@@ -405,6 +411,8 @@ Continuity caveat recorded for the owner: until ladder items 3-6 land, a lost iP
 - Production PHI readiness remains blocked until owner/business GO and final safety evidence are recorded.
 
 ## Next Slice
+
+Done (2026-06-18): CaseProof runtime gate planning landed in `docs/caseproof-runtime-gate-plan.md`, `docs/caseproof-account-persistence-plan.md`, `docs/caseproof-schema-migration-plan.md`, `docs/caseproof-production-gates-plan.md`, and `docs/caseproof-runtime-risk-register.md`. This is docs-only planning; every runtime gate remains not started.
 
 Done (2026-06-18): CaseProof pure contract ladder completed through `sync-backend/src/platform/caseProofRoutingDecision.ts`, then indexed with `sync-backend/src/platform/index.ts` and inventoried in `docs/caseproof-platform-contract-index.md`. All CaseProof platform modules remain unwired runtime contracts; the next safe slice is runtime-gate planning only.
 

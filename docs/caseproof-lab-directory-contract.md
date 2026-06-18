@@ -1,0 +1,136 @@
+# CaseProof Lab Directory Contract
+
+Generated: 2026-06-18
+Status: pure TypeScript contract and tests only. No routes, UI, migrations, auth changes, feature flags, sending, uploads, storage, AI execution, lab onboarding flow, public links, or production PHI behavior are implemented.
+
+## Purpose
+
+The lab directory contract distinguishes three lab identities for future CaseProof routing:
+
+- verified CaseProof labs;
+- unmanaged external labs;
+- in-house labs.
+
+This prepares future routing without changing current runtime behavior. Clinic Case Manager can eventually prepare a case for any lab. If the lab has a verified CaseProof account and routing policy allows it, future work can treat the lab as a seamless exchange candidate. If the lab does not have CaseProof, CCM can still prepare and track a manual packet. In-house labs remain internal.
+
+## Directory Entry Kinds
+
+`LabDirectoryEntryKind` mirrors the existing routing modes:
+
+- `caseproof_lab`
+- `unmanaged_lab`
+- `in_house_lab`
+
+`CaseProofLabVerificationStatus` values:
+
+- `verified`
+- `pending`
+- `revoked`
+- `not_applicable`
+
+`LabConnectionStatus` values:
+
+- `active`
+- `inactive`
+- `pending_invite`
+- `blocked`
+- `not_connected`
+
+## Metadata-Only Entry
+
+`LabDirectoryEntry` stores bounded, test-safe metadata:
+
+- `labId`
+- `displayName`
+- `entryKind`
+- `connectionStatus`
+- `caseProofVerificationStatus`
+- `owningAccountId`
+- `linkedCaseProofAccountId`
+- `createdByAccountId`
+- `synthetic`
+
+The `synthetic` flag keeps demo/test entries distinguishable from production entries.
+
+Synthetic entries must not be routeable from production account kinds. Directory entries must also be created by the active source account before they can produce routeable decisions.
+
+## Identity Rules
+
+`displayName` is never trusted identity. It exists for human-readable display only and must not prove that a lab is a verified CaseProof lab.
+
+Current `CDLCaseRecord.labName` should map only to an unmanaged display candidate unless future verified directory data explicitly says otherwise.
+
+CaseProof labs require:
+
+- `entryKind: caseproof_lab`
+- `connectionStatus: active`
+- `caseProofVerificationStatus: verified`
+- `linkedCaseProofAccountId` present
+
+Without those, a lab can never be a seamless exchange candidate.
+
+`caseproofEnabled` in the generated routing target is true only for active, verified, account-backed CaseProof labs. Pending, revoked, blocked, inactive, and account-missing entries remain disabled.
+
+Unmanaged labs:
+
+- can be manually selected for packet generation;
+- are never seamless exchange candidates;
+- do not have linked CaseProof account identity.
+
+In-house labs:
+
+- require `owningAccountId`;
+- stay internal to the owning account;
+- must not be treated as external CaseProof exchange targets.
+
+Revoked, blocked, inactive, pending, and not-connected entries fail closed for seamless exchange.
+
+## Account And Packet Boundaries
+
+A directory entry alone does not override:
+
+- account isolation;
+- VA/commercial separation;
+- demo/production separation;
+- packet completeness;
+- human review requirements;
+- routing policy.
+
+`evaluateLabDirectoryRouting` converts directory metadata into the existing `LabRoutingTarget` contract and delegates exchange policy to the existing lab routing helper. VA source accounts remain conservative unless the caller explicitly passes owner-approved external exchange policy.
+
+The routing evaluation exposes `entryValid` only for structural directory validity. It is not an authorization bit. Callers must use `manualSelectable`, `seamlessExchangeCandidate`, and `routingDecision.exchangeEligible` for future action decisions.
+
+## What Is Intentionally Not Implemented
+
+This slice does not add:
+
+- runtime routes or services;
+- database migrations;
+- UI changes;
+- auth or permission changes;
+- feature flags;
+- public/no-login links;
+- email, SMS, portal, or external lab sending;
+- attachment or photo handling;
+- image or file storage;
+- AI execution or model calls;
+- verified lab onboarding;
+- real lab lookup;
+- production PHI behavior;
+- changes to existing CDL case records, logs, routes, tables, or labels.
+
+## Future Runtime Gates
+
+Before real lab exchange can run, the project needs:
+
+- owner approval;
+- account isolation review;
+- verified lab onboarding contract;
+- PHI gate and retention policy;
+- audit policy;
+- BAA/vendor posture;
+- attachment/photo contract;
+- rollback plan;
+- synthetic smoke tests.
+
+Until those gates exist, this module remains an unwired directory contract.

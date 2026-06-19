@@ -21,6 +21,22 @@ function failureNames(result: { failures: Array<{ name: string }> }) {
   return result.failures.map((failure) => failure.name);
 }
 
+function validVerificationCaptures(overrides: Record<string, string> = {}) {
+  return {
+    sourceCaseCount: "3",
+    restoredCaseCount: "3",
+    sourceLabWorkLogCount: "2",
+    restoredLabWorkLogCount: "2",
+    sourceCaseProofAccountCount: "0",
+    restoredCaseProofAccountCount: "0",
+    sourceCaseProofMembershipCount: "0",
+    restoredCaseProofMembershipCount: "0",
+    sourceSampleStableId: "11111111-1111-4111-8111-111111111111",
+    restoredSampleStableId: "11111111-1111-4111-8111-111111111111",
+    ...overrides
+  };
+}
+
 describe("web sync database restore drill", () => {
   it("accepts a local synthetic drill database", async () => {
     const { validateDrillEnv } = await loadDrill();
@@ -157,6 +173,9 @@ describe("web sync database restore drill", () => {
     expect(commandText).toContain("pg_restore --dbname");
     expect(commandText).toContain("SELECT count(*) FROM cdl_cases;");
     expect(commandText).toContain("SELECT count(*) FROM lab_work_logs;");
+    expect(commandText).toContain("SELECT count(*) FROM caseproof_accounts;");
+    expect(commandText).toContain("SELECT count(*) FROM caseproof_account_memberships;");
+    expect(commandText).toContain("ORDER BY updated_at DESC, stable_id DESC LIMIT 1");
   });
 
   it("marks source and restored verification commands for capture", async () => {
@@ -167,9 +186,13 @@ describe("web sync database restore drill", () => {
     expect(plan.commands).toEqual(expect.arrayContaining([
       expect.objectContaining({ captureKey: "sourceCaseCount" }),
       expect.objectContaining({ captureKey: "sourceLabWorkLogCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofAccountCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofMembershipCount" }),
       expect.objectContaining({ captureKey: "sourceSampleStableId" }),
       expect.objectContaining({ captureKey: "restoredCaseCount" }),
       expect.objectContaining({ captureKey: "restoredLabWorkLogCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofAccountCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofMembershipCount" }),
       expect.objectContaining({ captureKey: "restoredSampleStableId" })
     ]));
   });
@@ -178,14 +201,14 @@ describe("web sync database restore drill", () => {
     const { validateRestoreVerification } = await loadDrill();
     const stableId = "11111111-1111-4111-8111-111111111111";
 
-    const result = validateRestoreVerification({
-      sourceCaseCount: "3",
-      restoredCaseCount: "3",
-      sourceLabWorkLogCount: "2",
-      restoredLabWorkLogCount: "2",
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofAccountCount: "1",
+      restoredCaseProofAccountCount: "1",
+      sourceCaseProofMembershipCount: "2",
+      restoredCaseProofMembershipCount: "2",
       sourceSampleStableId: stableId,
       restoredSampleStableId: stableId
-    });
+    }));
 
     expect(result.ok).toBe(true);
   });
@@ -194,14 +217,12 @@ describe("web sync database restore drill", () => {
     const { validateRestoreVerification } = await loadDrill();
     const stableId = "11111111-1111-4111-8111-111111111111";
 
-    const result = validateRestoreVerification({
+    const result = validateRestoreVerification(validVerificationCaptures({
       sourceCaseCount: "3",
       restoredCaseCount: "2",
-      sourceLabWorkLogCount: "0",
-      restoredLabWorkLogCount: "0",
       sourceSampleStableId: stableId,
       restoredSampleStableId: stableId
-    });
+    }));
 
     expect(result.ok).toBe(false);
     expect(result.failures.join(" ")).toContain("case counts differ");
@@ -211,30 +232,48 @@ describe("web sync database restore drill", () => {
     const { validateRestoreVerification } = await loadDrill();
     const stableId = "11111111-1111-4111-8111-111111111111";
 
-    const result = validateRestoreVerification({
-      sourceCaseCount: "3",
-      restoredCaseCount: "3",
+    const result = validateRestoreVerification(validVerificationCaptures({
       sourceLabWorkLogCount: "2",
       restoredLabWorkLogCount: "1",
       sourceSampleStableId: stableId,
       restoredSampleStableId: stableId
-    });
+    }));
 
     expect(result.ok).toBe(false);
     expect(result.failures.join(" ")).toContain("lab work log counts differ");
   });
 
+  it("fails restore verification when CaseProof account counts differ", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofAccountCount: "2",
+      restoredCaseProofAccountCount: "1"
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("CaseProof account counts differ");
+  });
+
+  it("fails restore verification when CaseProof membership counts differ", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofMembershipCount: "2",
+      restoredCaseProofMembershipCount: "1"
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("CaseProof membership counts differ");
+  });
+
   it("fails restore verification when sample stable IDs differ", async () => {
     const { validateRestoreVerification } = await loadDrill();
 
-    const result = validateRestoreVerification({
-      sourceCaseCount: "3",
-      restoredCaseCount: "3",
-      sourceLabWorkLogCount: "0",
-      restoredLabWorkLogCount: "0",
+    const result = validateRestoreVerification(validVerificationCaptures({
       sourceSampleStableId: "11111111-1111-4111-8111-111111111111",
       restoredSampleStableId: "22222222-2222-4222-8222-222222222222"
-    });
+    }));
 
     expect(result.ok).toBe(false);
     expect(result.failures.join(" ")).toContain("stable_id values differ");
@@ -243,14 +282,10 @@ describe("web sync database restore drill", () => {
   it("fails restore verification when a sample stable ID is empty", async () => {
     const { validateRestoreVerification } = await loadDrill();
 
-    const result = validateRestoreVerification({
-      sourceCaseCount: "3",
-      restoredCaseCount: "3",
-      sourceLabWorkLogCount: "0",
-      restoredLabWorkLogCount: "0",
+    const result = validateRestoreVerification(validVerificationCaptures({
       sourceSampleStableId: "",
       restoredSampleStableId: "22222222-2222-4222-8222-222222222222"
-    });
+    }));
 
     expect(result.ok).toBe(false);
     expect(result.failures.join(" ")).toContain("Source sample stable_id was empty");
@@ -261,14 +296,12 @@ describe("web sync database restore drill", () => {
     const password = "restore-password-value";
     const databaseUrl = "postgres://restore_user:" + password + "@localhost:5433/ccm_sync_dev";
 
-    const report = formatRestoreVerificationResult(validateRestoreVerification({
+    const report = formatRestoreVerificationResult(validateRestoreVerification(validVerificationCaptures({
       sourceCaseCount: "3",
       restoredCaseCount: "2",
-      sourceLabWorkLogCount: "0",
-      restoredLabWorkLogCount: "0",
       sourceSampleStableId: databaseUrl,
       restoredSampleStableId: ""
-    }));
+    })));
 
     expect(report).not.toContain(password);
     expect(report).not.toContain(databaseUrl);
@@ -283,5 +316,7 @@ describe("web sync database restore drill", () => {
     expect(doc).toContain("Owner Signoff");
     expect(doc).toContain("fresh iPhone `.ccmbackup`");
     expect(doc).toContain("SELECT count(*) FROM lab_work_logs;");
+    expect(doc).toContain("SELECT count(*) FROM caseproof_accounts;");
+    expect(doc).toContain("SELECT count(*) FROM caseproof_account_memberships;");
   });
 });

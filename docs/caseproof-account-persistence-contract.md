@@ -1,8 +1,9 @@
 # CaseProof Account Persistence Contract
 
 Generated: 2026-06-18
+Updated: 2026-06-19
 
-Status: contract and test planning only. No SQL exists in this slice. No runtime routes, UI, auth, config, preflight, or storage behavior is created or enabled by this document.
+Status: contract and test planning plus approved Phase 1 schema-only SQL. Phase 1 SQL exists as `018_caseproof_accounts.sql`. No runtime routes, UI, auth, config, preflight, or storage behavior is created or enabled by this document.
 
 This document defines the future persistence row contract that mirrors the pure schemas in `sync-backend/src/platform/accountPersistenceContract.ts`. It is not a migration runbook and does not authorize production PHI use.
 
@@ -31,7 +32,7 @@ Any future migration filename matrix must preserve this ordering. A first CasePr
 | `missing_info_drafts` | `accountId` and `sourceAccountId` must match; row belongs to packet and target lab. | High once real cases are allowed. | Message text, raw AI text, public links, send state, sent timestamps, attachments, OCR, photos. | actor ID, source account ID, draft ID, packet ID, draft state, missing requirement keys. | Count draft-only rows by account and packet; do not dump previews. |
 | `routing_decisions` | `accountId` and `sourceAccountId` must match; target lab and routing mode remain advisory metadata. | Medium; reason codes must stay metadata-only. | Authorization, production approval, send payloads, route claims, free-text reasons, raw PHI. | actor ID, source account ID, decision ID, packet ID, status, reason codes. | Count decisions by status and reason-code bucket only. |
 
-## Required DB Invariants Before SQL
+## Required DB Invariants
 
 - Add database-level foreign keys for every parent-child relationship once tables exist.
 - Scope unique keys by account where record identity can repeat across accounts.
@@ -56,7 +57,7 @@ Audit, validation errors, logs, previews, and restore-drill proof must remain co
 
 ## Migration Readiness Checklist
 
-Before any CaseProof SQL migration exists, the future slice must record:
+Before any later CaseProof SQL migration exists, the future slice must record:
 
 - intended owner for the migration and rollback;
 - exact account boundary for every table;
@@ -68,4 +69,4 @@ Before any CaseProof SQL migration exists, the future slice must record:
 - database-level foreign-key/check/unique invariants;
 - proof that no runtime routes, UI, auth, config, preflight, attachment, AI, public-link, send, or production PHI behavior is included.
 
-This contract intentionally stops before SQL. A later migration slice needs separate owner approval and must keep runtime behavior disabled.
+This contract stops at the Phase 1 account/membership schema boundary. A later migration slice needs separate owner approval and must keep runtime behavior disabled unless that future approval explicitly says otherwise.

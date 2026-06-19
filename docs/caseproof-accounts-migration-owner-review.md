@@ -1,19 +1,26 @@
 # CaseProof Accounts Migration Owner Review
 
 Generated: 2026-06-18
+Updated: 2026-06-19
 
 Decision requested: approve or reject a future schema-only migration for CaseProof Phase 1 accounts and memberships.
 
-This document is not approval. No SQL migration, table, route, runtime service, UI, auth change, config flag, production preflight change, PHI gate change, seed, storage behavior, lab lookup, AI call, public link, sending, or production PHI behavior is created here.
+This document was the approval checkpoint. It did not create a route, runtime service, UI, auth change, config flag, production preflight change, PHI gate change, seed, storage behavior, lab lookup, AI call, public link, sending, or production PHI behavior.
+
+## Approval Outcome
+
+Tina approved continuing on 2026-06-19. Phase 1 was implemented as `018_caseproof_accounts.sql` with schema-only `caseproof_accounts` and `caseproof_account_memberships`.
+
+All later CaseProof phases remain unapproved. No lab directory, case packet, missing-info, routing, attachment, AI, public-link, send, route, UI, auth, config, preflight, seed, or PHI behavior is approved by this outcome.
 
 ## Proposed Scope
 
-Future Phase 1 would create only:
+Phase 1 created only:
 
 - `caseproof_accounts`
 - `caseproof_account_memberships`
 
-Future Phase 1 would not create:
+Phase 1 did not create:
 
 - lab directory tables;
 - case packet tables;
@@ -58,7 +65,7 @@ Future Phase 1 would not create:
 - The row contract is reviewed: `docs/caseproof-account-persistence-contract.md`.
 - The schema migration plan is reviewed: `docs/caseproof-schema-migration-plan.md`.
 - Static docs tests pass.
-- Current SQL migrations contain no CaseProof account tables yet.
+- Phase 1 SQL remains the only CaseProof migration.
 - The future SQL acceptance criteria explicitly say no runtime routes, writes, UI, auth changes, config parsing, flags, preflight code, PHI gate code, seeds of real accounts, or production PHI behavior.
 
 ## Approval Phrase Required

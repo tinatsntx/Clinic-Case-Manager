@@ -608,7 +608,7 @@ Please give Codex the first implementation step.
 - The test reads files as text only and verifies required planning docs exist, planned `CASEPROOF_*` flags are placeholders only, current runtime/config/deploy/CI files do not define `CASEPROOF_` flags, current route/web boundary files do not register CaseProof routes, and key risk-register categories remain present.
 - Late review follow-up tightened the negative assertions so future failures report only offending file paths, not full file contents.
 - No runtime routes, migrations, schema, UI, auth behavior, config parsing, feature flags, preflight code, PHI gate code, uploads, storage, AI execution, lab lookup, or PHI behavior changed.
-- Follow-up status: Slice 13 added schema-design-only account persistence contracts and no-SQL guards. No SQL migrations exist yet.
+- Follow-up status: Slice 13 added schema-design-only account persistence contracts and pre-approval no-SQL guards. Slice 15 later replaced that guard with an exact Phase 1-only SQL guard.
 
 ## 2026-06-18 CaseProof Account Persistence Contract Scaffolding
 
@@ -622,8 +622,16 @@ Please give Codex the first implementation step.
 ## 2026-06-18 CaseProof Accounts Migration Owner Review
 
 - Slice 14 added `docs/caseproof-accounts-migration-readiness.md`, `docs/caseproof-accounts-migration-owner-review.md`, and `sync-backend/tests/caseproofAccountsMigrationReadinessDocs.test.ts`.
-- The readiness package proposes Phase 1 as accounts plus memberships only, using `NEXT_NUMBER_caseproof_accounts.sql` as a placeholder filename until the actual migration slice fetches current `origin/main`.
+- The readiness package proposed Phase 1 as accounts plus memberships only. After approval, Phase 1 landed as `018_caseproof_accounts.sql`.
 - The docs record proposed future columns/enums for `caseproof_accounts` and `caseproof_account_memberships`, DB invariants, restore-count expectations, rollback requirements, PHI/minimization boundaries, owner questions, and the exact approval phrase required before SQL.
-- Static docs tests verify both docs exist, Phase 1 is accounts + memberships only, owner-review questions are present, no CaseProof SQL migration filename exists yet, and the docs claim no runtime behavior.
-- No SQL migrations, schema tables, routes, runtime services, UI, auth changes, config parsing, feature flags, preflight changes, PHI gate changes, uploads, storage, AI execution, lab lookup, public links, sending, or production PHI behavior changed.
-- Stop condition: do not create a CaseProof SQL migration unless Tina explicitly says `Approved: create the schema-only CaseProof accounts migration.`
+- Static docs tests verify both docs exist, Phase 1 is accounts + memberships only, owner-review questions are present, exactly the Phase 1 CaseProof migration exists, and the docs claim no runtime behavior.
+- No routes, runtime services, UI, auth changes, config parsing, feature flags, preflight changes, PHI gate changes, uploads, storage, AI execution, lab lookup, public links, sending, or production PHI behavior changed.
+- Stop condition: Phase 1 SQL has landed. Do not create any later CaseProof migration or runtime behavior unless Tina explicitly approves that exact next slice.
+
+## 2026-06-19 CaseProof Accounts Phase 1 Schema Migration
+
+- Tina approved continuing at the owner-review checkpoint. Slice 15 added `sync-backend/src/db/migrations/018_caseproof_accounts.sql`, creating only `caseproof_accounts` and `caseproof_account_memberships`.
+- The migration keeps account kind, environment, synthetic, status, timestamps, and soft-delete fields explicit. Membership rows carry `account_kind` and `synthetic` so the foreign key matches the parent account boundary; active account/user/role uniqueness is enforced only for non-deleted memberships.
+- Restore-drill proof now records and compares `caseproof_accounts` and `caseproof_account_memberships` counts, with no display names, user IDs, payload dumps, or PHI-shaped values.
+- Docs/tests were updated from "no SQL yet" to "exactly Phase 1 SQL exists." Later lab-directory, case-packet, missing-info, routing, attachment, AI, public-link, route, config, seed, preflight, PHI gate, runtime, and production behavior remain unapproved.
+- Verification target for the next agent: backend migration/docs/restore tests, full backend suite/build, `git diff --check`, and changed-line sensitive scan. After push, report the slice to the active ChatGPT tab and keep GPT-5.5 Pro Standard unchanged.

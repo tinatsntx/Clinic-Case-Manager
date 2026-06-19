@@ -1,18 +1,19 @@
 # CaseProof Schema Migration Plan
 
 Generated: 2026-06-18
+Updated: 2026-06-19
 
-Status: migration planning only. No SQL, schema migration, storage seam, seed, route, config, or production behavior is created by this document.
+Status: Phase 1 schema-only account SQL exists as `018_caseproof_accounts.sql`. No storage seam, seed, route, config, runtime read/write, or production behavior is created by this document.
 
-Current pre-SQL contract: `docs/caseproof-account-persistence-contract.md` maps the future row contracts to phases and explicitly states that registry order is not migration order. Phase 1 may create only `accounts` and `account_memberships` in a later approved SQL slice.
+Current contract: `docs/caseproof-account-persistence-contract.md` maps the row contracts to phases and explicitly states that registry order is not migration order. Phase 1 created only `accounts` and `account_memberships` in the approved SQL slice.
 
 ## Migration Order
 
-Every phase below is **not started**.
+Only Phase 1 schema-only account persistence is started. Every later phase remains **not started**.
 
 | Phase | Planned scope | Required before phase starts | Must remain disabled after phase |
 |---:|---|---|---|
-| 1 | Schema-only account tables | Account persistence plan reviewed; account kind and membership role constraints agreed. | No account switching, runtime reads, or production data entry. |
+| 1 | Schema-only account tables | Complete as `018_caseproof_accounts.sql`; account persistence plan reviewed; account kind and membership role constraints agreed. | No account switching, runtime reads, runtime writes, or production data entry. |
 | 2 | Schema-only lab directory tables | Account tables exist in schema-only form; lab identity and verification states reviewed. | No real lab lookup, onboarding, exchange, or public directory. |
 | 3 | Schema-only case packet projection tables | Packet PHI sensitivity and exclusions reviewed. | No packet generation route, send flow, or attachment storage. |
 | 4 | Schema-only requirement and draft tables | Requirement templates and missing-info draft review boundaries reviewed. | No automatic draft send, public link, or lab response route. |
@@ -67,4 +68,4 @@ Before any route is registered, a route manifest must name the exact method, pat
 
 ## Explicit Non-Goals
 
-This plan does not approve migrations, does not define final SQL, does not create feature flags, and does not enable any route, storage write, lab exchange, public link, attachment handling, AI execution, or production PHI behavior.
+This plan does not approve later migrations, does not create feature flags, and does not enable any route, storage write, lab exchange, public link, attachment handling, AI execution, or production PHI behavior.

@@ -27,7 +27,7 @@ describe("CaseProof accounts migration readiness docs", () => {
     const source = readRepoFile(readinessDocPath);
     const requiredPhrases = [
       "Phase 1 is accounts plus memberships only.",
-      "`NEXT_NUMBER_caseproof_accounts.sql`",
+      "`018_caseproof_accounts.sql`",
       "`caseproof_accounts`, `caseproof_account_memberships`",
       "`caseproof_lab_directory_entries`",
       "`caseproof_case_packets`, `caseproof_case_packet_requirements`",
@@ -63,12 +63,16 @@ describe("CaseProof accounts migration readiness docs", () => {
       "`test`",
       "### `caseproof_account_memberships`",
       "`account_id`",
+      "`account_kind`",
+      "`synthetic`",
       "`user_id`",
       "`role`",
+      "`status`",
       "`owner`",
       "`admin`",
       "`operator`",
       "`viewer`",
+      "`revoked`",
       "Membership rows must reference an account with a database-level foreign key.",
       "VA account kind cannot be changed silently",
       "Display name is never an authorization boundary.",
@@ -84,7 +88,7 @@ describe("CaseProof accounts migration readiness docs", () => {
     }
   });
 
-  it("keeps owner-review questions explicit before SQL can start", () => {
+  it("keeps owner-review questions explicit before later SQL can start", () => {
     const source = readRepoFile(ownerReviewDocPath);
     const requiredQuestions = [
       "[ ] Approve creating schema-only CaseProof accounts tables?",
@@ -108,7 +112,6 @@ describe("CaseProof accounts migration readiness docs", () => {
   it("keeps the readiness package free of runtime enablement claims", () => {
     const docs = [readRepoFile(readinessDocPath), readRepoFile(ownerReviewDocPath)];
     const requiredBoundaryPhrases = [
-      "No SQL migrations",
       "No runtime routes",
       "no runtime writes",
       "no seed of real accounts",
@@ -121,11 +124,13 @@ describe("CaseProof accounts migration readiness docs", () => {
     }
   });
 
-  it("confirms no CaseProof SQL migration exists yet", () => {
-    const caseProofMigrationPattern =
-      /caseproof|case_proof|caseproof_accounts?|caseproof_account_memberships?|caseproof_lab_directory|caseproof_case_packets?|caseproof_missing_info|caseproof_routing_decisions?/i;
-    const offendingMigrationFiles = migrationFiles().filter((entry) => caseProofMigrationPattern.test(entry));
+  it("confirms only the Phase 1 CaseProof SQL migration exists", () => {
+    const phaseOneMigrations = migrationFiles().filter((entry) => /caseproof_accounts/i.test(entry));
+    const laterCaseProofMigrationPattern =
+      /caseproof_lab_directory|caseproof_case_packets?|caseproof_case_packet_requirements?|caseproof_missing_info|caseproof_routing_decisions?|caseproof_attachments?|caseproof_ai|caseproof_public/i;
+    const laterMigrationFiles = migrationFiles().filter((entry) => laterCaseProofMigrationPattern.test(entry));
 
-    expect(offendingMigrationFiles).toEqual([]);
+    expect(phaseOneMigrations).toEqual(["018_caseproof_accounts.sql"]);
+    expect(laterMigrationFiles).toEqual([]);
   });
 });

@@ -439,22 +439,25 @@ describe("CaseProof account persistence row contracts", () => {
     ).toBe(false);
   });
 
-  it("documents migration readiness without adding SQL migrations yet", () => {
-    const caseProofMigrationPattern =
-      /caseproof|case_proof|case_packets?|case_packet_requirements?|missing_info_drafts?|routing_decisions?|account_memberships?|lab_directory_entries?/i;
+  it("documents migration readiness while allowing only Phase 1 accounts SQL", () => {
+    const phaseOneMigration = "018_caseproof_accounts.sql";
+    const laterCaseProofMigrationPattern =
+      /caseproof_lab_directory|caseproof_case_packets?|caseproof_case_packet_requirements?|caseproof_missing_info|caseproof_routing_decisions?|caseproof_attachments?|caseproof_ai|caseproof_public/i;
     const sqlFiles = readdirSync(migrationsDir).filter((entry) => entry.endsWith(".sql"));
-    const offendingMigrationFiles = sqlFiles.filter((entry) => {
-      const fullPath = join(migrationsDir, entry);
-      return caseProofMigrationPattern.test(entry) || caseProofMigrationPattern.test(readFileSync(fullPath, "utf8"));
-    });
+    const laterMigrationFiles = sqlFiles.filter((entry) => laterCaseProofMigrationPattern.test(entry));
+    const phaseOneSql = readFileSync(join(migrationsDir, phaseOneMigration), "utf8");
 
-    expect(offendingMigrationFiles).toEqual([]);
+    expect(sqlFiles).toContain(phaseOneMigration);
+    expect(laterMigrationFiles).toEqual([]);
+    expect(phaseOneSql).toContain("CREATE TABLE IF NOT EXISTS caseproof_accounts");
+    expect(phaseOneSql).toContain("CREATE TABLE IF NOT EXISTS caseproof_account_memberships");
+    expect(phaseOneSql).not.toMatch(laterCaseProofMigrationPattern);
     expect(listCaseProofPersistenceContractNamesForMigrationPhase(1)).toEqual(["account", "membership"]);
 
     const doc = readFileSync(accountPersistenceContractDoc, "utf8");
     expect(doc).toContain("Registry order is not migration order");
     expect(doc).toContain("Phase 1 SQL may create only `accounts` and `account_memberships`");
-    expect(doc).toContain("No SQL exists in this slice");
+    expect(doc).toContain("Phase 1 SQL exists as `018_caseproof_accounts.sql`");
     expect(doc).toContain("No runtime routes, UI, auth, config, preflight, or storage behavior");
   });
 });

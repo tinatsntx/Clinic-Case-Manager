@@ -15,6 +15,9 @@ Do not connect the iPhone app or enable iPhone sync during this drill. Before an
 - Use synthetic data only until the owner explicitly approves a PHI production pilot.
 - Do not restore into an existing production database.
 - Restore only into an isolated database that is clearly marked drill, dev, test, staging, or synthetic.
+- Run the dry run first and review the printed command plan before executing any backup or restore command.
+- Use a clearly named maintenance/admin database for create/drop commands, for example `postgres`, `template1`, or a separate drill-marked admin database supplied through `RESTORE_ADMIN_DATABASE_URL`.
+- Record the backup file path, retention expectation, restore target database, RPO, RTO, and Owner Signoff fields before declaring any production-like drill complete.
 - Do not run the synthetic seed against a database that contains or will contain production PHI.
 - Do not print or commit database passwords, connection strings, backups, dumps, screenshots, OCR output, or real patient data.
 - Keep `SEED_SYNTHETIC_DATA=false` in PHI production.
@@ -89,8 +92,10 @@ Run these checks against the restored database:
 ```sql
 SELECT count(*) FROM cdl_cases;
 SELECT count(*) FROM lab_work_logs;
+SELECT count(*) FROM caseproof_accounts;
+SELECT count(*) FROM caseproof_account_memberships;
 SELECT count(*) FROM audit_events;
-SELECT stable_id, patient_identifier, status, updated_at
+SELECT stable_id, status, updated_at
 FROM cdl_cases
 ORDER BY updated_at DESC
 LIMIT 5;
@@ -100,6 +105,8 @@ Verification must confirm:
 
 - Restored case count matches the source count recorded before backup.
 - Restored lab work log count matches the source count recorded before backup, even when the schema-only table has zero rows.
+- Restored CaseProof account count matches the source count recorded before backup, including zero-row Phase 1 rehearsals.
+- Restored CaseProof account membership count matches the source count recorded before backup, including zero-row Phase 1 rehearsals.
 - A known synthetic case ID exists after restore.
 - Audit rows restore successfully.
 - Soft-deleted rows remain soft-deleted through `deleted_at`, not hard deleted.

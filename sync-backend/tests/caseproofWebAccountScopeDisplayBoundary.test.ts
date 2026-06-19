@@ -50,6 +50,10 @@ function webRuntimeFiles(): string[] {
   return sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"));
 }
 
+function webRuntimeFilesExcept(allowedFiles: string[]): string[] {
+  return webRuntimeFiles().filter((relativePath) => !allowedFiles.includes(relativePath));
+}
+
 function matchingFileTokens(files: string[], patterns: StaticPattern[]): string[] {
   return Array.from(new Set(files)).flatMap((file) => {
     const source = readRepoFile(file);
@@ -145,6 +149,30 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     expect(source).not.toMatch(/\b(?:patient|caseData|labData|casePacket|missingInfo|routingDecision|attachment|ocr|aiOutput|rawDbRow|phi)\b/iu);
   });
 
+  it("keeps the web active-account state helper pure, non-authorizing, and unwired", () => {
+    const source = readRepoFile("web/src/domain/caseProofActiveAccountState.ts");
+    const runtimeImportFiles = webRuntimeFilesExcept(["web/src/domain/caseProofActiveAccountState.ts"]);
+    const importOffenders = matchingFileTokens(runtimeImportFiles, [
+      {
+        label: "active account state helper import",
+        pattern: /caseProofActiveAccountState|selectCaseProofActiveAccountState|createEmptyCaseProofActiveAccountState/u
+      }
+    ]);
+
+    expect(source).toContain("selectCaseProofAccountScope");
+    expect(source).toContain("selectCaseProofActiveAccountState");
+    expect(source).toContain("clearCaseProofActiveAccountState");
+    expect(source).toContain("createEmptyCaseProofActiveAccountState");
+    expect(source).toContain("Object.freeze");
+    expect(source).toContain("accountId: scope.accountId");
+    expect(source).toContain("accountKind: scope.accountKind");
+    expect(source).toContain("userId: scope.userId");
+    expect(source).toContain("membershipRole: scope.membershipRole");
+    expect(source).not.toMatch(/\b(?:fetch|apiClient|listCases|listPatients|Authorization|setRoute|router|localStorage|sessionStorage|URLSearchParams|location\.search|history\.state|document|window)\b/u);
+    expect(source).not.toMatch(/\b(?:displayName|patient|caseData|labData|casePacket|missingInfo|routingDecision|attachment|ocr|aiOutput|rawDbRow|phi)\b/iu);
+    expect(importOffenders).toEqual([]);
+  });
+
   it("keeps the web client method no-argument, body-free, and query-free", () => {
     const methodSource = clientAccountScopeMethod();
 
@@ -168,7 +196,7 @@ describe("CaseProof web account-scope display hardening boundary", () => {
   });
 
   it("keeps runtime web source free of account-switching, persisted account choice, and account query parameters", () => {
-    const offenders = matchingFileTokens(webRuntimeFiles(), [
+    const offenders = matchingFileTokens(webRuntimeFilesExcept(["web/src/domain/caseProofActiveAccountState.ts"]), [
       { label: "activeAccount token", pattern: /\bactiveAccount\b/u },
       { label: "selectedAccount token", pattern: /\bselectedAccount\b/u },
       { label: "switchAccount token", pattern: /\bswitchAccount\b/u },

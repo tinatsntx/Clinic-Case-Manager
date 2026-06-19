@@ -50,6 +50,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(source).not.toMatch(/\bapp\.(?:post|put|patch|delete)\b/u);
     expect(source).not.toMatch(/\/v1\/caseproof\/account-scopes\/:/iu);
     expect(source).not.toMatch(/\brequest\.(?:query|body|params)\b/u);
+    expect(source).toContain('preHandler: requireRole(config, "viewer")');
     expect(source).toContain("listMembershipsForUser(request.actor!.id)");
     expect(source).not.toMatch(/\b(?:getAccountById|getMembership|getMembershipForUser)\s*\(/u);
   });
@@ -83,7 +84,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     }
   });
 
-  it("keeps web account-scope integration limited to the approved read-only client, Settings display, and local preview helper", () => {
+  it("keeps web account-scope integration limited to approved read-only display helpers", () => {
     const webFiles = sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"));
     const offenders = webFiles.filter((relativePath) =>
       /caseproof|case-proof|account-scopes|accountScopes|CaseProofAccountScope/u.test(readRepoFile(relativePath))
@@ -93,6 +94,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
       "web/src/App.tsx",
       "web/src/api/client.ts",
       "web/src/domain/caseProofAccountScopeSelection.ts",
+      "web/src/domain/caseProofActiveAccountState.ts",
       "web/src/pages/SettingsPage.tsx",
       "web/src/types.ts"
     ]);

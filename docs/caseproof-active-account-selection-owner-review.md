@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: planning safety record only. No owner approval is recorded here for active-account runtime state, account switcher behavior, account-scoped case filtering, account-scoped backend requests, account-scoped authorization, persistence, backend changes, routes, auth changes, writes, production flag enablement, or PHI behavior.
+Status: planning safety record plus Slice 32 pure helper record only. Slice 32 adds an unwired, in-memory, non-authorizing web helper. No owner approval is recorded here for App-level or routeable active-account runtime state, account switcher behavior, account-scoped case filtering, account-scoped backend requests, account-scoped authorization, persistence, backend changes, routes, auth changes, writes, production flag enablement, or PHI behavior.
 
 ## Planning Scope
 
-This slice documents the future real account switching / active account selection boundary. It adds docs and static guards only.
+Slice 31 documented the future real account switching / active account selection boundary. Slice 32 adds only a pure, unwired, in-memory web state helper and tests for the first gate-ladder step. It is not a runtime switcher.
 
 The current Settings preview remains:
 
@@ -19,6 +19,17 @@ The current Settings preview remains:
 
 Real active-account selection is authorization-sensitive because it will eventually affect case visibility, workflow account boundaries, and write scope. It must not be implemented from this planning slice.
 
+The Slice 32 helper does not approve or implement:
+
+- App-level active-account state;
+- routeable selected-account state;
+- Settings switcher UI;
+- account-scoped case filtering;
+- backend account-scoped requests;
+- authorization decisions;
+- persistence, storage, URL/query state, or browser history state;
+- backend changes, writes, production flags, or PHI behavior.
+
 ## Safety Language
 
 Actual account-switching implementation is authorization-sensitive and should be started only after this plan is complete and the next slice is explicitly scoped as non-authorizing.
@@ -26,12 +37,12 @@ Actual account-switching implementation is authorization-sensitive and should be
 Use this language for the next implementation gate:
 
 ```text
-Implementation may proceed only as a non-authorizing in-memory UI slice. Any slice that makes active account affect authorization, case visibility, case filtering, backend requests, routes, writes, storage, production flags, or PHI behavior requires a separate explicit owner approval.
+Slice 32 is helper-only and does not approve UI. Any future UI slice requires separate explicit owner approval and must remain non-authorizing and in-memory only. Any slice that makes active account affect authorization, case visibility, case filtering, backend requests, routes, writes, storage, production flags, or PHI behavior requires a separate explicit owner approval.
 ```
 
 ## Owner Checklist For A Future Implementation Gate
 
-- [ ] Confirm the next implementation is a non-authorizing in-memory UI slice only?
+- [ ] Confirm any future UI implementation has separate exact approval and remains non-authorizing and in-memory only?
 - [ ] Confirm no account-scoped case filtering?
 - [ ] Confirm no backend account-scoped requests?
 - [ ] Confirm no account-scoped authorization?

@@ -88,6 +88,8 @@ docs/caseproof-lab-directory-memory-proof.md
 
 The memory proof uses these pure mappers with constructor-provided synthetic fixtures only. It is not exported from `sync-backend/src/platform/index.ts`, is not imported by runtime code, and does not add SQL, Postgres store implementation, routes, runtime reads or writes, UI, production enablement, or PHI behavior.
 
+Slice 39 adds `docs/caseproof-postgres-lab-directory-store-plan.md` and `docs/caseproof-postgres-lab-directory-store-owner-review.md` as the future read-only Postgres implementation checkpoint. That checkpoint is docs/static tests only; it does not implement a Postgres store.
+
 ## Identity Invariants
 
 The persistence row contract fails closed for invalid identity combinations:

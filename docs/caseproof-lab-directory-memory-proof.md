@@ -102,6 +102,8 @@ This proof does not implement:
 
 Before SQL can be created, Tina must provide the exact future approval phrase documented in `docs/caseproof-lab-directory-migration-readiness.md`.
 
+Slice 39 adds `docs/caseproof-postgres-lab-directory-store-plan.md`, `docs/caseproof-postgres-lab-directory-store-owner-review.md`, and `sync-backend/tests/caseproofPostgresLabDirectoryStorePlanDocs.test.ts` as a docs/static owner-review package for a future read-only Postgres lab directory store. It does not implement that store.
+
 Before a real Postgres lab-directory implementation, a later owner-approved slice should document and test:
 
 - exact read-only method names;

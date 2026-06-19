@@ -682,3 +682,11 @@ Please give Codex the first implementation step.
 - Docs updated: `docs/vision-goal-loop-status.md`, `docs/caseproof-postgres-account-store-plan.md`, and `docs/caseproof-platform-contract-index.md`.
 - No routes, route registration, auth integration, UI account switching, runtime account switching, writes, seed data, production flag enablement, public/no-login links, external lab exchange, uploads/storage, AI/model calls, additional migrations, or PHI behavior was added.
 - Next owner-gated runtime step would be a read-only internal account-scope endpoint plan, not implementation.
+
+## 2026-06-19 CaseProof Account-Scope Endpoint Owner-Review Plan
+
+- Slice 22 adds `docs/caseproof-account-scope-endpoint-plan.md`, `docs/caseproof-account-scope-endpoint-owner-review.md`, and `sync-backend/tests/caseproofAccountScopeEndpointPlanDocs.test.ts`.
+- The plan proposes a future read-only internal endpoint, `GET /v1/caseproof/account-scopes`, that would return only `accountId`, `accountKind`, `userId`, and `membershipRole` for the authenticated actor's active non-deleted memberships.
+- The static test verifies the docs exist, the future response fields are minimized, display name is never identity, account ID is the boundary, disabled-flag behavior is documented, the exact owner approval phrase is recorded, and no runtime account-scope route or web API client call exists yet.
+- The owner approval phrase required before implementation is: `Approved: implement the read-only internal CaseProof account-scope endpoint.`
+- No routes, route registration, endpoint handlers, auth integration changes, UI or account switching UI, writes, seeds, production flag enablement, public/no-login links, external lab exchange, uploads/storage, AI/model calls, additional migrations, or PHI behavior was added.

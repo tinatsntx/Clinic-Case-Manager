@@ -1,6 +1,6 @@
 # CaseProof / CCM Master Goal Prompt
 
-Updated: 2026-06-18. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
+Updated: 2026-06-19. This is the single document to start or restart the autonomous loop for the CaseProof Platform direction inside the Clinic Case Manager repository.
 
 It supersedes the previous parity-only goal after owner approval. The old parity goal still matters, but it is now one workstream inside the larger CaseProof platform vision.
 
@@ -19,7 +19,7 @@ CaseProof Platform direction:
 - CCM must support separate accounts/workspaces, including Tina's VA account isolated from other doctor-office and lab accounts.
 - AI-assisted case-packet review is a future upgrade: it may help identify missing or unclear case information from photos/files, but it must stay human-reviewed, non-diagnostic, and gated.
 
-CURRENT PRIORITY: the pure docs/data-contract foundation is complete through the routing decision contract. Continue with runtime-gate planning only. Do not add runtime sharing, public lab links, AI packet review, attachment sync, migrations, routes, UI, or production PHI exchange until each runtime gate is documented, reviewed, and explicitly approved.
+CURRENT PRIORITY: the CaseProof account foundation is complete through Phase 1 accounts SQL, disabled production/PHI gates, pure read-only account store contracts, an unwired read-only Postgres account store, static boundary hardening, and the read-only internal account-scope endpoint owner-review plan. Do not add runtime sharing, public lab links, AI packet review, attachment sync, additional migrations, routes, UI, account-scope endpoint implementation, auth integration, writes, production flag enablement, or production PHI exchange until each exact runtime slice is documented, reviewed, and explicitly approved.
 
 Loop: read VISION.md -> read docs/caseproof-platform-roadmap.md -> read docs/vision-goal-loop-status.md -> choose the highest-value unmet safe slice -> implement -> test -> commit -> guarded push to origin/main -> update roadmap/status and CHATGPT_CODEX_HANDOFF.md -> continue. Never stop after one slice unless every remaining slice is owner-gated or hard-blocked.
 ```
@@ -104,7 +104,7 @@ Require Tina's explicit approval before:
 
 ## Ordered Work Queue
 
-Status as of 2026-06-18: the pure CaseProof contract ladder is complete through account isolation, lab routing, neutral case packets, CDL adapter, requirement templates, packet review, missing-info drafts, inert AI review contracts, lab directory, and routing decision integration. The next safe ladder is runtime-gate planning only; migrations, routes, UI, public links, sending, uploads, storage, AI calls, and PHI behavior are not started.
+Status as of 2026-06-19: the pure CaseProof contract ladder is complete through account isolation, lab routing, neutral case packets, CDL adapter, requirement templates, packet review, missing-info drafts, inert AI review contracts, lab directory, and routing decision integration. The account runtime-gate ladder has advanced through the Phase 1 accounts-only SQL migration, disabled `CASEPROOF_ACCOUNTS_ENABLED` production/PHI gate, pure read-only account store contracts, test-only memory proof, unwired read-only Postgres adapter, static adapter boundary guard, and read-only internal account-scope endpoint owner-review plan. Runtime routes, auth integration, UI, public links, sending, uploads, storage, AI calls, writes, production flag enablement, and PHI behavior are not started.
 
 ### Runtime Gate Ladder — Not Started
 

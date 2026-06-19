@@ -12,6 +12,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 
 - 2026-06-18 docs-only compass update landed the CaseProof Platform direction into `VISION.md`, `MASTER_GOAL_PROMPT.md`, `docs/caseproof-platform-roadmap.md`, `docs/account-isolation-and-lab-routing-contract.md`, and `docs/caseproof-ai-case-packet-review-contract.md`.
 - 2026-06-18 pure CaseProof platform contract ladder is now complete through the routing decision layer. The contract inventory lives in `docs/caseproof-platform-contract-index.md`; the discoverability-only barrel is `sync-backend/src/platform/index.ts`.
+- 2026-06-18 account persistence contract scaffolding is now defined in `sync-backend/src/platform/accountPersistenceContract.ts`, `sync-backend/tests/platformAccountPersistenceContract.test.ts`, and `docs/caseproof-account-persistence-contract.md`. It is schema-design only: no SQL, route, auth, config, UI, storage, preflight, or PHI behavior is enabled.
 - These updates are contract/docs/test only: no runtime routes, schema migrations, UI, auth behavior, public/no-login links, attachment/photo handling, sending, AI execution, external lab sharing, or production PHI paths are enabled.
 
 ### CaseProof Contract Ladder (Complete)
@@ -25,9 +26,9 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 - Lab directory contracts for verified CaseProof, unmanaged, and in-house labs.
 - Routing decision integration combining account scope, lab directory, packet, and template review while preserving human-review/no-autosend/no-production-approval invariants.
 
-### Runtime Gate Ladder (Not Started)
+### Runtime Gate Ladder
 
-- Account isolation persistence design.
+- Account persistence row contract and no-SQL guard: complete as design scaffolding only; SQL migrations are not started.
 - Auth and account-scoped authorization design.
 - Schema-only migration plan.
 - Production migration execution design.
@@ -43,9 +44,9 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 - AI runtime gate.
 - Limited pilot gate.
 
-Slice 11 planning docs now define this runtime-gate ladder in `docs/caseproof-runtime-gate-plan.md`, with supporting account persistence, schema migration, production gate, and risk-register plans. Every runtime gate remains not started.
+Slice 11 planning docs define this runtime-gate ladder in `docs/caseproof-runtime-gate-plan.md`, with supporting account persistence, schema migration, production gate, and risk-register plans. Slice 13 adds the pure account persistence row contract and guards that no CaseProof SQL exists yet. Every actual runtime gate remains not started.
 
-Next safe owner-independent slice: schema-only account persistence design test scaffolding, still without migrations. Do not add migrations, routes, UI, auth changes, config parsing, feature flags, public links, sending, uploads, storage, AI calls, live lab lookup, or PHI behavior until the next gate is reviewed.
+Next safe slice: owner-review the migration phase matrix and DB-invariant checklist before any SQL. Do not add migrations, routes, UI, auth changes, config parsing, feature flags, public links, sending, uploads, storage, AI calls, live lab lookup, or PHI behavior until the next gate is explicitly approved.
 
 ## Vision Goal Backlog
 

@@ -4,6 +4,8 @@ Generated: 2026-06-18
 
 Status: migration planning only. No SQL, schema migration, storage seam, seed, route, config, or production behavior is created by this document.
 
+Current pre-SQL contract: `docs/caseproof-account-persistence-contract.md` maps the future row contracts to phases and explicitly states that registry order is not migration order. Phase 1 may create only `accounts` and `account_memberships` in a later approved SQL slice.
+
 ## Migration Order
 
 Every phase below is **not started**.

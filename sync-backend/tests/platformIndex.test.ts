@@ -13,7 +13,8 @@ const expectedExportTargets = [
   "casePacketReview",
   "aiCasePacketReview",
   "labDirectory",
-  "caseProofRoutingDecision"
+  "caseProofRoutingDecision",
+  "accountPersistenceContract"
 ];
 
 const srcRoot = fileURLToPath(new URL("../src", import.meta.url));
@@ -47,6 +48,8 @@ describe("CaseProof platform index", () => {
     expect(typeof platform.buildAiCaseReviewNotRunResult).toBe("function");
     expect(typeof platform.validateLabDirectoryEntry).toBe("function");
     expect(typeof platform.decideCaseProofRouting).toBe("function");
+    expect(typeof platform.listCaseProofPersistenceContractNames).toBe("function");
+    expect(typeof platform.validateCaseProofAccountKindTransition).toBe("function");
     expect(platform.caseProofRoutingDecisionStatusSchema.options).toContain("human_review_required");
   });
 

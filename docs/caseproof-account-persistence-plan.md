@@ -4,6 +4,8 @@ Generated: 2026-06-18
 
 Status: planning only. No tables, migrations, storage seams, routes, config, UI, or production PHI behavior are created by this document.
 
+Companion contract: `docs/caseproof-account-persistence-contract.md` defines the schema-design-only row contracts, denylisted first-phase field names, migration phase map, and no-SQL guard tests. That contract is not permission to create SQL or runtime behavior.
+
 ## Account Boundary Principles
 
 - Tina's VA clinic account must remain separate from commercial doctor-office accounts, lab accounts, demo accounts, and platform admin accounts.
@@ -40,3 +42,5 @@ Status: planning only. No tables, migrations, storage seams, routes, config, UI,
 ## First-Phase Exclusions
 
 The first persistence phase must not store attachment bytes, card photos, raw OCR, raw AI prompts/responses, credentialed URLs, access tokens, passwords, portal credentials, automatic-send payloads, public-link secrets, raw clinical notes, free-text packet dumps, or full backup packages.
+
+Waiver persistence must use metadata-only reason codes rather than free-text waiver notes until a later PHI-reviewed slice explicitly approves any broader field.

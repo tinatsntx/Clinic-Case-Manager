@@ -15,6 +15,7 @@ This inventory lists the pure CaseProof platform contracts now available under `
 | `aiCasePacketReview` | Defines inert AI-review input/output, evidence, confidence, and not-run contracts. | No | `platformAiCasePacketReview.test.ts` | Future AI-assisted review display and strict runtime gates. | No model calls; non-diagnostic; human review required for every result. |
 | `labDirectory` | Normalizes lab identities into verified CaseProof, unmanaged, or in-house directory entries. | No | `platformLabDirectory.test.ts` | Verified-lab lookup, manual lab selection, and exchange preflight. | Display names are untrusted; pending, revoked, inactive, or unverified labs are not exchange-ready. |
 | `caseProofRoutingDecision` | Combines account scope, lab directory, packet, and template review into a conservative routing decision. | No | `platformCaseProofRoutingDecision.test.ts` | Future runtime gate that explains why a packet is manual-only, draft-missing-info, internal, or exchange-candidate. | Always human-reviewed; autonomous send and production approval remain forbidden. |
+| `accountPersistenceContract` | Defines future account, membership, lab directory, packet, requirement, draft, routing, audit, denylist, and migration-phase contracts before SQL exists. | No | `platformAccountPersistenceContract.test.ts` | Schema-only CaseProof persistence design and owner approval checkpoints. | Registry order is not migration order; first future SQL phase is accounts and memberships only. |
 
 ## Discoverability Export
 

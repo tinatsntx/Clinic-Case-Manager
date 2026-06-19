@@ -608,4 +608,13 @@ Please give Codex the first implementation step.
 - The test reads files as text only and verifies required planning docs exist, planned `CASEPROOF_*` flags are placeholders only, current runtime/config/deploy/CI files do not define `CASEPROOF_` flags, current route/web boundary files do not register CaseProof routes, and key risk-register categories remain present.
 - Late review follow-up tightened the negative assertions so future failures report only offending file paths, not full file contents.
 - No runtime routes, migrations, schema, UI, auth behavior, config parsing, feature flags, preflight code, PHI gate code, uploads, storage, AI execution, lab lookup, or PHI behavior changed.
-- Next safe slice: schema-only account persistence design test scaffolding, still without migrations.
+- Follow-up status: Slice 13 added schema-design-only account persistence contracts and no-SQL guards. No SQL migrations exist yet.
+
+## 2026-06-18 CaseProof Account Persistence Contract Scaffolding
+
+- Slice 13 added `sync-backend/src/platform/accountPersistenceContract.ts`, `sync-backend/tests/platformAccountPersistenceContract.test.ts`, and `docs/caseproof-account-persistence-contract.md`.
+- The contract defines future row schemas for accounts, memberships, lab directory entries, case packets, packet requirements, missing-info drafts, and routing decisions, plus metadata-only audit schema, denied first-phase field names, migration-phase mapping, and pure account-kind/membership-boundary validators.
+- Important safety points: Tina's VA account kind stays explicit and cannot be downgraded by display labels or repair/update paths; demo/synthetic rows cannot become production rows by metadata update; target lab IDs do not override `sourceAccountId`; missing-info rows remain `draft_only`; routing decisions remain advisory with human review required and autonomous send/production approval forbidden.
+- Migration readiness is still pre-SQL. The registry order is not migration order; phase 1 may create only future `accounts` and `account_memberships` if a later approved SQL slice exists.
+- No routes, migrations, schema tables, UI, auth behavior, config parsing, feature flags, preflight code, PHI gate code, uploads, storage, AI execution, live lab lookup, lab exchange, sending, or production PHI behavior changed.
+- Next safe slice: owner-review the migration phase matrix and DB-invariant checklist before any SQL. Do not create a CaseProof migration unless Tina explicitly approves the migration slice.

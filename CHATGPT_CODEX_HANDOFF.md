@@ -764,3 +764,15 @@ Please give Codex the first implementation step.
 - `sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts` now statically requires the controlled preview radio name, selected-preview status gate, empty-preview fallback, and frozen exact-key helper behavior.
 - `docs/caseproof-web-account-scope-display-plan.md`, `docs/caseproof-account-scope-selection-contract.md`, and `docs/vision-goal-loop-status.md` record Slice 30 as proof-only hardening.
 - No runtime display change, backend endpoint change, routes, auth changes, writes, storage, active-account state, account switching, case/lab/packet visibility, lab exchange, uploads/storage, AI/model calls, production flag enablement, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Active Account Selection Planning
+
+- Slice 31 adds docs/static tests only for future real account switching / active account selection.
+- Added `docs/caseproof-active-account-selection-plan.md`, `docs/caseproof-active-account-selection-owner-review.md`, and `sync-backend/tests/caseproofActiveAccountSelectionPlanDocs.test.ts`.
+- The plan distinguishes the current Settings-only preview from future real active-account selection: preview is Settings-only, in-memory only, non-authorizing, and not case filtering; real selection is authorization-sensitive and will eventually affect case visibility and write scope.
+- The future minimal active account shape is exactly `accountId`, `accountKind`, `userId`, and `membershipRole`; no display name, patient, case, lab, packet, routing, attachment, OCR, AI, raw-row, or PHI/payload fields are allowed.
+- Future selection must use `accountId` only, reuse the existing account-scope selection contract, never select by display name, never auto-select the first account, fail closed on duplicate/invalid scopes, preserve Tina's VA account as `va_clinic`, and keep doctor-office, dental-lab, demo, and platform-admin accounts separate.
+- The plan recommends in-memory only for the first future implementation and explicitly says not to use localStorage or URL query params; session storage is also not approved by this planning slice.
+- The owner-review doc records that actual account-switching implementation is authorization-sensitive and may proceed only as a non-authorizing in-memory UI slice unless a later slice gets separate explicit owner approval for authorization, case visibility/filtering, backend requests, routes, writes, storage, production flags, or PHI behavior.
+- The static guard scans likely runtime files and proves no `activeAccount`, `setActiveAccount`, `switchAccount`, `accountSwitcher`, persisted selected account, storage/URL/route-state account selection, or case accountId query implementation exists yet.
+- Updated `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff. No runtime code, UI, backend route, auth behavior, writes, storage, account switching, case/lab/packet visibility, AI/model calls, production flag enablement, or PHI behavior was added.

@@ -19,7 +19,7 @@ CaseProof Platform direction:
 - CCM must support separate accounts/workspaces, including Tina's VA account isolated from other doctor-office and lab accounts.
 - AI-assisted case-packet review is a future upgrade: it may help identify missing or unclear case information from photos/files, but it must stay human-reviewed, non-diagnostic, and gated.
 
-CURRENT PRIORITY: the CaseProof account foundation is complete through Phase 1 accounts SQL, disabled production/PHI gates, pure read-only account store contracts, a read-only Postgres account store, static boundary hardening, and the approved disabled-by-default read-only internal account-scope endpoint. Do not add account switching UI, account-scoped case authorization, runtime sharing, public lab links, AI packet review, attachment sync, additional migrations, additional CaseProof routes, auth integration changes, writes, production flag enablement, or production PHI exchange until each exact runtime slice is documented, reviewed, and explicitly approved.
+CURRENT PRIORITY: the CaseProof account foundation is complete through Phase 1 accounts SQL, disabled production/PHI gates, pure read-only account store contracts, a read-only Postgres account store, static boundary hardening, the approved disabled-by-default read-only internal account-scope endpoint, the approved Settings-only read-only account-scope display, the Settings-only non-authorizing preview, and planning docs/static guards for future real active-account selection. Do not add account switching UI, active-account runtime state, account-scoped case filtering, account-scoped backend requests, account-scoped authorization, runtime sharing, public lab links, AI packet review, attachment sync, additional migrations, additional CaseProof routes, auth integration changes, writes, production flag enablement, or production PHI exchange until each exact runtime slice is documented, reviewed, and explicitly approved.
 
 Loop: read VISION.md -> read docs/caseproof-platform-roadmap.md -> read docs/vision-goal-loop-status.md -> choose the highest-value unmet safe slice -> implement -> test -> commit -> guarded push to origin/main -> update roadmap/status and CHATGPT_CODEX_HANDOFF.md -> continue. Never stop after one slice unless every remaining slice is owner-gated or hard-blocked.
 ```
@@ -133,7 +133,7 @@ Status as of 2026-06-19: the pure CaseProof contract ladder is complete through 
 1. Contract-first organization/account model.
 2. Backend validation types for organization scope.
 3. Tests proving no unscoped access.
-4. Web account switcher mock/read-only surface with synthetic accounts.
+4. Read-only Settings account-scope display and non-authorizing preview are complete; real active-account selection remains owner-gated.
 5. No external lab sharing yet.
 
 ### Phase 2 — Universal lab directory and routing contract

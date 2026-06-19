@@ -1,0 +1,156 @@
+# CaseProof Active Account Selection Plan
+
+Generated: 2026-06-19
+
+Status: planning and static guards only. This document plans future real account switching / active account selection, but does not implement active-account runtime state, account switcher behavior, account-scoped case filtering, account-scoped backend requests, account-scoped authorization, persistence, backend changes, routes, auth changes, writes, seeds, production flag enablement, public/no-login links, lab exchange, case packet access, lab directory access, uploads/storage, AI/model calls, migrations, or PHI behavior.
+
+## Purpose
+
+The Settings account-scope preview is intentionally safe because it has no app-wide effect. Real active-account selection is different: it will eventually affect which records a user can see and which account boundary a workflow belongs to. That makes real active-account selection authorization-sensitive and requires a clear gate ladder before implementation.
+
+This plan documents the future contract and the static guards that must stay in place until a separate owner-approved implementation slice begins.
+
+## Preview Selection Versus Real Switching
+
+```text
+Preview selection:
+- Settings-only
+- in-memory only
+- no app-wide effect
+- no authorization effect
+- no case filtering
+
+Real active-account selection:
+- future app-wide account boundary
+- will eventually affect case visibility and write scope
+- must be treated as authorization-sensitive
+```
+
+The current preview selector remains read-only and local to Settings. It is not a switcher, not authorization, not routing, not case filtering, and not backend request scoping.
+
+## Future Minimal Active-Account Shape
+
+Future implementation should start from this minimal active-account shape:
+
+```ts
+export interface ActiveCaseProofAccountScope {
+  accountId: string;
+  accountKind: "va_clinic" | "doctor_office" | "dental_lab" | "demo" | "platform_admin";
+  userId: string;
+  membershipRole: "owner" | "admin" | "operator" | "viewer";
+}
+```
+
+No display name. No patient data. No case data. No lab data. No case packet data. No lab directory data. No missing-info drafts. No routing decisions. No attachment data. No OCR data. No AI output. No raw database rows. No PHI or payload fields.
+
+## Future Selection Rules
+
+The future implementation must:
+
+- select by `accountId` only;
+- use the existing account-scope selection contract;
+- never select by display name;
+- never auto-select the first account;
+- fail closed on duplicate account IDs;
+- fail closed on invalid scopes;
+- preserve Tina's VA account as `va_clinic`;
+- keep doctor-office, dental-lab, demo, and platform-admin accounts separate;
+- not authorize case access by itself;
+- not expose PHI or case/lab/packet data.
+
+## Future Storage Decision
+
+No active-account persistence is approved yet.
+
+Future options to evaluate later:
+
+```text
+Option A: in-memory only
+Option B: session-only, cleared on browser close
+Option C: server-side preference
+```
+
+For the first implementation, the plan recommends starting with in-memory only.
+
+Explicit first-implementation rule:
+
+```text
+Do not use localStorage or URL query params for active account selection in the first implementation.
+```
+
+Session storage is also not approved by this planning slice. If a future slice proposes session storage, it must separately prove logout/session-expiration clearing, disabled-endpoint behavior, and no PHI-bearing or account-scoped authorization drift.
+
+## Runtime Gate Ladder
+
+Future implementation must proceed in this order:
+
+1. Pure web active-account state helper.
+2. Web tests for in-memory selection only.
+3. Settings-only selector UI.
+4. No case filtering yet.
+5. Explicit active-account banner.
+6. Backend account-scoped read contract.
+7. Account-scoped case query plan.
+8. Account-scoped authorization tests.
+9. Limited synthetic pilot.
+10. Production/PHI gate review.
+
+The first three steps must remain non-authorizing. Backend account-scoped reads, case filtering, case visibility, write scope, and production PHI behavior require later owner-approved slices.
+
+## Required Future Tests
+
+Future implementation tests must include:
+
+- no default first-account selection;
+- valid account ID selection works;
+- invalid account ID fails closed;
+- duplicate account ID fails closed;
+- VA account remains `va_clinic`;
+- display name is not used;
+- no localStorage/sessionStorage/URL persistence;
+- no case filtering from selected account until a separate case-scope slice;
+- no backend request adds account ID until explicitly planned;
+- selected account object has exact four fields;
+- no PHI/payload fields;
+- switching clears safely on logout/session expiration;
+- disabled backend endpoint leaves no active account selected.
+
+## Explicit Non-Goals
+
+This planning slice does not add:
+
+- active-account runtime state;
+- account switcher behavior;
+- account-scoped case filtering;
+- account-scoped backend requests;
+- account-scoped authorization;
+- persisted selected account;
+- localStorage/sessionStorage selected account;
+- URL/query selected account;
+- route-state selected account;
+- backend changes;
+- new routes;
+- auth changes;
+- writes;
+- seeds;
+- production flag enablement;
+- public/no-login links;
+- lab exchange;
+- case packet access;
+- lab directory access;
+- uploads/storage;
+- AI/model calls;
+- migrations;
+- PHI behavior.
+
+## Owner-Review Language
+
+Actual account-switching implementation is authorization-sensitive and should be started only after this plan is complete and the next slice is explicitly scoped as non-authorizing.
+
+```text
+Implementation may proceed only as a non-authorizing in-memory UI slice. Any slice that makes active account affect authorization, case visibility, case filtering, backend requests, routes, writes, storage, production flags, or PHI behavior requires a separate explicit owner approval.
+```
+
+## Static Guard
+
+`sync-backend/tests/caseproofActiveAccountSelectionPlanDocs.test.ts` proves this remains a planning-only slice. It verifies the plan and safety review docs exist, preview and real switching are distinct, active account is authorization-sensitive, display-name identity is prohibited, local/session storage and URL persistence are not approved for the first implementation, case filtering and account-scoped backend requests are not approved yet, VA separation is preserved, the exact four future active-account fields are documented, and likely runtime files do not contain active-account implementation tokens.

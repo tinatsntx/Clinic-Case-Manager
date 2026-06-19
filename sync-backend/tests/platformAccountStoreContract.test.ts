@@ -50,10 +50,17 @@ describe("CaseProof account store contract", () => {
 
     const store: CaseProofAccountStore = {
       getAccountById: async () => account.value,
+      listMembershipsForUser: async () => [membership.value],
+      getMembership: async () => membership.value,
       getMembershipForUser: async () => membership.value
     };
 
-    expect(Object.keys(store).sort()).toEqual(["getAccountById", "getMembershipForUser"]);
+    expect(Object.keys(store).sort()).toEqual([
+      "getAccountById",
+      "getMembership",
+      "getMembershipForUser",
+      "listMembershipsForUser"
+    ]);
     await expect(store.getAccountById("acct_va_synthetic")).resolves.toMatchObject({
       accountId: "acct_va_synthetic",
       accountKind: "va_clinic"
@@ -220,7 +227,7 @@ describe("CaseProof account store contract", () => {
       ok: false,
       code: "invalid_account_row"
     });
-    expect(mapCaseProofMembershipRow(membershipRow({ access_token: "excluded" }))).toMatchObject({
+    expect(mapCaseProofMembershipRow(membershipRow({ access_token: true }))).toMatchObject({
       ok: false,
       code: "invalid_membership_row"
     });

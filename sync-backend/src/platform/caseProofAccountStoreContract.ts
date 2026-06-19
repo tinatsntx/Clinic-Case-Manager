@@ -82,6 +82,8 @@ export interface CaseProofAccountMembershipRecord extends CaseProofAccountMember
 
 export interface CaseProofAccountStore {
   getAccountById(accountId: string): Promise<CaseProofAccountRecord | null>;
+  listMembershipsForUser(userId: string): Promise<CaseProofAccountMembershipRecord[]>;
+  getMembership(accountId: string, userId: string): Promise<CaseProofAccountMembershipRecord | null>;
   getMembershipForUser(accountId: string, userId: string): Promise<CaseProofAccountMembershipRecord | null>;
 }
 

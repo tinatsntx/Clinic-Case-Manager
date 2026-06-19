@@ -67,6 +67,38 @@ describe("CaseProof account isolation contract", () => {
     });
   });
 
+  it("compares account scopes without mixing demo, VA, commercial, or lab identities", () => {
+    const comparablePairs: Array<[AccountScope["accountKind"], AccountScope["accountKind"]]> = [
+      ["va_clinic", "va_clinic"],
+      ["doctor_office", "doctor_office"],
+      ["dental_lab", "dental_lab"],
+      ["demo", "demo"],
+      ["platform_admin", "platform_admin"],
+      ["doctor_office", "dental_lab"]
+    ];
+    const rejectedDemoPairs: AccountScope["accountKind"][] = ["va_clinic", "doctor_office", "dental_lab"];
+
+    for (const [sourceKind, targetKind] of comparablePairs) {
+      expect(
+        assertAccountsCanBeCompared(
+          scope({ accountId: `source-${sourceKind}`, accountKind: sourceKind }),
+          scope({ accountId: `target-${targetKind}`, accountKind: targetKind })
+        ),
+        `${sourceKind} -> ${targetKind}`
+      ).toEqual({ allowed: true });
+    }
+
+    for (const targetKind of rejectedDemoPairs) {
+      expect(
+        assertAccountsCanBeCompared(
+          scope({ accountId: "synthetic-demo", accountKind: "demo" }),
+          scope({ accountId: `synthetic-${targetKind}`, accountKind: targetKind })
+        ),
+        `demo -> ${targetKind}`
+      ).toMatchObject({ allowed: false, code: "demo_production_mix" });
+    }
+  });
+
   it("fails closed for cross-account resource access", () => {
     expect(assertSameAccountAccess(scope(), "synthetic-doctor-office")).toEqual({ allowed: true });
     expect(assertSameAccountAccess(scope(), "synthetic-other-office")).toEqual({

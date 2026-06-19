@@ -651,3 +651,10 @@ Please give Codex the first implementation step.
 - `sync-backend/tests/platformAccountStoreContract.test.ts` covers soft-delete and inactive filtering, account/membership mismatch failures, VA kind stability, display-name non-identity, invalid enum/timestamp fail-closed behavior, and PHI/payload denylist non-exposure.
 - `docs/caseproof-account-store-contract.md` documents why the first contract is read-only and what future gates are required before Postgres, route, or auth integration.
 - The module is exported through `sync-backend/src/platform/index.ts` for test/planning discoverability only. No Postgres implementation, runtime route, UI, auth behavior, config/preflight/PHI gate change, read/write behavior, or SQL migration was added.
+
+## 2026-06-19 CaseProof Account Store Memory Proof
+
+- Slice 18 adds the test-only `sync-backend/tests/helpers/memoryCaseProofAccountStore.ts` helper and `sync-backend/tests/platformAccountStoreMemory.test.ts`.
+- The helper accepts synthetic account and membership row fixtures, uses the existing pure mappers, returns active non-deleted records only, filters inactive/revoked/deleted or mismatched memberships, and fails closed on duplicate active memberships for the same account/user.
+- The tests prove future account switching with one synthetic user in separate VA clinic, doctor-office, and dental-lab accounts; the selected scope contains only the chosen account. Demo/synthetic and production-style memberships remain distinct.
+- `docs/caseproof-account-store-memory-proof.md` records that this is unwired test infrastructure only. No Postgres implementation, runtime routes, service wiring, UI, auth behavior, config/preflight/PHI gate change, production reads/writes, seeds, or SQL migration was added.

@@ -311,6 +311,34 @@ describe("CaseProof account persistence row contracts", () => {
     ).toMatchObject({ valid: false, code: "synthetic_reclassification" });
   });
 
+  it("does not let display names participate in account/membership identity", () => {
+    const renamedAccount = accountRow({
+      displayName: "Commercial Doctor Office Label",
+      updatedAt: "2026-06-18T13:00:00.000Z"
+    });
+    const matchingMembership = membershipRow({
+      accountId: "acct-va-clinic",
+      accountKind: "va_clinic",
+      synthetic: true
+    });
+
+    expect(validateCaseProofMembershipAccountBoundary(renamedAccount, matchingMembership)).toEqual({
+      valid: true
+    });
+    expect(
+      validateCaseProofAccountKindTransition(accountRow(), {
+        ...renamedAccount,
+        displayName: "Another Display Label"
+      })
+    ).toEqual({ valid: true });
+    expect(
+      validateCaseProofMembershipAccountBoundary(
+        accountRow({ displayName: "Synthetic VA Clinic" }),
+        membershipRow({ accountId: "acct-commercial" })
+      )
+    ).toMatchObject({ valid: false, code: "account_id_mismatch" });
+  });
+
   it("keeps VA account kind explicit and blocks display-label downgrade paths", () => {
     const vaAccount = accountRow({ accountKind: "va_clinic", displayName: "Doctor Office Label Text" });
     expect(caseProofAccountRowSchema.safeParse(vaAccount).success).toBe(true);

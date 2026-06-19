@@ -11,6 +11,8 @@ Phase 1 SQL created `caseproof_accounts` and `caseproof_account_memberships`. Th
 The first interface is read-only:
 
 - `getAccountById(accountId)`
+- `listMembershipsForUser(userId)`
+- `getMembership(accountId, userId)`
 - `getMembershipForUser(accountId, userId)`
 
 There are no create, update, delete, upsert, repair, route, auth, or Postgres store methods in this slice.
@@ -37,7 +39,7 @@ There are no create, update, delete, upsert, repair, route, auth, or Postgres st
 This slice intentionally does not implement:
 
 - Postgres queries or mappers in `sync-backend/src/db`;
-- memory store, seed data, fixture loading, or route handlers;
+- production memory store, seed data, fixture loading, or route handlers;
 - account switching, account reads, account writes, auth integration, OIDC claim mapping, or role enforcement;
 - production preflight or PHI gate changes;
 - runtime use of `CASEPROOF_ACCOUNTS_ENABLED`;
@@ -56,6 +58,8 @@ Before a real Postgres implementation exists, a later slice must prove:
 - count-only audit/log behavior;
 - no raw row payload echoes;
 - no PHI, credential, token, OCR, file, image, or free-text fields.
+
+A later test-only memory proof now lives in `sync-backend/tests/helpers/memoryCaseProofAccountStore.ts`. It is intentionally not exported by the production platform barrel and does not add runtime behavior.
 
 Before any route or auth integration exists, a later slice must document:
 

@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: approved implementation complete. Slice 27 boundary hardening and Slice 29 read-only selection preview are also complete. This document records the narrow read-only web display for available CaseProof account scopes returned by the existing disabled backend endpoint, `GET /v1/caseproof/account-scopes`. It implements only a Settings display plus a no-parameter web API client method and a Settings-local preview selection. It does not implement an account switcher, active-account state, backend route, auth behavior, write path, seed data, production flag enablement, or PHI behavior.
+Status: approved implementation complete. Slice 27 boundary hardening, Slice 29 read-only selection preview, and Slice 30 preview-boundary hardening are also complete. This document records the narrow read-only web display for available CaseProof account scopes returned by the existing disabled backend endpoint, `GET /v1/caseproof/account-scopes`. It implements only a Settings display plus a no-parameter web API client method and a Settings-local preview selection. It does not implement an account switcher, active-account state, backend route, auth behavior, write path, seed data, production flag enablement, or PHI behavior.
 
 ## Implemented Surface Purpose
 
@@ -119,6 +119,19 @@ The preview:
 - shows selected preview fields only as `accountId`, `accountKind`, `userId`, and `membershipRole`;
 - does not render display names, patient data, case data, lab directory data, case packets, missing-info drafts, routing decisions, attachments, OCR, AI output, raw DB rows, or PHI.
 
+## Slice 30 Preview Boundary Hardening
+
+Slice 30 adds test and documentation hardening only. It does not change the runtime display, backend endpoint, account-scope client, auth behavior, or persistence behavior.
+
+The hardening proves:
+
+- selecting a preview radio does not call account-scope, case, patient, task, doctor-contact, pending-review, operational-asset, audit, export, or AI APIs;
+- selecting a preview radio does not write or remove local/session storage account choices;
+- selecting a preview radio does not change URL, browser history state, routes, auth/session, case filtering, or app-wide behavior;
+- polluted or duplicate scope inputs remain visually fail-closed with no selected preview and no checked radio;
+- the selected preview remains gated by a successful selection result and shows only `accountId`, `accountKind`, `userId`, and `membershipRole`;
+- static guards continue to block active-account naming, account switching controls, storage-backed account choice, URL or route-state account selection, backend route changes, case/lab/packet visibility coupling, and PHI/payload fields.
+
 ## Slice 27 Boundary Hardening
 
 Slice 27 adds test and documentation hardening only. It does not change the runtime display or backend endpoint.
@@ -194,4 +207,4 @@ Required checklist:
 
 `sync-backend/tests/caseproofWebAccountScopeDisplayPlanDocs.test.ts` proves this remains a narrow read-only implementation. It verifies the docs exist, the display is read-only and not account switching, the only rendered fields are `accountId`, `accountKind`, `userId`, and `membershipRole`, denylisted display/payload/PHI data is excluded, the owner approval record is present, the web API client method has no user/account parameters, the Settings UI is the only web display surface, no web route is added, and no local/session account-scope persistence exists.
 
-`sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts` adds Slice 27 hardening. It statically checks the runtime type, Settings section, web client method, App loading boundary, route table, account-selection storage/query denylist, and production/PHI gate requirements without importing runtime code.
+`sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts` adds Slice 27 and Slice 30 hardening. It statically checks the runtime type, Settings section, selected-preview status gate, web preview helper, web client method, App loading boundary, route table, account-selection storage/query denylist, and production/PHI gate requirements without importing runtime code.

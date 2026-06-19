@@ -755,3 +755,12 @@ Please give Codex the first implementation step.
 - Tests prove multiple scopes render, a user can select one visible scope, no scope is auto-selected by default, duplicate/invalid/unknown scope selection fails closed, selection does not call backend APIs or refresh cases, no storage or URL state changes occur, and display/case/lab/packet/PHI fields are not rendered.
 - Static guards allow the limited `selectedPreview` wording while continuing to block `activeAccount`, `switchAccount`, `setActiveAccount`, persisted selected account, storage/URL account selection, selected-account case filtering, and backend account-switching routes.
 - No backend changes, routes, auth changes, writes, seeds, migrations, production flag enablement, account switching across the app, case/lab/packet authorization, lab exchange, uploads/storage, AI/model calls, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Preview Boundary Hardening
+
+- Slice 30 adds test/docs hardening only for the Settings-only account-scope preview.
+- `web/src/test/App.test.tsx` now snapshots relevant API method call counts after Settings loads and proves a preview radio click does not call account-scope, case, patient, task, doctor-contact, pending-review, operational-asset, audit, export, or AI APIs.
+- Web tests also prove preview clicks do not write or remove browser storage, do not change URL or history state, do not create route/auth/session/case-filtering behavior, and remain visually fail-closed for polluted scope inputs.
+- `sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts` now statically requires the controlled preview radio name, selected-preview status gate, empty-preview fallback, and frozen exact-key helper behavior.
+- `docs/caseproof-web-account-scope-display-plan.md`, `docs/caseproof-account-scope-selection-contract.md`, and `docs/vision-goal-loop-status.md` record Slice 30 as proof-only hardening.
+- No runtime display change, backend endpoint change, routes, auth changes, writes, storage, active-account state, account switching, case/lab/packet visibility, lab exchange, uploads/storage, AI/model calls, production flag enablement, or PHI behavior was added.

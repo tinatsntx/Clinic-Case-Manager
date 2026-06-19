@@ -140,6 +140,25 @@ describe("CaseProof web account-scope display boundary", () => {
     expect(source).toContain("Tina's VA account scope must remain separate");
   });
 
+  it("documents Slice 30 preview hardening as proof-only and side-effect-free", () => {
+    const source = readRepoFile(planDocPath);
+    const hardeningSection = section(source, "## Slice 30 Preview Boundary Hardening", /\n## /u);
+    const requiredPhrases = [
+      "Slice 30 adds test and documentation hardening only.",
+      "does not change the runtime display, backend endpoint, account-scope client, auth behavior, or persistence behavior",
+      "selecting a preview radio does not call account-scope, case, patient, task, doctor-contact, pending-review, operational-asset, audit, export, or AI APIs",
+      "selecting a preview radio does not write or remove local/session storage account choices",
+      "selecting a preview radio does not change URL, browser history state, routes, auth/session, case filtering, or app-wide behavior",
+      "polluted or duplicate scope inputs remain visually fail-closed",
+      "selected preview remains gated by a successful selection result",
+      "static guards continue to block active-account naming, account switching controls, storage-backed account choice, URL or route-state account selection, backend route changes, case/lab/packet visibility coupling, and PHI/payload fields"
+    ];
+
+    for (const phrase of requiredPhrases) {
+      expect(hardeningSection.includes(phrase), phrase).toBe(true);
+    }
+  });
+
   it("records the owner checklist for the approved web implementation", () => {
     const source = readRepoFile(ownerReviewDocPath);
     const requiredPhrases = [

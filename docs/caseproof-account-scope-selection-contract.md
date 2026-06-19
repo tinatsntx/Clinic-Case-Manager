@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: pure/unwired contract complete. Slice 28 defines a deterministic account-scope selection contract for future active-account selection. Slice 29 uses the same accountId-only idea for a Settings-local read-only preview, but it still does not implement account switching, active-account runtime state, persistence, routes, auth changes, writes, production flag enablement, or PHI behavior.
+Status: pure/unwired contract complete. Slice 28 defines a deterministic account-scope selection contract for future active-account selection. Slice 29 uses the same accountId-only idea for a Settings-local read-only preview, and Slice 30 hardens proof that the preview stays Settings-only and side-effect-free. These slices still do not implement account switching, active-account runtime state, persistence, routes, auth changes, writes, production flag enablement, or PHI behavior.
 
 ## Purpose
 
@@ -109,3 +109,5 @@ Before any future runtime/web integration, require a separate owner-approved sli
 - selection is deterministic regardless of input order except duplicate detection;
 - empty scope lists behave safely;
 - the new module is not imported by runtime routes, app startup, web client files, or UI files.
+
+`sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts` and `web/src/test/App.test.tsx` additionally prove the Settings preview stays local to the web display: preview clicks do not trigger backend APIs, storage writes/removals, URL or history-state updates, route changes, case filtering, authorization changes, case/lab/packet visibility, AI calls, or PHI-bearing output.

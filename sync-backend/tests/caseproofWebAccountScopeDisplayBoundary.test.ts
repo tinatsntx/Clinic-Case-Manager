@@ -104,8 +104,12 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     expect(section).toContain("No CaseProof account scopes returned.");
     expect(section).toContain("Preview only - this does not switch accounts or change case access.");
     expect(section).toContain('type="radio"');
+    expect(section).toContain('name="caseproof-account-scope-preview"');
     expect(section).toContain("setSelectedPreviewAccountId(scope.accountId)");
+    expect(section).toContain("checked={selectedPreviewScopeId === scope.accountId}");
+    expect(section).toContain('accountScopePreview.status === "selected"');
     expect(section).toContain('aria-label="Selected CaseProof account scope preview"');
+    expect(section).toContain("No CaseProof account scope preview selected.");
     expect(section).toContain("<th>Account ID</th>");
     expect(section).toContain("<th>Kind</th>");
     expect(section).toContain("<th>User ID</th>");
@@ -131,6 +135,8 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     expect(source).toContain("selectCaseProofAccountScope");
     expect(source).toContain("requestedAccountId");
     expect(source).toContain("seenAccountIds.has(scope.accountId)");
+    expect(source).toContain("Object.freeze");
+    expect(source).toContain("Object.keys(candidate).sort().join");
     expect(source).toContain('status: "no_selection_requested"');
     expect(source).toContain('status: "ambiguous_scope"');
     expect(source).toContain('status: "requested_scope_not_found"');

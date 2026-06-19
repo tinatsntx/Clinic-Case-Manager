@@ -27,6 +27,32 @@ const viewerSession: Session = {
   backendVerified: true
 };
 
+const caseProofPreviewBoundaryApiMethods = [
+  "listCaseProofAccountScopes",
+  "listCases",
+  "getCase",
+  "createCase",
+  "updateCase",
+  "deleteCase",
+  "syncSince",
+  "auditForCase",
+  "listSyncConflictAudit",
+  "listDoctorContacts",
+  "listPendingReviews",
+  "listPatients",
+  "createPatient",
+  "updatePatient",
+  "deletePatient",
+  "listTaskItems",
+  "createTaskItem",
+  "updateTaskItem",
+  "deleteTaskItem",
+  "listOperationalAssets",
+  "exportBackendData",
+  "extractCaseFields",
+  "aiExtractAvailable"
+] as const satisfies readonly (keyof ApiClient)[];
+
 const cases: CDLCaseSyncEnvelope[] = [
   {
     contractVersion: 1,
@@ -300,6 +326,15 @@ function fileWithRelativePath(file: File, relativePath: string): File {
     value: relativePath
   });
   return file;
+}
+
+function apiCallCountsFor(api: ApiClient): Record<string, number> {
+  return Object.fromEntries(
+    caseProofPreviewBoundaryApiMethods.map((methodName) => [
+      methodName,
+      (api[methodName] as unknown as { mock: { calls: unknown[] } }).mock.calls.length
+    ])
+  );
 }
 
 describe("Clinic Case Manager web app", () => {
@@ -2226,6 +2261,7 @@ describe("Clinic Case Manager web app", () => {
       }
     ] as CaseProofAccountScope[];
     const localStorageSet = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
     const api = makeApi({
       listCaseProofAccountScopes: vi.fn().mockResolvedValue(scopes)
     });
@@ -2256,6 +2292,10 @@ describe("Clinic Case Manager web app", () => {
     expect(within(scopeRegion).getByText("Preview only - this does not switch accounts or change case access.")).toBeInTheDocument();
     expect(within(scopeRegion).getByText("No CaseProof account scope preview selected.")).toBeInTheDocument();
     expect(within(scopeRegion).getAllByRole("radio")).toHaveLength(3);
+    expect(within(scopeRegion).getAllByRole("radio").some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
+    await userEvent.click(within(scopeRegion).getByRole("radio", { name: "Preview CaseProof account scope acct-va" }));
+    expect(within(scopeRegion).getByText("No CaseProof account scope preview selected.")).toBeInTheDocument();
+    expect(within(scopeRegion).queryByRole("region", { name: "Selected CaseProof account scope preview" })).not.toBeInTheDocument();
     expect(within(scopeRegion).getAllByRole("radio").some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
 
     expect(within(scopeRegion).getByText("acct-va")).toBeInTheDocument();
@@ -2292,7 +2332,9 @@ describe("Clinic Case Manager web app", () => {
     expect(
       localStorageSet.mock.calls.some(([key, value]) => /caseproof|account/i.test(`${String(key)} ${String(value)}`))
     ).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|account/i.test(String(key)))).toBe(false);
     localStorageSet.mockRestore();
+    storageRemove.mockRestore();
   });
 
   it("previews one CaseProof account scope in Settings without switching accounts or persisting selection", async () => {
@@ -2317,6 +2359,7 @@ describe("Clinic Case Manager web app", () => {
       }
     ];
     const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
     const api = makeApi({
       listCaseProofAccountScopes: vi.fn().mockResolvedValue(scopes)
     });
@@ -2329,6 +2372,9 @@ describe("Clinic Case Manager web app", () => {
 
     const scopeRegion = await screen.findByRole("region", { name: "CaseProof account scopes" });
     expect(within(scopeRegion).queryByRole("region", { name: "Selected CaseProof account scope preview" })).not.toBeInTheDocument();
+    const apiCountsBeforePreview = apiCallCountsFor(api);
+    const settingsLocation = window.location.href;
+    const settingsHistoryState = window.history.state;
     await userEvent.click(within(scopeRegion).getByRole("radio", { name: "Preview CaseProof account scope acct-doctor" }));
 
     const selectedPreview = within(scopeRegion).getByRole("region", { name: "Selected CaseProof account scope preview" });
@@ -2340,12 +2386,19 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selectedPreview).getByText("synthetic-operator")).toBeInTheDocument();
     expect(within(selectedPreview).getByText("Role:")).toBeInTheDocument();
     expect(within(selectedPreview).getByText("admin")).toBeInTheDocument();
+    expect(selectedPreview.textContent).not.toMatch(
+      /displayName|patientData|caseData|labData|casePacket|missingInfo|routingDecision|packetData|attachmentData|ocrText|aiResult|rawDbRow|phi/iu
+    );
     expect(Object.keys(scopes[1]).sort()).toEqual(["accountId", "accountKind", "membershipRole", "userId"]);
 
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.listCases).mock.calls.length).toBe(initialListCasesCalls);
     expect(window.location.href).toBe(initialLocation);
+    expect(apiCallCountsFor(api)).toEqual(apiCountsBeforePreview);
+    expect(window.location.href).toBe(settingsLocation);
+    expect(window.history.state).toBe(settingsHistoryState);
     expect(storageSet.mock.calls.some(([key, value]) => /caseproof|account/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|account/i.test(String(key)))).toBe(false);
 
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
     await screen.findByText("CDL Dashboard");
@@ -2354,6 +2407,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(resetScopeRegion).getByText("No CaseProof account scope preview selected.")).toBeInTheDocument();
     expect(within(resetScopeRegion).getAllByRole("radio").some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
     storageSet.mockRestore();
+    storageRemove.mockRestore();
   });
 
   it("keeps duplicate CaseProof account-scope preview choices visually fail-closed", async () => {

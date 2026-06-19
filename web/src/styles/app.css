@@ -2760,7 +2760,7 @@ label.ai-filled {
 
 .settings-account-scope-table {
   width: 100%;
-  min-width: 640px;
+  min-width: 720px;
   border-collapse: collapse;
   font-size: 0.9rem;
 }
@@ -2789,6 +2789,26 @@ label.ai-filled {
   padding: 3px 6px;
   font-size: 0.82rem;
   overflow-wrap: anywhere;
+}
+
+.settings-account-scope-preview {
+  display: grid;
+  gap: 12px;
+}
+
+.settings-account-scope-note {
+  margin: 0;
+  color: var(--ccm-secondary-text);
+  font-size: 0.9rem;
+}
+
+.settings-account-scope-selected-preview {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+  padding: 12px;
 }
 
 .settings-about-note {

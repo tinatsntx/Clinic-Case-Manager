@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: pure/unwired contract complete. Slice 28 defines a deterministic account-scope selection contract for future active-account selection, but it does not implement account switching, active-account runtime state, UI controls, persistence, routes, auth changes, writes, production flag enablement, or PHI behavior.
+Status: pure/unwired contract complete. Slice 28 defines a deterministic account-scope selection contract for future active-account selection. Slice 29 uses the same accountId-only idea for a Settings-local read-only preview, but it still does not implement account switching, active-account runtime state, persistence, routes, auth changes, writes, production flag enablement, or PHI behavior.
 
 ## Purpose
 
@@ -46,6 +46,7 @@ The contract intentionally does not:
 
 - persist selected account choice;
 - create active-account state;
+- create persisted or app-wide account switching UI;
 - create a web route, backend route, or route parameter;
 - read or write local storage, session storage, URL search params, or route state;
 - filter cases by account;

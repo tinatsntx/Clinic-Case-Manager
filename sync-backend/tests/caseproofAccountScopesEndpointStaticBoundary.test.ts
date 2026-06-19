@@ -83,7 +83,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     }
   });
 
-  it("keeps web account-scope integration limited to the approved read-only client and Settings display", () => {
+  it("keeps web account-scope integration limited to the approved read-only client, Settings display, and local preview helper", () => {
     const webFiles = sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"));
     const offenders = webFiles.filter((relativePath) =>
       /caseproof|case-proof|account-scopes|accountScopes|CaseProofAccountScope/u.test(readRepoFile(relativePath))
@@ -92,6 +92,7 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(offenders.sort()).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
+      "web/src/domain/caseProofAccountScopeSelection.ts",
       "web/src/pages/SettingsPage.tsx",
       "web/src/types.ts"
     ]);

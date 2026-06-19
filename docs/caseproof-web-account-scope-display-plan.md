@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: approved implementation complete. Slice 27 boundary hardening is also complete. This document records the narrow read-only web display for available CaseProof account scopes returned by the existing disabled backend endpoint, `GET /v1/caseproof/account-scopes`. It implements only a Settings display plus a no-parameter web API client method. It does not implement an account switcher, active-account state, backend route, auth behavior, write path, seed data, production flag enablement, or PHI behavior.
+Status: approved implementation complete. Slice 27 boundary hardening and Slice 29 read-only selection preview are also complete. This document records the narrow read-only web display for available CaseProof account scopes returned by the existing disabled backend endpoint, `GET /v1/caseproof/account-scopes`. It implements only a Settings display plus a no-parameter web API client method and a Settings-local preview selection. It does not implement an account switcher, active-account state, backend route, auth behavior, write path, seed data, production flag enablement, or PHI behavior.
 
 ## Implemented Surface Purpose
 
@@ -59,7 +59,7 @@ The approved implementation uses:
 Settings -> CaseProof account scopes
 ```
 
-No new route, page, navigation item, account selector, hidden field, or account-choice control is added. When the endpoint returns 404 or 403, no CaseProof account-scope display is rendered. When the endpoint returns an empty array, Settings shows an empty state without creating account state.
+No new route, page, navigation item, hidden field, persisted account selector, or app-wide account-choice control is added. When the endpoint returns 404 or 403, no CaseProof account-scope display is rendered. When the endpoint returns an empty array, Settings shows an empty state without creating account state. Slice 29 adds only a Settings-local read-only preview choice from visible account scopes.
 
 ## Web API Client Contract
 
@@ -86,7 +86,7 @@ The implementation slice adds tests proving:
 - no display data when the endpoint returns 403;
 - no crash when the scopes array is empty;
 - response fields are minimized to `accountId`, `accountKind`, `userId`, and `membershipRole`;
-- rendered table columns remain exactly Account ID, Kind, User ID, and Role;
+- rendered table columns remain exactly Preview, Account ID, Kind, User ID, and Role;
 - no display names are rendered;
 - no account switching side effect occurs;
 - no local storage or session storage account selection is written;
@@ -96,6 +96,28 @@ The implementation slice adds tests proving:
 - the web client sends no `userId` or `accountId` query parameters, request body, or method override;
 - non-403/404 endpoint errors are preserved instead of being hidden as disabled state;
 - production preflight and PHI gates still require `CASEPROOF_ACCOUNTS_ENABLED=false`.
+
+## Slice 29 Selection Preview
+
+Slice 29 adds a Settings-only read-only selection preview. This lets a user choose one visible account scope and see a preview of that scope boundary.
+
+The UI copy states:
+
+```text
+Preview only - this does not switch accounts or change case access.
+```
+
+The preview:
+
+- exists only inside the Settings account-scope display;
+- uses in-memory React state only;
+- resets naturally on navigation or refresh;
+- never writes to local storage, session storage, URL params, route state, backend storage, or browser cache;
+- never changes API calls, case filtering, auth/session state, routing, authorization, or app behavior;
+- never selects a default account automatically;
+- fails closed for unknown, duplicate, invalid, or polluted scope inputs;
+- shows selected preview fields only as `accountId`, `accountKind`, `userId`, and `membershipRole`;
+- does not render display names, patient data, case data, lab directory data, case packets, missing-info drafts, routing decisions, attachments, OCR, AI output, raw DB rows, or PHI.
 
 ## Slice 27 Boundary Hardening
 
@@ -124,7 +146,7 @@ The hardening proves:
 
 This implementation does not approve or implement:
 
-- additional web UI beyond the Settings read-only scope display;
+- additional web UI beyond the Settings read-only scope display and Settings-local read-only preview;
 - additional web API client methods;
 - account switcher;
 - active-account state or persistence;

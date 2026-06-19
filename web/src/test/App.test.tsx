@@ -2240,6 +2240,7 @@ describe("Clinic Case Manager web app", () => {
 
     const table = within(scopeRegion).getByRole("table");
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Preview",
       "Account ID",
       "Kind",
       "User ID",
@@ -2248,10 +2249,14 @@ describe("Clinic Case Manager web app", () => {
     const dataRows = within(table).getAllByRole("row").slice(1);
     expect(dataRows).toHaveLength(3);
     expect(dataRows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
-      ["acct-va", "va_clinic", "synthetic-operator", "operator"],
-      ["acct-doctor", "doctor_office", "synthetic-operator", "admin"],
-      ["acct-lab", "dental_lab", "synthetic-operator", "viewer"]
+      ["", "acct-va", "va_clinic", "synthetic-operator", "operator"],
+      ["", "acct-doctor", "doctor_office", "synthetic-operator", "admin"],
+      ["", "acct-lab", "dental_lab", "synthetic-operator", "viewer"]
     ]);
+    expect(within(scopeRegion).getByText("Preview only - this does not switch accounts or change case access.")).toBeInTheDocument();
+    expect(within(scopeRegion).getByText("No CaseProof account scope preview selected.")).toBeInTheDocument();
+    expect(within(scopeRegion).getAllByRole("radio")).toHaveLength(3);
+    expect(within(scopeRegion).getAllByRole("radio").some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
 
     expect(within(scopeRegion).getByText("acct-va")).toBeInTheDocument();
     expect(within(scopeRegion).getByText("va_clinic")).toBeInTheDocument();
@@ -2288,6 +2293,101 @@ describe("Clinic Case Manager web app", () => {
       localStorageSet.mock.calls.some(([key, value]) => /caseproof|account/i.test(`${String(key)} ${String(value)}`))
     ).toBe(false);
     localStorageSet.mockRestore();
+  });
+
+  it("previews one CaseProof account scope in Settings without switching accounts or persisting selection", async () => {
+    const scopes: CaseProofAccountScope[] = [
+      {
+        accountId: "acct-va",
+        accountKind: "va_clinic",
+        userId: "synthetic-operator",
+        membershipRole: "operator"
+      },
+      {
+        accountId: "acct-doctor",
+        accountKind: "doctor_office",
+        userId: "synthetic-operator",
+        membershipRole: "admin"
+      },
+      {
+        accountId: "acct-lab",
+        accountKind: "dental_lab",
+        userId: "synthetic-operator",
+        membershipRole: "viewer"
+      }
+    ];
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(scopes)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const initialListCasesCalls = vi.mocked(api.listCases).mock.calls.length;
+    const initialLocation = window.location.href;
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const scopeRegion = await screen.findByRole("region", { name: "CaseProof account scopes" });
+    expect(within(scopeRegion).queryByRole("region", { name: "Selected CaseProof account scope preview" })).not.toBeInTheDocument();
+    await userEvent.click(within(scopeRegion).getByRole("radio", { name: "Preview CaseProof account scope acct-doctor" }));
+
+    const selectedPreview = within(scopeRegion).getByRole("region", { name: "Selected CaseProof account scope preview" });
+    expect(within(selectedPreview).getByText("Account ID:")).toBeInTheDocument();
+    expect(within(selectedPreview).getByText("acct-doctor")).toBeInTheDocument();
+    expect(within(selectedPreview).getByText("Kind:")).toBeInTheDocument();
+    expect(within(selectedPreview).getByText("doctor_office")).toBeInTheDocument();
+    expect(within(selectedPreview).getByText("User ID:")).toBeInTheDocument();
+    expect(within(selectedPreview).getByText("synthetic-operator")).toBeInTheDocument();
+    expect(within(selectedPreview).getByText("Role:")).toBeInTheDocument();
+    expect(within(selectedPreview).getByText("admin")).toBeInTheDocument();
+    expect(Object.keys(scopes[1]).sort()).toEqual(["accountId", "accountKind", "membershipRole", "userId"]);
+
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.listCases).mock.calls.length).toBe(initialListCasesCalls);
+    expect(window.location.href).toBe(initialLocation);
+    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|account/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+    const resetScopeRegion = await screen.findByRole("region", { name: "CaseProof account scopes" });
+    expect(within(resetScopeRegion).getByText("No CaseProof account scope preview selected.")).toBeInTheDocument();
+    expect(within(resetScopeRegion).getAllByRole("radio").some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
+    storageSet.mockRestore();
+  });
+
+  it("keeps duplicate CaseProof account-scope preview choices visually fail-closed", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listCaseProofAccountScopes: vi.fn().mockResolvedValue([
+            {
+              accountId: "acct-duplicate",
+              accountKind: "va_clinic",
+              userId: "synthetic-operator",
+              membershipRole: "operator"
+            },
+            {
+              accountId: "acct-duplicate",
+              accountKind: "va_clinic",
+              userId: "synthetic-operator",
+              membershipRole: "viewer"
+            }
+          ] as CaseProofAccountScope[])
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const scopeRegion = await screen.findByRole("region", { name: "CaseProof account scopes" });
+    const previewRadios = within(scopeRegion).getAllByRole("radio");
+    expect(previewRadios).toHaveLength(2);
+    await userEvent.click(previewRadios[0]);
+
+    expect(within(scopeRegion).getByText("No CaseProof account scope preview selected.")).toBeInTheDocument();
+    expect(previewRadios.some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
   });
 
   it("shows Synced status for Patients after visiting device-records then Settings", async () => {

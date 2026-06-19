@@ -97,11 +97,15 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     );
   });
 
-  it("keeps the Settings display table read-only and field-exact", () => {
+  it("keeps the Settings display preview-only and field-exact", () => {
     const section = settingsAccountScopeSection();
 
     expect(section).toContain('aria-label="CaseProof account scopes"');
     expect(section).toContain("No CaseProof account scopes returned.");
+    expect(section).toContain("Preview only - this does not switch accounts or change case access.");
+    expect(section).toContain('type="radio"');
+    expect(section).toContain("setSelectedPreviewAccountId(scope.accountId)");
+    expect(section).toContain('aria-label="Selected CaseProof account scope preview"');
     expect(section).toContain("<th>Account ID</th>");
     expect(section).toContain("<th>Kind</th>");
     expect(section).toContain("<th>User ID</th>");
@@ -112,10 +116,27 @@ describe("CaseProof web account-scope display hardening boundary", () => {
       "membershipRole",
       "userId"
     ]);
-    expect(section).not.toMatch(/<(?:button|select|a)\b|href=|onClick=|onChange=|type="hidden"|role="button"/iu);
+    expect(section).not.toMatch(/<(?:button|select|a)\b|href=|onClick=|type="hidden"|role="button"/iu);
+    expect(section).not.toMatch(/\b(?:activeAccount|switchAccount|setActiveAccount|selectedAccount)\b/u);
+    expect(section).not.toMatch(/\b(?:apiClient|listCases|listPatients|setRoute|localStorage|sessionStorage|URLSearchParams|location\.search)\b/u);
     expect(section).not.toMatch(
-      /\b(?:displayName|synthetic|environment|status|deletedAt|patient|caseData|labData|casePacket|missingInfo|routingDecision|attachment|ocr|aiOutput|rawDbRow|phi)\b/iu
+      /\b(?:displayName|synthetic|environment|deletedAt|patient|caseData|labData|casePacket|missingInfo|routingDecision|attachment|ocr|aiOutput|rawDbRow|phi)\b/iu
     );
+    expect(section).not.toMatch(/\bscope\.status\b/u);
+  });
+
+  it("keeps the web preview selection helper accountId-only and UI-local", () => {
+    const source = readRepoFile("web/src/domain/caseProofAccountScopeSelection.ts");
+
+    expect(source).toContain("selectCaseProofAccountScope");
+    expect(source).toContain("requestedAccountId");
+    expect(source).toContain("seenAccountIds.has(scope.accountId)");
+    expect(source).toContain('status: "no_selection_requested"');
+    expect(source).toContain('status: "ambiguous_scope"');
+    expect(source).toContain('status: "requested_scope_not_found"');
+    expect(source).not.toMatch(/\b(?:displayName|activeAccount|switchAccount|setActiveAccount|selectedAccount)\b/u);
+    expect(source).not.toMatch(/\b(?:fetch|apiClient|listCases|localStorage|sessionStorage|URLSearchParams|location\.search|history\.state)\b/u);
+    expect(source).not.toMatch(/\b(?:patient|caseData|labData|casePacket|missingInfo|routingDecision|attachment|ocr|aiOutput|rawDbRow|phi)\b/iu);
   });
 
   it("keeps the web client method no-argument, body-free, and query-free", () => {
@@ -135,7 +156,7 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     expect(appSource).toContain("setCaseProofAccountScopes(null);");
     expect(appSource).toContain(".listCaseProofAccountScopes()");
     expect(appSource).not.toMatch(
-      /\b(?:activeAccount|selectedAccount|switchAccount|accountChoice|setAccount|caseProofAccountRoute|caseProofAccountParam)\b/u
+      /\b(?:activeAccount|selectedAccount|switchAccount|setActiveAccount|accountChoice|setAccount|caseProofAccountRoute|caseProofAccountParam)\b/u
     );
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
   });
@@ -145,6 +166,7 @@ describe("CaseProof web account-scope display hardening boundary", () => {
       { label: "activeAccount token", pattern: /\bactiveAccount\b/u },
       { label: "selectedAccount token", pattern: /\bselectedAccount\b/u },
       { label: "switchAccount token", pattern: /\bswitchAccount\b/u },
+      { label: "setActiveAccount token", pattern: /\bsetActiveAccount\b/u },
       { label: "setAccount token", pattern: /\bsetAccount\b/u },
       { label: "accountChoice token", pattern: /\baccountChoice\b/u },
       {

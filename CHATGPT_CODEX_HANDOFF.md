@@ -744,3 +744,14 @@ Please give Codex the first implementation step.
 - `sync-backend/tests/platformAccountScopeSelection.test.ts` covers the pure behavior and statically proves the new module is not imported by backend runtime files, routes, app startup, web client files, or UI files.
 - `docs/caseproof-account-scope-selection-contract.md`, `docs/caseproof-platform-contract-index.md`, and `docs/vision-goal-loop-status.md` document that this is not account switching yet.
 - No UI switcher, active-account runtime state, local/session storage selection, URL/query/route-state selection, backend route changes, auth changes, writes, seeds, migrations, production flag enablement, public/no-login links, lab exchange, case/lab/packet access, uploads/storage, AI/model calls, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Settings Account-Scope Preview
+
+- Slice 29 adds a Settings-only, read-only account-scope selection preview.
+- Web changes are limited to `web/src/domain/caseProofAccountScopeSelection.ts`, `web/src/pages/SettingsPage.tsx`, `web/src/styles/app.css`, and tests/static docs updates.
+- The UI copy says: `Preview only - this does not switch accounts or change case access.`
+- The preview state is local in-memory React state inside Settings. It resets on navigation/refresh and is not written to local storage, session storage, URL params, route state, backend storage, or browser cache.
+- The selected preview shows only `accountId`, `accountKind`, `userId`, and `membershipRole`.
+- Tests prove multiple scopes render, a user can select one visible scope, no scope is auto-selected by default, duplicate/invalid/unknown scope selection fails closed, selection does not call backend APIs or refresh cases, no storage or URL state changes occur, and display/case/lab/packet/PHI fields are not rendered.
+- Static guards allow the limited `selectedPreview` wording while continuing to block `activeAccount`, `switchAccount`, `setActiveAccount`, persisted selected account, storage/URL account selection, selected-account case filtering, and backend account-switching routes.
+- No backend changes, routes, auth changes, writes, seeds, migrations, production flag enablement, account switching across the app, case/lab/packet authorization, lab exchange, uploads/storage, AI/model calls, or PHI behavior was added.

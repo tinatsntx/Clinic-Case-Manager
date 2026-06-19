@@ -1,6 +1,8 @@
+import { useEffect, useMemo, useState } from "react";
 import { Settings } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
 import { webConfig } from "../config";
+import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CaseProofAccountScope } from "../types";
 
@@ -30,6 +32,17 @@ export function SettingsPage({
   const apiBaseHost = new URL(webConfig.apiBaseUrl).host;
   const authModeLabel = webConfig.authMode === "oidc" ? "OIDC" : "Token";
   const overrideCount = Object.keys(turnaroundSettings.caseTypeOverrides).length;
+  const [selectedPreviewAccountId, setSelectedPreviewAccountId] = useState<string | null>(null);
+  const accountScopePreview = useMemo(
+    () => selectCaseProofAccountScope(caseProofAccountScopes ?? [], selectedPreviewAccountId),
+    [caseProofAccountScopes, selectedPreviewAccountId]
+  );
+  const selectedPreviewScopeId =
+    accountScopePreview.status === "selected" ? accountScopePreview.selectedScope?.accountId ?? null : null;
+
+  useEffect(() => {
+    setSelectedPreviewAccountId(null);
+  }, [caseProofAccountScopes]);
 
   return (
     <div className="page-stack">
@@ -118,27 +131,68 @@ export function SettingsPage({
           {caseProofAccountScopes.length === 0 ? (
             <div className="empty-state">No CaseProof account scopes returned.</div>
           ) : (
-            <div className="table-scroll">
-              <table className="data-table settings-account-scope-table">
-                <thead>
-                  <tr>
-                    <th>Account ID</th>
-                    <th>Kind</th>
-                    <th>User ID</th>
-                    <th>Role</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {caseProofAccountScopes.map((scope) => (
-                    <tr key={`${scope.accountId}:${scope.accountKind}:${scope.userId}:${scope.membershipRole}`}>
-                      <td><code>{scope.accountId}</code></td>
-                      <td>{scope.accountKind}</td>
-                      <td><code>{scope.userId}</code></td>
-                      <td>{scope.membershipRole}</td>
+            <div className="settings-account-scope-preview">
+              <p className="settings-account-scope-note">
+                Preview only - this does not switch accounts or change case access.
+              </p>
+              <div className="table-scroll">
+                <table className="data-table settings-account-scope-table">
+                  <thead>
+                    <tr>
+                      <th>Preview</th>
+                      <th>Account ID</th>
+                      <th>Kind</th>
+                      <th>User ID</th>
+                      <th>Role</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {caseProofAccountScopes.map((scope) => (
+                      <tr key={`${scope.accountId}:${scope.accountKind}:${scope.userId}:${scope.membershipRole}`}>
+                        <td>
+                          <input
+                            aria-label={`Preview CaseProof account scope ${scope.accountId}`}
+                            checked={selectedPreviewScopeId === scope.accountId}
+                            name="caseproof-account-scope-preview"
+                            onChange={() => setSelectedPreviewAccountId(scope.accountId)}
+                            type="radio"
+                          />
+                        </td>
+                        <td><code>{scope.accountId}</code></td>
+                        <td>{scope.accountKind}</td>
+                        <td><code>{scope.userId}</code></td>
+                        <td>{scope.membershipRole}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {accountScopePreview.status === "selected" && accountScopePreview.selectedScope ? (
+                <div
+                  className="settings-account-scope-selected-preview"
+                  aria-label="Selected CaseProof account scope preview"
+                  role="region"
+                >
+                  <div className="settings-info-row">
+                    <span className="settings-label">Account ID:</span>
+                    <code>{accountScopePreview.selectedScope.accountId}</code>
+                  </div>
+                  <div className="settings-info-row">
+                    <span className="settings-label">Kind:</span>
+                    <span>{accountScopePreview.selectedScope.accountKind}</span>
+                  </div>
+                  <div className="settings-info-row">
+                    <span className="settings-label">User ID:</span>
+                    <code>{accountScopePreview.selectedScope.userId}</code>
+                  </div>
+                  <div className="settings-info-row">
+                    <span className="settings-label">Role:</span>
+                    <span>{accountScopePreview.selectedScope.membershipRole}</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="empty-state">No CaseProof account scope preview selected.</div>
+              )}
             </div>
           )}
         </section>

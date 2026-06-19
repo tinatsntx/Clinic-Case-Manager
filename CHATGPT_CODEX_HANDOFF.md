@@ -658,3 +658,10 @@ Please give Codex the first implementation step.
 - The helper accepts synthetic account and membership row fixtures, uses the existing pure mappers, returns active non-deleted records only, filters inactive/revoked/deleted or mismatched memberships, and fails closed on duplicate active memberships for the same account/user.
 - The tests prove future account switching with one synthetic user in separate VA clinic, doctor-office, and dental-lab accounts; the selected scope contains only the chosen account. Demo/synthetic and production-style memberships remain distinct.
 - `docs/caseproof-account-store-memory-proof.md` records that this is unwired test infrastructure only. No Postgres implementation, runtime routes, service wiring, UI, auth behavior, config/preflight/PHI gate change, production reads/writes, seeds, or SQL migration was added.
+
+## 2026-06-19 CaseProof Postgres Account Store Owner Checkpoint
+
+- Slice 19 adds `docs/caseproof-postgres-account-store-plan.md`, `docs/caseproof-postgres-account-store-owner-review.md`, and `sync-backend/tests/caseproofPostgresAccountStorePlanDocs.test.ts`.
+- The plan documents future read-only query shapes for `getAccountById`, `listMembershipsForUser`, and `getMembership`, including explicit column lists, deleted/status filters, account-kind matching, synthetic matching, duplicate active membership fail-closed behavior, and pure mapper reuse.
+- The owner-review doc records the exact approval phrase required before implementation: `Approved: implement the read-only CaseProof Postgres account store.`
+- This slice is docs/static-test only. No Postgres implementation, route, service wiring, UI, auth behavior, config/preflight/PHI gate change, production read/write behavior, seed, or SQL migration was added.

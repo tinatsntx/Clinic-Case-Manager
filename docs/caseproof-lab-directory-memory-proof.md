@@ -104,6 +104,8 @@ Before SQL can be created, Tina must provide the exact future approval phrase do
 
 Slice 39 adds `docs/caseproof-postgres-lab-directory-store-plan.md`, `docs/caseproof-postgres-lab-directory-store-owner-review.md`, and `sync-backend/tests/caseproofPostgresLabDirectoryStorePlanDocs.test.ts` as a docs/static owner-review package for a future read-only Postgres lab directory store. It does not implement that store.
 
+Slice 40 adds `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static owner-review package for future internal read-only lab-directory API routes. It does not implement routes or web API client methods.
+
 Before a real Postgres lab-directory implementation, a later owner-approved slice should document and test:
 
 - exact read-only method names;

@@ -123,3 +123,7 @@ This planning slice does not implement or approve:
 - missing-info tables;
 - routing-decision tables;
 - PHI behavior.
+
+## Future API Planning Boundary
+
+Slice 40 adds `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static checkpoint for future internal read-only lab-directory API routes. It does not implement routes, route registration, service wiring, web API client methods, config flags, runtime reads, production enablement, or PHI behavior.

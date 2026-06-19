@@ -857,3 +857,16 @@ Please give Codex the first implementation step.
 - The future implementation remains blocked until Tina says exactly: `Approved: implement the read-only CaseProof Postgres lab directory store.`
 - Static guard coverage proves the plan and owner-review docs exist, the exact approval phrase is documented, no future Postgres lab-directory store file exists, no lab-directory SQL migration exists, no runtime route/import/wiring exists, and the platform barrel does not export a future Postgres adapter.
 - No Postgres store implementation, SQL migration, database schema change, runtime route, route registration, service wiring, UI, auth/config behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, upload/storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Lab Directory API Plan
+
+- Slice 40 adds docs/static guardrails only for future internal read-only lab-directory API routes.
+- Added `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts`.
+- Updated `docs/caseproof-postgres-lab-directory-store-plan.md`, `docs/caseproof-lab-directory-memory-proof.md`, `docs/caseproof-platform-roadmap.md`, and `docs/vision-goal-loop-status.md`.
+- The future route candidates are documented as `GET /v1/caseproof/lab-directory` and `GET /v1/caseproof/lab-directory/:entryId`, but no route is implemented.
+- Future responses are limited to minimized fields: `id`, `entryKind`, `displayName`, `connectionStatus`, `caseProofVerificationStatus`, `manualPacketAllowed`, `seamlessExchangeEligible`, and `synthetic`.
+- The plan requires authenticated actor, active CaseProof account scope, active account ID as the `created_by_account_id` boundary, detail lookup by `(activeAccountId, entryId)` rather than global ID, read-only store methods only, and future production/PHI gates for planning-only `CASEPROOF_LAB_DIRECTORY_ENABLED=false`.
+- The future implementation remains blocked until Tina says exactly: `Approved: implement the read-only internal CaseProof lab directory API routes.`
+- Static guard coverage proves the plan and owner-review docs exist, the exact approval phrase is documented, no backend route, route registration, web API client, config flag, runtime wiring, POST/PUT/PATCH/DELETE method, or web route exists yet.
+- SQL migration and Postgres lab-directory store implementation remain separate blockers with their own exact approval phrases.
+- No SQL migration, database schema change, Postgres store implementation, runtime route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, upload/storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

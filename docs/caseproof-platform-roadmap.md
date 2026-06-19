@@ -321,6 +321,7 @@ Completed pure modules and docs:
 - lab directory persistence row mapper contract;
 - test-only lab directory memory proof;
 - docs-only Postgres lab directory store implementation plan;
+- docs-only read-only lab directory API route plan;
 - conservative CaseProof routing decision integration.
 
 Checks:

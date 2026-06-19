@@ -1,0 +1,137 @@
+# CaseProof Lab Directory API Plan
+
+Generated: 2026-06-19
+
+Status: route/API implementation plan and static guard only. This slice does not add SQL migrations, database schema changes, Postgres store implementation, runtime routes, route registration, service wiring, UI, web API client methods, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+
+## Purpose
+
+The lab-directory contract, future row mapper, memory proof, and Postgres store plan define metadata-only lookup semantics. This document plans the future internal read-only API surface that may expose minimized lab-directory entries after the SQL migration and read-only Postgres store are separately approved and implemented.
+
+This plan does not implement those routes.
+
+## Future Route Candidates
+
+Future internal route candidates:
+
+```http
+GET /v1/caseproof/lab-directory
+GET /v1/caseproof/lab-directory/:entryId
+```
+
+These future routes must be internal, authenticated, read-only, and gated. They are not public/no-login routes and must not be used for lab exchange.
+
+## Future Response Shape
+
+The future list endpoint should return only minimized lab-directory entries safe for internal display:
+
+```ts
+id
+entryKind
+displayName
+connectionStatus
+caseProofVerificationStatus
+manualPacketAllowed
+seamlessExchangeEligible
+synthetic
+```
+
+The future single-entry endpoint must use the same minimized shape.
+
+The future response must not include:
+
+- `createdByAccountId`
+- `owningAccountId`
+- `linkedCaseProofAccountId`
+- raw DB rows
+- case packets
+- missing-info drafts
+- routing decisions
+- patient data
+- case data
+- attachments
+- OCR
+- AI output
+- PHI
+
+If internal diagnostics later need account IDs, that must be a separate admin-only plan and owner-approved slice, not this route.
+
+## Required Future Runtime Behavior
+
+A future implementation must:
+
+- require an authenticated actor;
+- require an active CaseProof account scope;
+- use the active account's `accountId` as `created_by_account_id`;
+- call only read-only lab-directory store methods;
+- list only entries for the active account;
+- fetch detail by `(activeAccountId, entryId)`, never by global entry ID;
+- return minimized DTOs only;
+- fail closed if no active account is selected;
+- remain behind future flag planning name `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
+- remain blocked in production preflight and PHI gates until explicitly approved.
+
+`CASEPROOF_LAB_DIRECTORY_ENABLED` is planning-only in this slice. This slice does not add config parsing, defaults, production preflight behavior, PHI gate behavior, or runtime flag checks.
+
+## Explicit Non-Goals
+
+The future route must not:
+
+- create labs;
+- update labs;
+- delete labs;
+- invite labs;
+- verify labs;
+- send cases;
+- create packets;
+- expose account IDs;
+- perform account switching;
+- expose PHI;
+- expose public or no-login links;
+- perform lab exchange;
+- upload or store files;
+- call AI/model services.
+
+## Future Implementation Tests
+
+A future route implementation slice must test:
+
+- 404/disabled behavior when `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
+- unauthenticated requests are rejected;
+- active account scope is required;
+- no active account returns fail-closed behavior;
+- list uses active account ID only;
+- detail uses `(activeAccountId, entryId)` only;
+- foreign account entries are not returned;
+- response fields are exact and minimized;
+- linked account IDs are not exposed;
+- raw DB rows are not exposed;
+- case, lab packet, routing, patient, attachment, OCR, AI, payload, and PHI fields are not exposed;
+- POST, PUT, PATCH, and DELETE methods are absent;
+- production preflight and PHI gate require `CASEPROOF_LAB_DIRECTORY_ENABLED=false` until a future approved window exists.
+
+## Required Future Approval Phrase
+
+Future route implementation is blocked until Tina provides this exact phrase:
+
+```text
+Approved: implement the read-only internal CaseProof lab directory API routes.
+```
+
+Approval for these future routes would not approve SQL migration creation, Postgres store implementation, writes, UI, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
+
+## Existing Blockers Preserved
+
+The SQL migration remains blocked until Tina provides:
+
+```text
+Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
+```
+
+The Postgres store implementation remains blocked until Tina provides:
+
+```text
+Approved: implement the read-only CaseProof Postgres lab directory store.
+```
+
+The future API routes must not be implemented before those prerequisites exist and are verified.

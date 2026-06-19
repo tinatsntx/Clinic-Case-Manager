@@ -19,7 +19,7 @@ CaseProof Platform direction:
 - CCM must support separate accounts/workspaces, including Tina's VA account isolated from other doctor-office and lab accounts.
 - AI-assisted case-packet review is a future upgrade: it may help identify missing or unclear case information from photos/files, but it must stay human-reviewed, non-diagnostic, and gated.
 
-CURRENT PRIORITY: the CaseProof account foundation is complete through Phase 1 accounts SQL, disabled production/PHI gates, pure read-only account store contracts, a read-only Postgres account store, static boundary hardening, the approved disabled-by-default read-only internal account-scope endpoint, the approved Settings-only read-only account-scope display, the Settings-only non-authorizing preview, planning docs/static guards for future real active-account selection, a pure/unwired in-memory web active-account state helper, docs/static guards for future account-scoped authorization, and docs/static guards for future schema-only migrations. Do not add account switching UI, App-level active-account runtime state, account-scoped authorization runtime enforcement, account-scoped case filtering, account-scoped backend requests, runtime sharing, public lab links, AI packet review, attachment sync, additional migrations, additional CaseProof routes, auth integration changes, writes, production flag enablement, or production PHI exchange until each exact runtime slice is documented, reviewed, and explicitly approved.
+CURRENT PRIORITY: the CaseProof account foundation is complete through Phase 1 accounts SQL, disabled production/PHI gates, pure read-only account store contracts, a read-only Postgres account store, static boundary hardening, the approved disabled-by-default read-only internal account-scope endpoint, the approved Settings-only read-only account-scope display, the Settings-only non-authorizing preview, planning docs/static guards for future real active-account selection, a pure/unwired in-memory web active-account state helper, docs/static guards for future account-scoped authorization, docs/static guards for future schema-only migrations, and docs/static guards for future production migration execution. Do not add account switching UI, App-level active-account runtime state, account-scoped authorization runtime enforcement, account-scoped case filtering, account-scoped backend requests, runtime sharing, public lab links, AI packet review, attachment sync, additional migrations, production migration runs, additional CaseProof routes, auth integration changes, writes, production flag enablement, or production PHI exchange until each exact runtime slice is documented, reviewed, and explicitly approved.
 
 Loop: read VISION.md -> read docs/caseproof-platform-roadmap.md -> read docs/vision-goal-loop-status.md -> choose the highest-value unmet safe slice -> implement -> test -> commit -> guarded push to origin/main -> update roadmap/status and CHATGPT_CODEX_HANDOFF.md -> continue. Never stop after one slice unless every remaining slice is owner-gated or hard-blocked.
 ```
@@ -104,20 +104,21 @@ Require Tina's explicit approval before:
 
 ## Ordered Work Queue
 
-Status as of 2026-06-19: the pure CaseProof contract ladder is complete through account isolation, lab routing, neutral case packets, CDL adapter, requirement templates, packet review, missing-info drafts, inert AI review contracts, lab directory, and routing decision integration. The account runtime-gate ladder has advanced through the Phase 1 accounts-only SQL migration, disabled `CASEPROOF_ACCOUNTS_ENABLED` production/PHI gate, pure read-only account store contracts, test-only memory proof, read-only Postgres adapter, static adapter boundary guard, the approved disabled backend account-scope endpoint, the approved Settings-only read-only account-scope display, the Settings-only preview, a pure/unwired in-memory web active-account helper, docs/static account-scoped authorization design, and docs/static future schema migration design. Account switching UI, App-level active-account runtime state, account-scoped authorization runtime enforcement, account-scoped case filtering, additional SQL migrations, public links, sending, uploads, storage, AI calls, writes, production flag enablement, and PHI behavior are not started.
+Status as of 2026-06-19: the pure CaseProof contract ladder is complete through account isolation, lab routing, neutral case packets, CDL adapter, requirement templates, packet review, missing-info drafts, inert AI review contracts, lab directory, and routing decision integration. The account runtime-gate ladder has advanced through the Phase 1 accounts-only SQL migration, disabled `CASEPROOF_ACCOUNTS_ENABLED` production/PHI gate, pure read-only account store contracts, test-only memory proof, read-only Postgres adapter, static adapter boundary guard, the approved disabled backend account-scope endpoint, the approved Settings-only read-only account-scope display, the Settings-only preview, a pure/unwired in-memory web active-account helper, docs/static account-scoped authorization design, docs/static future schema migration design, and docs/static production migration execution design. Account switching UI, App-level active-account runtime state, account-scoped authorization runtime enforcement, account-scoped case filtering, additional SQL migrations, production migration runs, public links, sending, uploads, storage, AI calls, writes, production flag enablement, and PHI behavior are not started.
 
 ### Remaining Runtime Gate Ladder
 
 1. Account isolation persistence design.
-2. Schema-only migration plan.
-3. Production preflight and PHI gate additions.
-4. Admin-only synthetic route proof.
-5. Read-only internal web proof.
-6. Human-review UI proof.
-7. No-login/public-link contract.
-8. Attachment/photo contract.
-9. AI runtime gate.
-10. Limited pilot gate.
+2. Future schema-only migration design.
+3. Production migration execution design.
+4. Production preflight and PHI gate additions.
+5. Admin-only synthetic route proof.
+6. Read-only internal web proof.
+7. Human-review UI proof.
+8. No-login/public-link contract.
+9. Attachment/photo contract.
+10. AI runtime gate.
+11. Limited pilot gate.
 
 ### Phase 0 — Documentation and compass update
 

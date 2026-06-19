@@ -43,7 +43,7 @@ Any future owner-approved override should record:
 - support owner;
 - verification command results.
 
-Any future schema-only production migration approval should be recorded separately from runtime flag approval. It should name the environment, exact migration IDs/files, backup or snapshot proof, restore proof, approved window, approving owner, rollback owner, post-window verification, and proof that `RUN_MIGRATIONS_ON_START=false` after the window.
+Any future schema-only production migration approval should be recorded separately from runtime flag approval and follow `docs/caseproof-production-migration-execution-plan.md`. It should name the environment, exact migration IDs/files, backup or snapshot proof, restore proof, approved window, approving owner, rollback owner, post-window verification, and proof that `RUN_MIGRATIONS_ON_START=false` after the window.
 
 ## Gate Coverage Needed Before Additional Runtime Flags Exist
 

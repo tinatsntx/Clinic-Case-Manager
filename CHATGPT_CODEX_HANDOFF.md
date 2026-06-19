@@ -807,3 +807,13 @@ Please give Codex the first implementation step.
 - The owner-review doc records the future approval phrase template: `Approved: create the schema-only CaseProof migration <exact migration filename> for tables <exact table names>, with no runtime routes, writes, UI, production enablement, or PHI behavior.` The placeholders must be replaced with concrete identifiers in Tina's approval message.
 - Static guard coverage proves no later CaseProof SQL migration exists yet.
 - No additional SQL migration, restore-drill code, runtime store, route, UI, auth behavior, config, feature flag, write, seed, production migration run, production flag enablement, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Production Migration Execution Design
+
+- Slice 35 adds docs/static guards only for future CaseProof production migration execution.
+- Added `docs/caseproof-production-migration-execution-plan.md`, `docs/caseproof-production-migration-execution-owner-review.md`, and `sync-backend/tests/caseproofProductionMigrationExecutionPlanDocs.test.ts`.
+- The plan requires a bounded one-off production deploy window, exact environment/database, exact migration filenames, approved start/end window, backup or snapshot proof, restore evidence, preflight and PHI gate PASS results, rollback/support owners, post-window schema and table-count verification, and proof that `RUN_MIGRATIONS_ON_START=false` after the window.
+- It treats `RUN_MIGRATIONS_ON_START=true`, `ALLOW_AUTO_MIGRATIONS=true`, and `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY=true` as valid only inside an exact future owner-approved migration window when the existing gate pattern requires them, and requires approval variables to be cleared afterward.
+- The owner-review doc records the future approval phrase template: `Approved: execute the CaseProof production migration window for <environment/database> using migrations <exact migration filenames> during <approved start/end window>, with RUN_MIGRATIONS_ON_START and migration approval variables cleared afterward, and with no runtime routes, runtime writes, UI, production flag enablement, or PHI behavior enabled.` The placeholders must be replaced with concrete identifiers in Tina's approval message.
+- Static guard coverage proves no additional CaseProof SQL migration exists and the production execution policy is not wired into runtime/config/web boundary files.
+- No production migration run, SQL migration, restore-drill code, config/env change, route, UI, auth behavior, feature flag, runtime read/write, seed, production flag enablement, or PHI behavior was added.

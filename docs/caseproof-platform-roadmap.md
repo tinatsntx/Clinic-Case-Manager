@@ -342,14 +342,15 @@ Runtime gate ladder status:
 1. Account isolation persistence design.
 2. Auth and account-scoped authorization design.
 3. Future schema-only migration design.
-4. Production preflight and PHI gate additions.
-5. Admin-only synthetic route proof.
-6. Read-only internal web proof.
-7. Human-review UI proof.
-8. No-login/public-link contract.
-9. Attachment/photo contract.
-10. AI runtime gate.
-11. Limited pilot gate.
+4. Production migration execution design.
+5. Production preflight and PHI gate additions.
+6. Admin-only synthetic route proof.
+7. Read-only internal web proof.
+8. Human-review UI proof.
+9. No-login/public-link contract.
+10. Attachment/photo contract.
+11. AI runtime gate.
+12. Limited pilot gate.
 
 Do not create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior until the relevant gate is documented, reviewed, and explicitly approved.
 

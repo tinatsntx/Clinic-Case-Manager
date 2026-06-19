@@ -35,7 +35,7 @@ Only Phase 1 schema-only account persistence is started. Every later phase remai
 
 ## Production Migration Execution Checklist (Future)
 
-Before any CaseProof schema-only migration runs against a production PHI database, a separate migration runbook or slice must record:
+Before any CaseProof schema-only migration runs against a production PHI database, `docs/caseproof-production-migration-execution-plan.md` must be reviewed and a separate migration runbook or slice must record:
 
 - exact migration IDs and filenames;
 - target environment and database class;

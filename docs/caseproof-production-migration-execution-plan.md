@@ -1,0 +1,113 @@
+# CaseProof Production Migration Execution Plan
+
+Generated: 2026-06-19
+
+Status: docs and static guards only. This plan does not run a migration, create SQL, add restore-drill code, change `RUN_MIGRATIONS_ON_START`, set `ALLOW_AUTO_MIGRATIONS`, set `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY`, change config or environment examples, update production preflight or PHI gate scripts, register routes, add UI, add auth behavior, enable feature flags, add runtime reads/writes, seed data, enable production flags, or create PHI behavior.
+
+## Purpose
+
+CaseProof schema-only migrations still need a separate production execution gate before they can run against a production PHI database. Schema-only work can affect recovery, deployment timing, rollback safety, and table-count proof even when no route or UI is enabled.
+
+This plan defines the future runbook requirements for an approved one-off production migration window. It is not approval to run that window.
+
+## Current Production Migration Boundary
+
+The only CaseProof SQL migration currently present is:
+
+- `018_caseproof_accounts.sql`
+
+The only CaseProof tables currently approved are:
+
+- `caseproof_accounts`
+- `caseproof_account_memberships`
+
+This plan does not assert where that migration has run and does not approve running it or any later CaseProof migration in production.
+
+## One-Off Production Window Policy
+
+Any future CaseProof production migration execution must be a bounded deploy-window event, not a steady-state setting.
+
+The future runbook must record:
+
+- exact target environment and database class;
+- exact migration IDs and filenames;
+- exact tables expected before and after the run;
+- approved start and end window;
+- approving owner;
+- rollback owner;
+- support owner;
+- backup or snapshot identifier stored outside the repository;
+- restore-drill or restore-snapshot evidence appropriate for the environment;
+- pre-window production preflight command and expected PASS result;
+- pre-window PHI gate command and expected PASS result;
+- expected migration command or deploy mechanism;
+- post-window schema and table-count verification;
+- abort criteria;
+- rollback or forward-fix procedure;
+- proof that `RUN_MIGRATIONS_ON_START=false` after the window;
+- proof that automatic migration approval variables are cleared after the window.
+
+The only acceptable use of `RUN_MIGRATIONS_ON_START=true`, `ALLOW_AUTO_MIGRATIONS=true`, or `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY=true` is inside the exact owner-approved production migration window when the existing migration gate pattern requires those acknowledgements.
+
+Steady state after the window must be `RUN_MIGRATIONS_ON_START=false`. Schema migration approval is separate from runtime feature flag approval.
+
+## Restore And Rollback Evidence
+
+Production execution proof must remain metadata-only:
+
+- migration filenames and status;
+- table names;
+- row counts by table;
+- schema version or migration ledger state;
+- restore RPO/RTO notes;
+- owner names or roles;
+- PASS/FAIL command summaries.
+
+Production execution proof must not include display names, user IDs, patient identifiers, OCR, images, notes, prompts, responses, file bytes, credentialed URLs, tokens, JWTs, raw request payloads, screenshots, database dumps, or row bodies.
+
+Abort criteria must include:
+
+- missing owner approval;
+- migration filename mismatch;
+- target environment mismatch;
+- missing backup or snapshot proof;
+- failed restore-drill or restore-snapshot prerequisite;
+- failed production preflight or PHI gate;
+- unexpected CaseProof migration file;
+- unexpected table or column outside the approved schema-only slice;
+- route, UI, auth, runtime read/write, seed, feature-flag, production flag, or PHI behavior change in the same deploy.
+
+Rollback must be documented before the window. Drop-based rollback is only acceptable before runtime enablement and only when the exact schema-only migration plan says the tables are droppable without data loss outside the approved scope.
+
+## Explicit Non-Approval
+
+This design does not approve:
+
+- a production migration run;
+- any additional CaseProof SQL migration;
+- production data entry;
+- runtime account writes;
+- runtime account-scoped authorization;
+- account-scoped case filtering;
+- additional routes;
+- web UI changes;
+- config or environment changes;
+- feature flag enablement;
+- seed data;
+- public/no-login links;
+- attachments/photos;
+- AI/model calls;
+- external lab exchange;
+- production PHI behavior.
+
+## Future Approval Language
+
+Future production migration execution requires a separate constraint-bearing approval phrase that names the target environment/database, exact migration files, and approved time window in Tina's approval message itself:
+
+```text
+Approved: execute the CaseProof production migration window for <environment/database> using migrations <exact migration filenames> during <approved start/end window>, with RUN_MIGRATIONS_ON_START and migration approval variables cleared afterward, and with no runtime routes, runtime writes, UI, production flag enablement, or PHI behavior enabled.
+```
+
+The placeholders must be replaced with concrete identifiers in the approval message. An approval that keeps placeholders, says only "the runbook", omits the environment/database, omits migration filenames, or omits the window is insufficient.
+
+This plan does not approve that future production migration execution. It only defines the guardrails.

@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: approved implementation complete. This document records the narrow read-only web display for available CaseProof account scopes returned by the existing disabled backend endpoint, `GET /v1/caseproof/account-scopes`. It implements only a Settings display plus a no-parameter web API client method. It does not implement an account switcher, active-account state, backend route, auth behavior, write path, seed data, production flag enablement, or PHI behavior.
+Status: approved implementation complete. Slice 27 boundary hardening is also complete. This document records the narrow read-only web display for available CaseProof account scopes returned by the existing disabled backend endpoint, `GET /v1/caseproof/account-scopes`. It implements only a Settings display plus a no-parameter web API client method. It does not implement an account switcher, active-account state, backend route, auth behavior, write path, seed data, production flag enablement, or PHI behavior.
 
 ## Implemented Surface Purpose
 
@@ -83,15 +83,35 @@ The client does not accept `userId`, `accountId`, account-kind, role, or display
 The implementation slice adds tests proving:
 
 - no display when the endpoint is disabled or returns 404;
+- no display data when the endpoint returns 403;
 - no crash when the scopes array is empty;
 - response fields are minimized to `accountId`, `accountKind`, `userId`, and `membershipRole`;
+- rendered table columns remain exactly Account ID, Kind, User ID, and Role;
 - no display names are rendered;
 - no account switching side effect occurs;
 - no local storage or session storage account selection is written;
 - no case, lab, packet, attachment, OCR, AI, raw-row, or PHI data is rendered;
 - a user with VA, doctor-office, and dental-lab scopes sees separate entries;
-- the web client sends no `userId` or `accountId` query parameters;
+- the display region contains no account-selection buttons, links, selects, textboxes, or hidden controls;
+- the web client sends no `userId` or `accountId` query parameters, request body, or method override;
+- non-403/404 endpoint errors are preserved instead of being hidden as disabled state;
 - production preflight and PHI gates still require `CASEPROOF_ACCOUNTS_ENABLED=false`.
+
+## Slice 27 Boundary Hardening
+
+Slice 27 adds test and documentation hardening only. It does not change the runtime display or backend endpoint.
+
+The hardening proves:
+
+- Settings renders the CaseProof account-scope section only from the backend account-scope response;
+- disabled, forbidden, or unavailable endpoint states do not crash and do not show misleading account data;
+- empty scope arrays render only the safe empty state;
+- multiple scopes render as separate rows without merging VA, doctor-office, or dental-lab scopes;
+- the UI and `CaseProofAccountScope` type remain limited to `accountId`, `accountKind`, `userId`, and `membershipRole`;
+- the UI does not render display names, synthetic/environment/status/deleted metadata, patient data, case data, lab directory data, case packets, missing-info drafts, routing decisions, attachments, OCR, AI output, raw database rows, or PHI;
+- no button, select, link, callback, state variable, route, local storage, session storage, URL parameter, or route state performs account switching or persists selected account choice;
+- the web client method still accepts no arguments and sends no `userId`, `accountId`, query string, body, or mutating method;
+- backend production preflight and the PHI gate still require `CASEPROOF_ACCOUNTS_ENABLED=false`.
 
 ## Account Separation Requirements
 
@@ -151,3 +171,5 @@ Required checklist:
 ## Static Guard
 
 `sync-backend/tests/caseproofWebAccountScopeDisplayPlanDocs.test.ts` proves this remains a narrow read-only implementation. It verifies the docs exist, the display is read-only and not account switching, the only rendered fields are `accountId`, `accountKind`, `userId`, and `membershipRole`, denylisted display/payload/PHI data is excluded, the owner approval record is present, the web API client method has no user/account parameters, the Settings UI is the only web display surface, no web route is added, and no local/session account-scope persistence exists.
+
+`sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts` adds Slice 27 hardening. It statically checks the runtime type, Settings section, web client method, App loading boundary, route table, account-selection storage/query denylist, and production/PHI gate requirements without importing runtime code.

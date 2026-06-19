@@ -725,3 +725,12 @@ Please give Codex the first implementation step.
 - Settings renders the display only when the endpoint returns a scope array; disabled endpoints stay hidden, empty arrays show a harmless empty state, and rows show only `accountId`, `accountKind`, `userId`, and `membershipRole`.
 - Tests prove a VA, doctor-office, and dental-lab scope stay separate and polluted display/patient/case/lab/packet/attachment/OCR/AI/raw-row/PHI fields are not rendered.
 - No web route, navigation item, account switcher, active-account state, local/session/URL persistence, account-scoped case authorization, writes, backend route changes, auth integration, production flag enablement, or production PHI behavior is added.
+
+## 2026-06-19 CaseProof Web Account-Scope Display Boundary Hardening
+
+- Slice 27 adds test/docs hardening only around the existing Slice 26 read-only Settings display.
+- Web tests now prove the client call remains exact-path/default-GET with no query string, `userId`, `accountId`, method override, or request body; 403 and 404 return no display data, while other endpoint errors are preserved.
+- App tests now inspect the rendered account-scope table shape: columns remain Account ID, Kind, User ID, and Role; multiple scopes render as separate rows; the region has no account-selection buttons, links, selects, textboxes, or persisted account-selection writes.
+- `sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts` statically checks the web type, Settings section, App loading boundary, client method, route table, account-selection storage/query denylist, and production/PHI gate requirements without importing runtime code.
+- Docs updated in `docs/caseproof-web-account-scope-display-plan.md` and `docs/vision-goal-loop-status.md`.
+- No runtime behavior, backend behavior, routes, auth changes, writes, account switcher, active-account state, persisted account choice, case/lab/packet/OCR/AI behavior, production flag enablement, or PHI behavior was added.

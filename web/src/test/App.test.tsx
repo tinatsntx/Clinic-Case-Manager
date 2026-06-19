@@ -536,10 +536,13 @@ describe("Clinic Case Manager web app", () => {
     ]);
 
     const requestedUrl = fetchMock.mock.calls[0][0] as string;
+    const requestInit = fetchMock.mock.calls[0][1] as RequestInit;
     expect(requestedUrl).toBe("https://backend.synthetic.invalid/v1/caseproof/account-scopes");
     expect(requestedUrl).not.toContain("?");
     expect(requestedUrl).not.toContain("userId");
     expect(requestedUrl).not.toContain("accountId");
+    expect(requestInit.method).toBeUndefined();
+    expect(requestInit.body).toBeUndefined();
   });
 
   it("treats a disabled CaseProof account-scope endpoint as no display data", async () => {
@@ -559,6 +562,44 @@ describe("Clinic Case Manager web app", () => {
     });
 
     await expect(client.listCaseProofAccountScopes()).resolves.toBeNull();
+  });
+
+  it("treats a forbidden CaseProof account-scope endpoint as no display data", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        text: () => Promise.resolve(JSON.stringify({ error: "forbidden" }))
+      })
+    );
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.listCaseProofAccountScopes()).resolves.toBeNull();
+  });
+
+  it("preserves CaseProof account-scope errors other than 403 or 404", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        text: () => Promise.resolve(JSON.stringify({ error: "synthetic_failure" }))
+      })
+    );
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.listCaseProofAccountScopes()).rejects.toMatchObject({ status: 500 });
   });
 
   it("renders the dashboard from backend data", async () => {
@@ -2133,6 +2174,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText("Clinic Case Manager").length).toBeGreaterThanOrEqual(2); // In sidebar and About
     expect(screen.getByText(/Photo and OCR retention settings are iPhone-only/)).toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
     expect(screen.queryByRole("region", { name: "CaseProof account scopes" })).not.toBeInTheDocument();
   });
 
@@ -2193,6 +2235,24 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
 
     const scopeRegion = await screen.findByRole("region", { name: "CaseProof account scopes" });
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
+
+    const table = within(scopeRegion).getByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Account ID",
+      "Kind",
+      "User ID",
+      "Role"
+    ]);
+    const dataRows = within(table).getAllByRole("row").slice(1);
+    expect(dataRows).toHaveLength(3);
+    expect(dataRows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
+      ["acct-va", "va_clinic", "synthetic-operator", "operator"],
+      ["acct-doctor", "doctor_office", "synthetic-operator", "admin"],
+      ["acct-lab", "dental_lab", "synthetic-operator", "viewer"]
+    ]);
+
     expect(within(scopeRegion).getByText("acct-va")).toBeInTheDocument();
     expect(within(scopeRegion).getByText("va_clinic")).toBeInTheDocument();
     expect(within(scopeRegion).getAllByText("synthetic-operator").length).toBe(3);
@@ -2218,8 +2278,16 @@ describe("Clinic Case Manager web app", () => {
     ]) {
       expect(screen.queryByText(deniedText), deniedText).not.toBeInTheDocument();
     }
+
+    expect(within(scopeRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(scopeRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(scopeRegion).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(scopeRegion).queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /switch|select|activate|set active/i })).not.toBeInTheDocument();
-    expect(localStorageSet.mock.calls.some(([key]) => /caseproof|account/i.test(String(key)))).toBe(false);
+    expect(
+      localStorageSet.mock.calls.some(([key, value]) => /caseproof|account/i.test(`${String(key)} ${String(value)}`))
+    ).toBe(false);
+    localStorageSet.mockRestore();
   });
 
   it("shows Synced status for Patients after visiting device-records then Settings", async () => {

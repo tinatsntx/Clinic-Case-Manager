@@ -258,7 +258,7 @@ describe("Postgres CaseProof account store", () => {
     await expect(store.getMembership(vaAccountId, userId)).resolves.toBeNull();
   });
 
-  it("adds no route, auth, write, config, seed, migration, or production flag enablement", () => {
+  it("adds only approved account-scope wiring and no write, seed, migration, or production flag enablement", () => {
     const storeSource = readRepoFile("sync-backend/src/platform/caseProofPostgresAccountStore.ts");
     const boundarySources = [
       "sync-backend/src/app.ts",
@@ -271,7 +271,7 @@ describe("Postgres CaseProof account store", () => {
     expect(storeSource).toContain("caseproof_accounts");
     expect(storeSource).toContain("caseproof_account_memberships");
     expect(storeSource).not.toMatch(/\b(INSERT|UPDATE|DELETE|UPSERT|ON CONFLICT|CREATE TABLE|ALTER TABLE)\b/iu);
-    expect(boundarySources).not.toMatch(/\bPostgresCaseProofAccountStore\b/u);
+    expect(boundarySources).toContain("/v1/caseproof/account-scopes");
     expect(boundarySources).not.toMatch(/caseproof\/accounts|case-proof\/accounts/iu);
     expect(boundarySources).not.toMatch(/CASEPROOF_ACCOUNTS_ENABLED\s*=\s*true/iu);
   });

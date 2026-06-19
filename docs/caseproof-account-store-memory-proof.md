@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: test-only proof. `sync-backend/tests/helpers/memoryCaseProofAccountStore.ts` is a synthetic in-memory implementation of the read-only CaseProof account store contract for Vitest coverage only. It is not exported from `sync-backend/src/platform/index.ts`, is not imported by runtime code, and does not add Postgres queries, routes, UI, auth behavior, seeds, feature enablement, or production PHI behavior. A later approved slice added the separate unwired read-only Postgres adapter under `sync-backend/src/platform`.
+Status: test-only proof. `sync-backend/tests/helpers/memoryCaseProofAccountStore.ts` is a synthetic in-memory implementation of the read-only CaseProof account store contract for Vitest coverage only. It is not exported from `sync-backend/src/platform/index.ts`, is not imported by runtime code, and does not add Postgres queries, routes, UI, auth behavior, seeds, feature enablement, or production PHI behavior. Later approved slices added the separate read-only Postgres adapter and the disabled-by-default account-scope endpoint under `sync-backend/src`.
 
 ## Why This Exists
 

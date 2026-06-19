@@ -51,7 +51,8 @@ describe("CaseProof Postgres account store planning docs", () => {
     );
     const getMembershipSection = section(source, "### `getMembership(accountId, userId)`", /\n## /u);
     const requiredPhrases = [
-      "Status: approved and implemented as an unwired read-only adapter",
+      "Status: approved and initially implemented as an unwired read-only adapter",
+      "A later owner-approved endpoint slice wires this adapter only to the disabled-by-default read-only `GET /v1/caseproof/account-scopes` endpoint.",
       "## Approved Read-Only Store Methods",
       "`getAccountById(accountId)`",
       "`listMembershipsForUser(userId)`",
@@ -179,9 +180,9 @@ describe("CaseProof Postgres account store planning docs", () => {
   it("documents explicit non-enablement for routes, auth, UI, writes, config, PHI, and SQL", () => {
     const docs = [readRepoFile(planDocPath), readRepoFile(ownerReviewDocPath)].join("\n");
     const requiredPhrases = [
-      "unwired read-only adapter",
-      "The Postgres account store implementation exists only as an unwired read-only adapter.",
-      "No runtime route",
+      "initially implemented as an unwired read-only adapter",
+      "consumed only by the separately approved disabled account-scope endpoint",
+      "route registration beyond the separately approved account-scope endpoint",
       "UI",
       "auth",
       "config",
@@ -198,8 +199,11 @@ describe("CaseProof Postgres account store planning docs", () => {
     }
   });
 
-  it("confirms no route, auth, db-store, or app wiring exists yet", () => {
-    const targetedFiles = [...implementationBoundaryFiles, ...routeFiles()];
+  it("confirms only the later-approved endpoint consumes the read-only adapter", () => {
+    const approvedRuntimeFiles = ["sync-backend/src/app.ts", "sync-backend/src/routes/caseProofAccountScopes.ts"];
+    const targetedFiles = [...implementationBoundaryFiles, ...routeFiles()].filter(
+      (relativePath) => !approvedRuntimeFiles.includes(relativePath)
+    );
     const implementationPatterns = [
       /\bCaseProofAccountStore\b/u,
       /\bgetAccountById\s*\(/u,
@@ -221,5 +225,13 @@ describe("CaseProof Postgres account store planning docs", () => {
     });
 
     expect(offenders).toEqual([]);
+    expect(readRepoFile("sync-backend/src/app.ts")).toContain("PostgresCaseProofAccountStore");
+    expect(readRepoFile("sync-backend/src/app.ts")).toContain("registerCaseProofAccountScopeRoutes");
+    expect(readRepoFile("sync-backend/src/routes/caseProofAccountScopes.ts")).toContain(
+      "/v1/caseproof/account-scopes"
+    );
+    expect(readRepoFile("sync-backend/src/routes/caseProofAccountScopes.ts")).not.toMatch(
+      /caseproof\/accounts|case-proof\/accounts/iu
+    );
   });
 });

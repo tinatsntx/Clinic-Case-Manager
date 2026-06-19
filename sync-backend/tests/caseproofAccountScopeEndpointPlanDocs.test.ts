@@ -84,22 +84,21 @@ describe("CaseProof account-scope endpoint planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents the proposed internal route without implementing it", () => {
+  it("documents the approved internal route implementation", () => {
     const source = readRepoFile(planDocPath);
-    const shapeSection = section(source, "## Proposed Endpoint Shape", /\n## Required Future Runtime Behavior/u);
+    const shapeSection = section(source, "## Implemented Endpoint Shape", /\n## Required Runtime Behavior/u);
 
-    expect(source).toContain("Status: owner-review planning and static guard only.");
-    expect(source).toContain("future read-only internal endpoint for account scopes");
-    expect(source).toContain("this slice does not implement the endpoint");
+    expect(source).toContain("Status: approved and implemented as a disabled-by-default read-only internal endpoint.");
+    expect(source).toContain("GET /v1/caseproof/account-scopes");
+    expect(source).toContain("This slice adds exactly one backend endpoint");
     expect(shapeSection).toContain("GET /v1/caseproof/account-scopes");
-    expect(shapeSection).toContain("documentation only");
-    expect(shapeSection).toContain("must not be implemented in this slice");
+    expect(shapeSection).toContain("The response contains only minimized account-scope fields");
   });
 
   it("restricts the future response to minimized account-scope fields", () => {
     const source = readRepoFile(planDocPath);
-    const purposeSection = section(source, "## Future Endpoint Purpose", /\n## Proposed Endpoint Shape/u);
-    const shapeSection = section(source, "## Proposed Endpoint Shape", /\n## Required Future Runtime Behavior/u);
+    const purposeSection = section(source, "## Endpoint Purpose", /\n## Implemented Endpoint Shape/u);
+    const shapeSection = section(source, "## Implemented Endpoint Shape", /\n## Required Runtime Behavior/u);
     const allowedFields = ["accountId", "accountKind", "userId", "membershipRole"];
 
     for (const field of allowedFields) {
@@ -114,7 +113,7 @@ describe("CaseProof account-scope endpoint planning docs", () => {
 
   it("documents required read-only behavior and disabled-flag gates", () => {
     const source = readRepoFile(planDocPath);
-    const behaviorSection = section(source, "## Required Future Runtime Behavior", /\n## Explicit Non-Goals/u);
+    const behaviorSection = section(source, "## Required Runtime Behavior", /\n## Explicit Non-Goals/u);
     const requiredPhrases = [
       "require an authenticated actor",
       "use the existing actor/user ID",
@@ -135,10 +134,10 @@ describe("CaseProof account-scope endpoint planning docs", () => {
   it("documents explicit non-goals for writes, UI, PHI, lab routing, packets, attachments, and AI", () => {
     const docs = [readRepoFile(planDocPath), readRepoFile(ownerReviewDocPath)].join("\n");
     const requiredPhrases = [
-      "runtime routes",
-      "route registration",
-      "endpoint handlers",
-      "auth integration changes",
+      "additional runtime routes beyond `GET /v1/caseproof/account-scopes`",
+      "route registration beyond this disabled internal endpoint",
+      "endpoint handlers beyond this read-only scope list",
+      "auth integration changes beyond the existing actor gate",
       "UI or account switching UI",
       "account writes, creates, updates, deletes, or seeds",
       "lab directory exposure",
@@ -157,7 +156,7 @@ describe("CaseProof account-scope endpoint planning docs", () => {
     }
   });
 
-  it("lists the future implementation tests and owner approval phrase", () => {
+  it("lists the implementation tests and owner approval phrase", () => {
     const docs = [readRepoFile(planDocPath), readRepoFile(ownerReviewDocPath)].join("\n");
     const requiredPhrases = [
       "404 or disabled behavior when `CASEPROOF_ACCOUNTS_ENABLED=false`",
@@ -182,17 +181,17 @@ describe("CaseProof account-scope endpoint planning docs", () => {
     }
   });
 
-  it("records the owner checklist before endpoint implementation", () => {
+  it("records the owner checklist after endpoint approval", () => {
     const source = readRepoFile(ownerReviewDocPath);
     const requiredPhrases = [
-      "[ ] Approve implementing a read-only internal account-scope endpoint?",
-      "[ ] Confirm endpoint returns only `accountId`, `accountKind`, `userId`, and `membershipRole`?",
-      "[ ] Confirm no account switching UI in the implementation slice?",
-      "[ ] Confirm no writes, creates, updates, deletes, or seeds?",
-      "[ ] Confirm no lab directory, case packet, PHI, attachment, AI, or routing data?",
-      "[ ] Confirm `CASEPROOF_ACCOUNTS_ENABLED` stays false in production/PHI gates?",
-      "[ ] Confirm Tina's VA account separation remains the top invariant?",
-      "Implementation may begin only after Tina provides this exact phrase"
+      "[x] Approve implementing a read-only internal account-scope endpoint?",
+      "[x] Confirm endpoint returns only `accountId`, `accountKind`, `userId`, and `membershipRole`?",
+      "[x] Confirm no account switching UI in the implementation slice?",
+      "[x] Confirm no writes, creates, updates, deletes, or seeds?",
+      "[x] Confirm no lab directory, case packet, PHI, attachment, AI, or routing data?",
+      "[x] Confirm `CASEPROOF_ACCOUNTS_ENABLED` stays false in production/PHI gates?",
+      "[x] Confirm Tina's VA account separation remains the top invariant?",
+      "Tina provided this exact phrase before implementation"
     ];
 
     for (const phrase of requiredPhrases) {
@@ -200,15 +199,25 @@ describe("CaseProof account-scope endpoint planning docs", () => {
     }
   });
 
-  it("confirms no runtime account-scope endpoint exists yet", () => {
+  it("confirms the approved runtime account-scope endpoint exists only in backend code", () => {
+    const matches = matchingFileTokens(runtimeEndpointBoundaryFiles(), [
+      { label: "/v1/caseproof/account-scopes", pattern: /\/v1\/caseproof\/account-scopes/iu },
+      { label: "/v1/case-proof/account-scopes", pattern: /\/v1\/case-proof\/account-scopes/iu },
+      { label: "account-scope route token", pattern: /account[-_]scopes?/iu },
+      { label: "CaseProofAccountScope symbol", pattern: /CaseProofAccountScopes?|caseProofAccountScopes?/u }
+    ]);
+
+    expect(matches).toContain(
+      "sync-backend/src/routes/caseProofAccountScopes.ts matched /v1/caseproof/account-scopes"
+    );
+    expect(matches.some((entry) => entry.startsWith("web/"))).toBe(false);
+    expect(matches.filter((entry) => entry.includes("/v1/case-proof/account-scopes"))).toEqual([]);
     expect(
-      matchingFileTokens(runtimeEndpointBoundaryFiles(), [
-        { label: "/v1/caseproof/account-scopes", pattern: /\/v1\/caseproof\/account-scopes/iu },
-        { label: "/v1/case-proof/account-scopes", pattern: /\/v1\/case-proof\/account-scopes/iu },
-        { label: "account-scope route token", pattern: /account[-_]scopes?/iu },
-        { label: "CaseProofAccountScope symbol", pattern: /CaseProofAccountScopes?|caseProofAccountScopes?/u }
-      ])
-    ).toEqual([]);
+      matches
+        .filter((entry) => entry.includes("/v1/caseproof/account-scopes"))
+        .map((entry) => entry.split(" matched ")[0])
+        .sort()
+    ).toEqual(["sync-backend/src/routes/caseProofAccountScopes.ts"]);
   });
 
   it("keeps this planning guard static and side-effect-free", () => {

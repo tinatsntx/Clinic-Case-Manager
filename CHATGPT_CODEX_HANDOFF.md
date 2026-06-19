@@ -690,3 +690,12 @@ Please give Codex the first implementation step.
 - The static test verifies the docs exist, the future response fields are minimized, display name is never identity, account ID is the boundary, disabled-flag behavior is documented, the exact owner approval phrase is recorded, and no runtime account-scope route or web API client call exists yet.
 - The owner approval phrase required before implementation is: `Approved: implement the read-only internal CaseProof account-scope endpoint.`
 - No routes, route registration, endpoint handlers, auth integration changes, UI or account switching UI, writes, seeds, production flag enablement, public/no-login links, external lab exchange, uploads/storage, AI/model calls, additional migrations, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Read-Only Internal Account-Scope Endpoint
+
+- Tina provided the exact approval phrase, and Slice 23 adds the disabled-by-default backend endpoint `GET /v1/caseproof/account-scopes`.
+- The route returns 404 before auth when `CASEPROOF_ACCOUNTS_ENABLED=false`, uses the existing authenticated actor user ID when enabled, calls only `listMembershipsForUser`, and returns only `accountId`, `accountKind`, `userId`, and `membershipRole`.
+- The app wires `PostgresCaseProofAccountStore` only through app startup for this endpoint; tests can inject a fake account store. No memory/seed fallback is provided when enabled without database wiring.
+- Static guards now allow exactly this backend path while proving no broad `caseproof/accounts` route, no web API client, no UI/account switching, no writes, no production flag enablement, and no PHI behavior.
+- Verification: `cd sync-backend && npm test -- caseproofAccountScopeRoutes caseproofAccountScopeEndpointPlanDocs caseproofPostgresAccountStoreBoundary caseproofPostgresAccountStorePlanDocs platformPostgresAccountStore caseproofRuntimeGateDocs platformAccountPersistenceContract platformIndex` passed (8 files, 57 tests); `cd sync-backend && npm test` passed (65 files, 770 tests); `cd sync-backend && npm run build` passed; `docker compose -f docker-compose.web-sync.yml config` passed; `git diff --check`, added-line secret scan, and endpoint added-line PHI/write/enablement scan passed.
+- Remaining gates: no account-scoped case authorization, account switching UI, additional CaseProof routes, writes, public/no-login links, external lab exchange, uploads/storage, AI/model calls, production flag enablement, or production PHI behavior without a separate exact approval.

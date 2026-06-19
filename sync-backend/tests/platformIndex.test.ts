@@ -65,7 +65,7 @@ describe("CaseProof platform index", () => {
     expect(source).not.toMatch(/\b(route|routes|server|app|config|db|database|migration|auth|email|sms|upload|storage)\b/i);
   });
 
-  it("is not imported by runtime source files", () => {
+  it("keeps the platform barrel out of runtime source files", () => {
     const runtimeFiles = sourceFilesUnder(srcRoot).filter((file) => {
       const relativePath = relative(srcRoot, file);
       return !relativePath.startsWith(`platform${sep}`);
@@ -73,11 +73,24 @@ describe("CaseProof platform index", () => {
     const runtimePlatformImports = runtimeFiles
       .map((file) => {
         const source = readFileSync(file, "utf8");
-        const relativePath = relative(srcRoot, file);
+        const relativePath = relative(srcRoot, file).split(sep).join("/");
         return { relativePath, source };
       })
-      .filter(({ source }) => /(?:from|require|import)\s*\(?["'][^"']*platform(?:\/index)?(?:["']|\/)/.test(source));
+      .filter(({ source }) => /(?:from|require|import)\s*\(?["'][^"']*platform(?:\/index)?["']/.test(source));
 
     expect(runtimePlatformImports.map(({ relativePath }) => relativePath)).toEqual([]);
+
+    const runtimePlatformSubmoduleImports = runtimeFiles
+      .map((file) => {
+        const source = readFileSync(file, "utf8");
+        const relativePath = relative(srcRoot, file).split(sep).join("/");
+        return { relativePath, source };
+      })
+      .filter(({ source }) => /(?:from|require|import)\s*\(?["'][^"']*platform\//.test(source));
+
+    expect(runtimePlatformSubmoduleImports.map(({ relativePath }) => relativePath).sort()).toEqual([
+      "app.ts",
+      "routes/caseProofAccountScopes.ts"
+    ]);
   });
 });

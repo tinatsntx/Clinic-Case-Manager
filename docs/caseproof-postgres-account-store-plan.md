@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: approved and implemented as an unwired read-only adapter in `sync-backend/src/platform/caseProofPostgresAccountStore.ts`. This slice adds Postgres read queries only; it does not add routes, route registration, auth integration, UI, write methods, config changes, production enablement, seeds, additional SQL migrations, or PHI behavior. A follow-up static boundary guard now proves the adapter remains unwired.
+Status: approved and initially implemented as an unwired read-only adapter in `sync-backend/src/platform/caseProofPostgresAccountStore.ts`. That slice added Postgres read queries only; it did not add routes, route registration, auth integration, UI, write methods, config changes, production enablement, seeds, additional SQL migrations, or PHI behavior. A later owner-approved endpoint slice wires this adapter only to the disabled-by-default read-only `GET /v1/caseproof/account-scopes` endpoint.
 
 ## Purpose
 
@@ -10,7 +10,7 @@ Phase 1 created `caseproof_accounts` and `caseproof_account_memberships`. The pu
 
 This plan records the implemented query shapes, result mapping rules, duplicate handling, and account-boundary safeguards for the read-only adapter.
 
-The adapter is still not runtime active. It is not imported by app startup, routes, auth, service construction, or the platform barrel export. No account-scope route, account route, or account switching UI exists.
+The adapter began as not runtime active. After the separate account-scope endpoint approval, it is imported only by app startup to support the disabled-by-default internal account-scope route. It remains outside auth modules, broad route surfaces, write services, and the platform barrel export. No account route or account switching UI exists.
 
 ## Approved Read-Only Store Methods
 
@@ -196,16 +196,17 @@ The Postgres store must not pass through raw rows. It must normalize timestamps 
 - no PHI/payload fields in outputs;
 - explicit SQL column lists are used;
 - `SELECT *` is not used;
-- no runtime route behavior is added;
+- the store slice itself added no runtime route behavior;
+- the later approved account-scope endpoint returns only minimized scope fields;
 - no auth behavior is added;
 - no write methods are added.
 
 `sync-backend/tests/caseproofPostgresAccountStoreBoundary.test.ts` is a static, side-effect-free boundary guard. It reads source files as text and proves:
 
 - the Postgres adapter file exists;
-- app and route files do not import `caseProofPostgresAccountStore` or `PostgresCaseProofAccountStore`;
-- runtime source does not construct `PostgresCaseProofAccountStore`;
-- no `/v1/caseproof`, `/v1/case-proof`, account-scope, or account route exists;
+- only `sync-backend/src/app.ts` imports and constructs `PostgresCaseProofAccountStore`;
+- only `sync-backend/src/routes/caseProofAccountScopes.ts` registers `/v1/caseproof/account-scopes`;
+- no `/v1/case-proof`, `caseproof/accounts`, or `case-proof/accounts` route exists;
 - `CASEPROOF_ACCOUNTS_ENABLED` still defaults false and is required false by production preflight and the PHI gate;
 - the adapter has no write-style methods or write SQL;
 - the adapter does not use `SELECT *`;
@@ -214,12 +215,12 @@ The Postgres store must not pass through raw rows. It must normalize timestamps 
 
 ## Explicit Non-Enablement
 
-This implementation does not approve or implement:
+This store implementation did not approve or implement:
 
-- route registration;
-- service wiring in `app.ts`;
+- route registration beyond the separately approved account-scope endpoint;
+- service wiring beyond app startup construction for the separately approved account-scope endpoint;
 - UI account switching;
-- account-scope routes;
+- account routes or account switching routes;
 - auth or OIDC account mapping;
 - real account creation;
 - seed data;
@@ -233,4 +234,4 @@ This implementation does not approve or implement:
 - additional SQL migrations;
 - production PHI behavior.
 
-The next owner-gated runtime step would be a read-only internal account-scope endpoint plan, not implementation.
+The separately owner-approved runtime step after this store slice is the read-only internal account-scope endpoint. The next owner-gated steps remain account-scoped case authorization, UI account switching, writes, lab exchange, attachments, AI runtime behavior, production flag enablement, and production PHI behavior.

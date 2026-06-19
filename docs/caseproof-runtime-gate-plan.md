@@ -3,7 +3,7 @@
 Generated: 2026-06-18
 Updated: 2026-06-19
 
-Status: Phase 1 account schema and disabled account runtime gate only. No CaseProof runtime routes, UI, auth changes, public links, sending, uploads, storage seams, account reads, account writes, AI execution, lab lookup, verified-lab onboarding, or production PHI behavior are enabled by this document.
+Status: Phase 1 account schema, disabled account runtime gate, and one approved disabled read-only account-scope route only. No CaseProof UI, auth integration changes, public links, sending, uploads, storage seams, account writes, AI execution, lab lookup, verified-lab onboarding, production flag enablement, or production PHI behavior are enabled by this document.
 
 ## Purpose
 
@@ -13,18 +13,18 @@ This plan defines the next ladder and the evidence required before each step can
 
 ## Runtime Gate Ladder
 
-Later runtime gates below remain **not started**.
+Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint.
 
 | Order | Gate | Status | Required evidence before implementation | Blocks |
 |---:|---|---|---|---|
-| 1 | Account isolation persistence design | Partial: contracts and Phase 1 schema exist; runtime reads/writes not started. | `docs/caseproof-account-persistence-plan.md` reviewed; VA/commercial/demo/lab separation documented. | Scoped runtime reads/writes. |
-| 2 | Auth and account-scoped authorization design | Not started | OIDC claim mapping, membership/role matrix, spoofed-header rejection, platform-admin scope, and account-scoped authorization documented. | Any runtime route, web view, or platform-admin surface. |
+| 1 | Account isolation persistence design | Started narrowly: contracts, Phase 1 schema, and read-only active account-scope listing exist; account writes not started. | `docs/caseproof-account-persistence-plan.md` reviewed; VA/commercial/demo/lab separation documented. | Scoped account writes and case authorization. |
+| 2 | Auth and account-scoped authorization design | Started narrowly: the account-scope endpoint uses the existing authenticated actor only; account-scoped case authorization not started. | OIDC claim mapping, membership/role matrix, spoofed-header rejection, platform-admin scope, and account-scoped authorization documented. | Any web view, platform-admin surface, or account-scoped case access. |
 | 3 | Schema-only migration design | Phase 1 complete only. | `docs/caseproof-schema-migration-plan.md` reviewed; rollback and restore-drill impacts documented. | Later SQL migrations, storage seams, seeds. |
 | 4 | Production migration execution design | Not started | One-off deploy-window policy, steady-state `RUN_MIGRATIONS_ON_START=false`, restore-drill count checks, rollback, and explicit production approval documented. | Any production migration run. |
 | 5 | Feature-flag and config design | Started: `CASEPROOF_ACCOUNTS_ENABLED` only, default false. | Tentative flags named in docs only; owner-approved naming and default-false behavior agreed. | Additional config parsing or runtime flag checks. |
 | 6 | Production preflight additions | Started: `CASEPROOF_ACCOUNTS_ENABLED` required false. | `docs/caseproof-production-gates-plan.md` reviewed; required-false policy documented. | Additional production preflight code changes. |
 | 7 | PHI gate additions | Started: `CASEPROOF_ACCOUNTS_ENABLED` required false. | PHI gate policy reviewed; no owner PHI GO assumed. | Additional PHI production gate code changes. |
-| 8 | Route manifest and disabled-route proof | Not started | Exact method/path/body class, role, account scope, and disabled 404-before-parse tests documented for every route. | Any backend route registration. |
+| 8 | Route manifest and disabled-route proof | Started narrowly: `GET /v1/caseproof/account-scopes` only, disabled 404-before-auth and response-minimized. | Exact method/path/body class, role, account scope, and disabled 404-before-parse tests documented for every route. | Any additional backend route registration. |
 | 9 | Verified-lab onboarding and live-lookup gate | Not started | Linked account ID, verification, connection-state persistence, and fail-closed live lookup rules documented. | Real lab lookup, verification, or onboarding. |
 | 10 | Read-only internal web proof | Not started | Internal-only view contract reviewed; synthetic data source defined. | Any web UI. |
 | 11 | Human-review UI proof | Not started | Human-review workflow and no-autosend boundaries documented. | Any readiness, approval, or missing-info workflow UI. |

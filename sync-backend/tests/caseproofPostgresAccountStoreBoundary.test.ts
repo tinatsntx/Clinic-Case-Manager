@@ -80,29 +80,31 @@ function matchingFileTokens(files: string[], patterns: StaticPattern[]): string[
 }
 
 describe("CaseProof Postgres account store boundary", () => {
-  it("keeps the read-only Postgres adapter present but unwired from app and routes", () => {
+  it("keeps the read-only Postgres adapter wired only through approved account-scope app setup", () => {
     expect(existsSync(pathFor(adapterPath))).toBe(true);
 
     expect(
       matchingFiles(appAndRouteFiles(), /\b(?:caseProofPostgresAccountStore|PostgresCaseProofAccountStore)\b/u)
-    ).toEqual([]);
+    ).toEqual(["sync-backend/src/app.ts"]);
 
     expect(
       matchingFiles(
         runtimeSourceFiles().filter((file) => file !== adapterPath),
         /\b(?:new\s+PostgresCaseProofAccountStore|PostgresCaseProofAccountStore\s*\()/u
       )
-    ).toEqual([]);
+    ).toEqual(["sync-backend/src/app.ts"]);
   });
 
-  it("keeps account-scope routes absent", () => {
+  it("keeps account-scope routes limited to the approved endpoint", () => {
+    expect(matchingFiles(appAndRouteFiles(), /\/v1\/caseproof\/account-scopes/iu)).toEqual([
+      "sync-backend/src/routes/caseProofAccountScopes.ts"
+    ]);
+
     expect(
       matchingFileTokens(appAndRouteFiles(), [
-        { label: "/v1/caseproof", pattern: /\/v1\/caseproof/iu },
         { label: "/v1/case-proof", pattern: /\/v1\/case-proof/iu },
         { label: "caseproof/accounts", pattern: /caseproof\/accounts/iu },
-        { label: "case-proof/accounts", pattern: /case-proof\/accounts/iu },
-        { label: "account-scope", pattern: /account[-_]scope/iu }
+        { label: "case-proof/accounts", pattern: /case-proof\/accounts/iu }
       ])
     ).toEqual([]);
   });
@@ -139,15 +141,18 @@ describe("CaseProof Postgres account store boundary", () => {
     expect(caseProofTables).toEqual(allowedCaseProofTables);
   });
 
-  it("keeps the platform barrel from exporting the unwired Postgres adapter", () => {
+  it("keeps the platform barrel from exporting the app-wired Postgres adapter", () => {
     const platformIndexSource = readRepoFile("sync-backend/src/platform/index.ts");
 
     expect(platformIndexSource).not.toMatch(/\b(?:caseProofPostgresAccountStore|PostgresCaseProofAccountStore)\b/u);
+    expect(matchingFiles(nonPlatformRuntimeSourceFiles(), /\bcaseProofPostgresAccountStore\b/u)).toEqual([
+      "sync-backend/src/app.ts"
+    ]);
     expect(
       matchingFileTokens(nonPlatformRuntimeSourceFiles(), [
         {
           label: "platform barrel import",
-          pattern: /(?:from|require|import)\s*\(?["'][^"']*platform(?:\/index)?(?:["']|\/)/u
+          pattern: /(?:from|require|import)\s*\(?["'][^"']*platform(?:\/index)?["']/u
         }
       ])
     ).toEqual([]);

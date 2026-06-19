@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: owner-review planning and static guard only. This document proposes a future read-only internal endpoint for account scopes, but this slice does not implement the endpoint, route registration, endpoint handlers, auth integration changes, UI, account switching, writes, seed data, production flag enablement, public links, external lab exchange, uploads/storage, AI/model calls, additional migrations, or PHI behavior.
+Status: approved and implemented as a disabled-by-default read-only internal endpoint. This slice adds exactly one backend endpoint, `GET /v1/caseproof/account-scopes`, behind `CASEPROOF_ACCOUNTS_ENABLED`; it does not add UI, account switching, writes, seed data, production flag enablement, public links, external lab exchange, uploads/storage, AI/model calls, additional migrations, or PHI behavior.
 
-## Future Endpoint Purpose
+## Endpoint Purpose
 
-The future endpoint would let an authenticated internal user see the CaseProof account scopes available to their existing actor/user ID. It is intended to return only minimized account-scope fields:
+The endpoint lets an authenticated internal user see the CaseProof account scopes available to their existing actor/user ID. It returns only minimized account-scope fields:
 
 ```ts
 accountId
@@ -19,15 +19,15 @@ It must not expose display names as identity, cross-account data, lab routing, c
 
 Account ID is the boundary. Display name is never identity.
 
-## Proposed Endpoint Shape
+## Implemented Endpoint Shape
 
-The proposed route name is documentation only and must not be implemented in this slice:
+The route is:
 
 ```http
 GET /v1/caseproof/account-scopes
 ```
 
-The final route name may change in a later owner-approved implementation plan. Any future response must contain only minimized account-scope fields:
+The response contains only minimized account-scope fields:
 
 ```json
 {
@@ -44,9 +44,9 @@ The final route name may change in a later owner-approved implementation plan. A
 
 No display name, lab label, patient identifier, case identifier, routing decision, packet detail, attachment metadata, AI evidence, or raw row field may be included in the response.
 
-## Required Future Runtime Behavior
+## Required Runtime Behavior
 
-A future implementation must:
+The implementation must:
 
 - require an authenticated actor;
 - use the existing actor/user ID;
@@ -61,12 +61,12 @@ A future implementation must:
 
 ## Explicit Non-Goals
 
-This endpoint plan does not approve or implement:
+This endpoint implementation does not approve or implement:
 
-- runtime routes;
-- route registration;
-- endpoint handlers;
-- auth integration changes;
+- additional runtime routes beyond `GET /v1/caseproof/account-scopes`;
+- route registration beyond this disabled internal endpoint;
+- endpoint handlers beyond this read-only scope list;
+- auth integration changes beyond the existing actor gate;
 - UI or account switching UI;
 - automatic active-account switching;
 - case access authorization;
@@ -84,9 +84,9 @@ This endpoint plan does not approve or implement:
 - production PHI use;
 - additional SQL migrations.
 
-## Required Future Tests
+## Implementation Tests
 
-A future implementation slice must include tests proving:
+The implementation slice includes tests proving:
 
 - 404 or disabled behavior when `CASEPROOF_ACCOUNTS_ENABLED=false`;
 - unauthenticated requests are rejected;
@@ -105,17 +105,17 @@ A future implementation slice must include tests proving:
 
 ## Owner-Review Checkpoint
 
-Do not implement this endpoint until Tina explicitly approves the implementation slice.
+Tina explicitly approved this endpoint implementation slice with the required phrase on 2026-06-19.
 
-Required owner checklist before implementation:
+Owner checklist satisfied for this slice:
 
-- [ ] Approve implementing a read-only internal account-scope endpoint?
-- [ ] Confirm endpoint returns only `accountId`, `accountKind`, `userId`, and `membershipRole`?
-- [ ] Confirm no account switching UI in the implementation slice?
-- [ ] Confirm no writes, creates, updates, deletes, or seeds?
-- [ ] Confirm no lab directory, case packet, PHI, attachment, AI, or routing data?
-- [ ] Confirm `CASEPROOF_ACCOUNTS_ENABLED` stays false in production/PHI gates?
-- [ ] Confirm Tina's VA account separation remains the top invariant?
+- [x] Approve implementing a read-only internal account-scope endpoint?
+- [x] Confirm endpoint returns only `accountId`, `accountKind`, `userId`, and `membershipRole`?
+- [x] Confirm no account switching UI in the implementation slice?
+- [x] Confirm no writes, creates, updates, deletes, or seeds?
+- [x] Confirm no lab directory, case packet, PHI, attachment, AI, or routing data?
+- [x] Confirm `CASEPROOF_ACCOUNTS_ENABLED` stays false in production/PHI gates?
+- [x] Confirm Tina's VA account separation remains the top invariant?
 
 Exact approval phrase required before implementation:
 
@@ -125,4 +125,4 @@ Approved: implement the read-only internal CaseProof account-scope endpoint.
 
 ## Static Guard
 
-`sync-backend/tests/caseproofAccountScopeEndpointPlanDocs.test.ts` proves this remains a docs and static-test slice. It verifies the planning docs exist, response fields are minimized, disabled-flag behavior is documented, the exact approval phrase is recorded, and no runtime account-scope endpoint exists in targeted backend route/app files or the web API client.
+`sync-backend/tests/caseproofAccountScopeEndpointPlanDocs.test.ts` proves this remains a narrow backend-only endpoint slice. It verifies the planning docs exist, response fields are minimized, disabled-flag behavior is documented, the exact approval phrase is recorded, the approved runtime account-scope endpoint exists only in backend route/app files, and no web API client, UI, write, production flag enablement, or PHI behavior is added.

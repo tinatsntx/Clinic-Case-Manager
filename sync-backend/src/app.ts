@@ -4,14 +4,18 @@ import helmet from "@fastify/helmet";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
+import { Pool } from "pg";
 import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
+import { PostgresCaseProofAccountStore } from "./platform/caseProofPostgresAccountStore";
+import type { CaseProofAccountStore } from "./platform/caseProofAccountStoreContract";
 import type { AuditWriter } from "./routes/deviceRecords";
 import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerAIExtractRoutes, type FetchFn } from "./routes/aiExtract";
+import { registerCaseProofAccountScopeRoutes } from "./routes/caseProofAccountScopes";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
@@ -29,9 +33,14 @@ import { LabWorkLogImportService } from "./services/labWorkLogImportService";
 export interface BuildAppOptions {
   config: AppConfig;
   store?: CaseStore;
+  caseProofAccountStore?: ClosableCaseProofAccountStore;
   labWorkLogStore?: LabWorkLogStore;
   fetchFn?: FetchFn;
 }
+
+type ClosableCaseProofAccountStore = CaseProofAccountStore & {
+  close?: () => Promise<void>;
+};
 
 function hasLabWorkLogStore(store: CaseStore): store is CaseStore & LabWorkLogStore {
   return (
@@ -98,9 +107,22 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
   };
 }
 
-export function buildApp({ config, store, labWorkLogStore, fetchFn }: BuildAppOptions) {
+function postgresCaseProofAccountStore(databaseUrl: string): ClosableCaseProofAccountStore {
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
+  });
+  const accountStore = new PostgresCaseProofAccountStore(pool) as ClosableCaseProofAccountStore;
+  accountStore.close = () => pool.end();
+  return accountStore;
+}
+
+export function buildApp({ config, store, caseProofAccountStore, labWorkLogStore, fetchFn }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
+  const resolvedCaseProofAccountStore =
+    caseProofAccountStore ??
+    (config.caseProofAccountsEnabled && config.databaseUrl ? postgresCaseProofAccountStore(config.databaseUrl) : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =
     labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());
   const service = new CDLCaseService(caseStore);
@@ -185,6 +207,7 @@ export function buildApp({ config, store, labWorkLogStore, fetchFn }: BuildAppOp
   registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner, labWorkLogImportService);
   registerReportRoutes(app, config, caseStore);
   registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
+  registerCaseProofAccountScopeRoutes(app, config, resolvedCaseProofAccountStore);
 
   const exportStore: ExportStore = {
     listCases: (includeDeleted) => caseStore.listCases(includeDeleted),
@@ -213,6 +236,7 @@ export function buildApp({ config, store, labWorkLogStore, fetchFn }: BuildAppOp
 
   app.addHook("onClose", async () => {
     await caseStore.close?.();
+    await resolvedCaseProofAccountStore?.close?.();
   });
 
   return app;

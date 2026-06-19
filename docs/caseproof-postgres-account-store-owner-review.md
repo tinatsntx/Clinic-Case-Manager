@@ -4,7 +4,7 @@ Generated: 2026-06-19
 
 Decision recorded: Tina approved the read-only Postgres account store implementation for CaseProof Phase 1 accounts and memberships on 2026-06-19.
 
-This document is the owner-review record for the now-implemented unwired adapter in `sync-backend/src/platform/caseProofPostgresAccountStore.ts`. The approval does not create or allow a route, runtime service wiring, UI, auth change, config flag, production preflight change, PHI gate change, seed, storage behavior, lab lookup, AI call, public link, sending, SQL migration, or production PHI behavior.
+This document is the owner-review record for the initially unwired adapter in `sync-backend/src/platform/caseProofPostgresAccountStore.ts`. The original adapter approval did not create or allow a route, runtime service wiring, UI, auth change, config flag, production preflight change, PHI gate change, seed, storage behavior, lab lookup, AI call, public link, sending, SQL migration, or production PHI behavior. A later separate owner approval allows only the disabled-by-default read-only account-scope endpoint to consume this adapter.
 
 ## Approved Scope
 
@@ -51,7 +51,7 @@ The implementation must not add:
 
 ## Stop Condition
 
-The read-only Postgres account store adapter may exist after this checkpoint. Codex must stop before any later store wiring, writes, routes, UI, auth integration, config, preflight, seed, flag enablement, SQL migration, public link, upload/storage, AI/model call, sending, lab lookup, production behavior, or PHI behavior unless Tina explicitly approves that exact next slice.
+The read-only Postgres account store adapter may exist after this checkpoint. A later exact approval now covers the disabled read-only account-scope endpoint. Codex must still stop before any later writes, UI, auth integration changes, config changes, preflight changes, seed, flag enablement, SQL migration, public link, upload/storage, AI/model call, sending, lab lookup, production behavior, or PHI behavior unless Tina explicitly approves that exact next slice.
 
 Approval for this adapter does not imply approval for any runtime consumer.
 
@@ -64,7 +64,7 @@ Approval for this adapter does not imply approval for any runtime consumer.
 - No role-selection behavior exists in this slice.
 - No audit action lands in this slice; audit/logging waits for a later route/auth integration approval.
 - Synthetic tests cover VA, doctor-office, and dental-lab account separation.
-- A separate later approval is required before any route, auth path, or runtime service consumes the store.
+- A separate later approval is required before any additional route, auth path, or runtime service consumes the store.
 
 ## Required Evidence After Implementation
 
@@ -73,8 +73,8 @@ Approval for this adapter does not imply approval for any runtime consumer.
 - `docs/caseproof-account-store-memory-proof.md` is reviewed.
 - Static docs tests pass.
 - `sync-backend/tests/platformPostgresAccountStore.test.ts` passes.
-- The Postgres account store implementation exists only as an unwired read-only adapter.
-- No runtime route, UI, auth, config, preflight, PHI gate, write method, seed, SQL migration, or production behavior is present.
+- The Postgres account store implementation remains read-only and is consumed only by the separately approved disabled account-scope endpoint.
+- No UI, auth integration change, config change, preflight change, PHI gate change, write method, seed, SQL migration, or production behavior is present.
 - The SQL acceptance criteria and tests explicitly say no `SELECT *`, explicit column lists only, deleted/inactive filters, account kind matching, synthetic matching, duplicate active memberships fail closed, and no PHI/payload output fields.
 
 ## Historical Approval Phrase

@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: pending owner approval. This document does not approve implementation. It records the future approval gate for a read-only internal CaseProof account-scope endpoint.
+Status: approved for the narrow implementation slice. Tina provided the exact approval phrase on 2026-06-19, and this document records the boundary for the disabled-by-default read-only internal CaseProof account-scope endpoint.
 
-## Proposed Future Slice
+## Approved Slice
 
-The proposed future implementation would add an internal read-only endpoint for an authenticated actor to list only their available CaseProof account scopes. The proposed route name is:
+The approved implementation adds an internal read-only endpoint for an authenticated actor to list only their available CaseProof account scopes. The route name is:
 
 ```http
 GET /v1/caseproof/account-scopes
@@ -25,10 +25,10 @@ It must use the existing actor/user ID, call only read-only account store method
 
 This owner-review package does not approve:
 
-- runtime routes;
-- route registration;
-- endpoint handlers;
-- auth integration changes;
+- additional runtime routes beyond `GET /v1/caseproof/account-scopes`;
+- route registration beyond this disabled internal endpoint;
+- endpoint handlers beyond this read-only scope list;
+- auth integration changes beyond the existing actor gate;
 - UI or account switching UI;
 - automatic active-account switching;
 - account creation, account updates, account deletes, or seed data;
@@ -48,19 +48,19 @@ This owner-review package does not approve:
 
 ## Owner Checklist
 
-Tina must approve every item before implementation:
+Tina approved every item for this slice:
 
-- [ ] Approve implementing a read-only internal account-scope endpoint?
-- [ ] Confirm endpoint returns only `accountId`, `accountKind`, `userId`, and `membershipRole`?
-- [ ] Confirm no account switching UI in the implementation slice?
-- [ ] Confirm no writes, creates, updates, deletes, or seeds?
-- [ ] Confirm no lab directory, case packet, PHI, attachment, AI, or routing data?
-- [ ] Confirm `CASEPROOF_ACCOUNTS_ENABLED` stays false in production/PHI gates?
-- [ ] Confirm Tina's VA account separation remains the top invariant?
+- [x] Approve implementing a read-only internal account-scope endpoint?
+- [x] Confirm endpoint returns only `accountId`, `accountKind`, `userId`, and `membershipRole`?
+- [x] Confirm no account switching UI in the implementation slice?
+- [x] Confirm no writes, creates, updates, deletes, or seeds?
+- [x] Confirm no lab directory, case packet, PHI, attachment, AI, or routing data?
+- [x] Confirm `CASEPROOF_ACCOUNTS_ENABLED` stays false in production/PHI gates?
+- [x] Confirm Tina's VA account separation remains the top invariant?
 
 ## Required Approval Phrase
 
-Implementation may begin only after Tina provides this exact phrase:
+Tina provided this exact phrase before implementation:
 
 ```text
 Approved: implement the read-only internal CaseProof account-scope endpoint.

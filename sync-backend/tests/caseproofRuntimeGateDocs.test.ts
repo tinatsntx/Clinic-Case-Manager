@@ -121,8 +121,12 @@ describe("CaseProof runtime gate planning docs", () => {
 
   it("keeps the supporting gate docs anchored to stable policy tokens", () => {
     const runtimePlan = readRepoFile("docs/caseproof-runtime-gate-plan.md");
-    expect(runtimePlan).toContain("Status: Phase 1 account schema and disabled account runtime gate only.");
-    expect(runtimePlan).toContain("Later runtime gates below remain **not started**.");
+    expect(runtimePlan).toContain(
+      "Status: Phase 1 account schema, disabled account runtime gate, and one approved disabled read-only account-scope route only."
+    );
+    expect(runtimePlan).toContain(
+      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint."
+    );
     expect(runtimePlan).toContain("Route manifest and disabled-route proof");
     expect(runtimePlan).toContain("External exchange and send gate");
     expect(runtimePlan).toContain("404-before-parse");
@@ -169,7 +173,7 @@ describe("CaseProof runtime gate planning docs", () => {
     );
   });
 
-  it("does not register CaseProof runtime routes yet", () => {
+  it("registers only the approved backend account-scope route and no web CaseProof route", () => {
     const routePattern = /caseproof|case-proof|caseProof|CASEPROOF_|lab-exchange/i;
     const runtimeRouteFiles = [
       "sync-backend/src/app.ts",
@@ -181,7 +185,13 @@ describe("CaseProof runtime gate planning docs", () => {
       routePattern.test(readRepoFile(relativePath))
     );
 
-    expect(filesRegisteringCaseProofRoutes).toEqual([]);
+    expect(filesRegisteringCaseProofRoutes.sort()).toEqual([
+      "sync-backend/src/app.ts",
+      "sync-backend/src/routes/caseProofAccountScopes.ts"
+    ]);
+    expect(readRepoFile("sync-backend/src/routes/caseProofAccountScopes.ts")).toContain(
+      "/v1/caseproof/account-scopes"
+    );
   });
 
   it("keeps the risk register anchored on the future runtime risk categories", () => {

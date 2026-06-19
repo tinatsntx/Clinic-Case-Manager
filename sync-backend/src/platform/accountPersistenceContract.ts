@@ -129,6 +129,13 @@ export const deniedCaseProofPersistenceFieldNames = Object.freeze([
 const deniedCaseProofPersistenceFieldNameSet = new Set(
   deniedCaseProofPersistenceFieldNames.map((fieldName) => fieldName.toLowerCase())
 );
+const deniedCaseProofPersistenceCanonicalFieldNameSet = new Set(
+  deniedCaseProofPersistenceFieldNames.map(canonicalFieldName)
+);
+
+function canonicalFieldName(fieldName: string): string {
+  return fieldName.replace(/[^A-Za-z0-9]/gu, "").toLowerCase();
+}
 
 export type CaseProofPersistenceInvariantResult =
   | { valid: true }
@@ -445,7 +452,10 @@ export function listCaseProofPersistenceContractNamesForMigrationPhase(
 export function findDeniedCaseProofPersistenceFieldNames(fieldNames: Iterable<string>): string[] {
   const denied: string[] = [];
   for (const fieldName of fieldNames) {
-    if (deniedCaseProofPersistenceFieldNameSet.has(fieldName.toLowerCase())) {
+    if (
+      deniedCaseProofPersistenceFieldNameSet.has(fieldName.toLowerCase()) ||
+      deniedCaseProofPersistenceCanonicalFieldNameSet.has(canonicalFieldName(fieldName))
+    ) {
       denied.push(fieldName);
     }
   }
@@ -536,6 +546,14 @@ export function validateCaseProofMembershipAccountBoundary(
       valid: false,
       code: "account_kind_reclassification",
       message: "Membership account kind must match the account row and must not be inferred from labels."
+    };
+  }
+
+  if (account.data.synthetic !== membership.data.synthetic) {
+    return {
+      valid: false,
+      code: "synthetic_reclassification",
+      message: "Membership synthetic boundary must match the account row."
     };
   }
 

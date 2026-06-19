@@ -8,3 +8,4 @@ export * from "./aiCasePacketReview";
 export * from "./labDirectory";
 export * from "./caseProofRoutingDecision";
 export * from "./accountPersistenceContract";
+export * from "./caseProofAccountStoreContract";

@@ -643,3 +643,11 @@ Please give Codex the first implementation step.
 - Production preflight and PHI production gate require `CASEPROOF_ACCOUNTS_ENABLED=false`; there is no owner-approved window for setting it true in this slice.
 - `caseproofRuntimeGateDocs.test.ts` now allows exactly this one implemented `CASEPROOF_*` flag in config, `.env.example`, production preflight, and PHI gate, while all later CaseProof flags remain planning placeholders only.
 - Later lab-directory, case-packet, missing-info, routing, attachment, AI, public-link, route, store, UI, auth, seed, production, and PHI behavior remain unapproved.
+
+## 2026-06-19 CaseProof Account Store Contract
+
+- Slice 17 adds `sync-backend/src/platform/caseProofAccountStoreContract.ts` with a read-only `CaseProofAccountStore` interface and pure mapper helpers for Phase 1 account and membership DB rows.
+- The module maps snake_case row fixtures into copy-safe records and produces `AccountScope` only when account ID, account kind, synthetic status, active status, and soft-delete boundaries all match.
+- `sync-backend/tests/platformAccountStoreContract.test.ts` covers soft-delete and inactive filtering, account/membership mismatch failures, VA kind stability, display-name non-identity, invalid enum/timestamp fail-closed behavior, and PHI/payload denylist non-exposure.
+- `docs/caseproof-account-store-contract.md` documents why the first contract is read-only and what future gates are required before Postgres, route, or auth integration.
+- The module is exported through `sync-backend/src/platform/index.ts` for test/planning discoverability only. No Postgres implementation, runtime route, UI, auth behavior, config/preflight/PHI gate change, read/write behavior, or SQL migration was added.

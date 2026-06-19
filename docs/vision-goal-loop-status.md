@@ -16,6 +16,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 - 2026-06-18 accounts-only migration readiness package is now defined in `docs/caseproof-accounts-migration-readiness.md`, `docs/caseproof-accounts-migration-owner-review.md`, and `sync-backend/tests/caseproofAccountsMigrationReadinessDocs.test.ts`.
 - 2026-06-19 Phase 1 CaseProof accounts SQL is implemented as `sync-backend/src/db/migrations/018_caseproof_accounts.sql`, creating only `caseproof_accounts` and `caseproof_account_memberships`; restore-drill proof now compares both counts. No route, auth behavior, UI, runtime write/read, seed, storage, public-link, attachment, AI, external exchange, sending, or production PHI behavior is enabled.
 - 2026-06-19 `CASEPROOF_ACCOUNTS_ENABLED` is now parsed as a disabled runtime gate and required false in both production preflight and the PHI gate. It has no route, store, UI, auth, read, or write consumer.
+- 2026-06-19 pure account store contract and mappers are defined in `sync-backend/src/platform/caseProofAccountStoreContract.ts`, `sync-backend/tests/platformAccountStoreContract.test.ts`, and `docs/caseproof-account-store-contract.md`. They are row-fixture-only and add no Postgres implementation, runtime reads/writes, auth behavior, routes, UI, config, preflight, PHI gate, or SQL.
 - These updates are contract/schema/docs/test only: no runtime routes, UI, auth behavior, public/no-login links, attachment/photo handling, sending, AI execution, external lab sharing, or production PHI paths are enabled.
 
 ### CaseProof Contract Ladder (Complete)
@@ -34,6 +35,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 - Account persistence row contract: complete.
 - Accounts-only schema migration: complete as `018_caseproof_accounts.sql`; runtime behavior is still dark.
 - Accounts runtime flag: complete as disabled `CASEPROOF_ACCOUNTS_ENABLED`; production/PHI gates require it false.
+- Account store contract: complete as pure read-only interface and mapper tests only; no implementation is wired.
 - Auth and account-scoped authorization design.
 - Schema-only migration plan.
 - Production migration execution design.
@@ -49,7 +51,7 @@ Status values for parity evidence: `complete`, `partial`, `blocked by browser/de
 - AI runtime gate.
 - Limited pilot gate.
 
-Slice 11 planning docs define this runtime-gate ladder in `docs/caseproof-runtime-gate-plan.md`, with supporting account persistence, schema migration, production gate, and risk-register plans. Slice 13 added the pure account persistence row contract. Slice 14 added the accounts-only migration owner-review package and static docs guard. Slice 15 adds the approved schema-only account and membership migration plus restore-drill count checks. Slice 16 adds disabled config/preflight/PHI-gate enforcement for `CASEPROOF_ACCOUNTS_ENABLED`. Every actual runtime route/store/UI/auth/read/write gate remains not started.
+Slice 11 planning docs define this runtime-gate ladder in `docs/caseproof-runtime-gate-plan.md`, with supporting account persistence, schema migration, production gate, and risk-register plans. Slice 13 added the pure account persistence row contract. Slice 14 added the accounts-only migration owner-review package and static docs guard. Slice 15 adds the approved schema-only account and membership migration plus restore-drill count checks. Slice 16 adds disabled config/preflight/PHI-gate enforcement for `CASEPROOF_ACCOUNTS_ENABLED`. Slice 17 adds pure read-only account store contracts and mappers. Every actual runtime route/store implementation/UI/auth/read/write gate remains not started.
 
 Current stop condition: Phase 1 SQL and the disabled accounts runtime flag have landed. Do not add later CaseProof migrations, routes, UI, auth changes, additional config parsing, feature flags, public links, sending, uploads, storage, AI calls, live lab lookup, or PHI behavior until Tina explicitly approves the exact next slice.
 

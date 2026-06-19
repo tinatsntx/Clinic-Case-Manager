@@ -306,6 +306,9 @@ describe("CaseProof account persistence row contracts", () => {
     expect(
       validateCaseProofMembershipAccountBoundary(accountRow(), membershipRow({ accountId: "acct-commercial" }))
     ).toMatchObject({ valid: false, code: "account_id_mismatch" });
+    expect(
+      validateCaseProofMembershipAccountBoundary(accountRow({ synthetic: true }), membershipRow({ synthetic: false }))
+    ).toMatchObject({ valid: false, code: "synthetic_reclassification" });
   });
 
   it("keeps VA account kind explicit and blocks display-label downgrade paths", () => {
@@ -405,12 +408,16 @@ describe("CaseProof account persistence row contracts", () => {
       "patientName",
       "PHONE"
     ]);
+    expect(findDeniedCaseProofPersistenceFieldNames(["patient_name", "access-token", "safeField"])).toEqual([
+      "patient_name",
+      "access-token"
+    ]);
     expect(findDeniedCaseProofPersistenceFieldNames(safeMinimizedFieldNames)).toEqual([]);
 
     const rows = validRows();
     for (const contractName of expectedContractNames) {
       const schema = schemaFor(contractName);
-      const acceptedDeniedFields = requiredDeniedFieldNames.filter((fieldName) =>
+      const acceptedDeniedFields = deniedCaseProofPersistenceFieldNames.filter((fieldName) =>
         schema.safeParse({ ...rows[contractName], [fieldName]: "excluded" }).success
       );
 

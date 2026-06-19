@@ -2,13 +2,15 @@
 
 Generated: 2026-06-19
 
-Status: approved and implemented as an unwired read-only adapter in `sync-backend/src/platform/caseProofPostgresAccountStore.ts`. This slice adds Postgres read queries only; it does not add routes, route registration, auth integration, UI, write methods, config changes, production enablement, seeds, additional SQL migrations, or PHI behavior.
+Status: approved and implemented as an unwired read-only adapter in `sync-backend/src/platform/caseProofPostgresAccountStore.ts`. This slice adds Postgres read queries only; it does not add routes, route registration, auth integration, UI, write methods, config changes, production enablement, seeds, additional SQL migrations, or PHI behavior. A follow-up static boundary guard now proves the adapter remains unwired.
 
 ## Purpose
 
 Phase 1 created `caseproof_accounts` and `caseproof_account_memberships`. The pure account store contract and test-only memory proof define lookup semantics. Tina approved the narrow read-only Postgres account store slice on 2026-06-19 with explicit scope limits.
 
 This plan records the implemented query shapes, result mapping rules, duplicate handling, and account-boundary safeguards for the read-only adapter.
+
+The adapter is still not runtime active. It is not imported by app startup, routes, auth, service construction, or the platform barrel export. No account-scope route, account route, or account switching UI exists.
 
 ## Approved Read-Only Store Methods
 
@@ -198,6 +200,18 @@ The Postgres store must not pass through raw rows. It must normalize timestamps 
 - no auth behavior is added;
 - no write methods are added.
 
+`sync-backend/tests/caseproofPostgresAccountStoreBoundary.test.ts` is a static, side-effect-free boundary guard. It reads source files as text and proves:
+
+- the Postgres adapter file exists;
+- app and route files do not import `caseProofPostgresAccountStore` or `PostgresCaseProofAccountStore`;
+- runtime source does not construct `PostgresCaseProofAccountStore`;
+- no `/v1/caseproof`, `/v1/case-proof`, account-scope, or account route exists;
+- `CASEPROOF_ACCOUNTS_ENABLED` still defaults false and is required false by production preflight and the PHI gate;
+- the adapter has no write-style methods or write SQL;
+- the adapter does not use `SELECT *`;
+- the adapter references only `caseproof_accounts` and `caseproof_account_memberships`;
+- the platform barrel does not export the unwired Postgres adapter or create runtime imports.
+
 ## Explicit Non-Enablement
 
 This implementation does not approve or implement:
@@ -205,6 +219,7 @@ This implementation does not approve or implement:
 - route registration;
 - service wiring in `app.ts`;
 - UI account switching;
+- account-scope routes;
 - auth or OIDC account mapping;
 - real account creation;
 - seed data;
@@ -217,3 +232,5 @@ This implementation does not approve or implement:
 - case packet tables;
 - additional SQL migrations;
 - production PHI behavior.
+
+The next owner-gated runtime step would be a read-only internal account-scope endpoint plan, not implementation.

@@ -673,3 +673,12 @@ Please give Codex the first implementation step.
 - The adapter uses explicit SQL column lists, filters active/non-deleted account and membership rows, validates account ID/account kind/synthetic boundaries through the existing pure mappers, and fails closed on duplicate active memberships for the same account/user.
 - `sync-backend/tests/platformPostgresAccountStore.test.ts` covers SQL shape, mapper boundary behavior, VA/doctor/lab membership separation, duplicate fail-closed behavior, no `SELECT *`, no write SQL, and no route/auth/config/seed/runtime wiring.
 - Docs updated from owner checkpoint to implemented-but-unwired status. No routes, service wiring, UI, auth behavior, config/preflight/PHI gate change, production writes, seed data, SQL migration, production flag enablement, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Postgres Account Store Boundary Hardening
+
+- Slice 21 adds `sync-backend/tests/caseproofPostgresAccountStoreBoundary.test.ts`, a static side-effect-free guard for the Slice 20 Postgres adapter.
+- The guard proves the adapter file exists but is not imported by app or route files, is not constructed by runtime services, is not exported through the platform barrel, and does not create account-scope or `/v1/caseproof` routes.
+- The guard also proves `CASEPROOF_ACCOUNTS_ENABLED` still defaults false and remains required false in production preflight and the PHI gate; the adapter has no write-style methods, no write SQL, no `SELECT *`, and targets only `caseproof_accounts` and `caseproof_account_memberships`.
+- Docs updated: `docs/vision-goal-loop-status.md`, `docs/caseproof-postgres-account-store-plan.md`, and `docs/caseproof-platform-contract-index.md`.
+- No routes, route registration, auth integration, UI account switching, runtime account switching, writes, seed data, production flag enablement, public/no-login links, external lab exchange, uploads/storage, AI/model calls, additional migrations, or PHI behavior was added.
+- Next owner-gated runtime step would be a read-only internal account-scope endpoint plan, not implementation.

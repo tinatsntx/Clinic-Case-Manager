@@ -15,7 +15,8 @@ const expectedExportTargets = [
   "labDirectory",
   "caseProofRoutingDecision",
   "accountPersistenceContract",
-  "caseProofAccountStoreContract"
+  "caseProofAccountStoreContract",
+  "accountScopeSelection"
 ];
 
 const srcRoot = fileURLToPath(new URL("../src", import.meta.url));
@@ -53,6 +54,8 @@ describe("CaseProof platform index", () => {
     expect(typeof platform.validateCaseProofAccountKindTransition).toBe("function");
     expect(typeof platform.mapCaseProofAccountRow).toBe("function");
     expect(typeof platform.mapAccountRowsToAccountScope).toBe("function");
+    expect(typeof platform.selectAccountScope).toBe("function");
+    expect(typeof platform.listSelectableAccountScopes).toBe("function");
     expect(platform.caseProofRoutingDecisionStatusSchema.options).toContain("human_review_required");
   });
 

@@ -2,7 +2,7 @@
 
 Generated: 2026-06-18
 
-This inventory lists the CaseProof platform contracts now available under `sync-backend/src/platform`. Most remain discoverability and planning contracts only. The account-scope endpoint now consumes only the account-scope validator and read-only account store contract through a disabled-by-default backend route; no platform module is wired into UI, auth changes, public links, sending, uploads, AI execution, writes, production flag enablement, or production PHI behavior.
+This inventory lists the CaseProof platform contracts now available under `sync-backend/src/platform`. Most remain discoverability and planning contracts only. The account-scope endpoint now consumes only the account-scope validator and read-only account store contract through a disabled-by-default backend route; the account-scope selection contract is pure and unwired. No platform module is wired into account switching UI, auth changes, public links, sending, uploads, AI execution, writes, production flag enablement, or production PHI behavior.
 
 | Module | Purpose | Runtime wired? | Main tests | Future use | Safety notes |
 |---|---|---|---|---|---|
@@ -17,10 +17,11 @@ This inventory lists the CaseProof platform contracts now available under `sync-
 | `caseProofRoutingDecision` | Combines account scope, lab directory, packet, and template review into a conservative routing decision. | No | `platformCaseProofRoutingDecision.test.ts` | Future runtime gate that explains why a packet is manual-only, draft-missing-info, internal, or exchange-candidate. | Always human-reviewed; autonomous send and production approval remain forbidden. |
 | `accountPersistenceContract` | Defines account, membership, lab directory, packet, requirement, draft, routing, audit, denylist, and migration-phase contracts. | No | `platformAccountPersistenceContract.test.ts` | Schema-only CaseProof persistence design and owner approval checkpoints. | Registry order is not migration order; Phase 1 SQL is accounts and memberships only. |
 | `caseProofAccountStoreContract` | Defines read-only account store interfaces and pure DB-row-to-contract mappers for Phase 1 account rows. | Account-scope endpoint only | `platformAccountStoreContract.test.ts`; `platformAccountStoreMemory.test.ts`; `platformPostgresAccountStore.test.ts`; `caseproofPostgresAccountStoreBoundary.test.ts`; `caseproofAccountScopesEndpointStaticBoundary.test.ts` | Future account repository and authorization design. | Memory proof is test-only under `tests/helpers`; the Postgres adapter is read-only; the only runtime consumer is the disabled account-scope endpoint; no auth integration changes, writes, UI, or production enablement. |
+| `accountScopeSelection` | Defines pure accountId-only selection of one available account scope for future active-account design. | No | `platformAccountScopeSelection.test.ts` | Future active-account selection gate before any web/runtime switcher. | Not account switching yet; no default account is auto-selected; display names are not identity; duplicate/invalid scope lists fail closed; selected scopes do not authorize case, lab, packet, routing, or PHI access. |
 
 ## Discoverability Export
 
-`sync-backend/src/platform/index.ts` re-exports only the pure modules above. The read-only Postgres adapter lives at `sync-backend/src/platform/caseProofPostgresAccountStore.ts` and is intentionally not exported through this pure barrel. The barrel is not imported by runtime routes or services. `platformIndex.test.ts` verifies that the barrel imports expected helpers and directly references no runtime route, server, app, config, database, migration, auth, email, SMS, upload, or storage surface. `caseproofPostgresAccountStoreBoundary.test.ts` additionally proves the Postgres adapter remains outside the barrel and is wired only through app startup for the disabled account-scope endpoint.
+`sync-backend/src/platform/index.ts` re-exports only the pure modules above. The read-only Postgres adapter lives at `sync-backend/src/platform/caseProofPostgresAccountStore.ts` and is intentionally not exported through this pure barrel. The barrel is not imported by runtime routes or services. `platformIndex.test.ts` verifies that the barrel imports expected helpers and directly references no runtime route, server, app, config, database, migration, auth, email, SMS, upload, or storage surface. `caseproofPostgresAccountStoreBoundary.test.ts` additionally proves the Postgres adapter remains outside the barrel and is wired only through app startup for the disabled account-scope endpoint. `platformAccountScopeSelection.test.ts` proves the account-scope selection contract remains out of runtime routes, app startup, web client code, and UI code.
 
 ## Future Runtime Gate Ladder
 
@@ -30,11 +31,12 @@ The remaining ladder is not started except for the approved disabled account-sco
 2. Schema-only migration plan.
 3. Production preflight and PHI gate additions.
 4. Admin-only synthetic route proof.
-5. Read-only internal web proof.
-6. Human-review UI proof.
-7. No-login/public-link contract.
-8. Attachment/photo contract.
-9. AI runtime gate.
-10. Limited pilot gate.
+5. Read-only internal web proof: complete narrowly as Settings-only scope display.
+6. Active account selection runtime/web integration design.
+7. Human-review UI proof.
+8. No-login/public-link contract.
+9. Attachment/photo contract.
+10. AI runtime gate.
+11. Limited pilot gate.
 
 Do not use this index to bypass those gates. A module being exported here means it is importable for future planning and tests, not enabled for production behavior.

@@ -734,3 +734,13 @@ Please give Codex the first implementation step.
 - `sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts` statically checks the web type, Settings section, App loading boundary, client method, route table, account-selection storage/query denylist, and production/PHI gate requirements without importing runtime code.
 - Docs updated in `docs/caseproof-web-account-scope-display-plan.md` and `docs/vision-goal-loop-status.md`.
 - No runtime behavior, backend behavior, routes, auth changes, writes, account switcher, active-account state, persisted account choice, case/lab/packet/OCR/AI behavior, production flag enablement, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Active Account Selection Contract
+
+- Slice 28 adds `sync-backend/src/platform/accountScopeSelection.ts`, a pure and unwired accountId-only selection contract for future active-account design.
+- The contract exposes `selectAccountScope`, `listSelectableAccountScopes`, `assertSelectedScopeMatchesAvailableScope`, and `isAccountSelectionSafeForDisplay`.
+- Selection uses only a requested `accountId` against already-available `AccountScope` records. It does not use display names, does not auto-select the first account, fails closed on duplicate account IDs, fails closed on invalid or polluted scope lists, and returns frozen defensive result objects.
+- Selected scopes contain exactly `accountId`, `accountKind`, `userId`, and `membershipRole`. VA, doctor-office, dental-lab, demo, and platform-admin scopes remain separate; demo/synthetic-style behavior is not inferred from display text.
+- `sync-backend/tests/platformAccountScopeSelection.test.ts` covers the pure behavior and statically proves the new module is not imported by backend runtime files, routes, app startup, web client files, or UI files.
+- `docs/caseproof-account-scope-selection-contract.md`, `docs/caseproof-platform-contract-index.md`, and `docs/vision-goal-loop-status.md` document that this is not account switching yet.
+- No UI switcher, active-account runtime state, local/session storage selection, URL/query/route-state selection, backend route changes, auth changes, writes, seeds, migrations, production flag enablement, public/no-login links, lab exchange, case/lab/packet access, uploads/storage, AI/model calls, or PHI behavior was added.

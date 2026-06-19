@@ -796,3 +796,14 @@ Please give Codex the first implementation step.
 - The owner-review doc records that runtime authorization enforcement remains security-sensitive and requires a separate constraint-bearing approval phrase before implementation: `Approved: implement CaseProof account-scoped authorization runtime enforcement for the exact routes, resources, roles, disabled flags, schema prerequisites, and PHI posture documented in the implementation plan.`
 - Static guard coverage proves likely runtime files remain free of new account-scoped authorization helpers, account-scoped case routes, spoofable account-header authorization, or accountId query parameters on case APIs.
 - No auth integration changes, runtime authorization enforcement, routes, route registration, UI, account switching, persistence, config parsing, feature flags, account-scoped case filtering, backend account-scoped requests, platform-admin surfaces, writes, migrations, production flag enablement, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Future Schema Migration Design
+
+- Slice 34 adds docs/static guards only for future CaseProof schema-only migrations after Phase 1 accounts.
+- Added `docs/caseproof-future-schema-migration-plan.md`, `docs/caseproof-future-schema-migration-owner-review.md`, and `sync-backend/tests/caseproofFutureSchemaMigrationPlanDocs.test.ts`.
+- The plan pins the current approved SQL boundary to `018_caseproof_accounts.sql`, `caseproof_accounts`, and `caseproof_account_memberships`; no later CaseProof migration is approved.
+- Future lab directory, case packet, requirements/drafts, routing decisions, attachments/photos, AI review, and public/no-login link tables each require a separate exact owner-approved migration slice before SQL is added.
+- Future SQL must document exact migration ID/filename, table names, columns, constraints, account boundary fields, synthetic/demo separation, PHI-bearing versus metadata-only columns, restore-drill counts, rollback/drop safety, production migration impact, and excluded-column tests.
+- The owner-review doc records the future approval phrase template: `Approved: create the schema-only CaseProof migration <exact migration filename> for tables <exact table names>, with no runtime routes, writes, UI, production enablement, or PHI behavior.` The placeholders must be replaced with concrete identifiers in Tina's approval message.
+- Static guard coverage proves no later CaseProof SQL migration exists yet.
+- No additional SQL migration, restore-drill code, runtime store, route, UI, auth behavior, config, feature flag, write, seed, production migration run, production flag enablement, or PHI behavior was added.

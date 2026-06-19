@@ -341,7 +341,7 @@ Runtime gate ladder status:
 
 1. Account isolation persistence design.
 2. Auth and account-scoped authorization design.
-3. Schema-only migration plan.
+3. Future schema-only migration design.
 4. Production preflight and PHI gate additions.
 5. Admin-only synthetic route proof.
 6. Read-only internal web proof.

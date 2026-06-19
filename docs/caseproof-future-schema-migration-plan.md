@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: docs and static guards only. Phase 1 accounts SQL already exists as `018_caseproof_accounts.sql`; this plan does not create additional SQL migrations, tables, columns, indexes, constraints, restore-drill code, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
+Status: docs and static guards only. Phase 1 accounts SQL already exists as `018_caseproof_accounts.sql`; the Phase 2 lab directory readiness package now documents the future `019_caseproof_lab_directory.sql` approval phrase without creating SQL. This plan does not create additional SQL migrations, tables, columns, indexes, constraints, restore-drill code, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
 
 ## Purpose
 
@@ -23,13 +23,28 @@ The only CaseProof tables currently approved are:
 
 No later CaseProof migration is approved by this plan.
 
+## Lab Directory Readiness Package
+
+The owner-review package for the future Phase 2 lab directory migration is documented in:
+
+- `docs/caseproof-lab-directory-migration-readiness.md`
+- `docs/caseproof-lab-directory-migration-owner-review.md`
+
+That package names the future migration as `019_caseproof_lab_directory.sql` and the future table as `caseproof_lab_directory_entries`, but it is not approval to create either. It exists only to make the later owner approval phrase concrete and copy/pasteable:
+
+```text
+Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
+```
+
+If a different migration is added first, the later approval must use the actual next migration filename everywhere.
+
 ## Future Schema Phase Gates
 
 Every future CaseProof schema phase requires a separate exact owner-approved migration slice before SQL is added.
 
 | Future phase | Candidate tables | Required design proof before SQL | Must remain disabled after SQL |
 |---|---|---|---|
-| Lab directory | `caseproof_lab_directory_entries`, connection-state tables | verified/unmanaged/in-house lab identity, account ownership, connection status, no live lookup by default | no lab lookup, onboarding, exchange, send, or public directory |
+| Lab directory | `caseproof_lab_directory_entries` only for the readiness package; any connection-state table requires a separate exact owner-approved migration | readiness package complete for future `019_caseproof_lab_directory.sql`; SQL still requires exact owner approval | no lab lookup, onboarding, exchange, send, or public directory |
 | Case packet | `caseproof_case_packets`, packet item tables | PHI minimization, account/case join, packet projection source, retention, restore counts | no packet generation route, storage upload, send, or public link |
 | Requirements and drafts | `caseproof_case_packet_requirements`, `caseproof_missing_info_drafts` | human-review boundary, draft status vocabulary, no autosend, metadata-only audit | no automatic draft send, lab response route, or external exchange |
 | Routing decisions | `caseproof_routing_decisions` | deterministic inputs, account/lab boundaries, human-review requirements | no send permission, lab acceptance, or production approval |

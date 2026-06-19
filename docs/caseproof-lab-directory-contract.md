@@ -1,7 +1,7 @@
 # CaseProof Lab Directory Contract
 
 Generated: 2026-06-18
-Status: pure TypeScript contract and tests only. No routes, UI, migrations, auth changes, feature flags, sending, uploads, storage, AI execution, lab onboarding flow, public links, or production PHI behavior are implemented.
+Status: pure TypeScript contract and tests plus a no-SQL migration-readiness package only. No routes, UI, migrations, auth changes, feature flags, sending, uploads, storage, AI execution, lab onboarding flow, public links, or production PHI behavior are implemented.
 
 ## Purpose
 
@@ -53,6 +53,30 @@ This prepares future routing without changing current runtime behavior. Clinic C
 The `synthetic` flag keeps demo/test entries distinguishable from production entries.
 
 Synthetic entries must not be routeable from production account kinds. Directory entries must also be created by the active source account before they can produce routeable decisions.
+
+## Future Persistence Readiness
+
+`docs/caseproof-lab-directory-migration-readiness.md` and `docs/caseproof-lab-directory-migration-owner-review.md` define the owner-review package for a future schema-only migration. The future migration identity is expected to be:
+
+```text
+019_caseproof_lab_directory.sql
+```
+
+The future table is expected to be:
+
+```text
+caseproof_lab_directory_entries
+```
+
+That readiness package does not create SQL. It documents the future columns `id`, `created_by_account_id`, `entry_kind`, `display_name`, `connection_status`, `caseproof_verification_status`, `owning_account_id`, `linked_caseproof_account_id`, `synthetic`, `created_at`, `updated_at`, and `deleted_at`, plus the constraint expectations that display names are never identity, CaseProof labs require linked account identity and non-`not_applicable` verification status, non-CaseProof entries must use `not_applicable` verification and cannot link CaseProof accounts, in-house labs require owning account identity, external labs must not use in-house ownership, blank names fail, synthetic state is explicit, soft delete is present, and display names are not globally unique.
+
+The required future approval phrase is:
+
+```text
+Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
+```
+
+Until Tina provides that exact identifier-bearing approval, the lab directory remains a pure contract plus readiness package with no schema migration.
 
 ## Identity Rules
 

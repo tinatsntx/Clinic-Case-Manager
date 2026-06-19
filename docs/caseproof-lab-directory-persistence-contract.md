@@ -66,6 +66,28 @@ The module exports only pure helpers:
 
 Soft-deleted rows can still be mapped for review, but they are never active, manually selectable, or seamless exchange candidates.
 
+## Test-Only Memory Proof
+
+Slice 38 adds a synthetic memory proof in:
+
+```text
+sync-backend/tests/helpers/memoryCaseProofLabDirectoryStore.ts
+```
+
+with tests in:
+
+```text
+sync-backend/tests/platformLabDirectoryMemory.test.ts
+```
+
+and docs in:
+
+```text
+docs/caseproof-lab-directory-memory-proof.md
+```
+
+The memory proof uses these pure mappers with constructor-provided synthetic fixtures only. It is not exported from `sync-backend/src/platform/index.ts`, is not imported by runtime code, and does not add SQL, Postgres store implementation, routes, runtime reads or writes, UI, production enablement, or PHI behavior.
+
 ## Identity Invariants
 
 The persistence row contract fails closed for invalid identity combinations:

@@ -319,6 +319,7 @@ Completed pure modules and docs:
 - inert AI case-review contracts;
 - lab directory contracts;
 - lab directory persistence row mapper contract;
+- test-only lab directory memory proof;
 - conservative CaseProof routing decision integration.
 
 Checks:

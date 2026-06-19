@@ -3,7 +3,7 @@
 Generated: 2026-06-18
 Updated: 2026-06-19
 
-Status: Phase 1 schema-only account SQL exists as `018_caseproof_accounts.sql`. No storage seam, seed, route, config, runtime read/write, or production behavior is created by this document.
+Status: Phase 1 schema-only account SQL exists as `018_caseproof_accounts.sql`, and the disabled `CASEPROOF_ACCOUNTS_ENABLED` config/preflight/PHI-gate guard exists. No storage seam, seed, route, runtime read/write, or production behavior is created by this document.
 
 Current contract: `docs/caseproof-account-persistence-contract.md` maps the row contracts to phases and explicitly states that registry order is not migration order. Phase 1 created only `accounts` and `account_memberships` in the approved SQL slice.
 

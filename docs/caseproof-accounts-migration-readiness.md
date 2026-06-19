@@ -3,7 +3,7 @@
 Generated: 2026-06-18
 Updated: 2026-06-19
 
-Status: Phase 1 schema-only migration is approved and implemented as `018_caseproof_accounts.sql`. No runtime routes, runtime services, runtime writes, UI, auth behavior, config parsing, feature flags, production preflight changes, PHI gate changes, public links, upload/storage behavior, image/file handling, AI execution, lab lookup, sending, external lab exchange, or production PHI behavior are created by this package.
+Status: Phase 1 schema-only migration is approved and implemented as `018_caseproof_accounts.sql`. The SQL migration itself does not create runtime routes, runtime services, runtime writes, UI, auth behavior, config parsing, feature flags, production preflight changes, PHI gate changes, public links, upload/storage behavior, image/file handling, AI execution, lab lookup, sending, external lab exchange, or production PHI behavior. A later disabled `CASEPROOF_ACCOUNTS_ENABLED` config/preflight/PHI-gate guard exists, with no runtime consumers.
 
 No runtime routes are added or changed by this readiness package.
 
@@ -19,7 +19,7 @@ This package records the approved first CaseProof persistence migration and keep
 | 4 | `NEXT_NUMBER_caseproof_missing_info.sql` | `caseproof_missing_info_drafts` | Not approved. |
 | 5 | `NEXT_NUMBER_caseproof_routing_decisions.sql` | `caseproof_routing_decisions` | Not approved. |
 
-Phase 1 is accounts plus memberships only. It does not create lab directory, case packet, requirement, missing-info, routing, attachment, AI, public-link, send, route, config, seed, preflight, PHI gate, or production behavior.
+Phase 1 is accounts plus memberships only. The SQL migration does not create lab directory, case packet, requirement, missing-info, routing, attachment, AI, public-link, send, route, config, seed, preflight, PHI gate, or production behavior.
 
 ## Phase 1 Table Design
 

@@ -13,8 +13,9 @@ const requiredDocs = [
   "docs/caseproof-runtime-risk-register.md"
 ];
 
+const implementedFlags = ["CASEPROOF_ACCOUNTS_ENABLED"];
+
 const plannedFlags = [
-  "CASEPROOF_ACCOUNTS_ENABLED",
   "CASEPROOF_LAB_DIRECTORY_ENABLED",
   "CASEPROOF_CASE_PACKETS_ENABLED",
   "CASEPROOF_ROUTING_ENABLED",
@@ -50,6 +51,13 @@ const runtimeFlagFiles = [
   ".github/workflows/web-sync-ci.yml"
 ];
 
+const implementedCaseProofRuntimeFlagFiles = [
+  "sync-backend/src/config.ts",
+  "sync-backend/.env.example",
+  "scripts/web-sync-production-preflight.mjs",
+  "scripts/web-sync-phi-production-gate.mjs"
+];
+
 const webRuntimeBoundaryFiles = [
   "web/src/config.ts",
   "web/src/App.tsx",
@@ -81,14 +89,17 @@ describe("CaseProof runtime gate planning docs", () => {
     }
   });
 
-  it("documents future CaseProof flags as placeholders only", () => {
+  it("documents the implemented accounts flag and later CaseProof flags as placeholders only", () => {
     const source = readRepoFile("docs/caseproof-production-gates-plan.md");
 
-    expect(source).toMatch(/production-gate planning only/i);
-    expect(source).toMatch(/no config parsing/i);
+    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED` is implemented/i);
+    expect(source).toMatch(/required-false/i);
     expect(source).toMatch(/feature flags/i);
-    expect(source).toMatch(/production preflight code/i);
-    expect(source).toMatch(/PHI gate code/i);
+    expect(source).toMatch(/production preflight/i);
+    expect(source).toMatch(/PHI gate/i);
+    for (const flag of implementedFlags) {
+      expect(source).toContain(flag);
+    }
     for (const flag of plannedFlags) {
       expect(source).toContain(flag);
     }
@@ -110,8 +121,8 @@ describe("CaseProof runtime gate planning docs", () => {
 
   it("keeps the supporting gate docs anchored to stable policy tokens", () => {
     const runtimePlan = readRepoFile("docs/caseproof-runtime-gate-plan.md");
-    expect(runtimePlan).toContain("Status: planning only");
-    expect(runtimePlan).toContain("Every item below is **not started**");
+    expect(runtimePlan).toContain("Status: Phase 1 account schema and disabled account runtime gate only.");
+    expect(runtimePlan).toContain("Later runtime gates below remain **not started**.");
     expect(runtimePlan).toContain("Route manifest and disabled-route proof");
     expect(runtimePlan).toContain("External exchange and send gate");
     expect(runtimePlan).toContain("404-before-parse");
@@ -133,7 +144,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(accountPlan).toContain("must not store");
   });
 
-  it("does not define CaseProof runtime env parsing or production gates yet", () => {
+  it("defines only the CaseProof accounts runtime flag as required-false", () => {
     const flagFiles = [
       ...runtimeFlagFiles,
       ...filesInDirectory("deploy/render", ".yaml"),
@@ -143,7 +154,19 @@ describe("CaseProof runtime gate planning docs", () => {
       /CASEPROOF_/.test(readRepoFile(relativePath))
     );
 
-    expect(filesDefiningCaseProofFlags).toEqual([]);
+    expect(filesDefiningCaseProofFlags.sort()).toEqual([...implementedCaseProofRuntimeFlagFiles].sort());
+
+    for (const relativePath of filesDefiningCaseProofFlags) {
+      const flags = Array.from(new Set(readRepoFile(relativePath).match(/\bCASEPROOF_[A-Z0-9_]+\b/gu) ?? []));
+      expect(flags, relativePath).toEqual(implementedFlags);
+    }
+
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain(
+      "Set CASEPROOF_ACCOUNTS_ENABLED=false"
+    );
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain(
+      "Set CASEPROOF_ACCOUNTS_ENABLED=false"
+    );
   });
 
   it("does not register CaseProof runtime routes yet", () => {

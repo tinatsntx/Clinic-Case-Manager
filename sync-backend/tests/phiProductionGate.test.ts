@@ -32,6 +32,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     PATIENT_SYNC_ENABLED: "false",
     TASK_ITEM_SYNC_ENABLED: "false",
     OPERATIONAL_ASSET_SYNC_ENABLED: "false",
+    CASEPROOF_ACCOUNTS_ENABLED: "false",
     AI_EXTRACT_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
@@ -240,6 +241,16 @@ describe("PHI production resource gate", () => {
     const missing = await run({ AI_EXTRACT_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("AI_EXTRACT_ENABLED");
+  });
+
+  it("requires the CaseProof accounts flag to be explicitly disabled", async () => {
+    const enabled = await run({ CASEPROOF_ACCOUNTS_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("CASEPROOF_ACCOUNTS_ENABLED");
+
+    const missing = await run({ CASEPROOF_ACCOUNTS_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("CASEPROOF_ACCOUNTS_ENABLED");
   });
 
   it("allows AI extract flag during the owner-approved AI extract window", async () => {

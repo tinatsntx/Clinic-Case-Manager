@@ -3,7 +3,7 @@
 Generated: 2026-06-18
 Updated: 2026-06-19
 
-Status: contract and test planning plus approved Phase 1 schema-only SQL. Phase 1 SQL exists as `018_caseproof_accounts.sql`. No runtime routes, UI, auth, config, preflight, or storage behavior is created or enabled by this document.
+Status: contract and test planning plus approved Phase 1 schema-only SQL. Phase 1 SQL exists as `018_caseproof_accounts.sql`. A disabled `CASEPROOF_ACCOUNTS_ENABLED` config/preflight/PHI-gate guard exists, but no runtime routes, UI, auth behavior, account reads, account writes, or storage behavior is created or enabled by this document.
 
 This document defines the future persistence row contract that mirrors the pure schemas in `sync-backend/src/platform/accountPersistenceContract.ts`. It is not a migration runbook and does not authorize production PHI use.
 

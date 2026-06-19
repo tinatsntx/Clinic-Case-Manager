@@ -458,6 +458,7 @@ describe("CaseProof account persistence row contracts", () => {
     expect(doc).toContain("Registry order is not migration order");
     expect(doc).toContain("Phase 1 SQL may create only `accounts` and `account_memberships`");
     expect(doc).toContain("Phase 1 SQL exists as `018_caseproof_accounts.sql`");
-    expect(doc).toContain("No runtime routes, UI, auth, config, preflight, or storage behavior");
+    expect(doc).toContain("A disabled `CASEPROOF_ACCOUNTS_ENABLED` config/preflight/PHI-gate guard exists");
+    expect(doc).toContain("no runtime routes, UI, auth behavior, account reads, account writes, or storage behavior");
   });
 });

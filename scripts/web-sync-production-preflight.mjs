@@ -190,6 +190,12 @@ export function runPreflight(inputEnv = process.env) {
   validateLabWorkLogRuntimeFlags(env, failures);
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_ACCOUNTS_ENABLED),
+    "CASEPROOF_ACCOUNTS_ENABLED",
+    "Set CASEPROOF_ACCOUNTS_ENABLED=false until CaseProof account runtime behavior is separately owner-approved."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.EXECUTIVE_REPORT_API_ENABLED),
     "EXECUTIVE_REPORT_API_ENABLED",
     "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."

@@ -605,7 +605,7 @@ Please give Codex the first implementation step.
 ## 2026-06-18 CaseProof Runtime Gate Static Policy Checks
 
 - Slice 12 added a static, side-effect-free Vitest guard for the runtime-gate docs and current non-wiring boundary.
-- The test reads files as text only and verifies required planning docs exist, planned `CASEPROOF_*` flags are placeholders only, current runtime/config/deploy/CI files do not define `CASEPROOF_` flags, current route/web boundary files do not register CaseProof routes, and key risk-register categories remain present.
+- The test reads files as text only and verifies required planning docs exist, planned `CASEPROOF_*` flags are placeholders only, current route/web boundary files do not register CaseProof routes, and key risk-register categories remain present. Slice 16 updates it to allow exactly `CASEPROOF_ACCOUNTS_ENABLED` in config, `.env.example`, production preflight, and PHI gate.
 - Late review follow-up tightened the negative assertions so future failures report only offending file paths, not full file contents.
 - No runtime routes, migrations, schema, UI, auth behavior, config parsing, feature flags, preflight code, PHI gate code, uploads, storage, AI execution, lab lookup, or PHI behavior changed.
 - Follow-up status: Slice 13 added schema-design-only account persistence contracts and pre-approval no-SQL guards. Slice 15 later replaced that guard with an exact Phase 1-only SQL guard.
@@ -635,3 +635,11 @@ Please give Codex the first implementation step.
 - Restore-drill proof now records and compares `caseproof_accounts` and `caseproof_account_memberships` counts, with no display names, user IDs, payload dumps, or PHI-shaped values.
 - Docs/tests were updated from "no SQL yet" to "exactly Phase 1 SQL exists." Later lab-directory, case-packet, missing-info, routing, attachment, AI, public-link, route, config, seed, preflight, PHI gate, runtime, and production behavior remain unapproved.
 - Verification target for the next agent: backend migration/docs/restore tests, full backend suite/build, `git diff --check`, and changed-line sensitive scan. After push, report the slice to the active ChatGPT tab and keep GPT-5.5 Pro Standard unchanged.
+
+## 2026-06-19 CaseProof Accounts Disabled Runtime Flag
+
+- Slice 16 adds `CASEPROOF_ACCOUNTS_ENABLED` as a parsed backend config boolean with default `false`.
+- `.env.example` documents the flag as disabled, with no routes, stores, UI, auth behavior, account reads, or account writes yet.
+- Production preflight and PHI production gate require `CASEPROOF_ACCOUNTS_ENABLED=false`; there is no owner-approved window for setting it true in this slice.
+- `caseproofRuntimeGateDocs.test.ts` now allows exactly this one implemented `CASEPROOF_*` flag in config, `.env.example`, production preflight, and PHI gate, while all later CaseProof flags remain planning placeholders only.
+- Later lab-directory, case-packet, missing-info, routing, attachment, AI, public-link, route, store, UI, auth, seed, production, and PHI behavior remain unapproved.

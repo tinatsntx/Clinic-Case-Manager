@@ -1,15 +1,23 @@
 # CaseProof Production Gates Plan
 
 Generated: 2026-06-18
+Updated: 2026-06-19
 
-Status: production-gate planning only. No config parsing, feature flags, production preflight code, PHI gate code, routes, migrations, UI, or production behavior are changed by this document.
+Status: `CASEPROOF_ACCOUNTS_ENABLED` is implemented as a disabled required-false runtime gate. No route, store, UI, auth behavior, account read, account write, public link, attachment, AI call, external exchange, sending, or production behavior is enabled by this document.
+
+## Implemented Disabled Flag
+
+`CASEPROOF_ACCOUNTS_ENABLED` is parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless it is explicitly `false`.
+
+This flag is a runtime gate placeholder only. No route or service reads it yet, and there is no owner-approved window for setting it to `true`.
+
+Additional CaseProof feature flags remain planning placeholders only.
 
 ## Tentative Future Flags
 
 These names are planning placeholders. They are not implemented.
 
 ```text
-CASEPROOF_ACCOUNTS_ENABLED=false
 CASEPROOF_LAB_DIRECTORY_ENABLED=false
 CASEPROOF_CASE_PACKETS_ENABLED=false
 CASEPROOF_ROUTING_ENABLED=false
@@ -21,7 +29,7 @@ CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false
 
 ## Required-False Production Policy
 
-Before production PHI use, future production preflight and PHI gate scripts should require every CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
+Production preflight and PHI gate scripts require `CASEPROOF_ACCOUNTS_ENABLED=false`. Before production PHI use, future production preflight and PHI gate scripts should require every additional CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
 
 Any future owner-approved override should record:
 
@@ -37,9 +45,9 @@ Any future owner-approved override should record:
 
 Any future schema-only production migration approval should be recorded separately from runtime flag approval. It should name the environment, exact migration IDs/files, backup or snapshot proof, restore proof, approved window, approving owner, rollback owner, post-window verification, and proof that `RUN_MIGRATIONS_ON_START=false` after the window.
 
-## Gate Coverage Needed Before Runtime Flags Exist
+## Gate Coverage Needed Before Additional Runtime Flags Exist
 
-Before runtime flags exist, the next planning/test slice should require updates across config policy docs, `.env.example`, Render/environment docs, production preflight, PHI gate, and tests. Future tests should prove:
+Before additional runtime flags exist, the next planning/test slice should require updates across config policy docs, `.env.example`, Render/environment docs, production preflight, PHI gate, and tests. Future tests should prove:
 
 - missing variables do not silently enable CaseProof behavior;
 - truthy variants are rejected unless the corresponding owner-approved window is present;

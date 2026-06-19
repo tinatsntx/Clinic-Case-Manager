@@ -3,7 +3,7 @@
 Generated: 2026-06-18
 Updated: 2026-06-19
 
-Status: Phase 1 account schema, disabled account runtime gate, one approved disabled read-only account-scope route, and one approved read-only Settings account-scope display only. No account switching UI, auth integration changes, public links, sending, uploads, storage seams, account writes, AI execution, lab lookup, verified-lab onboarding, production flag enablement, or production PHI behavior are enabled by this document.
+Status: Phase 1 account schema, disabled account runtime gate, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, and docs-only account-scoped authorization design only. No account switching UI, auth integration changes, account-scoped authorization runtime enforcement, public links, sending, uploads, storage seams, account writes, AI execution, lab lookup, verified-lab onboarding, production flag enablement, or production PHI behavior are enabled by this document.
 
 ## Purpose
 
@@ -13,12 +13,12 @@ This plan defines the next ladder and the evidence required before each step can
 
 ## Runtime Gate Ladder
 
-Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display.
+Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, plus docs/static-only authorization design.
 
 | Order | Gate | Status | Required evidence before implementation | Blocks |
 |---:|---|---|---|---|
 | 1 | Account isolation persistence design | Started narrowly: contracts, Phase 1 schema, and read-only active account-scope listing exist; account writes not started. | `docs/caseproof-account-persistence-plan.md` reviewed; VA/commercial/demo/lab separation documented. | Scoped account writes and case authorization. |
-| 2 | Auth and account-scoped authorization design | Started narrowly: the account-scope endpoint uses the existing authenticated actor only; account-scoped case authorization not started. | OIDC claim mapping, membership/role matrix, spoofed-header rejection, platform-admin scope, and account-scoped authorization documented. | Any account-scoped case web view, platform-admin surface, or account-scoped case access. |
+| 2 | Auth and account-scoped authorization design | Complete as docs/static guard only in `docs/caseproof-account-scoped-authorization-plan.md`; account-scoped authorization runtime enforcement not started. | OIDC claim mapping, membership/role matrix, spoofed-header rejection, platform-admin scope, and account-scoped authorization documented. | Any account-scoped case web view, platform-admin surface, or account-scoped case access. |
 | 3 | Schema-only migration design | Phase 1 complete only. | `docs/caseproof-schema-migration-plan.md` reviewed; rollback and restore-drill impacts documented. | Later SQL migrations, storage seams, seeds. |
 | 4 | Production migration execution design | Not started | One-off deploy-window policy, steady-state `RUN_MIGRATIONS_ON_START=false`, restore-drill count checks, rollback, and explicit production approval documented. | Any production migration run. |
 | 5 | Feature-flag and config design | Started: `CASEPROOF_ACCOUNTS_ENABLED` only, default false. | Tentative flags named in docs only; owner-approved naming and default-false behavior agreed. | Additional config parsing or runtime flag checks. |

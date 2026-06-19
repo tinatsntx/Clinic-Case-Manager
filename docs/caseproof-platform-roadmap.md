@@ -335,20 +335,21 @@ Status:
 - Inventory: `docs/caseproof-platform-contract-index.md`.
 - Discoverability barrel: `sync-backend/src/platform/index.ts`.
 
-### Slice 10+ — Runtime gate ladder not started
+### Slice 10+ — Runtime gate ladder in progress
 
-Future planning-only sequence before any implementation:
+Runtime gate ladder status:
 
 1. Account isolation persistence design.
-2. Schema-only migration plan.
-3. Production preflight and PHI gate additions.
-4. Admin-only synthetic route proof.
-5. Read-only internal web proof.
-6. Human-review UI proof.
-7. No-login/public-link contract.
-8. Attachment/photo contract.
-9. AI runtime gate.
-10. Limited pilot gate.
+2. Auth and account-scoped authorization design.
+3. Schema-only migration plan.
+4. Production preflight and PHI gate additions.
+5. Admin-only synthetic route proof.
+6. Read-only internal web proof.
+7. Human-review UI proof.
+8. No-login/public-link contract.
+9. Attachment/photo contract.
+10. AI runtime gate.
+11. Limited pilot gate.
 
 Do not create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior until the relevant gate is documented, reviewed, and explicitly approved.
 

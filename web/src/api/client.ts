@@ -1,6 +1,7 @@
 import type {
   AuditEvent,
   AuthenticatedActor,
+  CaseProofAccountScope,
   CDLCaseSyncEnvelope,
   DoctorContactEnvelope,
   ExtractCasePayload,
@@ -41,6 +42,7 @@ export interface ApiClient {
   updateTaskItem(stableId: string, payload: TaskItemEnvelope): Promise<TaskItemEnvelope | null>;
   deleteTaskItem(stableId: string): Promise<TaskItemEnvelope | null>;
   listOperationalAssets(): Promise<OperationalAssetEnvelope[] | null>;
+  listCaseProofAccountScopes(): Promise<CaseProofAccountScope[] | null>;
   exportBackendData(): Promise<BackendExportDocument>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
@@ -299,6 +301,16 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     listOperationalAssets: async () => {
       try {
         return (await request<{ data: OperationalAssetEnvelope[] }>("/v1/sync/operational-assets")).data;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    listCaseProofAccountScopes: async () => {
+      try {
+        return (await request<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")).scopes;
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;

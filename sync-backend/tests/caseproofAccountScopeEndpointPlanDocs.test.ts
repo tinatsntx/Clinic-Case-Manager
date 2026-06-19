@@ -199,7 +199,7 @@ describe("CaseProof account-scope endpoint planning docs", () => {
     }
   });
 
-  it("confirms the approved runtime account-scope endpoint exists only in backend code", () => {
+  it("confirms the approved runtime account-scope endpoint is exposed only through backend route and read-only web handoff", () => {
     const matches = matchingFileTokens(runtimeEndpointBoundaryFiles(), [
       { label: "/v1/caseproof/account-scopes", pattern: /\/v1\/caseproof\/account-scopes/iu },
       { label: "/v1/case-proof/account-scopes", pattern: /\/v1\/case-proof\/account-scopes/iu },
@@ -210,14 +210,17 @@ describe("CaseProof account-scope endpoint planning docs", () => {
     expect(matches).toContain(
       "sync-backend/src/routes/caseProofAccountScopes.ts matched /v1/caseproof/account-scopes"
     );
-    expect(matches.some((entry) => entry.startsWith("web/"))).toBe(false);
     expect(matches.filter((entry) => entry.includes("/v1/case-proof/account-scopes"))).toEqual([]);
     expect(
       matches
         .filter((entry) => entry.includes("/v1/caseproof/account-scopes"))
         .map((entry) => entry.split(" matched ")[0])
         .sort()
-    ).toEqual(["sync-backend/src/routes/caseProofAccountScopes.ts"]);
+    ).toEqual(["sync-backend/src/routes/caseProofAccountScopes.ts", "web/src/api/client.ts"]);
+    expect(
+      Array.from(new Set(matches.filter((entry) => entry.startsWith("web/")).map((entry) => entry.split(" matched ")[0]))).sort()
+    ).toEqual(["web/src/App.tsx", "web/src/api/client.ts"]);
+    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
   });
 
   it("keeps this planning guard static and side-effect-free", () => {

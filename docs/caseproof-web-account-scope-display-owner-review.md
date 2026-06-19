@@ -2,13 +2,13 @@
 
 Generated: 2026-06-19
 
-Status: not approved for implementation. This document records the owner gate for a future read-only web display of CaseProof account scopes. It is planning only and does not add web UI, web API client methods, account switching, backend changes, routes, auth behavior, writes, account creation, local/session account selection, production flag enablement, or PHI behavior.
+Status: approved implementation recorded. This document records the owner gate for the read-only web display of CaseProof account scopes. The approved slice adds only a Settings display and no-parameter web API client method; it does not add account switching, backend changes, routes, auth behavior, writes, account creation, local/session account selection, production flag enablement, or PHI behavior.
 
-## Proposed Future Slice
+## Approved Slice
 
-The future slice may add a read-only web display showing the authenticated user's available account scopes from `GET /v1/caseproof/account-scopes`. This future display is not account switching; it is a read-only view of backend-returned account scopes.
+The slice adds a read-only web display showing the authenticated user's available account scopes from `GET /v1/caseproof/account-scopes`. This display is not account switching; it is a read-only view of backend-returned account scopes.
 
-The future display may show only:
+The display may show only:
 
 ```ts
 accountId
@@ -19,30 +19,36 @@ membershipRole
 
 It must not show display names, patient data, case data, lab data, case packets, missing-info drafts, routing decisions, attachments, OCR, AI output, raw DB rows, or PHI.
 
-## Required Owner Decision
+## Owner Decision
 
-Implementation must not start until Tina provides this exact phrase:
+The original exact owner-gate phrase remains recorded:
 
 ```text
 Approved: implement the read-only web CaseProof account-scope display.
 ```
 
+Tina approved the implementation in Codex on 2026-06-19 with the Slice 26 instruction:
+
+```text
+Slice 26: implement the read-only web CaseProof account-scope display
+```
+
 ## Required Checklist
 
-- [ ] Approve adding a read-only web account-scope display?
-- [ ] Confirm this is not account switching?
-- [ ] Confirm no active-account state or persistence?
-- [ ] Confirm no case/lab/packet/PHI data?
-- [ ] Confirm no writes or account creation?
-- [ ] Confirm no production flag enablement?
-- [ ] Confirm Tina's VA account separation remains the top invariant?
+- [x] Approve adding a read-only web account-scope display?
+- [x] Confirm this is not account switching?
+- [x] Confirm no active-account state or persistence?
+- [x] Confirm no case/lab/packet/PHI data?
+- [x] Confirm no writes or account creation?
+- [x] Confirm no production flag enablement?
+- [x] Confirm Tina's VA account separation remains the top invariant?
 
 ## Non-Approval Boundaries
 
 This owner-review package does not approve:
 
-- a web route, navigation item, page, component, or settings panel;
-- a web API client method for account scopes;
+- a web route, navigation item, page, or component beyond the Settings read-only account-scope panel;
+- any web API client method beyond the no-parameter `listCaseProofAccountScopes` method;
 - an account switcher;
 - active-account selection, URL-state selection, local storage, or session storage;
 - account-scoped case filtering or case authorization;
@@ -57,4 +63,4 @@ This owner-review package does not approve:
 
 ## Approval Record
 
-No implementation approval is recorded yet for the future web display. The existing approved backend endpoint remains disabled by default and backend-only until a separate web implementation phrase is provided.
+Implementation approval is recorded for the narrow Slice 26 display only. The existing approved backend endpoint remains disabled by default, and this slice does not approve account switching, account-scoped case authorization, writes, production flag enablement, or production PHI use.

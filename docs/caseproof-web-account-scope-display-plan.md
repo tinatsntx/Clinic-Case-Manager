@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: owner-review planning only. This document plans a future read-only web display for available CaseProof account scopes returned by the existing disabled backend endpoint, `GET /v1/caseproof/account-scopes`. It does not implement a web UI, web API client method, account switcher, active-account state, backend route, auth behavior, write path, seed data, production flag enablement, or PHI behavior.
+Status: approved implementation complete. This document records the narrow read-only web display for available CaseProof account scopes returned by the existing disabled backend endpoint, `GET /v1/caseproof/account-scopes`. It implements only a Settings display plus a no-parameter web API client method. It does not implement an account switcher, active-account state, backend route, auth behavior, write path, seed data, production flag enablement, or PHI behavior.
 
-## Future Surface Purpose
+## Implemented Surface Purpose
 
-The future web surface would be a read-only display of the current authenticated user's available CaseProof account scopes. It exists only to let the user inspect which scopes the backend says are available after a separately approved web integration slice.
+The web surface is a read-only display of the current authenticated user's available CaseProof account scopes. It exists only to let the user inspect which scopes the backend says are available.
 
 It may show only:
 
@@ -37,7 +37,7 @@ The display must never use account display labels as identity proof. Account ID,
 
 ## Not An Account Switcher
 
-This future display is not account switching; it is a read-only view of backend-returned account scopes.
+This display is not account switching; it is a read-only view of backend-returned account scopes.
 
 It must not:
 
@@ -51,42 +51,36 @@ It must not:
 
 No local storage, session storage, URL parameter, query parameter, hidden field, route state, or browser cache may persist an account-scope selection in this planned display.
 
-## Future UX Concept
+## Implemented UX
 
-A conservative future location could be:
-
-```text
-Settings -> CaseProof accounts
-```
-
-or:
+The approved implementation uses:
 
 ```text
-Settings -> Account scopes
+Settings -> CaseProof account scopes
 ```
 
-The surface should be visible only after the backend account-scope endpoint work is approved for web consumption and a future web integration slice is separately approved. Until then, the web app must continue to have no CaseProof account-scope route, no component, no navigation entry, and no API client method.
+No new route, page, navigation item, account selector, hidden field, or account-choice control is added. When the endpoint returns 404 or 403, no CaseProof account-scope display is rendered. When the endpoint returns an empty array, Settings shows an empty state without creating account state.
 
-## Future Web API Client Contract
+## Web API Client Contract
 
-A later approved web integration may add a client method shaped like:
+The approved web integration adds a client method shaped like:
 
 ```ts
-listCaseProofAccountScopes(): Promise<{
-  scopes: Array<{
+listCaseProofAccountScopes(): Promise<
+  Array<{
     accountId: string;
     accountKind: string;
     userId: string;
     membershipRole: string;
-  }>;
-}>;
+  }> | null
+>;
 ```
 
-The client must not accept `userId`, `accountId`, account-kind, role, or display-name parameters. It must rely on the backend-authenticated actor only. The web client method is not implemented in this slice.
+The client does not accept `userId`, `accountId`, account-kind, role, or display-name parameters. It must rely on the backend-authenticated actor only.
 
-## Required Future Tests
+## Implementation Tests
 
-The implementation slice must add tests proving:
+The implementation slice adds tests proving:
 
 - no display when the endpoint is disabled or returns 404;
 - no crash when the scopes array is empty;
@@ -108,10 +102,10 @@ The implementation slice must add tests proving:
 
 ## Explicit Non-Goals
 
-This plan does not approve or implement:
+This implementation does not approve or implement:
 
-- web UI;
-- web API client method;
+- additional web UI beyond the Settings read-only scope display;
+- additional web API client methods;
 - account switcher;
 - active-account state or persistence;
 - local storage or session storage account selection;
@@ -132,7 +126,13 @@ This plan does not approve or implement:
 
 ## Owner-Review Checkpoint
 
-Implementation of the future web display requires Tina's exact approval before any web UI or API client method is added:
+Tina approved the implementation in Codex on 2026-06-19 with the Slice 26 instruction:
+
+```text
+Slice 26: implement the read-only web CaseProof account-scope display
+```
+
+The original exact owner-gate phrase remains recorded:
 
 ```text
 Approved: implement the read-only web CaseProof account-scope display.
@@ -140,14 +140,14 @@ Approved: implement the read-only web CaseProof account-scope display.
 
 Required checklist:
 
-- [ ] Approve adding a read-only web account-scope display?
-- [ ] Confirm this is not account switching?
-- [ ] Confirm no active-account state or persistence?
-- [ ] Confirm no case/lab/packet/PHI data?
-- [ ] Confirm no writes or account creation?
-- [ ] Confirm no production flag enablement?
-- [ ] Confirm Tina's VA account separation remains the top invariant?
+- [x] Approve adding a read-only web account-scope display?
+- [x] Confirm this is not account switching?
+- [x] Confirm no active-account state or persistence?
+- [x] Confirm no case/lab/packet/PHI data?
+- [x] Confirm no writes or account creation?
+- [x] Confirm no production flag enablement?
+- [x] Confirm Tina's VA account separation remains the top invariant?
 
 ## Static Guard
 
-`sync-backend/tests/caseproofWebAccountScopeDisplayPlanDocs.test.ts` proves this remains planning only. It verifies the docs exist, the future display is read-only and not account switching, the only planned fields are `accountId`, `accountKind`, `userId`, and `membershipRole`, denylisted display/payload/PHI data is excluded, the exact owner approval phrase is present, and no web API client, route, component, or local/session account-scope persistence exists yet.
+`sync-backend/tests/caseproofWebAccountScopeDisplayPlanDocs.test.ts` proves this remains a narrow read-only implementation. It verifies the docs exist, the display is read-only and not account switching, the only rendered fields are `accountId`, `accountKind`, `userId`, and `membershipRole`, denylisted display/payload/PHI data is excluded, the owner approval record is present, the web API client method has no user/account parameters, the Settings UI is the only web display surface, no web route is added, and no local/session account-scope persistence exists.

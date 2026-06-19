@@ -20,6 +20,13 @@ export interface AuthenticatedActor {
   authMode: BackendAuthMode;
 }
 
+export interface CaseProofAccountScope {
+  accountId: string;
+  accountKind: string;
+  userId: string;
+  membershipRole: string;
+}
+
 export interface CDLCaseRecord {
   id: string;
   caseDate: string;

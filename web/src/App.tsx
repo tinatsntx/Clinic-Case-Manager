@@ -32,6 +32,7 @@ import type { AppRoute, CaseRouteFilter } from "./routes/routes";
 import type {
   AuditEvent,
   AuthenticatedActor,
+  CaseProofAccountScope,
   CDLCaseSyncEnvelope,
   ConflictResponse,
   DoctorContactEnvelope,
@@ -121,6 +122,7 @@ function AppContent({
   const [syncPatients, setSyncPatients] = useState<PatientEnvelope[] | null>(null);
   const [syncTaskItems, setSyncTaskItems] = useState<TaskItemEnvelope[] | null>(null);
   const [syncOperationalAssets, setSyncOperationalAssets] = useState<OperationalAssetEnvelope[] | null>(null);
+  const [caseProofAccountScopes, setCaseProofAccountScopes] = useState<CaseProofAccountScope[] | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -516,6 +518,29 @@ function AppContent({
     };
   }, [apiClient, route]);
 
+  useEffect(() => {
+    if (route.name !== "settings") {
+      return;
+    }
+    let cancelled = false;
+    setCaseProofAccountScopes(null);
+    void apiClient
+      .listCaseProofAccountScopes()
+      .then((scopes) => {
+        if (!cancelled) {
+          setCaseProofAccountScopes(scopes);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCaseProofAccountScopes(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient, route.name]);
+
   async function startOidcSignIn() {
     try {
       setAuthError(null);
@@ -797,6 +822,7 @@ function AppContent({
         patientsAvailable={syncPatients !== null}
         taskItemsAvailable={syncTaskItems !== null}
         operationalAssetsAvailable={syncOperationalAssets !== null}
+        caseProofAccountScopes={caseProofAccountScopes}
       />
     );
   } else {

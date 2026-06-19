@@ -82,6 +82,7 @@ function makeApiClient(overrides: Partial<ReturnType<typeof createApiClient>> = 
     listPatients: vi.fn().mockResolvedValue(null),
     listTaskItems: vi.fn().mockResolvedValue(null),
     listOperationalAssets: vi.fn().mockResolvedValue(null),
+    listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
     dryRunIphoneBackup: vi.fn().mockResolvedValue(null),
     commitIphoneBackup: vi.fn().mockResolvedValue(null),
     createIphoneImportSession: vi.fn().mockResolvedValue(null),

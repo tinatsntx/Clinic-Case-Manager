@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
-import type { CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, OperationalAssetEnvelope, PatientEnvelope, PendingReviewProjection, Session, TaskItemEnvelope } from "../types";
+import type { CaseProofAccountScope, CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, OperationalAssetEnvelope, PatientEnvelope, PendingReviewProjection, Session, TaskItemEnvelope } from "../types";
 
 const operatorSession: Session = {
   userId: "synthetic-operator",
@@ -182,6 +182,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     updateTaskItem: vi.fn().mockImplementation((_id: string, payload: TaskItemEnvelope) => Promise.resolve({ ...payload, sync: { ...payload.sync, syncVersion: (payload.sync.syncVersion ?? 1) + 1 } })),
     deleteTaskItem: vi.fn().mockImplementation((stableId: string) => Promise.resolve({ contractVersion: 1 as const, recordType: "taskItem" as const, record: { id: stableId, patientId: "", dueDate: "", status: "canceled", createdAt: "", updatedAt: "" }, sync: { stableId, syncVersion: 1, createdAt: "", updatedAt: "", deletedAt: new Date().toISOString() } })),
     listOperationalAssets: vi.fn().mockResolvedValue(null),
+    listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
       sourceType: "metadata_json",
@@ -498,6 +499,66 @@ describe("Clinic Case Manager web app", () => {
     });
 
     await expect(client.getIphoneDashboardSnapshot()).resolves.toBeNull();
+  });
+
+  it("lists CaseProof account scopes without user or account query parameters", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({
+            scopes: [
+              {
+                accountId: "acct-va",
+                accountKind: "va_clinic",
+                userId: "synthetic-operator",
+                membershipRole: "operator"
+              }
+            ]
+          })
+        )
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.listCaseProofAccountScopes()).resolves.toEqual([
+      {
+        accountId: "acct-va",
+        accountKind: "va_clinic",
+        userId: "synthetic-operator",
+        membershipRole: "operator"
+      }
+    ]);
+
+    const requestedUrl = fetchMock.mock.calls[0][0] as string;
+    expect(requestedUrl).toBe("https://backend.synthetic.invalid/v1/caseproof/account-scopes");
+    expect(requestedUrl).not.toContain("?");
+    expect(requestedUrl).not.toContain("userId");
+    expect(requestedUrl).not.toContain("accountId");
+  });
+
+  it("treats a disabled CaseProof account-scope endpoint as no display data", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        text: () => Promise.resolve(JSON.stringify({ error: "not_found" }))
+      })
+    );
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.listCaseProofAccountScopes()).resolves.toBeNull();
   });
 
   it("renders the dashboard from backend data", async () => {
@@ -2028,15 +2089,17 @@ describe("Clinic Case Manager web app", () => {
   });
 
   it("navigates to Settings and displays sync surface status with default null mocks", async () => {
+    const api = makeApi({
+      listDoctorContacts: vi.fn().mockResolvedValue(null),
+      listPendingReviews: vi.fn().mockResolvedValue(null),
+      listPatients: vi.fn().mockResolvedValue(null),
+      listTaskItems: vi.fn().mockResolvedValue(null),
+      listOperationalAssets: vi.fn().mockResolvedValue(null),
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null)
+    });
     render(
       <App
-        apiClient={makeApi({
-          listDoctorContacts: vi.fn().mockResolvedValue(null),
-          listPendingReviews: vi.fn().mockResolvedValue(null),
-          listPatients: vi.fn().mockResolvedValue(null),
-          listTaskItems: vi.fn().mockResolvedValue(null),
-          listOperationalAssets: vi.fn().mockResolvedValue(null)
-        })}
+        apiClient={api}
         initialSession={operatorSession}
       />
     );
@@ -2069,6 +2132,94 @@ describe("Clinic Case Manager web app", () => {
     // About section
     expect(screen.getAllByText("Clinic Case Manager").length).toBeGreaterThanOrEqual(2); // In sidebar and About
     expect(screen.getByText(/Photo and OCR retention settings are iPhone-only/)).toBeInTheDocument();
+    await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("region", { name: "CaseProof account scopes" })).not.toBeInTheDocument();
+  });
+
+  it("shows an empty CaseProof account-scope state without crashing", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listCaseProofAccountScopes: vi.fn().mockResolvedValue([])
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(await screen.findByText("No CaseProof account scopes returned.")).toBeInTheDocument();
+  });
+
+  it("renders read-only minimized CaseProof account scopes without account selection persistence", async () => {
+    const scopes = [
+      {
+        accountId: "acct-va",
+        accountKind: "va_clinic",
+        userId: "synthetic-operator",
+        membershipRole: "operator",
+        displayName: "Synthetic VA Display Name",
+        patientData: "SYNTHETIC, S1234",
+        caseData: "SYN-CASE-DO-NOT-RENDER",
+        labData: "Synthetic Lab Payload",
+        packetData: "packet-do-not-render",
+        attachmentData: "attachment-do-not-render",
+        ocrText: "ocr-do-not-render",
+        aiResult: "ai-do-not-render",
+        rawDbRow: "raw-row-do-not-render",
+        phi: "phi-do-not-render"
+      },
+      {
+        accountId: "acct-doctor",
+        accountKind: "doctor_office",
+        userId: "synthetic-operator",
+        membershipRole: "admin"
+      },
+      {
+        accountId: "acct-lab",
+        accountKind: "dental_lab",
+        userId: "synthetic-operator",
+        membershipRole: "viewer"
+      }
+    ] as CaseProofAccountScope[];
+    const localStorageSet = vi.spyOn(Storage.prototype, "setItem");
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(scopes)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const scopeRegion = await screen.findByRole("region", { name: "CaseProof account scopes" });
+    expect(within(scopeRegion).getByText("acct-va")).toBeInTheDocument();
+    expect(within(scopeRegion).getByText("va_clinic")).toBeInTheDocument();
+    expect(within(scopeRegion).getAllByText("synthetic-operator").length).toBe(3);
+    expect(within(scopeRegion).getByText("operator")).toBeInTheDocument();
+    expect(within(scopeRegion).getByText("acct-doctor")).toBeInTheDocument();
+    expect(within(scopeRegion).getByText("doctor_office")).toBeInTheDocument();
+    expect(within(scopeRegion).getByText("admin")).toBeInTheDocument();
+    expect(within(scopeRegion).getByText("acct-lab")).toBeInTheDocument();
+    expect(within(scopeRegion).getByText("dental_lab")).toBeInTheDocument();
+    expect(within(scopeRegion).getByText("viewer")).toBeInTheDocument();
+
+    for (const deniedText of [
+      "Synthetic VA Display Name",
+      "SYNTHETIC, S1234",
+      "SYN-CASE-DO-NOT-RENDER",
+      "Synthetic Lab Payload",
+      "packet-do-not-render",
+      "attachment-do-not-render",
+      "ocr-do-not-render",
+      "ai-do-not-render",
+      "raw-row-do-not-render",
+      "phi-do-not-render"
+    ]) {
+      expect(screen.queryByText(deniedText), deniedText).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: /switch|select|activate|set active/i })).not.toBeInTheDocument();
+    expect(localStorageSet.mock.calls.some(([key]) => /caseproof|account/i.test(String(key)))).toBe(false);
   });
 
   it("shows Synced status for Patients after visiting device-records then Settings", async () => {

@@ -83,13 +83,21 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     }
   });
 
-  it("keeps web client and UI source free of account-scope integration", () => {
-    const webFiles = sourceFilesUnder("web/src");
+  it("keeps web account-scope integration limited to the approved read-only client and Settings display", () => {
+    const webFiles = sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"));
     const offenders = webFiles.filter((relativePath) =>
       /caseproof|case-proof|account-scopes|accountScopes|CaseProofAccountScope/u.test(readRepoFile(relativePath))
     );
 
-    expect(offenders).toEqual([]);
+    expect(offenders.sort()).toEqual([
+      "web/src/App.tsx",
+      "web/src/api/client.ts",
+      "web/src/pages/SettingsPage.tsx",
+      "web/src/types.ts"
+    ]);
+    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
+    expect(readRepoFile("web/src/api/client.ts")).toContain('"/v1/caseproof/account-scopes"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
   });
 
   it("keeps production preflight and PHI gate requiring CASEPROOF_ACCOUNTS_ENABLED=false", () => {

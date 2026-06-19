@@ -85,22 +85,23 @@ function matchingFileTokens(files: string[], patterns: StaticPattern[]): string[
   });
 }
 
-describe("CaseProof web account-scope display planning docs", () => {
+describe("CaseProof web account-scope display boundary", () => {
   it("keeps the web account-scope display planning and owner-review docs present", () => {
     expect(existsSync(pathFor(planDocPath))).toBe(true);
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents a future read-only display that is not account switching", () => {
+  it("documents an approved read-only display that is not account switching", () => {
     const docs = [readRepoFile(planDocPath), readRepoFile(ownerReviewDocPath)].join("\n");
     const requiredPhrases = [
-      "Status: owner-review planning only.",
-      "future read-only web display",
-      "This future display is not account switching; it is a read-only view of backend-returned account scopes.",
+      "Status: approved implementation complete.",
+      "Status: approved implementation recorded.",
+      "This display is not account switching; it is a read-only view of backend-returned account scopes.",
       "no active-account state or persistence",
-      "The web client method is not implemented in this slice.",
+      "Settings -> CaseProof account scopes",
+      "The client does not accept `userId`, `accountId`, account-kind, role, or display-name parameters.",
       "must rely on the backend-authenticated actor only",
-      "Implementation must not start until Tina provides this exact phrase",
+      "Slice 26: implement the read-only web CaseProof account-scope display",
       exactApprovalPhrase
     ];
 
@@ -139,17 +140,17 @@ describe("CaseProof web account-scope display planning docs", () => {
     expect(source).toContain("Tina's VA account scope must remain separate");
   });
 
-  it("records the owner checklist before any future web implementation", () => {
+  it("records the owner checklist for the approved web implementation", () => {
     const source = readRepoFile(ownerReviewDocPath);
     const requiredPhrases = [
-      "- [ ] Approve adding a read-only web account-scope display?",
-      "- [ ] Confirm this is not account switching?",
-      "- [ ] Confirm no active-account state or persistence?",
-      "- [ ] Confirm no case/lab/packet/PHI data?",
-      "- [ ] Confirm no writes or account creation?",
-      "- [ ] Confirm no production flag enablement?",
-      "- [ ] Confirm Tina's VA account separation remains the top invariant?",
-      "No implementation approval is recorded yet for the future web display."
+      "- [x] Approve adding a read-only web account-scope display?",
+      "- [x] Confirm this is not account switching?",
+      "- [x] Confirm no active-account state or persistence?",
+      "- [x] Confirm no case/lab/packet/PHI data?",
+      "- [x] Confirm no writes or account creation?",
+      "- [x] Confirm no production flag enablement?",
+      "- [x] Confirm Tina's VA account separation remains the top invariant?",
+      "Implementation approval is recorded for the narrow Slice 26 display only."
     ];
 
     for (const phrase of requiredPhrases) {
@@ -157,22 +158,28 @@ describe("CaseProof web account-scope display planning docs", () => {
     }
   });
 
-  it("keeps web API client source free of account-scope client methods", () => {
-    const offenders = matchingFileTokens(webClientFiles(), [
-      { label: "/v1/caseproof/account-scopes", pattern: /\/v1\/caseproof\/account-scopes/iu },
-      { label: "/v1/case-proof/account-scopes", pattern: /\/v1\/case-proof\/account-scopes/iu },
-      { label: "listCaseProofAccountScopes", pattern: /\blistCaseProofAccountScopes\b/u },
-      { label: "caseProofAccountScopes", pattern: /\bcaseProofAccountScopes\b/u },
-      { label: "CaseProofAccountScope", pattern: /\bCaseProofAccountScopes?\b/u },
-      { label: "account-scopes", pattern: /account-scopes/iu },
-      { label: "accountScopes", pattern: /accountScopes/u }
-    ]);
+  it("keeps the web API client method read-only, parameter-free, and path-exact", () => {
+    const source = readRepoFile("web/src/api/client.ts");
+    const start = source.indexOf("listCaseProofAccountScopes: async");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const methodSource = source.slice(start, source.indexOf("exportBackendData", start));
 
-    expect(offenders).toEqual([]);
+    expect(methodSource).toContain('request<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")');
+    expect(methodSource).not.toContain("/v1/case-proof/account-scopes");
+    expect(methodSource).not.toMatch(/\?/u);
+    expect(methodSource).not.toMatch(/\b(?:userId|accountId|displayName|activeAccount|selectedAccount|accountChoice)\b/u);
+    expect(methodSource).not.toMatch(/\b(?:POST|PUT|PATCH|DELETE)\b/u);
+    expect(matchingFileTokens(webClientFiles(), [
+      { label: "/v1/caseproof/account-scopes", pattern: /\/v1\/caseproof\/account-scopes/iu },
+      { label: "listCaseProofAccountScopes", pattern: /\blistCaseProofAccountScopes\b/u }
+    ])).toEqual([
+      "web/src/api/client.ts matched /v1/caseproof/account-scopes",
+      "web/src/api/client.ts matched listCaseProofAccountScopes"
+    ]);
   });
 
-  it("keeps web routes, pages, and components free of account-scope UI", () => {
-    const offenders = matchingFileTokens(webSurfaceFiles(), [
+  it("keeps the web display limited to App state and Settings only", () => {
+    const matches = matchingFileTokens(webSurfaceFiles(), [
       { label: "CaseProof UI token", pattern: /\bCaseProof\b/u },
       { label: "caseproof route token", pattern: /caseproof|case-proof/iu },
       { label: "account-scopes route token", pattern: /account-scopes/iu },
@@ -184,8 +191,12 @@ describe("CaseProof web account-scope display planning docs", () => {
       { label: "switch account token", pattern: /\bswitchAccount\b/u },
       { label: "account choice token", pattern: /\baccountChoice\b/u }
     ]);
+    const files = Array.from(new Set(matches.map((entry) => entry.split(" matched ")[0]))).sort();
 
-    expect(offenders).toEqual([]);
+    expect(files).toEqual(["web/src/App.tsx", "web/src/pages/SettingsPage.tsx"]);
+    expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
+    expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toMatch(/\b(?:activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
   });
 
   it("keeps web source free of local or session account-scope persistence", () => {
@@ -208,7 +219,7 @@ describe("CaseProof web account-scope display planning docs", () => {
       },
       {
         label: "route-state account-scope selection",
-        pattern: /(?:setRoute|AppRoute|route\.state|history\.state)[\s\S]{0,200}(?:caseproof|accountScopes?|accountId|activeAccount|selectedAccount|accountChoice)/iu
+        pattern: /(?:route\.state|history\.state)[\s\S]{0,200}(?:caseproof|accountScopes?|accountId|activeAccount|selectedAccount|accountChoice)/iu
       }
     ]);
 

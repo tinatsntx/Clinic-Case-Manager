@@ -2753,6 +2753,44 @@ label.ai-filled {
   font-size: 0.9rem;
 }
 
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.settings-account-scope-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.settings-account-scope-table th,
+.settings-account-scope-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--ccm-divider);
+  text-align: left;
+  vertical-align: top;
+}
+
+.settings-account-scope-table th {
+  color: var(--ccm-secondary-text);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+}
+
+.settings-account-scope-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.settings-account-scope-table code {
+  background: var(--ccm-selected-field);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
 .settings-about-note {
   margin: 6px 0 0;
   color: var(--ccm-secondary-text);

@@ -55,6 +55,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     updateTaskItem: vi.fn().mockResolvedValue(null),
     deleteTaskItem: vi.fn().mockResolvedValue(null),
     listOperationalAssets: vi.fn().mockResolvedValue(null),
+    listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
     exportBackendData: vi.fn().mockRejectedValue(new ApiError(404, { error: "not_found" })),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",

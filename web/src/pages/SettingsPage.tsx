@@ -2,6 +2,7 @@ import { Settings } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
 import { webConfig } from "../config";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import type { CaseProofAccountScope } from "../types";
 
 function workdayText(value: number): string {
   return `${value} ${value === 1 ? "workday" : "workdays"}`;
@@ -14,7 +15,8 @@ export function SettingsPage({
   pendingReviewsAvailable,
   patientsAvailable,
   taskItemsAvailable,
-  operationalAssetsAvailable
+  operationalAssetsAvailable,
+  caseProofAccountScopes
 }: {
   turnaroundSettings: CdlTurnaroundRuleSettings;
   onOpenReports: () => void;
@@ -23,6 +25,7 @@ export function SettingsPage({
   patientsAvailable: boolean;
   taskItemsAvailable: boolean;
   operationalAssetsAvailable: boolean;
+  caseProofAccountScopes: CaseProofAccountScope[] | null;
 }) {
   const apiBaseHost = new URL(webConfig.apiBaseUrl).host;
   const authModeLabel = webConfig.authMode === "oidc" ? "OIDC" : "Token";
@@ -106,6 +109,40 @@ export function SettingsPage({
           </div>
         </div>
       </section>
+
+      {caseProofAccountScopes !== null ? (
+        <section className="content-band" aria-label="CaseProof account scopes">
+          <div className="section-heading">
+            <h2>CaseProof account scopes</h2>
+          </div>
+          {caseProofAccountScopes.length === 0 ? (
+            <div className="empty-state">No CaseProof account scopes returned.</div>
+          ) : (
+            <div className="table-scroll">
+              <table className="data-table settings-account-scope-table">
+                <thead>
+                  <tr>
+                    <th>Account ID</th>
+                    <th>Kind</th>
+                    <th>User ID</th>
+                    <th>Role</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {caseProofAccountScopes.map((scope) => (
+                    <tr key={`${scope.accountId}:${scope.accountKind}:${scope.userId}:${scope.membershipRole}`}>
+                      <td><code>{scope.accountId}</code></td>
+                      <td>{scope.accountKind}</td>
+                      <td><code>{scope.userId}</code></td>
+                      <td>{scope.membershipRole}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
 
       <section className="content-band" aria-label="About">
         <div className="section-heading">

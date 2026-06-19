@@ -100,6 +100,11 @@ The implementation slice includes tests proving:
 - a user with VA, doctor-office, and dental-lab memberships receives separate scopes;
 - no display names are returned;
 - no PHI or payload fields are returned;
+- query/body account IDs and user IDs are ignored;
+- unsupported POST/PUT/PATCH/DELETE methods do not reach the store;
+- account ID path segments do not exist for cross-account lookup;
+- response objects contain exactly `accountId`, `accountKind`, `userId`, and `membershipRole`;
+- no web API client method exists yet for account scopes;
 - no writes occur;
 - production preflight and PHI gates still require the flag to remain false until an owner window exists.
 
@@ -126,3 +131,5 @@ Approved: implement the read-only internal CaseProof account-scope endpoint.
 ## Static Guard
 
 `sync-backend/tests/caseproofAccountScopeEndpointPlanDocs.test.ts` proves this remains a narrow backend-only endpoint slice. It verifies the planning docs exist, response fields are minimized, disabled-flag behavior is documented, the exact approval phrase is recorded, the approved runtime account-scope endpoint exists only in backend route/app files, and no web API client, UI, write, production flag enablement, or PHI behavior is added.
+
+`sync-backend/tests/caseproofAccountScopesEndpointStaticBoundary.test.ts` hardens the same boundary by proving the backend route is GET-only, path-parameter-free, actor-ID-only, response-minimized, absent from the web client/UI source, and still blocked by production preflight and PHI gates.

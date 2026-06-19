@@ -20,9 +20,13 @@ const viewerHeaders = {
 
 class FakeCaseProofAccountStore implements CaseProofAccountStore {
   readonly userLookups: string[] = [];
+  readonly accountLookups: string[] = [];
+  readonly membershipLookups: Array<[string, string]> = [];
+  readonly membershipForUserLookups: Array<[string, string]> = [];
   membershipsByUser = new Map<string, CaseProofAccountMembershipRecord[]>();
 
-  async getAccountById(_accountId: string): Promise<CaseProofAccountRecord | null> {
+  async getAccountById(accountId: string): Promise<CaseProofAccountRecord | null> {
+    this.accountLookups.push(accountId);
     return null;
   }
 
@@ -31,14 +35,16 @@ class FakeCaseProofAccountStore implements CaseProofAccountStore {
     return this.membershipsByUser.get(userId) ?? [];
   }
 
-  async getMembership(_accountId: string, _userId: string): Promise<CaseProofAccountMembershipRecord | null> {
+  async getMembership(accountId: string, userId: string): Promise<CaseProofAccountMembershipRecord | null> {
+    this.membershipLookups.push([accountId, userId]);
     return null;
   }
 
   async getMembershipForUser(
-    _accountId: string,
-    _userId: string
+    accountId: string,
+    userId: string
   ): Promise<CaseProofAccountMembershipRecord | null> {
+    this.membershipForUserLookups.push([accountId, userId]);
     return null;
   }
 }
@@ -68,6 +74,13 @@ function readRepoFile(relativePath: string): string {
   return readFileSync(resolve(repoRoot, relativePath), "utf8");
 }
 
+function expectOnlyListMembershipLookups(store: FakeCaseProofAccountStore, userIds: string[]): void {
+  expect(store.userLookups).toEqual(userIds);
+  expect(store.accountLookups).toEqual([]);
+  expect(store.membershipLookups).toEqual([]);
+  expect(store.membershipForUserLookups).toEqual([]);
+}
+
 describe("CaseProof account-scope routes", () => {
   it("returns 404 before auth or store access when CaseProof accounts are disabled", async () => {
     const store = new FakeCaseProofAccountStore();
@@ -81,7 +94,7 @@ describe("CaseProof account-scope routes", () => {
 
       expect(response.statusCode).toBe(404);
       expect(response.json()).toEqual({ error: "not_found" });
-      expect(store.userLookups).toEqual([]);
+      expectOnlyListMembershipLookups(store, []);
     } finally {
       await app.close();
     }
@@ -106,18 +119,29 @@ describe("CaseProof account-scope routes", () => {
 
       expect(response.statusCode).toBe(401);
       expect(response.json()).toEqual({ error: "authentication_required" });
-      expect(store.userLookups).toEqual([]);
+      expectOnlyListMembershipLookups(store, []);
     } finally {
       await app.close();
     }
   });
 
-  it("returns only minimized scopes for the authenticated actor user ID", async () => {
+  it("returns only exact minimized scopes for the authenticated actor and ignores query/body account IDs", async () => {
     const store = new FakeCaseProofAccountStore();
     store.membershipsByUser.set(actorUserId, [
-      membership("acct-synthetic-va", "va_clinic", "operator"),
-      membership("acct-synthetic-doctor", "doctor_office", "admin"),
-      membership("acct-synthetic-lab", "dental_lab", "viewer")
+      {
+        ...membership("acct-va", "va_clinic", "operator"),
+        displayName: "Synthetic Display Name",
+        environment: "production",
+        status: "active",
+        deletedAt: now,
+        labDirectory: "do-not-return-lab-directory",
+        caseData: "do-not-return-case-data",
+        patientData: "do-not-return-patient-data",
+        phi: "DO_NOT_RETURN_PHI",
+        rawDbRow: "do-not-return-raw-db-row"
+      } as CaseProofAccountMembershipRecord,
+      membership("acct-doctor", "doctor_office", "admin"),
+      membership("acct-lab", "dental_lab", "viewer")
     ]);
     store.membershipsByUser.set("attacker_user", [membership("acct-attacker", "platform_admin", "owner")]);
     const app = buildApp({
@@ -129,44 +153,126 @@ describe("CaseProof account-scope routes", () => {
       const response = await app.inject({
         method: "GET",
         url: "/v1/caseproof/account-scopes?userId=attacker_user&accountId=acct-attacker",
-        headers: viewerHeaders
+        headers: {
+          ...viewerHeaders,
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({
+          userId: "attacker_user",
+          accountId: "acct-attacker"
+        })
       });
 
       expect(response.statusCode).toBe(200);
-      expect(store.userLookups).toEqual([actorUserId]);
-      expect(response.json()).toEqual({
+      expectOnlyListMembershipLookups(store, [actorUserId]);
+      const body = response.json() as { scopes: Array<Record<string, unknown>> };
+      expect(body).toEqual({
         scopes: [
           {
-            accountId: "acct-synthetic-va",
+            accountId: "acct-va",
             accountKind: "va_clinic",
             userId: actorUserId,
             membershipRole: "operator"
           },
           {
-            accountId: "acct-synthetic-doctor",
+            accountId: "acct-doctor",
             accountKind: "doctor_office",
             userId: actorUserId,
             membershipRole: "admin"
           },
           {
-            accountId: "acct-synthetic-lab",
+            accountId: "acct-lab",
             accountKind: "dental_lab",
             userId: actorUserId,
             membershipRole: "viewer"
           }
         ]
       });
+      for (const scope of body.scopes) {
+        expect(Object.keys(scope).sort()).toEqual(["accountId", "accountKind", "membershipRole", "userId"]);
+      }
 
-      expect(response.body).not.toContain("display");
-      expect(response.body).not.toContain("membershipId");
-      expect(response.body).not.toContain("membershipStatus");
-      expect(response.body).not.toContain("createdAt");
-      expect(response.body).not.toContain("updatedAt");
-      expect(response.body).not.toContain("deletedAt");
-      expect(response.body).not.toContain("patient");
-      expect(response.body).not.toContain("casePacket");
-      expect(response.body).not.toContain("raw");
-      expect(response.body).not.toContain("acct-attacker");
+      const deniedResponseKeys = [
+        "display",
+        "displayName",
+        "display_name",
+        "membershipId",
+        "membershipStatus",
+        "synthetic",
+        "environment",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "deletedAt",
+        "deleted",
+        "active",
+        "labDirectory",
+        "caseData",
+        "patientData",
+        "phi",
+        "rawDbRow"
+      ];
+      for (const key of deniedResponseKeys) {
+        expect(response.body).not.toContain(`"${key}"`);
+      }
+      const deniedResponseValues = [
+        "Synthetic Display Name",
+        "do-not-return-lab-directory",
+        "do-not-return-case-data",
+        "do-not-return-patient-data",
+        "DO_NOT_RETURN_PHI",
+        "do-not-return-raw-db-row",
+        "do-not-return",
+        "acct-attacker"
+      ];
+      for (const token of deniedResponseValues) {
+        expect(response.body).not.toContain(token);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("does not expose mutating methods on the account-scopes path", async () => {
+    const store = new FakeCaseProofAccountStore();
+    const app = buildApp({
+      config: testConfig({ caseProofAccountsEnabled: true }),
+      caseProofAccountStore: store
+    });
+
+    try {
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+        const response = await app.inject({
+          method,
+          url: "/v1/caseproof/account-scopes",
+          headers: viewerHeaders,
+          payload: JSON.stringify({ accountId: "acct-attacker" })
+        });
+
+        expect(response.statusCode).toBe(404);
+      }
+      expectOnlyListMembershipLookups(store, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("does not expose account ID path segments for cross-account lookup", async () => {
+    const store = new FakeCaseProofAccountStore();
+    const app = buildApp({
+      config: testConfig({ caseProofAccountsEnabled: true }),
+      caseProofAccountStore: store
+    });
+
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/caseproof/account-scopes/acct-attacker",
+        headers: viewerHeaders
+      });
+
+      expect(response.statusCode).toBe(404);
+      expectOnlyListMembershipLookups(store, []);
     } finally {
       await app.close();
     }
@@ -189,6 +295,7 @@ describe("CaseProof account-scope routes", () => {
 
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({ scopes: [] });
+      expectOnlyListMembershipLookups(store, [actorUserId]);
     } finally {
       await app.close();
     }

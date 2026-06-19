@@ -1,0 +1,111 @@
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const routePath = "sync-backend/src/routes/caseProofAccountScopes.ts";
+
+function pathFor(relativePath: string): string {
+  return resolve(repoRoot, relativePath);
+}
+
+function readRepoFile(relativePath: string): string {
+  return readFileSync(pathFor(relativePath), "utf8");
+}
+
+function relativeRepoPath(absolutePath: string): string {
+  return relative(repoRoot, absolutePath).split(sep).join("/");
+}
+
+function sourceFilesUnder(relativeDir: string, extensions = [".ts", ".tsx"]): string[] {
+  const root = pathFor(relativeDir);
+  const files: string[] = [];
+
+  function visit(dir: string): void {
+    for (const entry of readdirSync(dir).sort()) {
+      const fullPath = join(dir, entry);
+      const stat = statSync(fullPath);
+
+      if (stat.isDirectory()) {
+        visit(fullPath);
+      } else if (extensions.some((extension) => entry.endsWith(extension))) {
+        files.push(relativeRepoPath(fullPath));
+      }
+    }
+  }
+
+  if (existsSync(root)) {
+    visit(root);
+  }
+
+  return files;
+}
+
+describe("CaseProof account-scopes endpoint static boundary", () => {
+  it("keeps the backend route GET-only and path-parameter-free", () => {
+    const source = readRepoFile(routePath);
+
+    expect(source).toContain('app.get(\n    "/v1/caseproof/account-scopes"');
+    expect(source).not.toMatch(/\bapp\.(?:post|put|patch|delete)\b/u);
+    expect(source).not.toMatch(/\/v1\/caseproof\/account-scopes\/:/iu);
+    expect(source).not.toMatch(/\brequest\.(?:query|body|params)\b/u);
+    expect(source).toContain("listMembershipsForUser(request.actor!.id)");
+    expect(source).not.toMatch(/\b(?:getAccountById|getMembership|getMembershipForUser)\s*\(/u);
+  });
+
+  it("keeps the response schema minimized and free of PHI or raw-row fields", () => {
+    const source = readRepoFile(routePath);
+    const deniedTokens = [
+      "displayName",
+      "display_name",
+      "synthetic",
+      "environment",
+      "deletedAt",
+      "createdAt",
+      "updatedAt",
+      "membershipStatus",
+      "patient",
+      "casePacket",
+      "raw DB",
+      "rawRow",
+      "attachment",
+      "ocr",
+      "PHI"
+    ];
+
+    expect(source).toContain("accountId: membership.accountId");
+    expect(source).toContain("accountKind: membership.accountKind");
+    expect(source).toContain("userId: membership.userId");
+    expect(source).toContain("membershipRole: membership.role");
+    for (const token of deniedTokens) {
+      expect(source).not.toContain(token);
+    }
+  });
+
+  it("keeps web client and UI source free of account-scope integration", () => {
+    const webFiles = sourceFilesUnder("web/src");
+    const offenders = webFiles.filter((relativePath) =>
+      /caseproof|case-proof|account-scopes|accountScopes|CaseProofAccountScope/u.test(readRepoFile(relativePath))
+    );
+
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps production preflight and PHI gate requiring CASEPROOF_ACCOUNTS_ENABLED=false", () => {
+    const productionPreflightSource = readRepoFile("scripts/web-sync-production-preflight.mjs");
+    const phiGateSource = readRepoFile("scripts/web-sync-phi-production-gate.mjs");
+    const configSource = readRepoFile("sync-backend/src/config.ts");
+
+    expect(configSource).toMatch(
+      /const\s+caseProofAccountsEnabled\s*=\s*boolEnv\(env\.CASEPROOF_ACCOUNTS_ENABLED,\s*false\)/u
+    );
+    expect(configSource).toMatch(/caseProofAccountsEnabled:\s*false/u);
+    expect(productionPreflightSource).toMatch(/!isExplicitFalse\(env\.CASEPROOF_ACCOUNTS_ENABLED\)/u);
+    expect(productionPreflightSource).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
+    expect(phiGateSource).toMatch(
+      /validateFalseFlag\(\s*env,\s*failures,\s*"CASEPROOF_ACCOUNTS_ENABLED"/u
+    );
+    expect(phiGateSource).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
+  });
+});

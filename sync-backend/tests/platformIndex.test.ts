@@ -13,6 +13,7 @@ const expectedExportTargets = [
   "casePacketReview",
   "aiCasePacketReview",
   "labDirectory",
+  "labDirectoryPersistenceContract",
   "caseProofRoutingDecision",
   "accountPersistenceContract",
   "caseProofAccountStoreContract",
@@ -49,6 +50,8 @@ describe("CaseProof platform index", () => {
     expect(typeof platform.reviewCasePacketWithTemplate).toBe("function");
     expect(typeof platform.buildAiCaseReviewNotRunResult).toBe("function");
     expect(typeof platform.validateLabDirectoryEntry).toBe("function");
+    expect(typeof platform.mapCaseProofLabDirectoryRow).toBe("function");
+    expect(typeof platform.assertLabDirectoryRowTrustedIdentityRules).toBe("function");
     expect(typeof platform.decideCaseProofRouting).toBe("function");
     expect(typeof platform.listCaseProofPersistenceContractNames).toBe("function");
     expect(typeof platform.validateCaseProofAccountKindTransition).toBe("function");

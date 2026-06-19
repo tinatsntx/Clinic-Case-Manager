@@ -78,6 +78,14 @@ Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory
 
 Until Tina provides that exact identifier-bearing approval, the lab directory remains a pure contract plus readiness package with no schema migration.
 
+## Future Persistence Row Mapper
+
+Slice 37 adds `sync-backend/src/platform/labDirectoryPersistenceContract.ts` and `docs/caseproof-lab-directory-persistence-contract.md` as pure future-row mapper preparation only.
+
+The mapper contract mirrors the planned `caseproof_lab_directory_entries` row shape, converts future snake-case rows into the existing `LabDirectoryEntry` shape, and reuses the current lab-directory validation/selection helpers. It adds no SQL, Postgres store implementation, routes, service wiring, UI, runtime reads or writes, config changes, production enablement, or PHI behavior.
+
+The mapper treats `display_name` as required display text only. It never lets display names prove verified CaseProof identity. Soft-deleted rows are never active, and only active, verified, linked, non-deleted CaseProof lab rows can become seamless exchange candidates.
+
 ## Identity Rules
 
 `displayName` is never trusted identity. It exists for human-readable display only and must not prove that a lab is a verified CaseProof lab.

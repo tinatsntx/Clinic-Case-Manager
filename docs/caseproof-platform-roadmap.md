@@ -318,6 +318,7 @@ Completed pure modules and docs:
 - packet review and missing-info draft;
 - inert AI case-review contracts;
 - lab directory contracts;
+- lab directory persistence row mapper contract;
 - conservative CaseProof routing decision integration.
 
 Checks:

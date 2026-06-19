@@ -6,6 +6,7 @@ export * from "./caseRequirementTemplates";
 export * from "./casePacketReview";
 export * from "./aiCasePacketReview";
 export * from "./labDirectory";
+export * from "./labDirectoryPersistenceContract";
 export * from "./caseProofRoutingDecision";
 export * from "./accountPersistenceContract";
 export * from "./caseProofAccountStoreContract";

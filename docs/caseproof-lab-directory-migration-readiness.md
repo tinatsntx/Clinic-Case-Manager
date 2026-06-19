@@ -115,6 +115,12 @@ The future SQL implementation slice should include migration tests proving:
 
 The later SQL slice must also update restore-drill table-count expectations before any enablement path exists. This readiness slice does not add restore-drill code.
 
+## Pure Row Mapper Preparation
+
+Slice 37 adds a pure future-row mapper in `sync-backend/src/platform/labDirectoryPersistenceContract.ts`, with tests in `sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts` and docs in `docs/caseproof-lab-directory-persistence-contract.md`.
+
+That mapper is not the SQL migration and not a Postgres store. It exists only to make the future `caseproof_lab_directory_entries` row shape and row-to-`LabDirectoryEntry` conversion testable before any schema is created. It does not add SQL, runtime reads or writes, routes, service wiring, UI, auth/config behavior changes, production enablement, or PHI behavior.
+
 ## Required Future Approval Phrase
 
 The future SQL slice is blocked until Tina provides this exact identifier-bearing phrase, with the filename changed only if the actual next migration number changes:

@@ -50,7 +50,9 @@ First-phase CaseProof persistence must reject field names that could store raw P
 
 `patientName`, `patientFullName`, `patientFirstName`, `patientLastName`, `patientIdentifier`, `patientId`, `dob`, `dateOfBirth`, `ssn`, `phone`, `email`, `address`, `physicalAddress`, `notes`, `clinicalNotes`, `caseNotes`, `rxInstructionsRaw`, `chartingNotesRaw`, `diagnosis`, `treatmentPlan`, `waiverReason`, `reasonText`, `messageText`, `payload`, `rawPayload`, `rawText`, `ocrText`, `rawOcrText`, `imageBase64`, `imagePayload`, `photo`, `cardPhoto`, `attachment`, `attachments`, `attachmentBytes`, `attachmentFilename`, `fileBytes`, `fileData`, `storageRef`, `storageUri`, `fileUrl`, `aiPrompt`, `aiResponse`, `rawAiResponse`, `modelOutput`, `credentialedUrl`, `publicLinkToken`, `accessToken`, `refreshToken`, `idToken`, `password`, `portalPassword`, `sessionPayload`, `apiKey`, `secret`.
 
-Approved minimized fields are scoped IDs, enums, timestamps, booleans, counts, reason codes, and bounded display labels such as `patientDisplayKey`, `providerName`, `doctorCaseId`, `caseType`, `product`, `tooth`, `shade`, and `requestedReturnDate`. These fields are still blocked for production PHI use until a later owner-approved PHI gate and runtime slice explicitly allow the exact data class.
+Synthetic-only minimized fields are scoped IDs, enums, timestamps, booleans, counts, reason codes, and bounded display labels such as `patientDisplayKey`, `providerName`, `doctorCaseId`, `caseType`, `product`, `tooth`, `shade`, and `requestedReturnDate`. These are metadata-only contract fields, not permission to store real PHI after migration. Production PHI use remains blocked until a later owner-approved PHI gate and runtime slice explicitly allow the exact data class.
+
+Audit, validation errors, logs, previews, and restore-drill proof must remain count/status/reason-code only. They must not echo raw images, OCR, notes, prompts, responses, file bytes, credentialed URLs, tokens, payloads, or real patient identifiers.
 
 ## Migration Readiness Checklist
 

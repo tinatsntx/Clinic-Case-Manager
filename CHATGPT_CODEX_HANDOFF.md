@@ -617,4 +617,13 @@ Please give Codex the first implementation step.
 - Important safety points: Tina's VA account kind stays explicit and cannot be downgraded by display labels or repair/update paths; demo/synthetic rows cannot become production rows by metadata update; target lab IDs do not override `sourceAccountId`; missing-info rows remain `draft_only`; routing decisions remain advisory with human review required and autonomous send/production approval forbidden.
 - Migration readiness is still pre-SQL. The registry order is not migration order; phase 1 may create only future `accounts` and `account_memberships` if a later approved SQL slice exists.
 - No routes, migrations, schema tables, UI, auth behavior, config parsing, feature flags, preflight code, PHI gate code, uploads, storage, AI execution, live lab lookup, lab exchange, sending, or production PHI behavior changed.
-- Next safe slice: owner-review the migration phase matrix and DB-invariant checklist before any SQL. Do not create a CaseProof migration unless Tina explicitly approves the migration slice.
+- Follow-up status: Slice 14 added the owner-review package and stops before SQL.
+
+## 2026-06-18 CaseProof Accounts Migration Owner Review
+
+- Slice 14 added `docs/caseproof-accounts-migration-readiness.md`, `docs/caseproof-accounts-migration-owner-review.md`, and `sync-backend/tests/caseproofAccountsMigrationReadinessDocs.test.ts`.
+- The readiness package proposes Phase 1 as accounts plus memberships only, using `NEXT_NUMBER_caseproof_accounts.sql` as a placeholder filename until the actual migration slice fetches current `origin/main`.
+- The docs record proposed future columns/enums for `caseproof_accounts` and `caseproof_account_memberships`, DB invariants, restore-count expectations, rollback requirements, PHI/minimization boundaries, owner questions, and the exact approval phrase required before SQL.
+- Static docs tests verify both docs exist, Phase 1 is accounts + memberships only, owner-review questions are present, no CaseProof SQL migration filename exists yet, and the docs claim no runtime behavior.
+- No SQL migrations, schema tables, routes, runtime services, UI, auth changes, config parsing, feature flags, preflight changes, PHI gate changes, uploads, storage, AI execution, lab lookup, public links, sending, or production PHI behavior changed.
+- Stop condition: do not create a CaseProof SQL migration unless Tina explicitly says `Approved: create the schema-only CaseProof accounts migration.`

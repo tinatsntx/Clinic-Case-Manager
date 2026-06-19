@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: pure platform contract only. This document and `sync-backend/src/platform/caseProofAccountStoreContract.ts` define read-only interfaces and mapper helpers for the Phase 1 CaseProof account tables. They do not add a Postgres implementation, routes, UI, auth behavior, config changes, preflight changes, PHI gate changes, account reads, account writes, seeds, runtime wiring, or production behavior.
+Status: pure platform contract. This document and `sync-backend/src/platform/caseProofAccountStoreContract.ts` define read-only interfaces and mapper helpers for the Phase 1 CaseProof account tables. A later approved slice added an unwired read-only Postgres adapter, but this contract module itself does not add routes, UI, auth behavior, config changes, preflight changes, PHI gate changes, account writes, seeds, runtime wiring, or production behavior.
 
 ## Purpose
 
@@ -48,7 +48,7 @@ This slice intentionally does not implement:
 
 ## Future Gates
 
-Before a real Postgres implementation exists, a later slice must prove:
+Before any runtime consumer can use the unwired Postgres implementation, a later slice must prove:
 
 - explicit column lists only;
 - no `SELECT *`;

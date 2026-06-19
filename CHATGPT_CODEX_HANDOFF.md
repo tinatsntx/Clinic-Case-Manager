@@ -665,3 +665,11 @@ Please give Codex the first implementation step.
 - The plan documents future read-only query shapes for `getAccountById`, `listMembershipsForUser`, and `getMembership`, including explicit column lists, deleted/status filters, account-kind matching, synthetic matching, duplicate active membership fail-closed behavior, and pure mapper reuse.
 - The owner-review doc records the exact approval phrase required before implementation: `Approved: implement the read-only CaseProof Postgres account store.`
 - This slice is docs/static-test only. No Postgres implementation, route, service wiring, UI, auth behavior, config/preflight/PHI gate change, production read/write behavior, seed, or SQL migration was added.
+
+## 2026-06-19 CaseProof Read-Only Postgres Account Store
+
+- Slice 20 adds `sync-backend/src/platform/caseProofPostgresAccountStore.ts`, an unwired read-only adapter for `caseproof_accounts` and `caseproof_account_memberships`.
+- Implemented methods: `getAccountById`, `listMembershipsForUser`, `getMembership`, plus the existing compatibility alias `getMembershipForUser` delegating to `getMembership`.
+- The adapter uses explicit SQL column lists, filters active/non-deleted account and membership rows, validates account ID/account kind/synthetic boundaries through the existing pure mappers, and fails closed on duplicate active memberships for the same account/user.
+- `sync-backend/tests/platformPostgresAccountStore.test.ts` covers SQL shape, mapper boundary behavior, VA/doctor/lab membership separation, duplicate fail-closed behavior, no `SELECT *`, no write SQL, and no route/auth/config/seed/runtime wiring.
+- Docs updated from owner checkpoint to implemented-but-unwired status. No routes, service wiring, UI, auth behavior, config/preflight/PHI gate change, production writes, seed data, SQL migration, production flag enablement, or PHI behavior was added.

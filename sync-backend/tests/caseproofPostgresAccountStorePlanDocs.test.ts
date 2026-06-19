@@ -37,7 +37,7 @@ describe("CaseProof Postgres account store planning docs", () => {
     expect(existsSync(resolve(repoRoot, ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents the future read-only store methods and query predicates", () => {
+  it("documents the approved read-only store methods and query predicates", () => {
     const source = readRepoFile(planDocPath);
     const getAccountByIdSection = section(
       source,
@@ -51,7 +51,8 @@ describe("CaseProof Postgres account store planning docs", () => {
     );
     const getMembershipSection = section(source, "### `getMembership(accountId, userId)`", /\n## /u);
     const requiredPhrases = [
-      "## Future Read-Only Store Methods",
+      "Status: approved and implemented as an unwired read-only adapter",
+      "## Approved Read-Only Store Methods",
       "`getAccountById(accountId)`",
       "`listMembershipsForUser(userId)`",
       "`getMembership(accountId, userId)`",
@@ -60,7 +61,7 @@ describe("CaseProof Postgres account store planning docs", () => {
       "The query must select an explicit column list from `caseproof_accounts`. It must not use `SELECT *`.",
       "The query must select an explicit column list from `caseproof_account_memberships` and validate each membership against its parent `caseproof_accounts` row.",
       "The query must select an explicit column list and validate the membership against its parent account before returning a result.",
-      "The future implementation must reuse `mapCaseProofMembershipRow` and `mapAccountRowsToAccountScope`.",
+      "The implementation must reuse `mapCaseProofMembershipRow` and `mapAccountRowsToAccountScope`.",
       "it must not silently choose a row"
     ];
     const getAccountByIdPhrases = [
@@ -150,22 +151,24 @@ describe("CaseProof Postgres account store planning docs", () => {
     expect(nonEnablementSection).toMatch(/AI\/model calls/u);
   });
 
-  it("keeps the owner-review checkpoint explicit before implementation", () => {
+  it("records owner approval for only the narrow read-only adapter", () => {
     const source = readRepoFile(ownerReviewDocPath);
     const requiredPhrases = [
-      "[ ] Approve read-only Postgres account store implementation?",
-      "[ ] Confirm the implementation slice may only implement the existing read-only lookup surface: `getAccountById`, `listMembershipsForUser`, `getMembership`, and the compatibility alias `getMembershipForUser`?",
-      "[ ] Confirm no routes or auth integration in the implementation slice?",
-      "[ ] Confirm no write methods?",
-      "[ ] Confirm no production flag enablement?",
-      "[ ] Confirm existing pure mappers must be reused?",
-      "[ ] Confirm duplicate active memberships must fail closed?",
-      "[ ] Confirm Tina's VA account separation remains the top invariant?",
-      "[ ] Confirm display name is never identity proof or permission input?",
-      "[ ] Confirm account ID, account kind, and synthetic value must match membership rows?",
-      "[ ] Confirm a selected account scope must not contain other account IDs?",
-      "Approval for the next implementation slice must not be inferred from softer wording, prior approvals, or status summaries.",
-      "Approved: implement the read-only CaseProof Postgres account store."
+      "Decision recorded: Tina approved the read-only Postgres account store implementation",
+      "[x] Approve read-only Postgres account store implementation?",
+      "[x] Confirm the implementation slice may only implement the existing read-only lookup surface: `getAccountById`, `listMembershipsForUser`, `getMembership`, and the compatibility alias `getMembershipForUser`?",
+      "[x] Confirm no routes or auth integration in the implementation slice?",
+      "[x] Confirm no write methods?",
+      "[x] Confirm no production flag enablement?",
+      "[x] Confirm existing pure mappers must be reused?",
+      "[x] Confirm duplicate active memberships must fail closed?",
+      "[x] Confirm Tina's VA account separation remains the top invariant?",
+      "[x] Confirm display name is never identity proof or permission input?",
+      "[x] Confirm account ID, account kind, and synthetic value must match membership rows?",
+      "[x] Confirm a selected account scope must not contain other account IDs?",
+      "Approval for this adapter does not imply approval for any runtime consumer.",
+      "Approved: implement the read-only CaseProof Postgres account store.",
+      "Tina later approved the same narrow implementation scope directly in Codex"
     ];
 
     for (const phrase of requiredPhrases) {
@@ -176,8 +179,8 @@ describe("CaseProof Postgres account store planning docs", () => {
   it("documents explicit non-enablement for routes, auth, UI, writes, config, PHI, and SQL", () => {
     const docs = [readRepoFile(planDocPath), readRepoFile(ownerReviewDocPath)].join("\n");
     const requiredPhrases = [
-      "does not add Postgres store code",
-      "No Postgres account store implementation exists yet.",
+      "unwired read-only adapter",
+      "The Postgres account store implementation exists only as an unwired read-only adapter.",
       "No runtime route",
       "UI",
       "auth",
@@ -195,7 +198,7 @@ describe("CaseProof Postgres account store planning docs", () => {
     }
   });
 
-  it("confirms no Postgres account store implementation or route wiring exists yet", () => {
+  it("confirms no route, auth, db-store, or app wiring exists yet", () => {
     const targetedFiles = [...implementationBoundaryFiles, ...routeFiles()];
     const implementationPatterns = [
       /\bCaseProofAccountStore\b/u,

@@ -2,23 +2,23 @@
 
 Generated: 2026-06-19
 
-Status: planning only. This document describes a future read-only Postgres account store implementation, but this slice does not add Postgres store code, routes, route registration, auth integration, UI, write methods, config changes, production enablement, seeds, additional SQL migrations, or PHI behavior.
+Status: approved and implemented as an unwired read-only adapter in `sync-backend/src/platform/caseProofPostgresAccountStore.ts`. This slice adds Postgres read queries only; it does not add routes, route registration, auth integration, UI, write methods, config changes, production enablement, seeds, additional SQL migrations, or PHI behavior.
 
 ## Purpose
 
-Phase 1 created `caseproof_accounts` and `caseproof_account_memberships`. The pure account store contract and test-only memory proof now define lookup semantics. The next implementation step still needs an owner checkpoint before any database reads are added.
+Phase 1 created `caseproof_accounts` and `caseproof_account_memberships`. The pure account store contract and test-only memory proof define lookup semantics. Tina approved the narrow read-only Postgres account store slice on 2026-06-19 with explicit scope limits.
 
-This plan records the intended query shapes, result mapping rules, duplicate handling, and account-boundary safeguards for that future read-only implementation.
+This plan records the implemented query shapes, result mapping rules, duplicate handling, and account-boundary safeguards for the read-only adapter.
 
-## Future Read-Only Store Methods
+## Approved Read-Only Store Methods
 
-The future Postgres store may implement only these read-only methods:
+The Postgres store implements only these read-only methods:
 
 - `getAccountById(accountId)`
 - `listMembershipsForUser(userId)`
 - `getMembership(accountId, userId)`
 
-The future implementation must remain read-only only. It must not add create, update, delete, upsert, repair, seed, auth integration, route integration, UI, production enablement, or write behavior.
+The implementation remains read-only only. It must not add create, update, delete, upsert, repair, seed, auth integration, route integration, UI, production enablement, or write behavior.
 
 ## Future Query Shapes
 
@@ -92,7 +92,7 @@ Expected account columns for boundary validation:
 - `updated_at`
 - `deleted_at`
 
-The future implementation must reuse `mapCaseProofMembershipRow` and `mapAccountRowsToAccountScope`. It must not duplicate validation logic. Returned memberships must be defensive copies and must not contain account display names, raw rows, PHI, payloads, credentials, OCR, file data, image data, notes, or free text.
+The implementation must reuse `mapCaseProofMembershipRow` and `mapAccountRowsToAccountScope`. It must not duplicate validation logic. Returned memberships must be defensive copies and must not contain account display names, raw rows, PHI, payloads, credentials, OCR, file data, image data, notes, or free text.
 
 ### `getMembership(accountId, userId)`
 
@@ -112,7 +112,7 @@ membership.account_kind = account.kind
 membership.synthetic = account.synthetic
 ```
 
-The future implementation must return exactly one mapped membership or `null`. If more than one active membership row is observed for the same account/user lookup, the store must fail closed and return `null`; it must not silently choose a row.
+The implementation must return exactly one mapped membership or `null`. If more than one active membership row is observed for the same account/user lookup, the store must fail closed and return `null`; it must not silently choose a row.
 
 ## Migration 018 Realities
 
@@ -135,7 +135,7 @@ The future implementation must return exactly one mapped membership or `null`. I
 - soft-delete support via `deleted_at`;
 - unique active index only on `(account_id, user_id, role)`.
 
-Important implication: migration 018 prevents some duplicate active memberships, but it does not guarantee one active membership per account/user across roles. The future Postgres read layer must still fail closed on ambiguity.
+Important implication: migration 018 prevents some duplicate active memberships, but it does not guarantee one active membership per account/user across roles. The Postgres read layer must still fail closed on ambiguity.
 
 ## Duplicate Membership Behavior
 
@@ -166,7 +166,7 @@ If duplicates or ambiguous active memberships are ever observed:
 
 ## Result Mapping
 
-The future implementation must reuse existing pure mappers from `sync-backend/src/platform/caseProofAccountStoreContract.ts`:
+The implementation must reuse existing pure mappers from `sync-backend/src/platform/caseProofAccountStoreContract.ts`:
 
 - `mapCaseProofAccountRow`
 - `mapCaseProofMembershipRow`
@@ -177,9 +177,9 @@ The future implementation must reuse existing pure mappers from `sync-backend/sr
 
 The Postgres store must not pass through raw rows. It must normalize timestamps through the existing mappers and return only the fields defined by `CaseProofAccountRecord`, `CaseProofAccountMembershipRecord`, or `AccountScope`.
 
-## Tests Required For Future Implementation
+## Implementation Tests
 
-A future implementation slice must add tests proving:
+`sync-backend/tests/platformPostgresAccountStore.test.ts` proves:
 
 - query excludes deleted account;
 - query excludes deleted membership;
@@ -200,9 +200,8 @@ A future implementation slice must add tests proving:
 
 ## Explicit Non-Enablement
 
-This plan does not approve or implement:
+This implementation does not approve or implement:
 
-- Postgres account store code;
 - route registration;
 - service wiring in `app.ts`;
 - UI account switching;

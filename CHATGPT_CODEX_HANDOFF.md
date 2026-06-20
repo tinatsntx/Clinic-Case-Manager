@@ -3,16 +3,16 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
-## 2026-06-01 Continuation Note
+## 2026-06-20 Current Continuation Note
 
-- Current clean worktree: `C:\Users\mstin\.codex\worktrees\ccm-autonomous-loop`
-- Current branch for active work: `main`, tracking `origin/main`
-- Main SHA at start of this continuation: `4b764c769d40cb740f1d3ad44a10c6df97727028`; use `git rev-parse HEAD` for the latest pushed docs refresh commit.
+- Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
+- Current branch for active work: `main`, tracking `origin/main`.
+- Current pushed coordination HEAD before this cleanup: `97c6604be09452018491b0f826266e1f28b7f60d`; use `git rev-parse HEAD` and `git ls-remote origin refs/heads/main` for the latest state before pushing.
+- Latest CI-verified CaseProof slice: Slice 63 at `ae9c8b7c3eebb74256a413392a31ec07da9ae15b`, with Web Sync CI run `27884662683` passed.
+- Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
-- Original checkout note: `C:\Users\mstin\code\Clinic-Case-Manager` is on an older dirty branch and is intentionally left untouched.
-- Chrome coordination status: prefer Browser/Chrome control for ChatGPT Pro coordination so Tina can keep using the computer. Computer Use is a fallback only if the browser bridge cannot reach the active Pro tab.
-- Latest visible ChatGPT Pro step: `test: add automated CDL bidirectional sync smoke harness`. This is already present on current `main` in `Tests\Services\WebCDLSyncBidirectionalSmokeHarnessTests.swift` from commit `f3292a7`.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 61. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, and route-boundary hardening are complete. The next implementation gate is the read-only web CaseProof lab-directory display/client only if Tina provides that exact approval phrase; otherwise continue owner-independent docs/static guard cleanup.
+- Current local note: unrelated `.claude/` remains untracked and untouched.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 63. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, route-boundary hardening, post-route docs refresh, and current-state docs/static guard refresh are complete. The next implementation gate is the read-only web CaseProof lab-directory display/client only if Tina provides the exact approval phrase `Approved: implement the read-only web CaseProof lab directory display.` Otherwise continue owner-independent docs/static guard cleanup, GitHub check follow-up, or status coordination.
 
 ## 2026-06-09 Claude Loop Continuation
 
@@ -1087,3 +1087,19 @@ Please give Codex the first implementation step.
 - Updated `docs/caseproof-lab-directory-web-display-plan.md`, `docs/caseproof-lab-directory-web-display-owner-review.md`, `docs/caseproof-lab-directory-feature-flag-plan.md`, `docs/caseproof-lab-directory-schema-boundary-hardening.md`, `docs/caseproof-postgres-lab-directory-store-plan.md`, and `docs/caseproof-lab-directory-memory-proof.md` so they consistently describe the current post-route state.
 - Updated `sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts`, `sync-backend/tests/caseproofLabDirectoryFeatureFlagPlanDocs.test.ts`, and `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` to pin the same boundary: approved disabled backend lab-directory routes exist; web client/display remains absent and blocked by the exact web-display approval phrase.
 - The refresh adds no web API client method, UI, new backend route, route registration beyond the approved route, auth integration change, runtime write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.
+
+## 2026-06-20 CaseProof Lab Directory Current-State Docs Refresh
+
+- Slice 63 is an owner-independent docs/static-guard cleanup after the approved disabled route, store, and flag layers.
+- Updated DTO, persistence, fixture, production-gate, runtime-gate, platform-index, dependency-matrix, import-boundary, contract, and loop-status docs so they no longer describe the approved disabled flag, read-only store, or disabled backend routes as future or absent.
+- Updated static guards in `sync-backend/tests/platformLabDirectoryApiDto.test.ts`, `sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts`, `sync-backend/tests/caseproofLabDirectoryFixtures.test.ts`, `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`, and `sync-backend/tests/platformIndex.test.ts`.
+- GitHub Web Sync CI run `27884662683` passed for `ae9c8b7c3eebb74256a413392a31ec07da9ae15b`.
+- No route expansion, web API client method, UI, account switching, auth integration change, runtime write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior was added.
+
+## 2026-06-20 CaseProof Coordination Handoff Cleanup
+
+- Slice 64 is owner-independent coordination cleanup.
+- Refreshed the current-continuation block in this handoff so it points at the active checkout, no-browser coordination rule, Slice 63 CI evidence, and the owner-gated web-display phrase instead of the old Slice 61/Chrome-control carryover.
+- Normalized runtime-gate wording so the lab-directory web display is consistently described as owner-gated.
+- Recorded the distinction between the latest CI-verified slice commit (`ae9c8b7c3eebb74256a413392a31ec07da9ae15b`) and the pushed coordination marker (`97c6604be09452018491b0f826266e1f28b7f60d`).
+- This cleanup does not implement web display/client behavior, routes, writes, account switching, auth changes, production enablement, lab exchange, uploads/storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.

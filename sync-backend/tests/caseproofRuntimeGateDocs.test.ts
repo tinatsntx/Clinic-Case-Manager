@@ -129,6 +129,7 @@ describe("CaseProof runtime gate planning docs", () => {
     );
     expect(runtimePlan).toContain("Route manifest and disabled-route proof");
     expect(runtimePlan).toContain("External exchange and send gate");
+    expect(runtimePlan).toContain("lab-directory web display remains owner-gated");
     expect(runtimePlan).toContain("404-before-parse");
     expect(runtimePlan).toContain("seamless_exchange_candidate");
     expect(runtimePlan).toContain("Explicit Non-Enablement");
@@ -146,6 +147,20 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(accountPlan).toContain("VA external exchange must default to blocked");
     expect(accountPlan).toContain("metadata-only");
     expect(accountPlan).toContain("must not store");
+  });
+
+  it("keeps the root handoff aligned with the current no-browser CaseProof loop", () => {
+    const handoff = readRepoFile("CHATGPT_CODEX_HANDOFF.md");
+
+    expect(handoff).toContain("## 2026-06-20 Current Continuation Note");
+    expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
+    expect(handoff).toContain("Latest CI-verified CaseProof slice: Slice 63");
+    expect(handoff).toContain("Web Sync CI run `27884662683` passed");
+    expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
+    expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
+    expect(handoff).toContain("The next implementation gate is the read-only web CaseProof lab-directory display/client only if Tina provides the exact approval phrase");
+    expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
+    expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
   });
 
   it("defines only the approved CaseProof runtime flags as required-false", () => {

@@ -17,8 +17,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
 - Latest verified slice commit pushed to `origin/main`: `ae9c8b7c3eebb74256a413392a31ec07da9ae15b`
-- Prior coordination commits already pushed to `origin/main`: `7c15219a15944d956be61c784e0b7eb25953b794`, `6a866e995cf8df877afd0456fe43b1215ef74541`
-- The latest docs-only coordination SHA should be checked with `git log -1` before handoff; it may be this file's own commit.
+- Latest pushed coordination commit before this status refresh: `97c6604be09452018491b0f826266e1f28b7f60d`
+- Prior coordination commits already pushed to `origin/main`: `9df69d92ca23901474ecf8608ee8a034121f9551`, `7c15219a15944d956be61c784e0b7eb25953b794`, `6a866e995cf8df877afd0456fe43b1215ef74541`
 - Unrelated local item left untouched: `.claude/`
 
 ## Completed This Session

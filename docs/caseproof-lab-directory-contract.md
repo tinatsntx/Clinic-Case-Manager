@@ -1,7 +1,7 @@
 # CaseProof Lab Directory Contract
 
 Generated: 2026-06-18
-Status: pure TypeScript contract and tests plus an approved schema-only migration. No routes, UI, auth changes, feature flags, sending, uploads, storage, AI execution, lab onboarding flow, public links, or production PHI behavior are implemented.
+Status: pure TypeScript contract and tests, with separately approved schema, disabled flag, read-only store, and disabled internal backend route layers. No web client/display, account switching, auth integration changes, writes, sending, uploads, storage, AI execution, lab onboarding flow, public links, lab exchange, production flag enablement, or production PHI behavior are implemented by this contract.
 
 ## Purpose
 
@@ -11,7 +11,7 @@ The lab directory contract distinguishes three lab identities for future CasePro
 - unmanaged external labs;
 - in-house labs.
 
-This prepares future routing without changing current runtime behavior. Clinic Case Manager can eventually prepare a case for any lab. If the lab has a verified CaseProof account and routing policy allows it, future work can treat the lab as a seamless exchange candidate. If the lab does not have CaseProof, CCM can still prepare and track a manual packet. In-house labs remain internal.
+This prepares future routing while keeping approved runtime layers read-only and disabled by default. Clinic Case Manager can eventually prepare a case for any lab. If the lab has a verified CaseProof account and routing policy allows it, future work can treat the lab as a seamless exchange candidate. If the lab does not have CaseProof, CCM can still prepare and track a manual packet. In-house labs remain internal.
 
 ## Directory Entry Kinds
 
@@ -76,7 +76,7 @@ The required future approval phrase is:
 Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
 ```
 
-Tina provided that exact identifier-bearing approval before the schema-only migration was created. Runtime store, API, web display, flag, and exchange layers remain separately blocked.
+Tina provided that exact identifier-bearing approval before the schema-only migration was created. Disabled flag, read-only store, and disabled internal API route approvals were recorded separately; web display, acceptance smoke, production enablement, and exchange layers remain separately blocked.
 
 ## Future Persistence Row Mapper
 

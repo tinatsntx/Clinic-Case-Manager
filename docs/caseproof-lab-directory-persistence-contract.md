@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: pure future row contract, mapper helpers, and tests only. The schema-only SQL migration now exists, but no Postgres store implementation, runtime route, route registration, service wiring, UI, auth or config behavior change, runtime read or write, seed data, production flag enablement, public or no-login link, lab exchange, upload or storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior is implemented by this contract.
+Status: pure row contract, mapper helpers, and tests, now reused by the approved read-only lab-directory store and disabled backend routes. The schema-only SQL migration, disabled runtime flag, read-only Postgres store, and disabled internal backend routes exist in separately approved slices, but this contract does not add web API client methods, UI, account switching, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, upload or storage behavior, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-This contract prepared the `caseproof_lab_directory_entries` row shape before the schema slice existed. It gives the schema and later store work a tested mapper target while preserving the current gate: runtime store/API/web/display work still requires separate approval phrases documented in the lab-directory handoff package.
+This contract prepared the `caseproof_lab_directory_entries` row shape before the schema slice existed. It gave the schema and later store work a tested mapper target while preserving the gate ladder: the schema, disabled flag, read-only store, and disabled backend routes were approved separately, while web display, smoke, production enablement, and exchange still require separate approval phrases documented in the lab-directory handoff package.
 
 The implementation lives in:
 
@@ -22,7 +22,7 @@ sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts
 
 ## Future Row Shape
 
-The pure row schema is `caseProofLabDirectoryPersistenceRowSchema`. It mirrors the future table columns planned for `caseproof_lab_directory_entries`:
+The pure row schema is `caseProofLabDirectoryPersistenceRowSchema`. It mirrors the approved table columns for `caseproof_lab_directory_entries`:
 
 ```text
 id
@@ -92,9 +92,9 @@ Slice 46 adds shared synthetic row builders in `sync-backend/tests/helpers/casep
 
 Slice 47 adopts those shared builders in `sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts` for existing pure mapper coverage instead of local ad hoc row fixtures. The mapper contract remains pure and does not add SQL, runtime store wiring, routes, UI, seed data, production enablement, or PHI behavior.
 
-Slice 50 adds import-boundary hardening in `docs/caseproof-lab-directory-import-boundary.md` and `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts`. Persistence mapper tests may use shared fixtures, but the mapper contract remains pure and unwired; no SQL migration, Postgres lab-directory store, runtime route, service wiring, seed data, or web UI is added.
+Slice 50 adds import-boundary hardening in `docs/caseproof-lab-directory-import-boundary.md` and `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts`. Persistence mapper tests may use shared fixtures, but the mapper contract remains pure; no fixture import into the approved SQL migration, Postgres lab-directory store, runtime route, service wiring, seed data, or web UI is allowed.
 
-Slice 39 adds `docs/caseproof-postgres-lab-directory-store-plan.md` and `docs/caseproof-postgres-lab-directory-store-owner-review.md` as the future read-only Postgres implementation checkpoint. That checkpoint is docs/static tests only; it does not implement a Postgres store.
+Slice 39 adds `docs/caseproof-postgres-lab-directory-store-plan.md` and `docs/caseproof-postgres-lab-directory-store-owner-review.md` as the read-only Postgres implementation checkpoint. That checkpoint was docs/static tests only; a later approved slice implemented the read-only store while this mapper contract remained pure.
 
 ## Identity Invariants
 
@@ -114,20 +114,25 @@ The persistence row contract fails closed for invalid identity combinations:
 
 `assertLabDirectoryRowTrustedIdentityRules` reports display names as untrusted identity, marks unmanaged labs as manual-only, marks in-house labs as internal-only, and exposes a verified CaseProof account id only for active, verified, linked, non-deleted CaseProof lab rows.
 
-## Still Blocked
+## Still Blocked Outside The Approved Backend Read Path
 
-This slice does not approve or create:
+This mapper contract does not approve or create:
 
-- a Postgres lab-directory store
-- runtime reads or writes
-- route or service wiring
-- UI
+- web API client or display
+- account switching
+- runtime writes
+- route expansion beyond the approved disabled read-only list/detail endpoints
+- UI implementation
 - account-scoped authorization changes
 - production enablement
+- public or no-login links
+- lab exchange
+- uploads or storage
+- AI/model calls
 - PHI behavior
 
-The future SQL slice remains blocked until Tina provides:
+The schema, disabled flag, read-only store, and disabled backend route approvals were recorded separately. Future web display remains blocked until Tina provides:
 
 ```text
-Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
+Approved: implement the read-only web CaseProof lab directory display.
 ```

@@ -3,13 +3,13 @@
 Generated: 2026-06-18
 Updated: 2026-06-20
 
-Status: `CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED` are implemented as disabled required-false runtime gates. No route, store, UI, auth behavior, account read, account write, public link, attachment, AI call, external exchange, sending, or production behavior is enabled by this document.
+Status: `CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED` are implemented as disabled required-false runtime gates. This document itself enables no additional route, store, UI, auth behavior, account read, account write, public link, attachment, AI call, external exchange, sending, or production behavior.
 
 ## Implemented Disabled Flag
 
 `CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED` are parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless they are explicitly `false`.
 
-These flags are runtime gate placeholders only. No lab-directory route or service reads the lab-directory flag yet, and there is no owner-approved window for setting it to `true`.
+These flags are runtime gate placeholders only. The approved lab-directory route reads the lab-directory flag only to preserve disabled-by-default 404 behavior when it is false, and there is no owner-approved window for setting it to `true`.
 
 The lab-directory flag has a dedicated boundary document at `docs/caseproof-lab-directory-feature-flag-plan.md`. Remaining CaseProof feature flags are planning placeholders only and are not implemented.
 

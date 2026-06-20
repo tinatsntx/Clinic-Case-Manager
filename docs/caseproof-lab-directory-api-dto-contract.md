@@ -2,13 +2,13 @@
 
 Generated: 2026-06-19
 
-Status: pure DTO contract, mapper, tests, and documentation only. The schema-only SQL migration now exists, but this DTO contract does not add Postgres store implementation, runtime routes, route registration, service wiring, web API client methods, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: pure DTO contract, mapper, tests, and documentation plus approved disabled backend-route consumption. The schema-only SQL migration, disabled runtime flag, read-only Postgres store, and disabled internal backend routes now exist in separately approved slices, but this DTO contract does not add web API client methods, UI, account switching, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-`CaseProofLabDirectoryApiDto` defines the minimized response shape that future internal lab-directory API routes may use after the SQL migration, read-only store, and route implementation are separately approved and implemented.
+`CaseProofLabDirectoryApiDto` defines the minimized response shape used by the approved disabled internal lab-directory API routes after the SQL migration and read-only store were separately approved and implemented.
 
-The contract exists so the route response can be reviewed before it is wired. It maps from the existing pure `LabDirectoryEntry` semantics and does not create a database, route, web display, or exchange path.
+The contract exists so the route response stays reviewed while it is wired only through disabled backend routes. It maps from the existing pure `LabDirectoryEntry` semantics and does not create a web display or exchange path.
 
 Slice 48 adopts the shared synthetic lab-directory fixture builders in `sync-backend/tests/platformLabDirectoryApiDto.test.ts`. The tests derive DTO-ready `LabDirectoryEntry` inputs by mapping synthetic persistence rows through the existing pure row mapper, so the DTO coverage stays aligned with the fixture source without importing fixtures into runtime code.
 
@@ -81,23 +81,21 @@ The pure helper surface is:
 - `buildLabDirectoryEntryResponse(entry)`
 - `isSafeLabDirectoryApiDto(value)`
 
-Invalid entries fail closed and do not produce DTOs. List responses preserve caller order; future store or route code owns database ordering. Outputs are frozen defensive copies.
+Invalid entries fail closed and do not produce DTOs. List responses preserve caller order; approved store or route code owns database ordering. Outputs are frozen defensive copies.
 
-## Not Implemented
+## Not Implemented By This DTO Contract
 
-This slice does not implement:
+This DTO slice does not implement or approve:
 
-- `GET /v1/caseproof/lab-directory`
-- `GET /v1/caseproof/lab-directory/:entryId`
 - web API client methods
 - web display
 - account switching
-- Postgres store methods
-- config parsing or `CASEPROOF_LAB_DIRECTORY_ENABLED`
-- production preflight or PHI-gate changes
+- production preflight or PHI-gate enablement changes
+
+The approved disabled internal backend routes consume the DTO shape but remain backend-only, read-only, default-disabled, and non-exchange.
 
 ## Future Gates
 
-Future route implementation still requires the exact route approval phrase documented in `docs/caseproof-lab-directory-api-plan.md`, and still depends on the separately approved SQL migration and read-only Postgres lab-directory store.
+The internal backend route approval phrase documented in `docs/caseproof-lab-directory-api-plan.md` has been recorded for the current disabled read-only list/detail endpoints. Any route expansion beyond those endpoints requires another owner-approved slice.
 
-Future web display implementation is planned in `docs/caseproof-lab-directory-web-display-plan.md`, but implementation remains separately blocked. It may consume only the minimized DTO shape, must not display account IDs or raw rows, and must remain read-only and non-exchange until separately owner-approved.
+Future web display implementation remains separately blocked. It is planned in `docs/caseproof-lab-directory-web-display-plan.md`; it may consume only the minimized DTO shape, must not display account IDs or raw rows, and must remain read-only and non-exchange until separately owner-approved.

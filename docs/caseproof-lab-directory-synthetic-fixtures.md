@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: test-only fixture contract and static guard. `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts` provides synthetic row builders for Vitest coverage only. The schema-only SQL migration and restore-drill count coverage now exist, but this fixture contract does not add config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, database seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: test-only fixture contract and static guard. `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts` provides synthetic row builders for Vitest coverage only. The schema-only SQL migration, restore-drill count coverage, disabled flag, read-only Postgres store, and disabled internal backend routes now exist in separately approved slices, but this fixture contract does not add web API client methods, UI, account switching, auth behavior changes, runtime writes, database seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Why The Fixtures Exist
 
-The fixtures give lab-directory migration tests and future store/API/web-display tests one shared source of synthetic, non-PHI lab-directory data. They reuse the Slice 37 pure persistence row shape, `CaseProofLabDirectoryPersistenceRow`, without creating a runtime store.
+The fixtures give lab-directory migration tests, approved store/API tests, and future web-display tests one shared source of synthetic, non-PHI lab-directory data. They reuse the Slice 37 pure persistence row shape, `CaseProofLabDirectoryPersistenceRow`, without creating production seed data.
 
 They are test-only. They are not database seed data. They are not production data. All names and IDs are synthetic.
 
@@ -96,7 +96,7 @@ Slices 47 through 49 adopt these builders in existing pure lab-directory and rou
 - `sync-backend/tests/platformLabDirectoryApiDto.test.ts`
 - `sync-backend/tests/platformCaseProofRoutingDecision.test.ts`
 
-The adoption replaces ad hoc synthetic row/account values with shared builders while keeping the tests pure and runtime-unwired. The DTO and routing-decision tests map builder rows through the existing pure persistence mapper before exercising the minimized API DTO and routing-decision contracts. It does not add a Postgres store, runtime routes, web client methods, UI, config parsing, seed data, production flag enablement, lab exchange, writes, or PHI behavior.
+The adoption replaced ad hoc synthetic row/account values with shared builders while keeping those tests pure at the time. The DTO and routing-decision tests map builder rows through the existing pure persistence mapper before exercising the minimized API DTO and routing-decision contracts. The fixture adoption itself did not add a Postgres store, runtime routes, web client methods, UI, config parsing, seed data, production flag enablement, lab exchange, writes, or PHI behavior.
 
 ## Import Boundary Hardening
 
@@ -106,4 +106,4 @@ The import-boundary guard reports only offending file paths and matched tokens. 
 
 ## Future Use Rule
 
-Any new lab-directory runtime slice should reuse these fixtures for synthetic tests instead of inventing ad hoc data where safe. Existing pure lab-directory tests should keep using these builders when they need standard synthetic accounts, row shapes, or DTO-ready entries derived through pure mappers. The fixture builders may support future acceptance smoke tests and future lab-directory migration/store/API/web-display tests, but they do not approve those implementation layers by themselves.
+Any new lab-directory test slice should reuse these fixtures for synthetic tests instead of inventing ad hoc data where safe. Existing pure and approved read-only lab-directory tests should keep using these builders when they need standard synthetic accounts, row shapes, or DTO-ready entries derived through pure mappers. The fixture builders may support future web-display acceptance smoke tests and existing lab-directory migration/store/API plus future web-display tests, but they do not approve implementation layers by themselves.

@@ -106,4 +106,15 @@ describe("CaseProof platform index", () => {
       "routes/caseProofLabDirectory.ts"
     ]);
   });
+
+  it("documents approved lab-directory runtime consumers without widening the platform barrel", () => {
+    const doc = readFileSync(new URL("../../docs/caseproof-platform-contract-index.md", import.meta.url), "utf8");
+
+    expect(doc).toContain("Approved lab-directory store/route only");
+    expect(doc).toContain("Approved lab-directory route only");
+    expect(doc).toContain("approved disabled lab-directory routes");
+    expect(doc).toContain("lab-directory web display remains owner-gated");
+    expect(doc).not.toContain("019_caseproof_lab_directory.sql` uncreated");
+    expect(doc).not.toContain("route-free, web-client-free, and runtime-unwired");
+  });
 });

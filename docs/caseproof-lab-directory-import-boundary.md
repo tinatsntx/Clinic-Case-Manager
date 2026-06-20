@@ -56,7 +56,7 @@ The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-h
 - the approved disabled lab-directory runtime flag remains limited to config/env/gates plus the approved backend route, while web display surfaces remain absent;
 - this documentation and related lab-directory docs name the boundary.
 
-`sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` separately pins the approved SQL file to schema-only statements, metadata-only columns, allowed table/account references, and route-inactive table usage.
+`sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` separately pins the approved SQL file to schema-only statements, metadata-only columns, allowed table/account references, and table-route-inactive usage.
 
 `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately pins the approved store to read-only source, explicit columns, `created_by_account_id` predicates, wiring only through the approved disabled backend route, absent web wiring, and disabled flag behavior.
 

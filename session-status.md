@@ -16,11 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice commit pushed to `origin/main`: `618b55b03bbb7086ba2d8e66e404ebb325f1d817`
-- Latest GitHub CI-verified CaseProof slice commit: `fb527d8efdb8fe8c92693b1cc284f85b7213964b`
-- Latest GitHub CI evidence: Web Sync CI run `27885322652` passed for `fb527d8efdb8fe8c92693b1cc284f85b7213964b`
+- Latest GitHub CI-verified CaseProof slice commit: `618b55b03bbb7086ba2d8e66e404ebb325f1d817`
+- Latest GitHub CI evidence: Web Sync CI run `27885544037` passed for `618b55b03bbb7086ba2d8e66e404ebb325f1d817`
+- Latest pushed coordination marker before this update: `803833c3333d8ed923aa2d45963b41e31b731092`
 - GitHub check for Slice 67: after the three-minute wait, `gh run list --commit 618b55b` returned no workflow runs.
-- Latest pushed coordination marker before this update: `d00d6a03346d58e5c7f59a2e972dd7ba9a698bcf`
 - GitHub check for Slice 66: after the three-minute wait, `gh run list --commit fb527d8` returned no workflow runs.
 - GitHub check for Slice 65: after the three-minute wait, `gh run list --commit 5fb7e7d` returned no workflow runs; a later `gh run list --branch main` showed Web Sync CI run `27885066458` passed.
 - Prior coordination commits already pushed to `origin/main`: `eaf9877a3106a45feee70b8d46151ab6f8270782`, `97c6604be09452018491b0f826266e1f28b7f60d`, `9df69d92ca23901474ecf8608ee8a034121f9551`, `7c15219a15944d956be61c784e0b7eb25953b794`, `6a866e995cf8df877afd0456fe43b1215ef74541`
@@ -43,6 +42,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Pushed Slice 66 CI evidence refresh to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
 - Later observed Web Sync CI run `27885322652` passed for Slice 66 and refreshed coordination docs/static guards to record that hosted proof.
 - Pushed Slice 67 CI evidence refresh to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
+- Later observed Web Sync CI run `27885544037` passed for Slice 67 and refreshed coordination docs to record that hosted proof.
 
 ## Slice 64 Verification Summary
 
@@ -81,6 +81,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - `git diff --check`: passed.
 - Stale Slice 65/latest-CI wording scan passed.
 - GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `618b55b03bbb7086ba2d8e66e404ebb325f1d817`.
+- Later hosted proof appeared: Web Sync CI run `27885544037` passed for `618b55b03bbb7086ba2d8e66e404ebb325f1d817`.
 
 ## Current Boundary
 

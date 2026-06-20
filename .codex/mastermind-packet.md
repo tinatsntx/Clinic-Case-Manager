@@ -12,6 +12,31 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
+Slice 69: align CaseProof current action status.
+
+Commit pushed to `origin/main`:
+
+```text
+5c3175aa8f399e7bb4537aa08a700c1c47a56cb9
+```
+
+Commit message:
+
+```text
+docs: align CaseProof current action status
+```
+
+Observed results:
+
+- Focused docs/static-guard suite: 1 file, 7 tests passed.
+- Backend full suite: 95 files, 1018 tests passed.
+- Backend build passed.
+- Diff check passed.
+- Helper audits confirmed the patch stayed docs/static-only.
+- After the three-minute wait, the single GitHub run check returned no workflow runs for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
+
+## Previous Local-Verified Slice
+
 Slice 68: record hosted CI evidence for Slice 67.
 
 Commit pushed to `origin/main`:
@@ -90,7 +115,7 @@ Observed results:
 
 ## Next Proposed Slice
 
-Slice 69 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
+Slice 70 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
 
 Do not begin implementation unless Tina provides the exact web display approval phrase already recorded in the lab-directory docs:
 

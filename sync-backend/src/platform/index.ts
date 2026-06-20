@@ -8,6 +8,7 @@ export * from "./aiCasePacketReview";
 export * from "./labDirectory";
 export * from "./labDirectoryPersistenceContract";
 export * from "./labDirectoryApiDto";
+export * from "./labDirectoryApiPolicy";
 export * from "./caseProofRoutingDecision";
 export * from "./accountPersistenceContract";
 export * from "./caseProofAccountStoreContract";

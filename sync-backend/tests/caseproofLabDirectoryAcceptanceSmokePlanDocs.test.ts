@@ -194,6 +194,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       .filter(
         (relativePath) =>
           relativePath !== "sync-backend/src/platform/labDirectoryApiDto.ts" &&
+          relativePath !== "sync-backend/src/platform/labDirectoryApiPolicy.ts" &&
           relativePath !== approvedStorePath
       );
     const backendRouteFiles = sourceFilesUnder("sync-backend/src/routes")

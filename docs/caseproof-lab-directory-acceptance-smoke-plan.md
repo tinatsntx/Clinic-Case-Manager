@@ -91,6 +91,8 @@ GET /v1/caseproof/lab-directory/:entryId
 
 Proof:
 
+- pure API policy preserves disabled 404 before auth;
+- pure API policy rejects client-provided accountId/userId boundaries;
 - authenticated actor required when enabled;
 - active account scope required;
 - no global entry lookup;

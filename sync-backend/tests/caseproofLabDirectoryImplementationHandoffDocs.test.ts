@@ -20,6 +20,7 @@ const completedAssetPhrases = [
   "lab directory persistence row contract",
   "lab directory memory proof",
   "lab directory API DTO contract",
+  "lab directory API policy contract",
   "lab directory synthetic fixtures",
   "fixture adoption in persistence, memory, DTO, and routing-decision tests",
   "import-boundary guard",
@@ -34,7 +35,8 @@ const completedAssetPhrases = [
   "metadata-only restore-drill count coverage",
   "disabled lab-directory runtime flag scaffold",
   "schema-boundary hardening guard",
-  "read-only Postgres lab-directory store"
+  "read-only Postgres lab-directory store",
+  "pure lab-directory API policy contract"
 ];
 
 const absentRuntimeSurfaces = [

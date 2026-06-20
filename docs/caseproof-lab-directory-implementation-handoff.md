@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: handoff consolidation and static guard. The schema-only SQL migration `019_caseproof_lab_directory.sql`, metadata-only restore-drill count coverage, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres lab-directory store, and Postgres store boundary hardening are implemented. This handoff does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: handoff consolidation and static guard. The schema-only SQL migration `019_caseproof_lab_directory.sql`, metadata-only restore-drill count coverage, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres lab-directory store, Postgres store boundary hardening, and pure lab-directory API policy contract are implemented. This handoff does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -23,6 +23,7 @@ The following lab-directory assets are complete and may be referenced as prior w
 - lab directory persistence row contract and pure mapper in `sync-backend/src/platform/labDirectoryPersistenceContract.ts`;
 - lab directory memory proof under `sync-backend/tests/helpers/memoryCaseProofLabDirectoryStore.ts`;
 - lab directory API DTO contract in `sync-backend/src/platform/labDirectoryApiDto.ts`;
+- lab directory API policy contract in `sync-backend/src/platform/labDirectoryApiPolicy.ts`;
 - lab directory synthetic fixtures under `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts`;
 - fixture adoption in persistence, memory, DTO, and routing-decision tests;
 - import-boundary guard in `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts`;
@@ -40,6 +41,7 @@ The following lab-directory assets are complete and may be referenced as prior w
 - schema-boundary hardening guard in `docs/caseproof-lab-directory-schema-boundary-hardening.md` and `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts`.
 - read-only Postgres lab-directory store in `sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts`, with focused coverage in `sync-backend/tests/platformPostgresLabDirectoryStore.test.ts`.
 - Postgres lab-directory store boundary hardening in `docs/caseproof-postgres-lab-directory-store-boundary.md` and `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts`.
+- pure lab-directory API policy contract in `docs/caseproof-lab-directory-api-policy-contract.md` and `sync-backend/tests/platformLabDirectoryApiPolicy.test.ts`.
 
 Read-only web CaseProof account-scope display is already implemented. Do not re-run Slice 26 unless tests fail.
 
@@ -126,6 +128,8 @@ Make these order rules explicit in any future slice:
 `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` proves the approved lab-directory migration remains schema-only, metadata-only, route-inactive, and non-PHI, with table-name references limited to the migration, count-only restore drill, and approved platform-local read-only store outside docs/tests.
 
 `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` proves the approved read-only Postgres lab-directory store remains explicit-column, account-bound, one-table-only, write-free, route-free, web-unwired, production-disabled, and PHI-free, with negative failures limited to offending file paths and matched tokens.
+
+`sync-backend/tests/platformLabDirectoryApiPolicy.test.ts` proves the pure future API policy preserves disabled 404 before auth, requires authenticated actor and active account scope when enabled, rejects client-supplied account/user boundary fields, validates list/detail inputs, returns minimized frozen results, and remains route-free, web-free, runtime-unwired, write-free, production-disabled, and PHI-free.
 
 `sync-backend/tests/caseproofLabDirectoryApprovalPhraseDriftDocs.test.ts` proves every lab-directory `Approved:` phrase remains one of the six canonical phrases above, and reports only offending paths and phrase text if drift appears.
 

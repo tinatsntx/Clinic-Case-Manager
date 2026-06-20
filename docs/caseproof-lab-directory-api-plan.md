@@ -7,9 +7,11 @@ Status: route/API implementation plan and static guard only. The schema-only SQL
 
 ## Purpose
 
-The lab-directory contract, row mapper, memory proof, and implemented read-only Postgres store define metadata-only lookup semantics. This document plans the future internal read-only API surface that may expose minimized lab-directory entries after route implementation is separately approved.
+The lab-directory contract, row mapper, memory proof, implemented read-only Postgres store, minimized API DTO, and pure API policy contract define metadata-only lookup and route-decision semantics. This document plans the future internal read-only API surface that may expose minimized lab-directory entries after route implementation is separately approved.
 
 This plan does not implement those routes.
+
+The pure API policy contract is documented in `docs/caseproof-lab-directory-api-policy-contract.md` and implemented in `sync-backend/src/platform/labDirectoryApiPolicy.ts`. It is not a route, does not call the store, and adds no runtime behavior.
 
 The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. Internal API routes come after schema, restore-drill, disabled flag scaffolding, and read-only Postgres store implementation.
 
@@ -67,6 +69,7 @@ If internal diagnostics later need account IDs, that must be a separate admin-on
 
 A future implementation must:
 
+- preserve the pure API policy behavior or equivalent tests;
 - require an authenticated actor;
 - require an active CaseProof account scope;
 - use the active account's `accountId` as `created_by_account_id`;
@@ -79,6 +82,8 @@ A future implementation must:
 - remain blocked in production preflight and PHI gates until explicitly approved.
 
 `CASEPROOF_LAB_DIRECTORY_ENABLED` is implemented only as disabled config/preflight/PHI-gate scaffolding and is further described in `docs/caseproof-lab-directory-feature-flag-plan.md`. This API plan does not add routes, stores, web clients, UI, production enablement, lab exchange, writes, or PHI behavior.
+
+The pure policy contract preserves disabled 404 before auth, rejects client-provided `accountId`/`userId` boundary fields, and treats an allowed read decision as non-authorization for lab exchange, writes, public links, or PHI access.
 
 ## Explicit Non-Goals
 

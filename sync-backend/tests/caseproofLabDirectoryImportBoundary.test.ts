@@ -20,7 +20,7 @@ const fixtureRuntimeTokens = [
 ];
 
 const pureLabDirectoryImportPattern =
-  /(?:from|require|import)\s*\(?["'][^"']*platform\/(?:labDirectory|labDirectoryPersistenceContract|labDirectoryApiDto)["']/u;
+  /(?:from|require|import)\s*\(?["'][^"']*platform\/(?:labDirectory|labDirectoryPersistenceContract|labDirectoryApiDto|labDirectoryApiPolicy)["']/u;
 
 const platformBarrelImportPattern = /(?:from|require|import)\s*\(?["'][^"']*\/platform(?:\/index)?["']/u;
 
@@ -255,6 +255,7 @@ describe("CaseProof lab-directory import boundary", () => {
     const existingDocs = [
       "docs/caseproof-lab-directory-synthetic-fixtures.md",
       "docs/caseproof-lab-directory-api-dto-contract.md",
+      "docs/caseproof-lab-directory-api-policy-contract.md",
       "docs/caseproof-lab-directory-persistence-contract.md",
       "docs/caseproof-routing-decision-contract.md"
     ];

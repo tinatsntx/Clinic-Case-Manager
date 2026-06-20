@@ -15,6 +15,7 @@ const expectedExportTargets = [
   "labDirectory",
   "labDirectoryPersistenceContract",
   "labDirectoryApiDto",
+  "labDirectoryApiPolicy",
   "caseProofRoutingDecision",
   "accountPersistenceContract",
   "caseProofAccountStoreContract",
@@ -55,6 +56,8 @@ describe("CaseProof platform index", () => {
     expect(typeof platform.assertLabDirectoryRowTrustedIdentityRules).toBe("function");
     expect(typeof platform.mapLabDirectoryEntryToApiDto).toBe("function");
     expect(typeof platform.isSafeLabDirectoryApiDto).toBe("function");
+    expect(typeof platform.evaluateCaseProofLabDirectoryApiPolicy).toBe("function");
+    expect(typeof platform.isSafeCaseProofLabDirectoryApiPolicyResult).toBe("function");
     expect(typeof platform.decideCaseProofRouting).toBe("function");
     expect(typeof platform.listCaseProofPersistenceContractNames).toBe("function");
     expect(typeof platform.validateCaseProofAccountKindTransition).toBe("function");

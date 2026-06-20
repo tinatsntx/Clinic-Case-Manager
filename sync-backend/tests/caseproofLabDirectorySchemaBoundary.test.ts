@@ -244,6 +244,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
         ![
           "sync-backend/src/platform/labDirectory.ts",
           "sync-backend/src/platform/labDirectoryApiDto.ts",
+          "sync-backend/src/platform/labDirectoryApiPolicy.ts",
           "sync-backend/src/platform/labDirectoryPersistenceContract.ts",
           "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts"
         ].includes(relativePath)

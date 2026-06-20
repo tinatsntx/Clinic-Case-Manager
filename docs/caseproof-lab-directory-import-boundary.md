@@ -11,6 +11,7 @@ The lab-directory work now has several safe preparatory assets:
 
 - pure row mappers;
 - pure DTO mappers;
+- pure API policy contract;
 - pure routing-decision coverage;
 - test-only synthetic fixtures.
 
@@ -21,7 +22,7 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 - Fixtures must stay under `sync-backend/tests/helpers`.
 - Fixtures must never be imported by runtime or seed code.
 - Fixtures must never be referenced by migration, route, config, preflight, PHI-gate, web runtime, or production script paths.
-- Pure lab-directory persistence and DTO mapper modules may export through `sync-backend/src/platform/index.ts` for discoverability, but runtime app/routes/services/db code must not import them yet.
+- Pure lab-directory persistence, DTO mapper, and API policy modules may export through `sync-backend/src/platform/index.ts` for discoverability, but runtime app/routes/services/db code must not import them yet.
 - Platform barrel is for discoverability, not runtime wiring.
 - Approved direct account-scope imports in `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofAccountScopes.ts` remain allowed; this guard does not undo the account-scope endpoint.
 - The approved schema-only migration `019_caseproof_lab_directory.sql` and count-only restore-drill references to `caseproof_lab_directory_entries` are allowed; this guard still blocks runtime store, route, web, seed, and write wiring.
@@ -49,7 +50,7 @@ The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-h
 `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts` proves:
 
 - fixture helper tokens stay out of runtime, web runtime, script, and seed paths;
-- pure lab-directory mapper/DTO modules stay unwired from app/routes/services/db code;
+- pure lab-directory mapper/DTO/policy modules stay unwired from app/routes/services/db code;
 - the platform barrel stays out of runtime code while approved direct account-scope imports remain allowed;
 - the approved disabled lab-directory runtime flag remains limited to config/env/gates while the approved store remains platform-local and API/web display surfaces remain absent;
 - this documentation and related lab-directory docs name the boundary.

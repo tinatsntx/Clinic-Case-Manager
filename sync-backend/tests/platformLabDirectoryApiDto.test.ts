@@ -253,7 +253,7 @@ describe("CaseProof lab directory API DTO contract", () => {
 
     expect(runtimeImports.map(({ relativePath }) => relativePath)).toEqual([]);
     expect(routeMatches.map(({ relativePath }) => relativePath)).toEqual([]);
-    expect(existsSync(`${migrationsDir}${sep}019_caseproof_lab_directory.sql`)).toBe(false);
+    expect(existsSync(`${migrationsDir}${sep}019_caseproof_lab_directory.sql`)).toBe(true);
     expect(readFileSync(`${srcRoot}${sep}config.ts`, "utf8")).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED/u);
   });
 

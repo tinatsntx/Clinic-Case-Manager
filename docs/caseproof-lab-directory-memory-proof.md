@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: test-only proof. `sync-backend/tests/helpers/memoryCaseProofLabDirectoryStore.ts` is a synthetic in-memory read store for Vitest coverage only. It is not exported from the production platform barrel, is not imported by runtime code, and does not add SQL migrations, database schema changes, Postgres store implementation, runtime routes, route registration, service wiring, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: test-only proof. `sync-backend/tests/helpers/memoryCaseProofLabDirectoryStore.ts` is a synthetic in-memory read store for Vitest coverage only. It is not exported from the production platform barrel, is not imported by runtime code, and does not add Postgres store implementation, runtime routes, route registration, service wiring, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Why This Exists
 
-Slice 37 defined the pure future row contract and mapper for the planned `caseproof_lab_directory_entries` table. The memory proof exercises future lookup behavior using synthetic fixture rows before any SQL table exists yet and before any Postgres store exists yet. In this slice, no SQL table exists yet and no Postgres store exists yet.
+Slice 37 defined the pure future row contract and mapper for the planned `caseproof_lab_directory_entries` table. The memory proof exercises future lookup behavior using synthetic fixture rows without a Postgres store. The schema-only SQL table now exists, but no Postgres store exists yet.
 
 Slice 46 adds shared synthetic fixture builders in `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts`, with documentation in `docs/caseproof-lab-directory-synthetic-fixtures.md`. Future memory-store and smoke tests should reuse those builders where safe instead of inventing ad hoc lab-directory rows. The builders are test-only and are not database seed data or production data.
 
@@ -82,9 +82,7 @@ In-house labs require owning account identity. They remain internal-only and are
 
 This proof does not implement:
 
-- `019_caseproof_lab_directory.sql`
-- `caseproof_lab_directory_entries`
-- SQL queries or migrations
+- SQL queries
 - Postgres store methods
 - runtime store wiring
 - route registration
@@ -104,7 +102,7 @@ This proof does not implement:
 
 ## Next Gates
 
-Before SQL can be created, Tina must provide the exact future approval phrase documented in `docs/caseproof-lab-directory-migration-readiness.md`.
+The schema-only SQL phrase has been used for `019_caseproof_lab_directory.sql`. Before a Postgres lab-directory store can be created, Tina must provide the separate store approval phrase documented in `docs/caseproof-postgres-lab-directory-store-plan.md`.
 
 Slice 39 adds `docs/caseproof-postgres-lab-directory-store-plan.md`, `docs/caseproof-postgres-lab-directory-store-owner-review.md`, and `sync-backend/tests/caseproofPostgresLabDirectoryStorePlanDocs.test.ts` as a docs/static owner-review package for a future read-only Postgres lab directory store. It does not implement that store.
 

@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: route/API implementation plan and static guard only. This slice does not add SQL migrations, database schema changes, Postgres store implementation, runtime routes, route registration, service wiring, UI, web API client methods, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: route/API implementation plan and static guard only. The schema-only SQL migration and restore-drill count coverage now exist, but this slice does not add Postgres store implementation, runtime routes, route registration, service wiring, UI, web API client methods, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -128,7 +128,7 @@ Approval for these future routes would not approve SQL migration creation, Postg
 
 ## Existing Blockers Preserved
 
-The SQL migration remains blocked until Tina provides:
+The SQL migration approval phrase has been used for the schema-only migration:
 
 ```text
 Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.

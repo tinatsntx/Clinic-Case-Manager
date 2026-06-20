@@ -162,7 +162,9 @@ describe("CaseProof lab directory dependency matrix docs", () => {
       .filter((relativePath) => !relativePath.startsWith("web/src/test/"));
 
     expect(filesContaining(configAndGateFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([]);
-    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([]);
+    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([
+      "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
+    ]);
     expect(filesContaining(dbFiles, /caseproof_lab_directory_entries|LabDirectoryStore|labDirectoryStore/iu)).toEqual([]);
     expect(filesContaining(platformFiles, /caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory/iu)).toEqual([]);
     expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory/iu)).toEqual([]);

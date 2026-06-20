@@ -1,8 +1,9 @@
 # CaseProof Lab Directory Implementation Handoff
 
 Generated: 2026-06-19
+Updated: 2026-06-20
 
-Status: handoff consolidation and static guard only. This slice does not add SQL migrations, database schema changes, restore-drill code, config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: handoff consolidation and static guard. The schema-only SQL migration `019_caseproof_lab_directory.sql` and metadata-only restore-drill count coverage are implemented. This handoff does not add config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -33,6 +34,8 @@ The following lab-directory assets are complete and may be referenced as prior w
 - dependency matrix in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`;
 - acceptance smoke plan in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`;
 - approval phrase drift guard in `docs/caseproof-lab-directory-approval-phrase-drift-guard.md`.
+- schema-only lab-directory SQL migration in `sync-backend/src/db/migrations/019_caseproof_lab_directory.sql`;
+- metadata-only restore-drill count coverage for `caseproof_lab_directory_entries`.
 
 Read-only web CaseProof account-scope display is already implemented. Do not re-run Slice 26 unless tests fail.
 
@@ -40,8 +43,6 @@ Read-only web CaseProof account-scope display is already implemented. Do not re-
 
 At this checkpoint, these still do not exist:
 
-- `019_caseproof_lab_directory.sql`;
-- `caseproof_lab_directory_entries` table;
 - `CASEPROOF_LAB_DIRECTORY_ENABLED` config parsing;
 - production preflight required-false check for lab-directory flag;
 - PHI gate required-false check for lab-directory flag;
@@ -94,8 +95,9 @@ Make these order rules explicit in any future slice:
 
 ## Next-Action Rule
 
-- If Tina provides the SQL phrase, the next slice is `019_caseproof_lab_directory.sql` schema-only migration.
-- If no SQL phrase appears, Codex should work only on owner-independent documentation/static guard cleanup.
+- The SQL phrase has been used for `019_caseproof_lab_directory.sql`, and restore-drill count coverage has been updated.
+- The next owner-gated implementation slice is the disabled feature-flag scaffold only if Tina provides the flag approval phrase.
+- Without the flag approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.
 - Do not choose unrelated Slice 26 work.
 - Do not create duplicate verification-only commits unless tests changed or failed.
 - Do not implement lower-layer runtime pieces out of order.
@@ -106,7 +108,8 @@ Make these order rules explicit in any future slice:
 |---|---|---|---|---|
 | Account scope endpoint | implemented backend-only | `docs/caseproof-account-scope-endpoint-plan.md` | yes, disabled by account flag gates | none for existing endpoint |
 | Account scope web display | implemented Settings-only | `docs/caseproof-web-account-scope-display-plan.md` | gated/read-only | none; do not re-run Slice 26 unless tests fail |
-| Lab directory SQL | not implemented | `docs/caseproof-lab-directory-migration-readiness.md` | no | SQL approval phrase |
+| Lab directory SQL | implemented schema-only | `sync-backend/src/db/migrations/019_caseproof_lab_directory.sql`; `docs/caseproof-lab-directory-migration-readiness.md` | no runtime active | none for existing SQL |
+| Lab directory restore-drill count | implemented metadata-only | `scripts/web-sync-db-restore-drill.mjs`; `docs/web-sync/database-backup-restore-drill.md` | no runtime active | none for existing count proof |
 | Lab directory flag | not implemented | `docs/caseproof-lab-directory-feature-flag-plan.md` | no | flag approval phrase |
 | Lab directory Postgres store | not implemented | `docs/caseproof-postgres-lab-directory-store-plan.md` | no | store approval phrase |
 | Lab directory API | not implemented | `docs/caseproof-lab-directory-api-plan.md` | no | API approval phrase |
@@ -116,7 +119,7 @@ Make these order rules explicit in any future slice:
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryImplementationHandoffDocs.test.ts` proves this handoff exists, records the completed assets, marks Slice 26 complete/do-not-duplicate, lists absent runtime surfaces, preserves exact approval phrases, records the implementation order, and proves current runtime paths still have no lab-directory SQL, config parsing, Postgres store, API route, web client method, or web display.
+`sync-backend/tests/caseproofLabDirectoryImplementationHandoffDocs.test.ts` proves this handoff exists, records the completed assets, marks Slice 26 complete/do-not-duplicate, lists absent runtime surfaces, preserves exact approval phrases, records the implementation order, and proves current runtime paths still have no lab-directory config parsing, Postgres store, API route, web client method, or web display.
 
 `sync-backend/tests/caseproofLabDirectoryApprovalPhraseDriftDocs.test.ts` proves every lab-directory `Approved:` phrase remains one of the six canonical phrases above, and reports only offending paths and phrase text if drift appears.
 

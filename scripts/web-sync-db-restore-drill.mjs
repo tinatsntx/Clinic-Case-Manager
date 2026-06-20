@@ -281,6 +281,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     captureKey: "sourceCaseProofMembershipCount"
   });
   commands.push({
+    label: "Record source CaseProof lab directory count",
+    command: "psql",
+    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_lab_directory_entries;"],
+    captureKey: "sourceCaseProofLabDirectoryCount"
+  });
+  commands.push({
     label: "Record a known synthetic case identifier",
     command: "psql",
     args: [sourceUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC, stable_id DESC LIMIT 1;"],
@@ -329,6 +335,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     command: "psql",
     args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_account_memberships;"],
     captureKey: "restoredCaseProofMembershipCount"
+  });
+  commands.push({
+    label: "Verify restored CaseProof lab directory count",
+    command: "psql",
+    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_lab_directory_entries;"],
+    captureKey: "restoredCaseProofLabDirectoryCount"
   });
   commands.push({
     label: "Verify restored synthetic sample exists",
@@ -396,6 +408,8 @@ export function validateRestoreVerification(captures) {
   const restoredCaseProofAccountCount = trim(captures.restoredCaseProofAccountCount);
   const sourceCaseProofMembershipCount = trim(captures.sourceCaseProofMembershipCount);
   const restoredCaseProofMembershipCount = trim(captures.restoredCaseProofMembershipCount);
+  const sourceCaseProofLabDirectoryCount = trim(captures.sourceCaseProofLabDirectoryCount);
+  const restoredCaseProofLabDirectoryCount = trim(captures.restoredCaseProofLabDirectoryCount);
   const sourceSampleStableId = trim(captures.sourceSampleStableId);
   const restoredSampleStableId = trim(captures.restoredSampleStableId);
   const failures = [];
@@ -424,6 +438,12 @@ export function validateRestoreVerification(captures) {
   if (!restoredCaseProofMembershipCount) {
     failures.push("Restored CaseProof membership count was empty.");
   }
+  if (!sourceCaseProofLabDirectoryCount) {
+    failures.push("Source CaseProof lab directory count was empty.");
+  }
+  if (!restoredCaseProofLabDirectoryCount) {
+    failures.push("Restored CaseProof lab directory count was empty.");
+  }
   if (sourceCaseCount && !/^\d+$/.test(sourceCaseCount)) {
     failures.push("Source case count was not numeric.");
   }
@@ -447,6 +467,12 @@ export function validateRestoreVerification(captures) {
   }
   if (restoredCaseProofMembershipCount && !/^\d+$/.test(restoredCaseProofMembershipCount)) {
     failures.push("Restored CaseProof membership count was not numeric.");
+  }
+  if (sourceCaseProofLabDirectoryCount && !/^\d+$/.test(sourceCaseProofLabDirectoryCount)) {
+    failures.push("Source CaseProof lab directory count was not numeric.");
+  }
+  if (restoredCaseProofLabDirectoryCount && !/^\d+$/.test(restoredCaseProofLabDirectoryCount)) {
+    failures.push("Restored CaseProof lab directory count was not numeric.");
   }
   if (/^\d+$/.test(sourceCaseCount) && /^\d+$/.test(restoredCaseCount) && sourceCaseCount !== restoredCaseCount) {
     failures.push(`Source/restored case counts differ (${sourceCaseCount} vs ${restoredCaseCount}).`);
@@ -476,6 +502,15 @@ export function validateRestoreVerification(captures) {
       `Source/restored CaseProof membership counts differ (${sourceCaseProofMembershipCount} vs ${restoredCaseProofMembershipCount}).`
     );
   }
+  if (
+    /^\d+$/.test(sourceCaseProofLabDirectoryCount) &&
+    /^\d+$/.test(restoredCaseProofLabDirectoryCount) &&
+    sourceCaseProofLabDirectoryCount !== restoredCaseProofLabDirectoryCount
+  ) {
+    failures.push(
+      `Source/restored CaseProof lab directory counts differ (${sourceCaseProofLabDirectoryCount} vs ${restoredCaseProofLabDirectoryCount}).`
+    );
+  }
   if (!sourceSampleStableId) {
     failures.push("Source sample stable_id was empty.");
   }
@@ -497,6 +532,8 @@ export function validateRestoreVerification(captures) {
     restoredCaseProofAccountCount,
     sourceCaseProofMembershipCount,
     restoredCaseProofMembershipCount,
+    sourceCaseProofLabDirectoryCount,
+    restoredCaseProofLabDirectoryCount,
     sourceSampleStableId,
     restoredSampleStableId
   };
@@ -504,7 +541,7 @@ export function validateRestoreVerification(captures) {
 
 export function formatRestoreVerificationResult(result) {
   if (result.ok) {
-    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, and sample stable_id.\n`;
+    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, and sample stable_id.\n`;
   }
 
   return [

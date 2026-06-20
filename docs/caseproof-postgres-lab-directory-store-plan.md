@@ -2,13 +2,13 @@
 
 Generated: 2026-06-19
 
-Status: implementation plan and static guard only. This slice does not add SQL migrations, database schema changes, a Postgres store implementation, runtime routes, route registration, service wiring, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: implementation plan and static guard only. The schema-only SQL migration and restore-drill count coverage now exist. This slice does not add database schema changes, a Postgres store implementation, runtime routes, route registration, service wiring, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-Slice 37 defined the pure future row contract and mapper for the planned `caseproof_lab_directory_entries` table. Slice 38 added a test-only memory proof that exercises lookup behavior with synthetic fixtures. This plan defines the owner-review checkpoint for a future read-only Postgres lab directory store, but does not implement it.
+Slice 37 defined the pure row contract and mapper for the `caseproof_lab_directory_entries` table. Slice 38 added a test-only memory proof that exercises lookup behavior with synthetic fixtures. This plan defines the owner-review checkpoint for a future read-only Postgres lab directory store, but does not implement it.
 
-The future SQL migration remains blocked until Tina provides the exact migration approval phrase in `docs/caseproof-lab-directory-migration-readiness.md`. The future Postgres store implementation remains separately blocked until Tina approves the exact implementation phrase in this document.
+The SQL migration approval phrase has been used for the schema-only migration in `docs/caseproof-lab-directory-migration-readiness.md`. The future Postgres store implementation remains separately blocked until Tina approves the exact implementation phrase in this document.
 
 The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding, and before internal API routes or web display.
 
@@ -38,7 +38,7 @@ id = second parameter
 deleted_at IS NULL
 ```
 
-The query must use an explicit column list for only the planned `caseproof_lab_directory_entries` metadata columns. The implementation must not use `SELECT *`.
+The query must use an explicit column list for only the approved `caseproof_lab_directory_entries` metadata columns. The implementation must not use `SELECT *`.
 
 The row must pass through `mapCaseProofLabDirectoryRow`. Missing, deleted, invalid, duplicate, or cross-account rows must return `null`.
 
@@ -100,14 +100,12 @@ The future implementation is blocked until Tina provides this exact phrase:
 Approved: implement the read-only CaseProof Postgres lab directory store.
 ```
 
-Approval for this future adapter would not imply approval for routes, UI, runtime service wiring, production flag enablement, SQL migration creation, writes, lab exchange, or PHI behavior.
+Approval for this future adapter would not imply approval for routes, UI, runtime service wiring, production flag enablement, writes, lab exchange, or PHI behavior.
 
 ## Explicit Non-Goals
 
 This planning slice does not implement or approve:
 
-- `019_caseproof_lab_directory.sql`;
-- `caseproof_lab_directory_entries`;
 - a Postgres lab directory store;
 - runtime routes;
 - route registration;

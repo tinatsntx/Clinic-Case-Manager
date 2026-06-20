@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: feature-flag planning and static guard only. This slice does not add config parsing for `CASEPROOF_LAB_DIRECTORY_ENABLED`, does not add the flag to `.env.example`, and does not change production preflight, PHI gate, runtime route behavior, SQL migrations, Postgres store implementation, API routes, web API client methods, UI, service wiring, auth behavior, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: feature-flag planning and static guard only. The schema-only SQL migration and restore-drill count coverage now exist. This slice does not add config parsing for `CASEPROOF_LAB_DIRECTORY_ENABLED`, does not add the flag to `.env.example`, and does not change production preflight, PHI gate, runtime route behavior, Postgres store implementation, API routes, web API client methods, UI, service wiring, auth behavior, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Future Flag
 
@@ -103,11 +103,11 @@ Future flag scaffolding implementation is blocked until Tina provides this exact
 Approved: implement the disabled CaseProof lab directory runtime flag CASEPROOF_LAB_DIRECTORY_ENABLED.
 ```
 
-Approval for the future disabled flag would not approve SQL migration creation, Postgres store implementation, backend API routes, web API client methods, web display/UI, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
+Approval for the future disabled flag would not approve Postgres store implementation, backend API routes, web API client methods, web display/UI, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
 
 ## Existing Blockers Preserved
 
-The SQL migration remains blocked until Tina provides:
+The SQL migration approval phrase has been used for the schema-only `019_caseproof_lab_directory.sql` slice:
 
 ```text
 Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
@@ -133,4 +133,4 @@ Approved: implement the read-only web CaseProof lab directory display.
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryFeatureFlagPlanDocs.test.ts` proves this remains planning-only. It verifies the plan and owner-review docs exist, the future flag name and default-false behavior are documented, the account flag relationship is separate, the exact owner approval phrase is recorded, and no runtime config parsing, `.env.example` entry, production preflight check, PHI gate check, lab-directory route, web client method, web UI, SQL migration, or Postgres store implementation exists yet.
+`sync-backend/tests/caseproofLabDirectoryFeatureFlagPlanDocs.test.ts` proves this remains planning-only. It verifies the plan and owner-review docs exist, the future flag name and default-false behavior are documented, the account flag relationship is separate, the exact owner approval phrase is recorded, and no runtime config parsing, `.env.example` entry, production preflight check, PHI gate check, lab-directory route, web client method, web UI, or Postgres store implementation exists yet.

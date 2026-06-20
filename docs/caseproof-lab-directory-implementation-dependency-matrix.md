@@ -1,8 +1,9 @@
 # CaseProof Lab Directory Implementation Dependency Matrix
 
 Generated: 2026-06-19
+Updated: 2026-06-20
 
-Status: dependency-order documentation and static guard only. This slice does not add SQL migrations, database schema changes, config parsing for `CASEPROOF_LAB_DIRECTORY_ENABLED`, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: dependency-order documentation and static guard. The schema-only SQL migration and restore-drill count update are implemented. This slice does not add config parsing for `CASEPROOF_LAB_DIRECTORY_ENABLED`, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -12,15 +13,15 @@ Before any lab-directory runtime behavior can exist, the earlier gates in this d
 
 The future synthetic end-to-end acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`. It proves this order with synthetic data and static/runtime checks after separate implementation approvals, but does not approve implementation by itself.
 
-The current consolidated handoff is `docs/caseproof-lab-directory-implementation-handoff.md`. It records completed assets, blocked runtime surfaces, the do-not-duplicate Slice 26 note, exact approval phrases, and the next-action rule that SQL work remains blocked until Tina gives the exact schema-only migration phrase.
+The current consolidated handoff is `docs/caseproof-lab-directory-implementation-handoff.md`. It records completed assets, blocked runtime surfaces, the do-not-duplicate Slice 26 note, exact approval phrases, and the next-action rule that the disabled flag scaffold remains blocked until Tina gives the exact flag phrase.
 
 ## Required Dependency Order
 
 1. Schema-only migration:
-   `019_caseproof_lab_directory.sql`, creating only table `caseproof_lab_directory_entries`.
+   complete as `019_caseproof_lab_directory.sql`, creating only table `caseproof_lab_directory_entries`.
 
 2. Restore drill count update:
-   include `caseproof_lab_directory_entries` in restore-drill count expectations before production migration execution or enablement.
+   complete as metadata-only count coverage for `caseproof_lab_directory_entries` before production migration execution or enablement.
 
 3. Disabled runtime flag scaffolding:
    implement `CASEPROOF_LAB_DIRECTORY_ENABLED=false` as config only, default false, and required false in production preflight and PHI gates.
@@ -92,7 +93,6 @@ Approved: implement the read-only web CaseProof lab directory display.
 
 At this checkpoint, the repo should still have no:
 
-- `019_caseproof_lab_directory.sql`;
 - `CASEPROOF_LAB_DIRECTORY_ENABLED` config parsing;
 - `.env.example` entry for `CASEPROOF_LAB_DIRECTORY_ENABLED`;
 - production preflight required-false check for `CASEPROOF_LAB_DIRECTORY_ENABLED`;
@@ -102,8 +102,8 @@ At this checkpoint, the repo should still have no:
 - web lab-directory client method;
 - web lab-directory display.
 
-Pure platform contracts, pure DTO mappers, docs, static tests, and test-only memory helpers are allowed. They do not authorize runtime behavior.
+The schema-only migration and restore-drill count coverage are allowed. Pure platform contracts, pure DTO mappers, docs, static tests, and test-only memory helpers are also allowed. They do not authorize runtime behavior.
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryDependencyMatrixDocs.test.ts` proves this matrix remains docs/static only. It verifies the matrix and owner-review docs exist, all eight dependency steps are listed in order, all five approval phrases are present exactly, gate rules are documented, and targeted runtime paths still lack SQL migration, flag config parsing, preflight/PHI gate checks, Postgres store implementation, backend API routes, web API client method, and web display.
+`sync-backend/tests/caseproofLabDirectoryDependencyMatrixDocs.test.ts` proves this matrix remains runtime-static. It verifies the matrix and owner-review docs exist, all eight dependency steps are listed in order, all five approval phrases are present exactly, gate rules are documented, and targeted runtime paths still lack flag config parsing, preflight/PHI gate checks, Postgres store implementation, backend API routes, web API client method, and web display.

@@ -2,7 +2,9 @@
 
 Generated: 2026-06-19
 
-Status: readiness package only. This slice documents the future Phase 2 CaseProof lab directory migration and the exact approval phrase required before SQL can be created. It does not add SQL migrations, database schema changes, restore-drill code, runtime routes, store methods, service wiring, UI, auth or config behavior changes, writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, or PHI behavior.
+Updated: 2026-06-20
+
+Status: schema-only SQL migration implemented after Tina provided the exact approval phrase. This slice adds `019_caseproof_lab_directory.sql` and metadata-only restore-drill count coverage for `caseproof_lab_directory_entries`. It does not add runtime routes, store methods, service wiring, UI, auth or config behavior changes, writes, seeds, production flag enablement, production migration execution, public or no-login links, lab exchange, uploads or storage, AI/model calls, or PHI behavior.
 
 ## Purpose
 
@@ -12,42 +14,42 @@ The lab directory is the next schema candidate after Phase 1 accounts because fu
 - unmanaged external labs;
 - in-house labs.
 
-This document is not implementation approval. It makes the future migration identity and owner-review language concrete so a later schema-only slice can be approved or rejected without placeholders.
+This document started as the owner-review readiness package. After the exact approval phrase was supplied, it now records the schema-only implementation boundary for the Phase 2 table while keeping all runtime layers separately gated.
 
 ## Current SQL Boundary
 
-The only CaseProof SQL migration currently present is:
+The CaseProof SQL migrations currently present are:
 
 - `018_caseproof_accounts.sql`
+- `019_caseproof_lab_directory.sql`
 
-The only CaseProof tables currently approved are:
+The CaseProof tables currently approved are:
 
 - `caseproof_accounts`
 - `caseproof_account_memberships`
+- `caseproof_lab_directory_entries`
 
-No `019_caseproof_lab_directory.sql` file exists yet, and this readiness package must not create it.
+No CaseProof case-packet, missing-info, routing-decision, attachment, AI-review, public-link, lab-exchange, write-path, seed, route, UI, or production enablement schema is approved by this migration.
 
-## Future Migration Identity
+## Migration Identity
 
-Future migration filename:
+Migration filename:
 
 ```text
 019_caseproof_lab_directory.sql
 ```
 
-Future table:
+Table:
 
 ```text
 caseproof_lab_directory_entries
 ```
 
-If another migration is added before the lab directory SQL slice, the future owner-review phrase must use the actual next migration filename everywhere.
+## Table Shape
 
-## Future Table Shape
+The migration creates only `caseproof_lab_directory_entries`.
 
-The future migration should create only `caseproof_lab_directory_entries`.
-
-Future columns to review before SQL:
+Columns:
 
 ```text
 id
@@ -64,11 +66,11 @@ updated_at
 deleted_at
 ```
 
-No case packet, missing-info draft, routing decision, attachment, OCR, AI, raw payload, photo, file-byte, credential, token, public-link, notes, patient, or PHI-heavy columns are approved by this readiness package.
+No case packet, missing-info draft, routing decision, attachment, OCR, AI, raw payload, photo, file-byte, credential, token, public-link, notes, patient, or PHI-heavy columns are approved by this schema slice.
 
-## Future Constraint Expectations
+## Constraint Expectations
 
-The future SQL slice should document and test these constraints before creation:
+The SQL migration documents and tests these constraints:
 
 - `entry_kind` is controlled to `caseproof_lab`, `unmanaged_lab`, and `in_house_lab`.
 - `connection_status` is controlled to `active`, `inactive`, `pending_invite`, `blocked`, and `not_connected`.
@@ -86,15 +88,15 @@ The future SQL slice should document and test these constraints before creation:
 - `deleted_at` provides soft delete state.
 - No global display-name uniqueness is allowed.
 
-Foreign keys, if included in the later SQL slice, should reference only Phase 1 account tables and must preserve account boundaries:
+Foreign keys reference only Phase 1 account tables and preserve account boundaries:
 
 - `created_by_account_id` to `caseproof_accounts(id)`;
 - `owning_account_id` to `caseproof_accounts(id)`, when present;
 - `linked_caseproof_account_id` to `caseproof_accounts(id)`, when present.
 
-## Future SQL Test Plan
+## SQL Test Plan
 
-The future SQL implementation slice should include migration tests proving:
+The SQL implementation slice includes migration tests proving:
 
 - creates only `caseproof_lab_directory_entries`;
 - expected columns only;
@@ -113,33 +115,30 @@ The future SQL implementation slice should include migration tests proving:
 - no case packet, missing-info, routing, attachment, AI, OCR, or file-byte columns;
 - Phase 3+ tables still absent.
 
-The later SQL slice must also update restore-drill table-count expectations before any enablement path exists. This readiness slice does not add restore-drill code.
+This SQL slice also updates restore-drill table-count expectations before any enablement path exists. The restore proof remains count-only and metadata-only.
 
 ## Pure Row Mapper Preparation
 
-Slice 37 adds a pure future-row mapper in `sync-backend/src/platform/labDirectoryPersistenceContract.ts`, with tests in `sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts` and docs in `docs/caseproof-lab-directory-persistence-contract.md`.
+Slice 37 added a pure future-row mapper in `sync-backend/src/platform/labDirectoryPersistenceContract.ts`, with tests in `sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts` and docs in `docs/caseproof-lab-directory-persistence-contract.md`.
 
-That mapper is not the SQL migration and not a Postgres store. It exists only to make the future `caseproof_lab_directory_entries` row shape and row-to-`LabDirectoryEntry` conversion testable before any schema is created. It does not add SQL, runtime reads or writes, routes, service wiring, UI, auth/config behavior changes, production enablement, or PHI behavior.
+That mapper is not a Postgres store and remains unwired from runtime. It made the `caseproof_lab_directory_entries` row shape and row-to-`LabDirectoryEntry` conversion testable before the schema was created, and now matches the approved table shape. It does not add runtime reads or writes, routes, service wiring, UI, auth/config behavior changes, production enablement, or PHI behavior.
 
-## Required Future Approval Phrase
+## Recorded Approval Phrase
 
-The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The schema-only migration is the first required implementation step; later flag, store, API, and web display work must not bypass it.
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The schema-only migration was the first required implementation step; later flag, store, API, and web display work must not bypass the implemented schema and restore-drill count boundary.
 
-The future SQL slice is blocked until Tina provides this exact identifier-bearing phrase, with the filename changed only if the actual next migration number changes:
+Tina provided this exact identifier-bearing phrase before implementation began:
 
 ```text
 Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
 ```
 
-The approval must name the concrete migration filename and table name in the approval message itself. Approval by reference to this document, approval with placeholders, or approval that omits the filename or table name is insufficient.
+The approval named the concrete migration filename and table name in the approval message itself. Approval by reference to this document, approval with placeholders, or approval that omits the filename or table name remains insufficient for later schema slices.
 
 ## Explicit Non-Goals
 
-This readiness package does not approve or implement:
+This schema slice does not approve or implement:
 
-- SQL migrations;
-- database schema changes;
-- restore-drill code;
 - runtime routes;
 - route registration;
 - Postgres store methods;
@@ -154,6 +153,8 @@ This readiness package does not approve or implement:
 - AI/model calls;
 - PHI behavior.
 
+It implements only the approved SQL migration and metadata-only restore-drill count coverage.
+
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryMigrationReadinessDocs.test.ts` proves the readiness and owner-review docs exist, the future migration filename and table are concrete, the exact future approval phrase is documented, the future column/constraint/test checklist is present, the slice says no SQL or runtime behavior is added, and the current migration folder still contains only the approved CaseProof SQL file `018_caseproof_accounts.sql`.
+`sync-backend/tests/caseproofLabDirectoryMigrationReadinessDocs.test.ts` proves the readiness and owner-review docs exist, the migration filename and table are concrete, the exact approval phrase is documented, the column/constraint/test checklist is present, the slice says no runtime behavior is added, and the migration folder contains only the approved CaseProof SQL files `018_caseproof_accounts.sql` and `019_caseproof_lab_directory.sql`.

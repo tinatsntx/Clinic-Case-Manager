@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: static guard and documentation hardening only. This slice does not add SQL migrations, database schema changes, restore-drill code, config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: static guard and documentation hardening. The schema-only SQL migration and restore-drill count coverage now exist, but this boundary still does not add config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Why This Boundary Exists
 
@@ -23,13 +23,14 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 - Pure lab-directory persistence and DTO mapper modules may export through `sync-backend/src/platform/index.ts` for discoverability, but runtime app/routes/services/db code must not import them yet.
 - Platform barrel is for discoverability, not runtime wiring.
 - Approved direct account-scope imports in `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofAccountScopes.ts` remain allowed; this guard does not undo the account-scope endpoint.
+- The approved schema-only migration `019_caseproof_lab_directory.sql` and count-only restore-drill references to `caseproof_lab_directory_entries` are allowed; this guard still blocks runtime store, route, web, seed, and write wiring.
 - Routing-decision tests may reuse fixtures by mapping synthetic rows through the pure row mapper, but runtime routing must not import the fixtures.
 - Negative assertions should report only the offending file path and matched token, not full file contents.
 
 ## Current Implementation Boundary
 
 - account-scope endpoint exists;
-- lab-directory SQL does not exist;
+- lab-directory SQL exists as schema-only `019_caseproof_lab_directory.sql`;
 - lab-directory store/API/web display do not exist;
 - `CASEPROOF_LAB_DIRECTORY_ENABLED` is not parsed;
 - no lab-directory route, route registration, web client method, or Settings UI exists;
@@ -46,7 +47,7 @@ The consolidated implementation handoff in `docs/caseproof-lab-directory-impleme
 - fixture helper tokens stay out of runtime, web runtime, script, and seed paths;
 - pure lab-directory mapper/DTO modules stay unwired from app/routes/services/db code;
 - the platform barrel stays out of runtime code while approved direct account-scope imports remain allowed;
-- lab-directory SQL, flag, store, API, and web display surfaces remain absent;
+- lab-directory runtime flag, store, API, and web display surfaces remain absent while the approved SQL file exists;
 - this documentation and related lab-directory docs name the boundary.
 
 The guard is static and side-effect-free. It reads repository files only and must not import runtime `app`, route, config, database, or server modules.

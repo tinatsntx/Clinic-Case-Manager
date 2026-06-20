@@ -3,23 +3,23 @@
 Generated: 2026-06-18
 Updated: 2026-06-19
 
-Status: Phase 1 schema-only migration is approved and implemented as `018_caseproof_accounts.sql`. The SQL migration itself does not create runtime routes, runtime services, runtime writes, UI, auth behavior, config parsing, feature flags, production preflight changes, PHI gate changes, public links, upload/storage behavior, image/file handling, AI execution, lab lookup, sending, external lab exchange, or production PHI behavior. A later disabled `CASEPROOF_ACCOUNTS_ENABLED` config/preflight/PHI-gate guard exists, with no runtime consumers.
+Status: Phase 1 schema-only migration is approved and implemented as `018_caseproof_accounts.sql`. A later Phase 2 schema-only lab-directory migration is approved and implemented as `019_caseproof_lab_directory.sql`. These SQL migrations do not create runtime routes, runtime services, runtime writes, UI, auth behavior, lab-directory config parsing, feature flags, production preflight changes for lab-directory runtime, PHI gate changes for lab-directory runtime, public links, upload/storage behavior, image/file handling, AI execution, lab lookup, sending, external lab exchange, or production PHI behavior. A disabled `CASEPROOF_ACCOUNTS_ENABLED` config/preflight/PHI-gate guard exists, with no lab-directory runtime consumers.
 
 No runtime routes are added or changed by this readiness package.
 
-This package records the approved first CaseProof persistence migration and keeps all later schema/runtime phases gated. Codex must stop here until Tina explicitly approves a later schema-only migration slice.
+This package records the approved first CaseProof persistence migration and keeps all later runtime phases gated. Codex must stop before any later CaseProof runtime or schema slice unless Tina explicitly approves it.
 
 ## Phase-To-Filename Matrix
 
 | Phase | Candidate filename | Future tables | Status |
 |---:|---|---|---|
 | 1 | `018_caseproof_accounts.sql` | `caseproof_accounts`, `caseproof_account_memberships` | Implemented as schema-only. |
-| 2 | `NEXT_NUMBER_caseproof_lab_directory.sql` | `caseproof_lab_directory_entries` | Not approved. |
+| 2 | `019_caseproof_lab_directory.sql` | `caseproof_lab_directory_entries` | Implemented as schema-only. |
 | 3 | `NEXT_NUMBER_caseproof_case_packets.sql` | `caseproof_case_packets`, `caseproof_case_packet_requirements` | Not approved. |
 | 4 | `NEXT_NUMBER_caseproof_missing_info.sql` | `caseproof_missing_info_drafts` | Not approved. |
 | 5 | `NEXT_NUMBER_caseproof_routing_decisions.sql` | `caseproof_routing_decisions` | Not approved. |
 
-Phase 1 is accounts plus memberships only. The SQL migration does not create lab directory, case packet, requirement, missing-info, routing, attachment, AI, public-link, send, route, config, seed, preflight, PHI gate, or production behavior.
+Phase 1 is accounts plus memberships only. The Phase 1 SQL migration does not create lab directory, case packet, requirement, missing-info, routing, attachment, AI, public-link, send, route, config, seed, preflight, PHI gate, or production behavior.
 
 ## Phase 1 Table Design
 
@@ -142,4 +142,4 @@ The approved Phase 1 migration satisfies these criteria:
 
 ## Stop Rule
 
-After the Phase 1 migration lands, stop before any later CaseProof schema/runtime work. Without Tina explicitly approving a later schema-only migration slice, do not create a CaseProof lab-directory, case-packet, missing-info, routing, attachment, AI, public-link, route, config, seed, preflight, PHI gate, runtime, or production behavior change.
+After the Phase 1 migration lands, stop before any later CaseProof schema/runtime work unless Tina explicitly approves it. The Phase 2 lab-directory schema-only migration is now approved and implemented; without another exact approval, do not create a CaseProof case-packet, missing-info, routing, attachment, AI, public-link, route, config, seed, preflight, PHI gate, runtime, or production behavior change.

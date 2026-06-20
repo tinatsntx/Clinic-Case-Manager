@@ -198,7 +198,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     }
   });
 
-  it("proves the future web display, web client method, backend route, SQL migration, and runtime flag do not exist yet", () => {
+  it("proves the future web display, web client method, backend route, and runtime flag do not exist yet", () => {
     const webFiles = existingFiles(["web/src/App.tsx", "web/src/api/client.ts", "web/src/routes/routes.ts"])
       .concat(sourceFilesUnder("web/src/pages"))
       .concat(sourceFilesUnder("web/src/components"))
@@ -234,7 +234,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(webClientMatches).toEqual([]);
     expect(backendRouteMatches).toEqual([]);
     expect(flagMatches).toEqual([]);
-    expect(migrationMatches).toEqual([]);
+    expect(migrationMatches).toEqual(["sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"]);
   });
 
   it("keeps this planning guard static and side-effect-free", () => {

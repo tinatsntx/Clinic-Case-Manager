@@ -33,17 +33,17 @@ describe("CaseProof lab directory migration readiness docs", () => {
     expect(existsSync(resolve(repoRoot, ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents the exact future migration identity and approval phrase", () => {
+  it("documents the exact migration identity and recorded approval phrase", () => {
     const docs = [readRepoFile(readinessDocPath), readRepoFile(ownerReviewDocPath)].join("\n");
 
     expect(docs).toContain(futureMigrationFilename);
     expect(docs).toContain(futureTableName);
     expect(docs).toContain(exactApprovalPhrase);
-    expect(docs).toContain("The approval must name the concrete migration filename and table name");
-    expect(docs).toContain("Approval that says only \"the plan\", \"the runbook\", \"the implementation\", or keeps placeholders is insufficient.");
+    expect(docs).toContain("The approval named the concrete migration filename and table name");
+    expect(docs).toContain("Approval that says only \"the plan\", \"the runbook\", \"the implementation\", or keeps placeholders remains insufficient");
   });
 
-  it("documents the future table columns without approving SQL", () => {
+  it("documents the approved table columns without approving runtime behavior", () => {
     const source = readRepoFile(readinessDocPath);
     const futureColumns = [
       "id",
@@ -63,7 +63,7 @@ describe("CaseProof lab directory migration readiness docs", () => {
     for (const column of futureColumns) {
       expect(source).toContain(column);
     }
-    expect(source).toContain("The future migration should create only `caseproof_lab_directory_entries`.");
+    expect(source).toContain("The migration creates only `caseproof_lab_directory_entries`.");
     expect(source).toContain(
       "No case packet, missing-info draft, routing decision, attachment, OCR, AI, raw payload, photo, file-byte, credential, token, public-link, notes, patient, or PHI-heavy columns are approved"
     );
@@ -113,9 +113,8 @@ describe("CaseProof lab directory migration readiness docs", () => {
   it("keeps this slice explicitly docs/static only with no runtime behavior", () => {
     const docs = [readRepoFile(readinessDocPath), readRepoFile(ownerReviewDocPath)].join("\n");
     const boundaryPhrases = [
-      "readiness package only",
-      "does not add SQL migrations",
-      "database schema changes",
+      "schema-only SQL migration implemented",
+      "metadata-only restore-drill count coverage",
       "runtime routes",
       "store methods",
       "service wiring",
@@ -135,13 +134,12 @@ describe("CaseProof lab directory migration readiness docs", () => {
     }
   });
 
-  it("confirms no lab directory SQL migration or table exists yet", () => {
+  it("confirms only the approved CaseProof SQL migrations and tables exist", () => {
     const caseProofMigrations = migrationFiles().filter((entry) => /caseproof/i.test(entry));
     const sources = migrationSources();
 
-    expect(caseProofMigrations).toEqual(["018_caseproof_accounts.sql"]);
-    expect(caseProofMigrations).not.toContain(futureMigrationFilename);
-    expect(sources).not.toContain(futureTableName);
+    expect(caseProofMigrations).toEqual(["018_caseproof_accounts.sql", futureMigrationFilename]);
+    expect(sources).toContain(`CREATE TABLE IF NOT EXISTS ${futureTableName}`);
     expect(sources).not.toMatch(
       /caseproof_(?:case_packets?|case_packet_requirements?|missing_info|routing_decisions?|attachments?|ai_reviews?|public_links?)/iu
     );

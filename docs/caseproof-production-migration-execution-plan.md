@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: docs and static guards only. This plan does not run a migration, create SQL, add restore-drill code, change `RUN_MIGRATIONS_ON_START`, set `ALLOW_AUTO_MIGRATIONS`, set `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY`, change config or environment examples, update production preflight or PHI gate scripts, register routes, add UI, add auth behavior, enable feature flags, add runtime reads/writes, seed data, enable production flags, or create PHI behavior.
+Status: docs and static guards only. This plan does not run a migration, create additional SQL, change `RUN_MIGRATIONS_ON_START`, set `ALLOW_AUTO_MIGRATIONS`, set `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY`, change config or environment examples, update production preflight or PHI gate scripts, register routes, add UI, add auth behavior, enable feature flags, add runtime reads/writes, seed data, enable production flags, or create PHI behavior.
 
 ## Purpose
 
@@ -12,14 +12,16 @@ This plan defines the future runbook requirements for an approved one-off produc
 
 ## Current Production Migration Boundary
 
-The only CaseProof SQL migration currently present is:
+The CaseProof SQL migrations currently present are:
 
 - `018_caseproof_accounts.sql`
+- `019_caseproof_lab_directory.sql`
 
-The only CaseProof tables currently approved are:
+The CaseProof tables currently approved are:
 
 - `caseproof_accounts`
 - `caseproof_account_memberships`
+- `caseproof_lab_directory_entries`
 
 This plan does not assert where that migration has run and does not approve running it or any later CaseProof migration in production.
 

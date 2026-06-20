@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: pure DTO contract, mapper, tests, and documentation only. This slice does not add SQL migrations, database schema changes, Postgres store implementation, runtime routes, route registration, service wiring, web API client methods, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: pure DTO contract, mapper, tests, and documentation only. The schema-only SQL migration now exists, but this DTO contract does not add Postgres store implementation, runtime routes, route registration, service wiring, web API client methods, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -93,7 +93,6 @@ This slice does not implement:
 - web display
 - account switching
 - Postgres store methods
-- SQL migration `019_caseproof_lab_directory.sql`
 - config parsing or `CASEPROOF_LAB_DIRECTORY_ENABLED`
 - production preflight or PHI-gate changes
 

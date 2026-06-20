@@ -135,10 +135,10 @@ describe("CaseProof production migration execution planning docs", () => {
     }
   });
 
-  it("does not introduce additional CaseProof SQL migrations", () => {
+  it("does not introduce unapproved CaseProof SQL migrations", () => {
     const caseProofMigrations = migrationFiles().filter((entry) => /caseproof/i.test(entry));
 
-    expect(caseProofMigrations).toEqual(["018_caseproof_accounts.sql"]);
+    expect(caseProofMigrations).toEqual(["018_caseproof_accounts.sql", "019_caseproof_lab_directory.sql"]);
   });
 
   it("does not wire production migration execution policy into runtime files", () => {

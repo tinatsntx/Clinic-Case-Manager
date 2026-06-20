@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: acceptance smoke planning and static guard only. This slice does not add SQL migrations, database schema changes, restore-drill code, config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: acceptance smoke planning and static guard only. The schema-only SQL migration and restore-drill count coverage now exist, but this smoke plan does not add config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -36,7 +36,7 @@ Shared synthetic fixture builders for these examples live in `sync-backend/tests
 
 ### Stage 1 - schema proof
 
-Future migration `019_caseproof_lab_directory.sql` creates future table `caseproof_lab_directory_entries`.
+Migration `019_caseproof_lab_directory.sql` creates table `caseproof_lab_directory_entries`.
 
 Proof:
 
@@ -47,7 +47,7 @@ Proof:
 
 ### Stage 2 - restore-drill proof
 
-Future restore drill includes a count comparison for `caseproof_lab_directory_entries`.
+Restore drill includes a count comparison for `caseproof_lab_directory_entries`.
 
 Proof:
 
@@ -212,13 +212,11 @@ Approved: implement the synthetic CaseProof lab directory acceptance smoke check
 
 That phrase approves only synthetic test/smoke checks. It does not approve production enablement or runtime feature expansion.
 
-## Current Absence Proof
+## Current Boundary Proof
 
-At this checkpoint, the repo should still have no:
+At this checkpoint, the schema and restore-drill count layer exists, but the repo should still have no:
 
-- `019_caseproof_lab_directory.sql`;
 - `CASEPROOF_LAB_DIRECTORY_ENABLED` config parsing;
-- restore-drill count for `caseproof_lab_directory_entries`;
 - lab-directory Postgres store;
 - lab-directory API route;
 - web lab-directory client method;
@@ -226,4 +224,4 @@ At this checkpoint, the repo should still have no:
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains docs/static only. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths still lack lab-directory SQL migration, flag parsing, restore-drill count changes, Postgres store implementation, API route, web client method, and web display.
+`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains runtime-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths still lack flag parsing, Postgres store implementation, API route, web client method, and web display.

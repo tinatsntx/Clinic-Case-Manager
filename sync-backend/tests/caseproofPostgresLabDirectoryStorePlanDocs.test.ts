@@ -167,7 +167,6 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     const combined = `${readRepoFile(planDocPath)}\n${readRepoFile(ownerReviewDocPath)}`;
     const requiredPhrases = [
       "Status: implementation plan and static guard only.",
-      "does not add SQL migrations",
       "database schema changes",
       "Postgres store implementation",
       "runtime routes",
@@ -211,8 +210,10 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
 
     expect(existsSync(pathFor(futureStorePath))).toBe(false);
     expect(migrations).toContain("018_caseproof_accounts.sql");
-    expect(migrations).not.toContain("019_caseproof_lab_directory.sql");
-    expect(migrations.filter((entry) => /caseproof_lab_directory/iu.test(entry))).toEqual([]);
+    expect(migrations).toContain("019_caseproof_lab_directory.sql");
+    expect(migrations.filter((entry) => /caseproof_lab_directory/iu.test(entry))).toEqual([
+      "019_caseproof_lab_directory.sql"
+    ]);
     expect(futureStoreReferences).toEqual([]);
     expect(labDirectoryRuntimeRoutes).toEqual([]);
     expect(platformIndex).not.toMatch(/caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore/u);

@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: pure future row contract, mapper helpers, and tests only. No SQL migration, database schema change, Postgres store implementation, runtime route, route registration, service wiring, UI, auth or config behavior change, runtime read or write, seed data, production flag enablement, public or no-login link, lab exchange, upload or storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior is implemented.
+Status: pure future row contract, mapper helpers, and tests only. The schema-only SQL migration now exists, but no Postgres store implementation, runtime route, route registration, service wiring, UI, auth or config behavior change, runtime read or write, seed data, production flag enablement, public or no-login link, lab exchange, upload or storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior is implemented by this contract.
 
 ## Purpose
 
-This contract prepares the future `caseproof_lab_directory_entries` row shape before any schema slice exists. It gives later SQL and store work a tested mapper target while preserving the current gate: `019_caseproof_lab_directory.sql` must not be created until Tina provides the exact approval phrase documented in the lab-directory migration readiness package.
+This contract prepared the `caseproof_lab_directory_entries` row shape before the schema slice existed. It gives the schema and later store work a tested mapper target while preserving the current gate: runtime store/API/web/display work still requires separate approval phrases documented in the lab-directory handoff package.
 
 The implementation lives in:
 
@@ -118,8 +118,6 @@ The persistence row contract fails closed for invalid identity combinations:
 
 This slice does not approve or create:
 
-- `019_caseproof_lab_directory.sql`
-- `caseproof_lab_directory_entries`
 - a Postgres lab-directory store
 - runtime reads or writes
 - route or service wiring

@@ -150,7 +150,7 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
       "[ ] Confirm production preflight and PHI gate require false?",
       "[ ] Confirm no route implementation in the flag slice?",
       "[ ] Confirm no web client or UI implementation in the flag slice?",
-      "[ ] Confirm no SQL migration or Postgres store implementation?",
+      "[ ] Confirm no Postgres store implementation?",
       "[ ] Confirm no production flag enablement?",
       "[ ] Confirm no lab exchange, writes, uploads/storage, AI/model calls, or PHI behavior?",
       "Approval by reference to this document",
@@ -185,7 +185,9 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
     expect(filesContaining(runtimeFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([]);
     expect(filesContaining(webFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled|listCaseProofLabDirectory/iu)).toEqual([]);
     expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectory/iu)).toEqual([]);
-    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([]);
+    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([
+      "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
+    ]);
     expect(readRepoFile("sync-backend/src/config.ts")).not.toMatch(/caseProofLabDirectoryEnabled|CASEPROOF_LAB_DIRECTORY_ENABLED/u);
     expect(readRepoFile("sync-backend/.env.example")).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED/u);
     expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED/u);

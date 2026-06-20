@@ -12,7 +12,7 @@ The future slice would add the disabled backend runtime flag:
 CASEPROOF_LAB_DIRECTORY_ENABLED=false
 ```
 
-The flag would default false, be documented in `.env.example`, and be required false by production preflight and PHI gate checks. It would not implement SQL migrations, Postgres store methods, backend API routes, web API client methods, web UI, lab exchange, writes, production flag enablement, or PHI behavior.
+The flag would default false, be documented in `.env.example`, and be required false by production preflight and PHI gate checks. It would not implement Postgres store methods, backend API routes, web API client methods, web UI, lab exchange, writes, production flag enablement, or PHI behavior.
 
 ## Owner Checklist
 
@@ -21,7 +21,7 @@ The flag would default false, be documented in `.env.example`, and be required f
 - [ ] Confirm production preflight and PHI gate require false?
 - [ ] Confirm no route implementation in the flag slice?
 - [ ] Confirm no web client or UI implementation in the flag slice?
-- [ ] Confirm no SQL migration or Postgres store implementation?
+- [ ] Confirm no Postgres store implementation?
 - [ ] Confirm no production flag enablement?
 - [ ] Confirm no lab exchange, writes, uploads/storage, AI/model calls, or PHI behavior?
 
@@ -39,7 +39,6 @@ Approval by reference to this document, a checkbox, or a broad "continue" messag
 
 This owner-review package does not approve:
 
-- SQL migration `019_caseproof_lab_directory.sql`;
 - Postgres lab-directory store implementation;
 - backend lab-directory API route implementation;
 - web API client method implementation;

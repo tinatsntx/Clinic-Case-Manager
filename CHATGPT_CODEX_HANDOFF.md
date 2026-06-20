@@ -12,7 +12,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Original checkout note: `C:\Users\mstin\code\Clinic-Case-Manager` is on an older dirty branch and is intentionally left untouched.
 - Chrome coordination status: the Codex Chrome Extension/native host checks report installed, enabled, and correct, but `setupBrowserRuntime` timed out because the browser bridge lacks `nodeRepl.nativePipe` in this context. Computer Use can reach the existing ChatGPT Pro project chat in Chrome and remains the active coordination path.
 - Latest visible ChatGPT Pro step: `test: add automated CDL bidirectional sync smoke harness`. This is already present on current `main` in `Tests\Services\WebCDLSyncBidirectionalSmokeHarnessTests.swift` from commit `f3292a7`.
-- Current action: keep docs/handoff aligned with the clean PHI production cutover, physical iPhone synthetic smoke proof, and remaining owner/business gates.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 53. The schema-only `019_caseproof_lab_directory.sql` migration and restore-drill count coverage are complete; the next runtime gate is blocked until Tina gives the exact disabled-flag approval phrase.
 
 ## 2026-06-09 Claude Loop Continuation
 
@@ -1002,3 +1002,13 @@ Please give Codex the first implementation step.
 - The static test proves every executable lab-directory `Approved:` phrase in `docs/caseproof-lab-directory*.md` and `docs/caseproof-postgres-lab-directory*.md` remains one of those six canonical phrases.
 - Static guard failures report only offending file paths and phrase text, not full source contents.
 - The pass is docs/static-guard only. No SQL migration, database schema change, restore-drill code, config parsing, `.env.example` entry, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-20 CaseProof Lab Directory Schema-Only Migration
+
+- Slice 53 adds the owner-approved schema-only lab-directory migration.
+- Added `sync-backend/src/db/migrations/019_caseproof_lab_directory.sql` and `sync-backend/tests/caseproofLabDirectoryMigration.test.ts`.
+- Updated restore-drill count coverage in `scripts/web-sync-db-restore-drill.mjs`, `sync-backend/tests/dbRestoreDrill.test.ts`, and `docs/web-sync/database-backup-restore-drill.md`.
+- Updated the lab-directory readiness, implementation, dependency, feature-flag, store, API, web-display, fixture, memory, DTO, persistence, schema, and production-execution docs/tests from SQL-absent to exactly SQL-present/runtime-absent.
+- The migration creates only `caseproof_lab_directory_entries`, references only `caseproof_accounts`, uses bounded metadata columns and checks, and does not create triggers, functions, seed data, lab exchange tables, packet tables, draft tables, routing tables, attachment tables, AI tables, or public-link tables.
+- The next exact implementation gate remains blocked unless Tina approves: `Approved: implement the disabled CaseProof lab directory runtime flag CASEPROOF_LAB_DIRECTORY_ENABLED.`
+- No runtime route, config parsing, `.env.example` entry, production preflight code, PHI gate code, Postgres store implementation, backend API, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production migration execution, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

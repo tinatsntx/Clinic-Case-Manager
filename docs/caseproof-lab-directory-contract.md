@@ -1,7 +1,7 @@
 # CaseProof Lab Directory Contract
 
 Generated: 2026-06-18
-Status: pure TypeScript contract and tests plus a no-SQL migration-readiness package only. No routes, UI, migrations, auth changes, feature flags, sending, uploads, storage, AI execution, lab onboarding flow, public links, or production PHI behavior are implemented.
+Status: pure TypeScript contract and tests plus an approved schema-only migration. No routes, UI, auth changes, feature flags, sending, uploads, storage, AI execution, lab onboarding flow, public links, or production PHI behavior are implemented.
 
 ## Purpose
 
@@ -56,19 +56,19 @@ Synthetic entries must not be routeable from production account kinds. Directory
 
 ## Future Persistence Readiness
 
-`docs/caseproof-lab-directory-migration-readiness.md` and `docs/caseproof-lab-directory-migration-owner-review.md` define the owner-review package for a future schema-only migration. The future migration identity is expected to be:
+`docs/caseproof-lab-directory-migration-readiness.md` and `docs/caseproof-lab-directory-migration-owner-review.md` define the owner-review package for the approved schema-only migration. The migration identity is:
 
 ```text
 019_caseproof_lab_directory.sql
 ```
 
-The future table is expected to be:
+The table is:
 
 ```text
 caseproof_lab_directory_entries
 ```
 
-That readiness package does not create SQL. It documents the future columns `id`, `created_by_account_id`, `entry_kind`, `display_name`, `connection_status`, `caseproof_verification_status`, `owning_account_id`, `linked_caseproof_account_id`, `synthetic`, `created_at`, `updated_at`, and `deleted_at`, plus the constraint expectations that display names are never identity, CaseProof labs require linked account identity and non-`not_applicable` verification status, non-CaseProof entries must use `not_applicable` verification and cannot link CaseProof accounts, in-house labs require owning account identity, external labs must not use in-house ownership, blank names fail, synthetic state is explicit, soft delete is present, and display names are not globally unique.
+That package now records the approved SQL. It documents the columns `id`, `created_by_account_id`, `entry_kind`, `display_name`, `connection_status`, `caseproof_verification_status`, `owning_account_id`, `linked_caseproof_account_id`, `synthetic`, `created_at`, `updated_at`, and `deleted_at`, plus the constraint expectations that display names are never identity, CaseProof labs require linked account identity and non-`not_applicable` verification status, non-CaseProof entries must use `not_applicable` verification and cannot link CaseProof accounts, in-house labs require owning account identity, external labs must not use in-house ownership, blank names fail, synthetic state is explicit, soft delete is present, and display names are not globally unique.
 
 The required future approval phrase is:
 
@@ -76,13 +76,13 @@ The required future approval phrase is:
 Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
 ```
 
-Until Tina provides that exact identifier-bearing approval, the lab directory remains a pure contract plus readiness package with no schema migration.
+Tina provided that exact identifier-bearing approval before the schema-only migration was created. Runtime store, API, web display, flag, and exchange layers remain separately blocked.
 
 ## Future Persistence Row Mapper
 
 Slice 37 adds `sync-backend/src/platform/labDirectoryPersistenceContract.ts` and `docs/caseproof-lab-directory-persistence-contract.md` as pure future-row mapper preparation only.
 
-The mapper contract mirrors the planned `caseproof_lab_directory_entries` row shape, converts future snake-case rows into the existing `LabDirectoryEntry` shape, and reuses the current lab-directory validation/selection helpers. It adds no SQL, Postgres store implementation, routes, service wiring, UI, runtime reads or writes, config changes, production enablement, or PHI behavior.
+The mapper contract mirrors the `caseproof_lab_directory_entries` row shape, converts snake-case rows into the existing `LabDirectoryEntry` shape, and reuses the current lab-directory validation/selection helpers. It adds no Postgres store implementation, routes, service wiring, UI, runtime reads or writes, config changes, production enablement, or PHI behavior.
 
 The mapper treats `display_name` as required display text only. It never lets display names prove verified CaseProof identity. Soft-deleted rows are never active, and only active, verified, linked, non-deleted CaseProof lab rows can become seamless exchange candidates.
 

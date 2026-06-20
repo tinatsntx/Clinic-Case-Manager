@@ -94,6 +94,7 @@ SELECT count(*) FROM cdl_cases;
 SELECT count(*) FROM lab_work_logs;
 SELECT count(*) FROM caseproof_accounts;
 SELECT count(*) FROM caseproof_account_memberships;
+SELECT count(*) FROM caseproof_lab_directory_entries;
 SELECT count(*) FROM audit_events;
 SELECT stable_id, status, updated_at
 FROM cdl_cases
@@ -107,6 +108,7 @@ Verification must confirm:
 - Restored lab work log count matches the source count recorded before backup, even when the schema-only table has zero rows.
 - Restored CaseProof account count matches the source count recorded before backup, including zero-row Phase 1 rehearsals.
 - Restored CaseProof account membership count matches the source count recorded before backup, including zero-row Phase 1 rehearsals.
+- Restored CaseProof lab directory count matches the source count recorded before backup, including zero-row Phase 2 rehearsals.
 - A known synthetic case ID exists after restore.
 - Audit rows restore successfully.
 - Soft-deleted rows remain soft-deleted through `deleted_at`, not hard deleted.

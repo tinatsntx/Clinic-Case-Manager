@@ -16,8 +16,6 @@ The future implementation must reuse the existing pure mappers, use explicit col
 
 The future implementation must not add:
 
-- SQL migrations;
-- database schema changes;
 - create, update, delete, upsert, repair, archive, or seed methods;
 - runtime routes or route registration;
 - service wiring in `app.ts`;
@@ -44,7 +42,7 @@ The future implementation must not add:
 - [ ] Confirm no global entry ID lookup?
 - [ ] Confirm pure mappers must be reused?
 - [ ] Confirm no production flag enablement?
-- [ ] Confirm no SQL migration or schema change in the store implementation slice?
+- [ ] Confirm no schema change in the store implementation slice?
 - [ ] Confirm no PHI, OCR, notes, file bytes, image data, payloads, credentialed URLs, tokens, prompts, model responses, or free text can appear in outputs?
 - [ ] Confirm Codex must stop before any later route, auth, write, UI, seed, flag, production, lab exchange, or PHI behavior?
 
@@ -62,4 +60,4 @@ Approval by reference to this document, approval with missing method boundaries,
 
 After this planning slice, Codex must stop before adding any Postgres lab directory store implementation unless Tina provides the exact approval phrase above.
 
-Approval for the future adapter would still not approve routes, UI, auth integration, config behavior changes, production enablement, SQL migrations, writes, lab exchange, uploads/storage, AI/model calls, or PHI behavior.
+Approval for the future adapter would still not approve routes, UI, auth integration, config behavior changes, production enablement, schema changes, writes, lab exchange, uploads/storage, AI/model calls, or PHI behavior.

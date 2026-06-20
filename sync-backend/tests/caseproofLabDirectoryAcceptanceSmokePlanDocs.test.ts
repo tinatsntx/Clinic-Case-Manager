@@ -205,9 +205,14 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       .concat(sourceFilesUnder("web/src/utils"))
       .filter((relativePath) => !relativePath.startsWith("web/src/test/"));
 
-    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([]);
+    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([
+      "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
+    ]);
     expect(filesContaining(configAndGateFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([]);
-    expect(filesContaining(restoreDrillFiles, /caseproof_lab_directory_entries/iu)).toEqual([]);
+    expect(filesContaining(restoreDrillFiles, /caseproof_lab_directory_entries/iu)).toEqual([
+      "scripts/web-sync-db-restore-drill.mjs",
+      "sync-backend/tests/dbRestoreDrill.test.ts"
+    ]);
     expect(filesContaining(dbFiles, /caseproof_lab_directory_entries|LabDirectoryStore|labDirectoryStore|caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory/iu)).toEqual([]);
     expect(filesContaining(backendImplementationFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory|caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory|LabDirectoryStore|labDirectoryStore/iu)).toEqual([]);
     expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory/iu)).toEqual([]);

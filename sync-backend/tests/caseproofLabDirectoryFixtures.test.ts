@@ -248,7 +248,9 @@ describe("CaseProof lab directory synthetic fixture builders", () => {
     expect(runtimeImports.map(({ relativePath }) => relativePath)).toEqual([]);
     expect(webRuntimeImports.map(({ relativePath }) => relativePath)).toEqual([]);
     expect(productionSeedUses.map(({ relativePath }) => relativePath)).toEqual([]);
-    expect(readdirSync(migrationsDir).filter((entry) => /019_caseproof_lab_directory/iu.test(entry))).toEqual([]);
+    expect(readdirSync(migrationsDir).filter((entry) => /019_caseproof_lab_directory/iu.test(entry))).toEqual([
+      "019_caseproof_lab_directory.sql"
+    ]);
   });
 
   it("documents the fixture builders as test-only and not production seed data", () => {

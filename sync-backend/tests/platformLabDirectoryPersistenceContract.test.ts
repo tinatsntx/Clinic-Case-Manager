@@ -78,9 +78,9 @@ describe("CaseProof lab directory persistence row contract", () => {
 
     const sqlFiles = readdirSync(migrationsDir).filter((entry) => entry.endsWith(".sql"));
     expect(sqlFiles).toContain("018_caseproof_accounts.sql");
-    expect(sqlFiles).not.toContain("019_caseproof_lab_directory.sql");
+    expect(sqlFiles).toContain("019_caseproof_lab_directory.sql");
     expect(
-      sqlFiles.filter((entry) => /caseproof_lab_directory|caseproof_case_packet|caseproof_missing_info/i.test(entry))
+      sqlFiles.filter((entry) => /caseproof_case_packet|caseproof_missing_info/i.test(entry))
     ).toEqual([]);
 
     const source = readFileSync(`${platformSourceDir}${sep}labDirectoryPersistenceContract.ts`, "utf8");
@@ -295,7 +295,7 @@ describe("CaseProof lab directory persistence row contract", () => {
       .filter(({ source }) => /labDirectoryPersistenceContract/.test(source));
 
     expect(runtimeImports.map(({ relativePath }) => relativePath)).toEqual([]);
-    expect(existsSync(`${migrationsDir}${sep}019_caseproof_lab_directory.sql`)).toBe(false);
+    expect(existsSync(`${migrationsDir}${sep}019_caseproof_lab_directory.sql`)).toBe(true);
   });
 
   it("documents the mapper as pure preparation without approving SQL or runtime behavior", () => {
@@ -306,8 +306,6 @@ describe("CaseProof lab directory persistence row contract", () => {
     expect(doc).toContain("mapLabDirectoryRowToEntry");
     expect(doc).toContain("display_name` is required but never trusted identity");
     expect(doc).toContain("Soft-deleted rows can still be mapped for review, but they are never active");
-    expect(doc).toContain("does not approve or create");
-    expect(doc).toContain("019_caseproof_lab_directory.sql");
     expect(doc).toContain("a Postgres lab-directory store");
     expect(doc).toContain("runtime reads or writes");
     expect(doc).toContain("PHI behavior");

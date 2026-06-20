@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: test-only fixture contract and static guard. `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts` provides synthetic row builders for Vitest coverage only. This slice does not add SQL migrations, database schema changes, restore-drill code, config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, database seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: test-only fixture contract and static guard. `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts` provides synthetic row builders for Vitest coverage only. The schema-only SQL migration and restore-drill count coverage now exist, but this fixture contract does not add config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, database seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Why The Fixtures Exist
 
-The fixtures give future lab-directory migration/store/API/web-display tests and future acceptance smoke tests one shared source of synthetic, non-PHI lab-directory data. They reuse the Slice 37 pure persistence row shape, `CaseProofLabDirectoryPersistenceRow`, without creating a SQL table or runtime store.
+The fixtures give lab-directory migration tests and future store/API/web-display tests one shared source of synthetic, non-PHI lab-directory data. They reuse the Slice 37 pure persistence row shape, `CaseProofLabDirectoryPersistenceRow`, without creating a runtime store.
 
 They are test-only. They are not database seed data. They are not production data. All names and IDs are synthetic.
 
@@ -66,7 +66,7 @@ The builders output frozen `CaseProofLabDirectoryPersistenceRow` objects. Valid 
 - Invalid fixture rows fail closed through the pure mapper.
 - Fixture builders return defensive copies; mutating one fixture must not mutate another.
 - The fixture helper remains under `sync-backend/tests/helpers` and is not imported by `sync-backend/src` or web runtime code.
-- `019_caseproof_lab_directory.sql` still does not exist.
+- The schema-only `019_caseproof_lab_directory.sql` file may exist; the fixture helper must still not be imported by runtime, seed, route, config, preflight, PHI-gate, or production script paths.
 
 ## Intentionally Forbidden
 
@@ -96,7 +96,7 @@ Slices 47 through 49 adopt these builders in existing pure lab-directory and rou
 - `sync-backend/tests/platformLabDirectoryApiDto.test.ts`
 - `sync-backend/tests/platformCaseProofRoutingDecision.test.ts`
 
-The adoption replaces ad hoc synthetic row/account values with shared builders while keeping the tests pure and runtime-unwired. The DTO and routing-decision tests map builder rows through the existing pure persistence mapper before exercising the minimized API DTO and routing-decision contracts. It does not add SQL, a Postgres store, runtime routes, web client methods, UI, config parsing, seed data, production flag enablement, lab exchange, writes, or PHI behavior.
+The adoption replaces ad hoc synthetic row/account values with shared builders while keeping the tests pure and runtime-unwired. The DTO and routing-decision tests map builder rows through the existing pure persistence mapper before exercising the minimized API DTO and routing-decision contracts. It does not add a Postgres store, runtime routes, web client methods, UI, config parsing, seed data, production flag enablement, lab exchange, writes, or PHI behavior.
 
 ## Import Boundary Hardening
 

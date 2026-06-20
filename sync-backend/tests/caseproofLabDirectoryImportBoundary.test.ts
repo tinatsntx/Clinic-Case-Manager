@@ -203,7 +203,9 @@ describe("CaseProof lab-directory import boundary", () => {
     ];
     const webRuntimeFiles = sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"));
 
-    expect(findTokenUses(migrationFiles, ["019_caseproof_lab_directory.sql", "caseproof_lab_directory_entries"])).toEqual([]);
+    expect(migrationFiles.filter((relativePath) => /019_caseproof_lab_directory\.sql/u.test(relativePath))).toEqual([
+      "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
+    ]);
     expect(findTokenUses(configAndGateFiles, ["CASEPROOF_LAB_DIRECTORY_ENABLED", "caseProofLabDirectoryEnabled"])).toEqual([]);
     expect(
       findTokenUses([...dbFiles, ...backendRouteFiles], [
@@ -244,7 +246,7 @@ describe("CaseProof lab-directory import boundary", () => {
     expectFileToContainToken(boundaryDoc, "pure DTO/mapper modules are contracts, not runtime behavior");
     expectFileToContainToken(boundaryDoc, "Platform barrel is for discoverability, not runtime wiring");
     expectFileToContainToken(boundaryDoc, "account-scope endpoint exists");
-    expectFileToContainToken(boundaryDoc, "lab-directory SQL does not exist");
+    expectFileToContainToken(boundaryDoc, "lab-directory SQL exists as schema-only");
     expectFileToContainToken(boundaryDoc, "lab-directory store/API/web display do not exist");
     expectFileToContainToken(boundaryDoc, "Future slices must intentionally update this guard");
     for (const existingDoc of existingDocs) {

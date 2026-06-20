@@ -3,18 +3,18 @@
 Generated: 2026-06-18
 Updated: 2026-06-19
 
-Status: Phase 1 schema-only account SQL exists as `018_caseproof_accounts.sql`, and the disabled `CASEPROOF_ACCOUNTS_ENABLED` config/preflight/PHI-gate guard exists. The Phase 2 lab directory readiness package records the future `019_caseproof_lab_directory.sql` owner gate without creating SQL. No storage seam, seed, route, runtime read/write, or production behavior is created by this document.
+Status: Phase 1 schema-only account SQL exists as `018_caseproof_accounts.sql`, the disabled `CASEPROOF_ACCOUNTS_ENABLED` config/preflight/PHI-gate guard exists, and Phase 2 lab directory schema-only SQL exists as `019_caseproof_lab_directory.sql` with restore-drill count coverage. No storage seam, seed, route, runtime read/write, or production behavior is created by this document.
 
 Current contract: `docs/caseproof-account-persistence-contract.md` maps the row contracts to phases and explicitly states that registry order is not migration order. Phase 1 created only `accounts` and `account_memberships` in the approved SQL slice.
 
 ## Migration Order
 
-Only Phase 1 schema-only account persistence is started. Every later phase remains **not started**.
+Phase 1 schema-only account persistence and Phase 2 schema-only lab directory persistence are started. Every later phase remains **not started**.
 
 | Phase | Planned scope | Required before phase starts | Must remain disabled after phase |
 |---:|---|---|---|
 | 1 | Schema-only account tables | Complete as `018_caseproof_accounts.sql`; account persistence plan reviewed; account kind and membership role constraints agreed. | No account switching, runtime reads, runtime writes, or production data entry. |
-| 2 | Schema-only lab directory tables | Account tables exist in schema-only form; `docs/caseproof-lab-directory-migration-readiness.md` and `docs/caseproof-lab-directory-migration-owner-review.md` document the future `019_caseproof_lab_directory.sql` / `caseproof_lab_directory_entries` approval gate. | No real lab lookup, onboarding, exchange, or public directory. |
+| 2 | Schema-only lab directory tables | Complete as `019_caseproof_lab_directory.sql`; `docs/caseproof-lab-directory-migration-readiness.md` and `docs/caseproof-lab-directory-migration-owner-review.md` record the `caseproof_lab_directory_entries` approval gate. | No real lab lookup, onboarding, exchange, or public directory. |
 | 3 | Schema-only case packet projection tables | Packet PHI sensitivity and exclusions reviewed. | No packet generation route, send flow, or attachment storage. |
 | 4 | Schema-only requirement and draft tables | Requirement templates and missing-info draft review boundaries reviewed. | No automatic draft send, public link, or lab response route. |
 | 5 | Route gates still 404 | Future route contract reviewed; default disabled behavior defined before body parsing. | Routes return 404 unless an approved later slice changes them. |

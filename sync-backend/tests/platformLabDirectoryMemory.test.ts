@@ -341,7 +341,7 @@ describe("memory CaseProof lab directory store proof", () => {
     await expect(store.getLabDirectoryEntryById(labAccountId, "lab-synthetic-rejected-token")).resolves.toBeNull();
   });
 
-  it("stays test-only and does not create lab directory SQL or runtime imports", () => {
+  it("stays test-only and does not create runtime imports", () => {
     const sqlFiles = readdirSync(migrationsDir).filter((entry) => entry.endsWith(".sql"));
     const helperSource = readFileSync(helperPath, "utf8");
     const runtimeImports = sourceFilesUnder(srcRoot)
@@ -352,8 +352,8 @@ describe("memory CaseProof lab directory store proof", () => {
       .filter(({ source }) => /memoryCaseProofLabDirectoryStore/.test(source));
 
     expect(sqlFiles).toContain("018_caseproof_accounts.sql");
-    expect(sqlFiles).not.toContain("019_caseproof_lab_directory.sql");
-    expect(existsSync(join(migrationsDir, "019_caseproof_lab_directory.sql"))).toBe(false);
+    expect(sqlFiles).toContain("019_caseproof_lab_directory.sql");
+    expect(existsSync(join(migrationsDir, "019_caseproof_lab_directory.sql"))).toBe(true);
     expect(helperSource).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE)\s+/u);
     expect(helperSource).not.toMatch(/(?:from|require|import)\s*\(?["'][^"']*(?:routes|app|db|database|postgres|auth|config|storage|upload)/i);
     expect(runtimeImports.map(({ relativePath }) => relativePath)).toEqual([]);
@@ -366,7 +366,6 @@ describe("memory CaseProof lab directory store proof", () => {
     expect(doc).toContain("sync-backend/tests/helpers/memoryCaseProofLabDirectoryStore.ts");
     expect(doc).toContain("caseproof_lab_directory_entries");
     expect(doc).toContain("019_caseproof_lab_directory.sql");
-    expect(doc).toContain("no SQL table exists yet");
     expect(doc).toContain("no Postgres store exists yet");
     expect(doc).toContain("display name is not identity");
     expect(doc).toContain("unmanaged, CaseProof, and in-house");

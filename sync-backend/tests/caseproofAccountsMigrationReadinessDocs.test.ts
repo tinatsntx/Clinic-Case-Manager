@@ -116,7 +116,7 @@ describe("CaseProof accounts migration readiness docs", () => {
       "no runtime writes",
       "no seed of real accounts",
       "no real PHI is inserted after migration",
-      "Codex must stop here until Tina explicitly approves a later schema-only migration slice"
+      "Codex must stop before any later CaseProof runtime or schema slice unless Tina explicitly approves it"
     ];
 
     for (const phrase of requiredBoundaryPhrases) {
@@ -124,13 +124,15 @@ describe("CaseProof accounts migration readiness docs", () => {
     }
   });
 
-  it("confirms only the Phase 1 CaseProof SQL migration exists", () => {
+  it("confirms approved Phase 1 and Phase 2 CaseProof SQL migrations exist", () => {
     const phaseOneMigrations = migrationFiles().filter((entry) => /caseproof_accounts/i.test(entry));
+    const phaseTwoMigrations = migrationFiles().filter((entry) => /caseproof_lab_directory/i.test(entry));
     const laterCaseProofMigrationPattern =
-      /caseproof_lab_directory|caseproof_case_packets?|caseproof_case_packet_requirements?|caseproof_missing_info|caseproof_routing_decisions?|caseproof_attachments?|caseproof_ai|caseproof_public/i;
+      /caseproof_case_packets?|caseproof_case_packet_requirements?|caseproof_missing_info|caseproof_routing_decisions?|caseproof_attachments?|caseproof_ai|caseproof_public/i;
     const laterMigrationFiles = migrationFiles().filter((entry) => laterCaseProofMigrationPattern.test(entry));
 
     expect(phaseOneMigrations).toEqual(["018_caseproof_accounts.sql"]);
+    expect(phaseTwoMigrations).toEqual(["019_caseproof_lab_directory.sql"]);
     expect(laterMigrationFiles).toEqual([]);
   });
 });

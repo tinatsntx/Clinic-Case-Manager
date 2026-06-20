@@ -474,19 +474,24 @@ describe("CaseProof account persistence row contracts", () => {
     ).toBe(false);
   });
 
-  it("documents migration readiness while allowing only Phase 1 accounts SQL", () => {
+  it("documents migration readiness while allowing only approved CaseProof SQL", () => {
     const phaseOneMigration = "018_caseproof_accounts.sql";
-    const laterCaseProofMigrationPattern =
-      /caseproof_lab_directory|caseproof_case_packets?|caseproof_case_packet_requirements?|caseproof_missing_info|caseproof_routing_decisions?|caseproof_attachments?|caseproof_ai|caseproof_public/i;
+    const labDirectoryMigration = "019_caseproof_lab_directory.sql";
+    const stillBlockedCaseProofMigrationPattern =
+      /caseproof_case_packets?|caseproof_case_packet_requirements?|caseproof_missing_info|caseproof_routing_decisions?|caseproof_attachments?|caseproof_ai|caseproof_public/i;
     const sqlFiles = readdirSync(migrationsDir).filter((entry) => entry.endsWith(".sql"));
-    const laterMigrationFiles = sqlFiles.filter((entry) => laterCaseProofMigrationPattern.test(entry));
+    const blockedMigrationFiles = sqlFiles.filter((entry) => stillBlockedCaseProofMigrationPattern.test(entry));
     const phaseOneSql = readFileSync(join(migrationsDir, phaseOneMigration), "utf8");
+    const labDirectorySql = readFileSync(join(migrationsDir, labDirectoryMigration), "utf8");
 
     expect(sqlFiles).toContain(phaseOneMigration);
-    expect(laterMigrationFiles).toEqual([]);
+    expect(sqlFiles).toContain(labDirectoryMigration);
+    expect(blockedMigrationFiles).toEqual([]);
     expect(phaseOneSql).toContain("CREATE TABLE IF NOT EXISTS caseproof_accounts");
     expect(phaseOneSql).toContain("CREATE TABLE IF NOT EXISTS caseproof_account_memberships");
-    expect(phaseOneSql).not.toMatch(laterCaseProofMigrationPattern);
+    expect(phaseOneSql).not.toMatch(stillBlockedCaseProofMigrationPattern);
+    expect(labDirectorySql).toContain("CREATE TABLE IF NOT EXISTS caseproof_lab_directory_entries");
+    expect(labDirectorySql).not.toMatch(stillBlockedCaseProofMigrationPattern);
     expect(listCaseProofPersistenceContractNamesForMigrationPhase(1)).toEqual(["account", "membership"]);
 
     const doc = readFileSync(accountPersistenceContractDoc, "utf8");

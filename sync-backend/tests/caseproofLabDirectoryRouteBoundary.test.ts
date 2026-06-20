@@ -167,7 +167,7 @@ describe("CaseProof lab-directory route boundary", () => {
     expect(source).toContain("AND id = $2");
   });
 
-  it("does not add a web client, UI surface, public link, or lab-exchange runtime path", () => {
+  it("limits web runtime to the approved read-only client/display and blocks public links or lab exchange", () => {
     const labDirectoryRuntimeFiles = [routeFile, dtoFile, storeFile];
     const webRuntimeFiles = sourceFilesUnder("web/src/").filter((file) => !file.startsWith("web/src/test/"));
 
@@ -192,7 +192,11 @@ describe("CaseProof lab-directory route boundary", () => {
         { label: "Settings -> CaseProof lab directory", pattern: /Settings\s*->\s*CaseProof lab directory/iu },
         { label: "/v1/caseproof/lab-directory in web", pattern: /\/v1\/caseproof\/lab-directory/u }
       ])
-    ).toEqual([]);
+    ).toEqual([
+      { file: "web/src/App.tsx", token: "listCaseProofLabDirectoryEntries" },
+      { file: "web/src/api/client.ts", token: "listCaseProofLabDirectoryEntries" },
+      { file: "web/src/api/client.ts", token: "/v1/caseproof/lab-directory in web" }
+    ]);
   });
 
   it("keeps production flag enablement out of non-test runtime and deployment files", () => {

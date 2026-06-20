@@ -148,6 +148,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     cancelIphoneImportSession: vi.fn().mockResolvedValue({}),
     exportBackendData: vi.fn().mockRejectedValue(new Error("disabled")),
     listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+    listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null),
     extractCaseFields: vi.fn().mockResolvedValue(null),
     aiExtractAvailable: vi.fn().mockResolvedValue(false),
     ...overrides

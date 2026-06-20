@@ -38,13 +38,13 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 - lab-directory SQL exists as schema-only `019_caseproof_lab_directory.sql`;
 - lab-directory flag exists as disabled config-only `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
 - lab-directory store exists as a platform-local read-only adapter;
-- lab-directory API routes exist backend-only; web display and web client methods do not exist;
-- no lab-directory web client method, Settings UI, write route, public/no-login route, lab-exchange route, or production-enabled route exists;
+- lab-directory API routes exist and the approved Settings-only web display/client is limited to explicit files;
+- no lab-directory write route, public/no-login route, lab-exchange route, production-enabled route, or PHI behavior exists;
 - no lab-directory runtime reads/writes, seed data, production flag enablement, lab exchange, or PHI behavior exists.
 
 Future slices must intentionally update this guard when a boundary changes. A later API, web client, or web display implementation must update the expected allowed files and tokens in the same owner-approved slice.
 
-The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-hardening.md` records the post-migration proof that the new table remains schema-only, metadata-only, and non-PHI. The Postgres store boundary hardening in `docs/caseproof-postgres-lab-directory-store-boundary.md` records the proof that the approved read-only store remains explicit-column, account-bound, write-free, wired only through the approved disabled backend route, web-unwired, production-disabled, and PHI-free. The consolidated implementation handoff in `docs/caseproof-lab-directory-implementation-handoff.md` is the current single-source summary for completed lab-directory assets, absent web runtime surfaces, exact approval phrases, and the next allowed implementation order. Read these before reopening any lab-directory slice.
+The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-hardening.md` records the post-migration proof that the new table remains schema-only, metadata-only, and non-PHI. The Postgres store boundary hardening in `docs/caseproof-postgres-lab-directory-store-boundary.md` records the proof that the approved read-only store remains explicit-column, account-bound, write-free, wired only through the approved disabled backend route and Settings-only web display path, production-disabled, and PHI-free. The consolidated implementation handoff in `docs/caseproof-lab-directory-implementation-handoff.md` is the current single-source summary for completed lab-directory assets, remaining blocked runtime surfaces, exact approval phrases, and the next allowed implementation order. Read these before reopening any lab-directory slice.
 
 ## Guard Test
 

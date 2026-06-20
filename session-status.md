@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice commit pushed to `origin/main`: `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`
+- Latest local-verified slice in this working tree: Slice 71, read-only web CaseProof lab-directory display/client; exact SHA is the commit containing this status update after push.
 - Latest GitHub CI-verified CaseProof slice commit: `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`
 - Latest GitHub CI evidence: Web Sync CI run `27885947198` passed for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`
 - GitHub check for Slice 70: after the three-minute wait, `gh run list --commit c6feb66` returned no workflow runs.
@@ -53,6 +53,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Later observed Web Sync CI run `27885947198` passed for Slice 69 and refreshed coordination docs to record that hosted proof.
 - Pushed Slice 70 CI evidence refresh to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
 - Spawned helper agents for a post-Slice 70 coordination audit; they confirmed no new Web Sync CI evidence for `c6feb66`, `72d91a7`, or `81f9d0a`, no web-display approval phrase, and no warranted runtime implementation.
+- Spawned helper agents for Slice 71 guard-drift and scope audits; implemented the owner-approved read-only web CaseProof lab-directory display/client and updated static guards/docs.
 
 ## Slice 64 Verification Summary
 
@@ -123,10 +124,23 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Helper audits confirmed the patch stayed docs/static-only.
 - GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`.
 
+## Slice 71 Verification Summary
+
+- Focused lab-directory docs/static-guard suite passed, 11 files / 84 tests.
+- Focused web CaseProof display test passed, 1 file / 94 tests.
+- `cd sync-backend && npm test`: passed, 95 files / 1018 tests.
+- `cd sync-backend && npm run build`: passed.
+- `cd web && npm test`: passed, 18 files / 252 tests.
+- `cd web && npm run build`: passed.
+- `docker compose -f docker-compose.web-sync.yml config`: passed.
+- `git diff --check`: passed.
+- Safety scans passed for no lab-directory production enablement, no mutating route/query endpoint, and no PHI-shaped tokens in the changed web lab-directory diff.
+- Helper audits confirmed no query/body args, no write paths, no UI actions, no PHI-shaped lab-directory fields, no production enablement, and no lab-exchange behavior.
+
 ## Current Boundary
 
-The CaseProof lab-directory backend API routes exist and are disabled by default. The repo still must not add web client/display behavior, writes, lab exchange, public/no-login links, production enablement, uploads/storage, AI/model calls, or PHI behavior without the exact owner approval phrase for that layer.
+The CaseProof lab-directory backend API routes and Settings-only read-only web display/client exist and remain disabled/unavailable when the backend flag is false. The repo still must not add writes, lab exchange, public/no-login links, production enablement, uploads/storage, AI/model calls, additional UI, active-account switching, or PHI behavior without the exact owner approval phrase for that layer.
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the read-only web CaseProof lab-directory display/client adoption boundary, but only after the exact web-display approval phrase is present.
+Continue only in verified slices. The next implementation candidate is synthetic CaseProof lab-directory acceptance smoke checks, but only after the exact smoke-check approval phrase is present.

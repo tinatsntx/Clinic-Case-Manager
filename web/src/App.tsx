@@ -33,6 +33,7 @@ import type {
   AuditEvent,
   AuthenticatedActor,
   CaseProofAccountScope,
+  CaseProofLabDirectoryEntry,
   CDLCaseSyncEnvelope,
   ConflictResponse,
   DoctorContactEnvelope,
@@ -123,6 +124,10 @@ function AppContent({
   const [syncTaskItems, setSyncTaskItems] = useState<TaskItemEnvelope[] | null>(null);
   const [syncOperationalAssets, setSyncOperationalAssets] = useState<OperationalAssetEnvelope[] | null>(null);
   const [caseProofAccountScopes, setCaseProofAccountScopes] = useState<CaseProofAccountScope[] | null>(null);
+  const [caseProofLabDirectoryEntries, setCaseProofLabDirectoryEntries] = useState<
+    CaseProofLabDirectoryEntry[] | null | undefined
+  >(undefined);
+  const [caseProofLabDirectoryError, setCaseProofLabDirectoryError] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -524,18 +529,25 @@ function AppContent({
     }
     let cancelled = false;
     setCaseProofAccountScopes(null);
-    void apiClient
-      .listCaseProofAccountScopes()
-      .then((scopes) => {
-        if (!cancelled) {
-          setCaseProofAccountScopes(scopes);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setCaseProofAccountScopes(null);
-        }
-      });
+    setCaseProofLabDirectoryEntries(undefined);
+    setCaseProofLabDirectoryError(false);
+    void Promise.allSettled([
+      apiClient.listCaseProofAccountScopes(),
+      apiClient.listCaseProofLabDirectoryEntries()
+    ]).then(([accountScopesResult, labDirectoryResult]) => {
+      if (cancelled) {
+        return;
+      }
+
+      setCaseProofAccountScopes(accountScopesResult.status === "fulfilled" ? accountScopesResult.value : null);
+      if (labDirectoryResult.status === "fulfilled") {
+        setCaseProofLabDirectoryEntries(labDirectoryResult.value);
+        setCaseProofLabDirectoryError(false);
+      } else {
+        setCaseProofLabDirectoryEntries(null);
+        setCaseProofLabDirectoryError(true);
+      }
+    });
     return () => {
       cancelled = true;
     };
@@ -823,6 +835,8 @@ function AppContent({
         taskItemsAvailable={syncTaskItems !== null}
         operationalAssetsAvailable={syncOperationalAssets !== null}
         caseProofAccountScopes={caseProofAccountScopes}
+        caseProofLabDirectoryEntries={caseProofLabDirectoryEntries}
+        caseProofLabDirectoryError={caseProofLabDirectoryError}
       />
     );
   } else {

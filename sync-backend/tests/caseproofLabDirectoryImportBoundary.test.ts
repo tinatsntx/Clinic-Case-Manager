@@ -297,7 +297,18 @@ describe("CaseProof lab-directory import boundary", () => {
         "seamlessExchangeEligible",
         "manualPacketAllowed"
       ])
-    ).toEqual([]);
+    ).toEqual([
+      { relativePath: "web/src/api/client.ts", token: "/v1/caseproof/lab-directory" },
+      { relativePath: "web/src/api/client.ts", token: "listCaseProofLabDirectoryEntries" },
+      { relativePath: "web/src/api/client.ts", token: "manualPacketAllowed" },
+      { relativePath: "web/src/api/client.ts", token: "seamlessExchangeEligible" },
+      { relativePath: "web/src/App.tsx", token: "listCaseProofLabDirectoryEntries" },
+      { relativePath: "web/src/pages/SettingsPage.tsx", token: "CaseProof lab directory" },
+      { relativePath: "web/src/pages/SettingsPage.tsx", token: "manualPacketAllowed" },
+      { relativePath: "web/src/pages/SettingsPage.tsx", token: "seamlessExchangeEligible" },
+      { relativePath: "web/src/types.ts", token: "manualPacketAllowed" },
+      { relativePath: "web/src/types.ts", token: "seamlessExchangeEligible" }
+    ]);
   });
 
   it("documents the import boundary without approving runtime implementation", () => {
@@ -319,7 +330,7 @@ describe("CaseProof lab-directory import boundary", () => {
     expectFileToContainToken(boundaryDoc, "account-scope endpoint exists");
     expectFileToContainToken(boundaryDoc, "lab-directory SQL exists as schema-only");
     expectFileToContainToken(boundaryDoc, "lab-directory store exists as a platform-local read-only adapter");
-    expectFileToContainToken(boundaryDoc, "lab-directory API routes exist backend-only; web display and web client methods do not exist");
+    expectFileToContainToken(boundaryDoc, "lab-directory API routes exist and the approved Settings-only web display/client is limited to explicit files");
     expectFileToContainToken(boundaryDoc, "Future slices must intentionally update this guard");
     for (const existingDoc of existingDocs) {
       expectFileToContainToken(existingDoc, "docs/caseproof-lab-directory-import-boundary.md");

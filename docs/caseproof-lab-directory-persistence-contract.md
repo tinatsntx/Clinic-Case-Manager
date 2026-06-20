@@ -131,8 +131,8 @@ This mapper contract does not approve or create:
 - AI/model calls
 - PHI behavior
 
-The schema, disabled flag, read-only store, and disabled backend route approvals were recorded separately. Future web display remains blocked until Tina provides:
+The schema, disabled flag, read-only store, disabled backend route, and read-only web display approvals were recorded separately. Future synthetic smoke checks remain blocked until Tina provides:
 
 ```text
-Approved: implement the read-only web CaseProof lab directory display.
+Approved: implement the synthetic CaseProof lab directory acceptance smoke checks.
 ```

@@ -113,7 +113,7 @@ describe("CaseProof platform index", () => {
     expect(doc).toContain("Approved lab-directory store/route only");
     expect(doc).toContain("Approved lab-directory route only");
     expect(doc).toContain("approved disabled lab-directory routes");
-    expect(doc).toContain("lab-directory web display remains owner-gated");
+    expect(doc).toContain("approved read-only lab-directory display");
     expect(doc).not.toContain("019_caseproof_lab_directory.sql` uncreated");
     expect(doc).not.toContain("route-free, web-client-free, and runtime-unwired");
   });

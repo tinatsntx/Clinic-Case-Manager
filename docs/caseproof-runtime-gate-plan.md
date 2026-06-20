@@ -3,7 +3,7 @@
 Generated: 2026-06-18
 Updated: 2026-06-20
 
-Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design. No account switching UI, lab-directory web client/display, auth integration changes, account-scoped authorization runtime enforcement, additional SQL migrations, production migration runs, public links, sending, uploads, storage seams, account writes, runtime writes, AI execution, live lab lookup/onboarding, verified-lab onboarding, production flag enablement, or production PHI behavior are enabled by this document.
+Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, one approved read-only Settings lab-directory display, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design. No account switching UI, auth integration changes, account-scoped authorization runtime enforcement, additional SQL migrations, production migration runs, public links, sending, uploads, storage seams, account writes, runtime writes, AI execution, live lab lookup/onboarding, verified-lab onboarding, production flag enablement, or production PHI behavior are enabled by this document.
 
 ## Purpose
 
@@ -13,7 +13,7 @@ This plan defines the next ladder and the evidence required before each step can
 
 ## Runtime Gate Ladder
 
-Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, plus the schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, docs/static-only authorization, future schema migration, and production migration execution design.
+Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, read-only Settings lab-directory display, docs/static-only authorization, future schema migration, and production migration execution design.
 
 | Order | Gate | Status | Required evidence before implementation | Blocks |
 |---:|---|---|---|---|
@@ -26,7 +26,7 @@ Later runtime gates below remain **not started** except for the explicitly appro
 | 7 | PHI gate additions | Started: `CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED` required false. | PHI gate policy reviewed; no owner PHI GO assumed. | Additional PHI production gate code changes. |
 | 8 | Route manifest and disabled-route proof | Started narrowly: `GET /v1/caseproof/account-scopes`, `GET /v1/caseproof/lab-directory`, and `GET /v1/caseproof/lab-directory/:entryId` only, disabled 404-before-auth and response-minimized. | Exact method/path/body class, role, account scope, and disabled 404-before-parse tests documented for every route. | Any additional backend route registration. |
 | 9 | Verified-lab onboarding and live-lookup gate | Not started | Linked account ID, verification, connection-state persistence, and fail-closed live lookup rules documented. | Real lab lookup, verification, or onboarding. |
-| 10 | Read-only internal web proof | Started narrowly: Settings displays backend-returned account scopes only; lab-directory web display remains owner-gated. | `docs/caseproof-web-account-scope-display-plan.md` and `docs/caseproof-web-account-scope-display-owner-review.md` record the approved read-only account-scope display contract and synthetic/minimized proof. | Account switching UI, active account state, case authorization, lab-directory web client/display, or any additional web UI. |
+| 10 | Read-only internal web proof | Started narrowly: Settings displays backend-returned account scopes and the approved read-only lab-directory display. | `docs/caseproof-web-account-scope-display-plan.md`, `docs/caseproof-web-account-scope-display-owner-review.md`, and `docs/caseproof-lab-directory-web-display-plan.md` record the approved read-only display contracts and synthetic/minimized proof. | Account switching UI, active account state, case authorization, lab exchange, writes, production enablement, PHI behavior, or any additional web UI. |
 | 11 | Human-review UI proof | Not started | Human-review workflow and no-autosend boundaries documented. | Any readiness, approval, or missing-info workflow UI. |
 | 12 | External exchange and send gate | Not started | CaseProof lab exchange, missing-info send, status event, lab acceptance, email/SMS/portal messaging, and no-autosend rules documented separately. | Any send, accept, status-event, or external exchange behavior. |
 | 13 | No-login/public-link contract | Not started | Short-lived scope, audit, expiry, and owner gate documented. | Public or unauthenticated links. |
@@ -41,6 +41,7 @@ Later runtime gates below remain **not started** except for the explicitly appro
 - All CaseProof schemas must be explicit allowlists. Request bodies, responses, validation errors, audit metadata, and logs must reject or omit patient identifiers beyond approved display keys, notes, OCR, raw AI text, attachment bytes, URLs, public-link tokens, and credentialed values until a later PHI-reviewed gate approves them.
 - Public/no-login links, attachments, AI calls, external lab exchange, and production PHI each require separate owner approval.
 - Synthetic proof is not production approval.
+- CaseProof lab-directory synthetic smoke checks remain owner-gated until Tina provides the exact smoke-check approval phrase.
 - Human review remains required for packet readiness, routing decisions, missing-info drafts, AI observations, and production approval.
 - A `seamless_exchange_candidate` routing decision is not authorization, send permission, lab acceptance, or production approval.
 

@@ -12,29 +12,32 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 70: record hosted CI evidence for Slice 69.
+Slice 71: implement the read-only web CaseProof lab-directory display/client.
 
 Commit pushed to `origin/main`:
 
 ```text
-c6feb66c8c24d8ac302cb8e262fba15de3da5a43
+This Slice 71 status is recorded in the commit that contains this packet update; capture the exact SHA from `git log -1` after commit/push.
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 69 CI evidence
+feat: add read-only CaseProof lab directory display
 ```
 
 Observed results:
 
-- Focused docs/static-guard suite: 1 file, 7 tests passed.
+- Helper agents reviewed guard drift and display scope; both reported the approved read-only web display boundaries were respected.
+- Focused lab-directory docs/static-guard suite: 11 files, 84 tests passed.
+- Focused web CaseProof display test: 1 file, 94 tests passed.
+- Web full suite: 18 files, 252 tests passed.
+- Web build passed.
 - Backend full suite: 95 files, 1018 tests passed.
 - Backend build passed.
-- Diff check passed.
-- Direct GitHub run proof: Web Sync CI run `27885947198` passed for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
-- Helper audits confirmed the patch stayed docs/static-only.
-- After the three-minute wait, the single GitHub run check returned no workflow runs for `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`.
+- Docker compose web-sync config passed.
+- `git diff --check` passed.
+- Safety scans found no lab-directory production flag enablement, no mutating lab-directory route, no lab-directory query-string endpoint, and no PHI-shaped tokens in the changed web lab-directory diff.
 
 ## Most Recent Audited Coordination Marker
 
@@ -44,7 +47,7 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. The latest local-verified implementation/docs slice remains Slice 70 at `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`; the latest CI-verified CaseProof slice remains Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 71 is the latest local-verified implementation slice in this packet update; the latest CI-verified CaseProof slice remains Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
 
 ## Latest CI-Verified CaseProof Slice
 
@@ -126,12 +129,12 @@ Observed results:
 
 ## Next Proposed Slice
 
-Slice 71 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
+Slice 72 candidate: synthetic CaseProof lab-directory acceptance smoke checks.
 
-Do not begin implementation unless Tina provides the exact web display approval phrase already recorded in the lab-directory docs:
+Do not begin implementation unless Tina provides the exact smoke-check approval phrase already recorded in the lab-directory docs:
 
 ```text
-Approved: implement the read-only web CaseProof lab directory display.
+Approved: implement the synthetic CaseProof lab directory acceptance smoke checks.
 ```
 
 Until that phrase is present, owner-independent work should be limited to documentation, static guard cleanup, GitHub check follow-up, or status coordination.

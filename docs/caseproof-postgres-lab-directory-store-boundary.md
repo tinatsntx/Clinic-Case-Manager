@@ -2,7 +2,7 @@
 
 Generated: 2026-06-20
 
-Status: tests and documentation hardening for the approved read-only Postgres lab-directory store. The store is now wired only through the approved disabled-by-default internal read-only backend route. This boundary does not add web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.
+Status: tests and documentation hardening for the approved read-only Postgres lab-directory store. The store is now wired only through the approved disabled-by-default internal read-only backend route; the approved web display reaches it only through that route. This boundary does not add auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.
 
 ## Boundary Summary
 
@@ -14,7 +14,7 @@ It is read-only. It exposes only:
 - `listLabDirectoryEntriesForAccount(createdByAccountId)`;
 - `listSelectableLabDirectoryEntriesForAccount(createdByAccountId)`.
 
-The store is wired only through `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofLabDirectory.ts` for the approved internal read-only route. It is not imported by other backend routes, services, database connection/type files, or web runtime files. It is not web-facing and has no Settings display, web client method, write route, lab-exchange route, public/no-login route, or public URL.
+The store is wired only through `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofLabDirectory.ts` for the approved internal read-only route. It is not imported by other backend routes, services, database connection/type files, or web runtime files. The approved web display reaches it only through the disabled-by-default read-only backend route and has no write route, lab-exchange route, public/no-login route, or public URL.
 
 The store reads only `caseproof_lab_directory_entries` and uses explicit metadata columns:
 

@@ -27,6 +27,17 @@ export interface CaseProofAccountScope {
   membershipRole: string;
 }
 
+export interface CaseProofLabDirectoryEntry {
+  id: string;
+  entryKind: string;
+  displayName: string;
+  connectionStatus: string;
+  caseProofVerificationStatus: string;
+  manualPacketAllowed: boolean;
+  seamlessExchangeEligible: boolean;
+  synthetic: boolean;
+}
+
 export interface CDLCaseRecord {
   id: string;
   caseDate: string;

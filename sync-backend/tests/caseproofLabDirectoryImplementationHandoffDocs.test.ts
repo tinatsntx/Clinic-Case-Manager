@@ -37,12 +37,11 @@ const completedAssetPhrases = [
   "schema-boundary hardening guard",
   "read-only Postgres lab-directory store",
   "pure lab-directory API policy contract",
-  "read-only internal lab-directory API routes"
+  "read-only internal lab-directory API routes",
+  "read-only web lab-directory client/display"
 ];
 
 const absentRuntimeSurfaces = [
-  "web `listCaseProofLabDirectoryEntries` client method",
-  "Settings -> CaseProof lab directory display",
   "lab exchange behavior",
   "write behavior",
   "public or no-login links",
@@ -185,8 +184,9 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "The flag phrase has been used for `CASEPROOF_LAB_DIRECTORY_ENABLED`, and production/PHI required-false gate coverage has been updated.",
       "The store phrase has been used for the read-only Postgres lab-directory store, and the adapter is wired only through the approved disabled-by-default internal API route.",
       "The API route phrase has been used for the read-only internal lab-directory API routes.",
-      "The next owner-gated implementation slice is the read-only web CaseProof lab-directory display only if Tina provides the web display approval phrase.",
-      "Without the web display approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
+      "The web display phrase has been used for the read-only web CaseProof lab-directory display/client.",
+      "The next owner-gated implementation slice is the synthetic lab-directory acceptance smoke checks only if Tina provides the smoke-check approval phrase.",
+      "Without the smoke-check approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
       "The implemented route adopts `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read and derives account scope server-side.",
       "`labDirectoryApiPolicy` must stay out of service, web client, and UI runtime paths except for the approved internal route.",
       "Do not choose unrelated Slice 26 work.",
@@ -207,7 +207,7 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "Lab directory flag | implemented disabled config-only",
       "Lab directory Postgres store | implemented read-only route-wired",
       "Lab directory API | implemented backend-only",
-      "Lab directory web display | not implemented",
+      "Lab directory web display | implemented Settings-only",
       "Lab directory synthetic smoke checks | not implemented",
       "Lab exchange | not implemented"
     ];
@@ -271,7 +271,12 @@ describe("CaseProof lab directory implementation handoff docs", () => {
         /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectoryEntries|getCaseProofLabDirectoryEntry|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu,
         "lab-directory-web-runtime"
       )
-    ).toEqual([]);
+    ).toEqual([
+      { relativePath: "web/src/api/client.ts", token: "lab-directory-web-runtime" },
+      { relativePath: "web/src/App.tsx", token: "lab-directory-web-runtime" },
+      { relativePath: "web/src/pages/SettingsPage.tsx", token: "lab-directory-web-runtime" },
+      { relativePath: "web/src/types.ts", token: "lab-directory-web-runtime" }
+    ]);
   });
 
   it("reports negative assertion failures with only offending paths and matched tokens", () => {

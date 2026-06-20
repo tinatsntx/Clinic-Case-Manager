@@ -2758,7 +2758,8 @@ label.ai-filled {
   max-width: 100%;
 }
 
-.settings-account-scope-table {
+.settings-account-scope-table,
+.settings-lab-directory-table {
   width: 100%;
   min-width: 720px;
   border-collapse: collapse;
@@ -2766,24 +2767,29 @@ label.ai-filled {
 }
 
 .settings-account-scope-table th,
-.settings-account-scope-table td {
+.settings-account-scope-table td,
+.settings-lab-directory-table th,
+.settings-lab-directory-table td {
   padding: 9px 10px;
   border-bottom: 1px solid var(--ccm-divider);
   text-align: left;
   vertical-align: top;
 }
 
-.settings-account-scope-table th {
+.settings-account-scope-table th,
+.settings-lab-directory-table th {
   color: var(--ccm-secondary-text);
   font-size: 0.78rem;
   text-transform: uppercase;
 }
 
-.settings-account-scope-table tbody tr:last-child td {
+.settings-account-scope-table tbody tr:last-child td,
+.settings-lab-directory-table tbody tr:last-child td {
   border-bottom: none;
 }
 
-.settings-account-scope-table code {
+.settings-account-scope-table code,
+.settings-lab-directory-table code {
   background: var(--ccm-selected-field);
   border-radius: 4px;
   padding: 3px 6px;
@@ -2791,7 +2797,8 @@ label.ai-filled {
   overflow-wrap: anywhere;
 }
 
-.settings-account-scope-preview {
+.settings-account-scope-preview,
+.settings-lab-directory-preview {
   display: grid;
   gap: 12px;
 }

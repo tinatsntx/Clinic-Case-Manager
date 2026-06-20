@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
-import type { CaseProofAccountScope, CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, OperationalAssetEnvelope, PatientEnvelope, PendingReviewProjection, Session, TaskItemEnvelope } from "../types";
+import type { CaseProofAccountScope, CaseProofLabDirectoryEntry, CDLCaseSyncEnvelope, DoctorContactEnvelope, IPhoneDashboardSnapshot, OperationalAssetEnvelope, PatientEnvelope, PendingReviewProjection, Session, TaskItemEnvelope } from "../types";
 
 const operatorSession: Session = {
   userId: "synthetic-operator",
@@ -29,6 +29,7 @@ const viewerSession: Session = {
 
 const caseProofPreviewBoundaryApiMethods = [
   "listCaseProofAccountScopes",
+  "listCaseProofLabDirectoryEntries",
   "listCases",
   "getCase",
   "createCase",
@@ -209,6 +210,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     deleteTaskItem: vi.fn().mockImplementation((stableId: string) => Promise.resolve({ contractVersion: 1 as const, recordType: "taskItem" as const, record: { id: stableId, patientId: "", dueDate: "", status: "canceled", createdAt: "", updatedAt: "" }, sync: { stableId, syncVersion: 1, createdAt: "", updatedAt: "", deletedAt: new Date().toISOString() } })),
     listOperationalAssets: vi.fn().mockResolvedValue(null),
     listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+    listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null),
     dryRunIphoneBackup: vi.fn().mockResolvedValue({
       source: "iphone_backup",
       sourceType: "metadata_json",
@@ -635,6 +637,101 @@ describe("Clinic Case Manager web app", () => {
     });
 
     await expect(client.listCaseProofAccountScopes()).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("lists CaseProof lab-directory entries without user or account query parameters", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({
+            entries: [
+              {
+                id: "lab.synthetic-verified",
+                entryKind: "caseproof_lab",
+                displayName: "Synthetic Verified CaseProof Lab",
+                connectionStatus: "connected",
+                caseProofVerificationStatus: "verified",
+                manualPacketAllowed: true,
+                seamlessExchangeEligible: true,
+                synthetic: true,
+                owningAccountId: "acct-do-not-render",
+                rawDbRow: "raw-row-do-not-render"
+              }
+            ]
+          })
+        )
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.listCaseProofLabDirectoryEntries()).resolves.toEqual([
+      {
+        id: "lab.synthetic-verified",
+        entryKind: "caseproof_lab",
+        displayName: "Synthetic Verified CaseProof Lab",
+        connectionStatus: "connected",
+        caseProofVerificationStatus: "verified",
+        manualPacketAllowed: true,
+        seamlessExchangeEligible: true,
+        synthetic: true
+      }
+    ]);
+
+    const requestedUrl = fetchMock.mock.calls[0][0] as string;
+    const requestInit = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(requestedUrl).toBe("https://backend.synthetic.invalid/v1/caseproof/lab-directory");
+    expect(requestedUrl).not.toContain("?");
+    expect(requestedUrl).not.toContain("userId");
+    expect(requestedUrl).not.toContain("accountId");
+    expect(requestInit.method).toBeUndefined();
+    expect(requestInit.body).toBeUndefined();
+  });
+
+  it("treats disabled or forbidden CaseProof lab-directory endpoints as no display data", async () => {
+    const clientForStatus = (status: number) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status,
+          text: () => Promise.resolve(JSON.stringify({ error: "not_available" }))
+        })
+      );
+      return createApiClient({
+        baseUrl: "https://backend.synthetic.invalid",
+        devAuthEnabled: true,
+        authMode: "token",
+        getSession: () => operatorSession
+      });
+    };
+
+    await expect(clientForStatus(404).listCaseProofLabDirectoryEntries()).resolves.toBeNull();
+    await expect(clientForStatus(403).listCaseProofLabDirectoryEntries()).resolves.toBeNull();
+  });
+
+  it("preserves CaseProof lab-directory errors other than 403 or 404", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        text: () => Promise.resolve(JSON.stringify({ error: "synthetic_failure" }))
+      })
+    );
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => operatorSession
+    });
+
+    await expect(client.listCaseProofLabDirectoryEntries()).rejects.toMatchObject({ status: 503 });
   });
 
   it("renders the dashboard from backend data", async () => {
@@ -2210,7 +2307,11 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText(/Photo and OCR retention settings are iPhone-only/)).toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
     expect(screen.queryByRole("region", { name: "CaseProof account scopes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "CaseProof lab directory" })).toBeInTheDocument();
+    expect(screen.getByText("CaseProof lab directory is not enabled in this environment.")).toBeInTheDocument();
   });
 
   it("shows an empty CaseProof account-scope state without crashing", async () => {
@@ -2227,6 +2328,127 @@ describe("Clinic Case Manager web app", () => {
 
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
     expect(await screen.findByText("No CaseProof account scopes returned.")).toBeInTheDocument();
+  });
+
+  it("shows an empty CaseProof lab-directory state without account-boundary inputs", async () => {
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue([])
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const labDirectoryRegion = await screen.findByRole("region", { name: "CaseProof lab directory" });
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
+    expect(within(labDirectoryRegion).getByText("No CaseProof lab directory entries are available for this account.")).toBeInTheDocument();
+  });
+
+  it("renders read-only minimized CaseProof lab-directory entries without exchange actions or raw fields", async () => {
+    const labEntries = [
+      {
+        id: "lab.synthetic-verified",
+        entryKind: "caseproof_lab",
+        displayName: "Synthetic Verified CaseProof Lab",
+        connectionStatus: "connected",
+        caseProofVerificationStatus: "verified",
+        manualPacketAllowed: true,
+        seamlessExchangeEligible: true,
+        synthetic: true,
+        owningAccountId: "acct-do-not-render",
+        linkedCaseProofAccountId: "linked-account-do-not-render",
+        accountId: "account-do-not-render",
+        rawDbRow: "raw-row-do-not-render",
+        patientData: "SYNTHETIC, S1234",
+        caseData: "SYN-CASE-DO-NOT-RENDER",
+        attachmentData: "attachment-do-not-render",
+        ocrText: "ocr-do-not-render",
+        aiResult: "ai-do-not-render",
+        phi: "phi-do-not-render"
+      },
+      {
+        id: "lab.synthetic-manual",
+        entryKind: "unmanaged_lab",
+        displayName: "Synthetic Manual Packet Lab",
+        connectionStatus: "manual_packet",
+        caseProofVerificationStatus: "not_verified",
+        manualPacketAllowed: true,
+        seamlessExchangeEligible: false,
+        synthetic: false
+      }
+    ] as unknown as CaseProofLabDirectoryEntry[];
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(labEntries)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const labDirectoryRegion = await screen.findByRole("region", { name: "CaseProof lab directory" });
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
+
+    expect(within(labDirectoryRegion).getByText("Synthetic Verified CaseProof Lab")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("Synthetic Manual Packet Lab")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("Caseproof Lab")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("Unmanaged Lab")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("Connected")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("Manual Packet")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("Verified")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("Not Verified")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getAllByText("Allowed candidate")).toHaveLength(2);
+    expect(within(labDirectoryRegion).getByText("Candidate only")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("Not eligible")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getAllByText("Synthetic").length).toBeGreaterThanOrEqual(1);
+    expect(within(labDirectoryRegion).getByText("No")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("lab.synthetic-verified")).toBeInTheDocument();
+    expect(within(labDirectoryRegion).getByText("lab.synthetic-manual")).toBeInTheDocument();
+    expect(
+      within(labDirectoryRegion).getByText(
+        "Display names are recognition only. Seamless candidate status does not send cases or approve lab exchange."
+      )
+    ).toBeInTheDocument();
+
+    for (const deniedText of [
+      "acct-do-not-render",
+      "linked-account-do-not-render",
+      "account-do-not-render",
+      "raw-row-do-not-render",
+      "SYNTHETIC, S1234",
+      "SYN-CASE-DO-NOT-RENDER",
+      "attachment-do-not-render",
+      "ocr-do-not-render",
+      "ai-do-not-render",
+      "phi-do-not-render"
+    ]) {
+      expect(screen.queryByText(deniedText), deniedText).not.toBeInTheDocument();
+    }
+
+    expect(within(labDirectoryRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(labDirectoryRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /send|create|update|delete|invite|verify/i })).not.toBeInTheDocument();
+  });
+
+  it("shows a generic CaseProof lab-directory error without raw payload text", async () => {
+    render(
+      <App
+        apiClient={makeApi({
+          listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+          listCaseProofLabDirectoryEntries: vi.fn().mockRejectedValue(new ApiError(503, { error: "raw-payload-do-not-render" }))
+        })}
+        initialSession={operatorSession}
+      />
+    );
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const labDirectoryRegion = await screen.findByRole("region", { name: "CaseProof lab directory" });
+    expect(within(labDirectoryRegion).getByText("CaseProof lab directory could not be loaded.")).toBeInTheDocument();
+    expect(screen.queryByText("raw-payload-do-not-render")).not.toBeInTheDocument();
   });
 
   it("renders read-only minimized CaseProof account scopes without account selection persistence", async () => {

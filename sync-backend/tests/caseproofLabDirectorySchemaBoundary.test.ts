@@ -248,7 +248,11 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
           "sync-backend/src/platform/labDirectoryApiDto.ts",
           "sync-backend/src/platform/labDirectoryApiPolicy.ts",
           "sync-backend/src/platform/labDirectoryPersistenceContract.ts",
-          "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts"
+          "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts",
+          "web/src/App.tsx",
+          "web/src/api/client.ts",
+          "web/src/pages/SettingsPage.tsx",
+          "web/src/types.ts"
         ].includes(relativePath)
     );
     const implementationTokens = runtimeTokens.filter(

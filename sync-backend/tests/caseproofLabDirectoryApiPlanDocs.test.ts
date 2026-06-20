@@ -215,7 +215,7 @@ describe("CaseProof lab directory API planning docs", () => {
     }
   });
 
-  it("proves the lab-directory API route is the only approved runtime wiring and web client remains absent", () => {
+  it("proves the lab-directory API route and approved read-only web client stay narrowly wired", () => {
     const routeAndAppFiles = [
       ...sourceFilesUnder("sync-backend/src/routes"),
       "sync-backend/src/app.ts",
@@ -251,7 +251,10 @@ describe("CaseProof lab directory API planning docs", () => {
     expect(policyRuntimeMatches).toEqual([
       "sync-backend/src/routes/caseProofLabDirectory.ts"
     ]);
-    expect(webClientMatches).toEqual([]);
+    expect(webClientMatches).toEqual([
+      "web/src/App.tsx",
+      "web/src/api/client.ts"
+    ]);
     expect(flagMatches).toEqual(["sync-backend/src/config.ts"]);
     expect(methodMatches).toEqual([]);
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof.*lab|lab-directory/iu);

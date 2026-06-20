@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: handoff consolidation and static guard. The schema-only SQL migration `019_caseproof_lab_directory.sql`, metadata-only restore-drill count coverage, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, and read-only internal lab-directory API routes are implemented. This handoff does not add web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: handoff consolidation and static guard. The schema-only SQL migration `019_caseproof_lab_directory.sql`, metadata-only restore-drill count coverage, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, read-only internal lab-directory API routes, read-only web client method, and Settings-only web display are implemented. This handoff does not add auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -43,6 +43,7 @@ The following lab-directory assets are complete and may be referenced as prior w
 - Postgres lab-directory store boundary hardening in `docs/caseproof-postgres-lab-directory-store-boundary.md` and `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts`.
 - pure lab-directory API policy contract in `docs/caseproof-lab-directory-api-policy-contract.md` and `sync-backend/tests/platformLabDirectoryApiPolicy.test.ts`.
 - read-only internal lab-directory API routes in `sync-backend/src/routes/caseProofLabDirectory.ts`, wired from `sync-backend/src/app.ts` behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`, with focused coverage in `sync-backend/tests/caseproofLabDirectoryRoutes.test.ts`.
+- read-only web lab-directory client/display in `web/src/api/client.ts`, `web/src/App.tsx`, `web/src/pages/SettingsPage.tsx`, `web/src/types.ts`, and `web/src/styles/app.css`, with focused coverage in `web/src/test/App.test.tsx`.
 
 Read-only web CaseProof account-scope display is already implemented. Do not re-run Slice 26 unless tests fail.
 
@@ -50,8 +51,6 @@ Read-only web CaseProof account-scope display is already implemented. Do not re-
 
 At this checkpoint, these still do not exist:
 
-- web `listCaseProofLabDirectoryEntries` client method;
-- Settings -> CaseProof lab directory display;
 - lab exchange behavior;
 - write behavior;
 - public or no-login links;
@@ -100,8 +99,9 @@ Make these order rules explicit in any future slice:
 - The flag phrase has been used for `CASEPROOF_LAB_DIRECTORY_ENABLED`, and production/PHI required-false gate coverage has been updated.
 - The store phrase has been used for the read-only Postgres lab-directory store, and the adapter is wired only through the approved disabled-by-default internal API route.
 - The API route phrase has been used for the read-only internal lab-directory API routes.
-- The next owner-gated implementation slice is the read-only web CaseProof lab-directory display only if Tina provides the web display approval phrase.
-- Without the web display approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.
+- The web display phrase has been used for the read-only web CaseProof lab-directory display/client.
+- The next owner-gated implementation slice is the synthetic lab-directory acceptance smoke checks only if Tina provides the smoke-check approval phrase.
+- Without the smoke-check approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.
 - The implemented route adopts `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read and derives account scope server-side.
 - `labDirectoryApiPolicy` must stay out of service, web client, and UI runtime paths except for the approved internal route.
 - Do not choose unrelated Slice 26 work.
@@ -119,19 +119,19 @@ Make these order rules explicit in any future slice:
 | Lab directory flag | implemented disabled config-only | `docs/caseproof-lab-directory-feature-flag-plan.md`; `sync-backend/src/config.ts` | route/store dark by default | none for existing flag scaffold |
 | Lab directory Postgres store | implemented read-only route-wired | `sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts`; `docs/caseproof-postgres-lab-directory-store-plan.md` | disabled by lab-directory flag gates | none for existing store |
 | Lab directory API | implemented backend-only | `sync-backend/src/routes/caseProofLabDirectory.ts`; `docs/caseproof-lab-directory-api-plan.md` | yes, disabled by lab-directory flag gates | none for existing route |
-| Lab directory web display | not implemented | `docs/caseproof-lab-directory-web-display-plan.md` | no | web display approval phrase |
+| Lab directory web display | implemented Settings-only | `web/src/pages/SettingsPage.tsx`; `docs/caseproof-lab-directory-web-display-plan.md` | disabled/unavailable when backend route is disabled | none for existing display |
 | Lab directory synthetic smoke checks | not implemented | `docs/caseproof-lab-directory-acceptance-smoke-plan.md` | no | smoke-check approval phrase |
 | Lab exchange | not implemented | future high-risk plan only | no | separate future high-risk plan |
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryImplementationHandoffDocs.test.ts` proves this handoff exists, records the completed assets, marks Slice 26 complete/do-not-duplicate, lists absent web runtime surfaces, preserves exact approval phrases, records the implementation order, and proves current runtime paths allow only the disabled backend API route plus no web client method or web display.
+`sync-backend/tests/caseproofLabDirectoryImplementationHandoffDocs.test.ts` proves this handoff exists, records the completed assets, marks Slice 26 complete/do-not-duplicate, lists remaining absent risky surfaces, preserves exact approval phrases, records the implementation order, and proves current runtime paths allow only the disabled backend API route plus the approved read-only web client/display files.
 
 `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` proves the approved lab-directory migration remains schema-only, metadata-only, and non-PHI, with table-name references limited to the migration, count-only restore drill, approved platform-local read-only store, and approved disabled backend route outside docs/tests.
 
 `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` proves the approved read-only Postgres lab-directory store remains explicit-column, account-bound, one-table-only, write-free, wired only through the approved route, web-unwired, production-disabled, and PHI-free, with negative failures limited to offending file paths and matched tokens.
 
-`sync-backend/tests/platformLabDirectoryApiPolicy.test.ts` proves the pure API policy preserves disabled 404 before auth, requires authenticated actor and active account scope when enabled, rejects client-supplied account/user boundary fields, validates list/detail inputs, returns minimized frozen results, and is consumed only by the approved internal route while remaining web-free, write-free, production-disabled, and PHI-free. `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` additionally proves the implemented route adopts that policy before any store read and that web client/display paths remain absent.
+`sync-backend/tests/platformLabDirectoryApiPolicy.test.ts` proves the pure API policy preserves disabled 404 before auth, requires authenticated actor and active account scope when enabled, rejects client-supplied account/user boundary fields, validates list/detail inputs, returns minimized frozen results, and is consumed only by the approved internal route while remaining write-free, production-disabled, and PHI-free. `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` additionally proves the implemented route adopts that policy before any store read and that web client/display paths are limited to the approved read-only web files.
 
 `sync-backend/tests/caseproofLabDirectoryApprovalPhraseDriftDocs.test.ts` proves every lab-directory `Approved:` phrase remains one of the six canonical phrases above, and reports only offending paths and phrase text if drift appears.
 

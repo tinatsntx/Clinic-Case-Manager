@@ -67,7 +67,7 @@ function settingsAccountScopeSection(): string {
   const source = readRepoFile("web/src/pages/SettingsPage.tsx");
   const start = source.indexOf("{caseProofAccountScopes !== null ? (");
   expect(start).toBeGreaterThanOrEqual(0);
-  const end = source.indexOf('<section className="content-band" aria-label="About">', start);
+  const end = source.indexOf('<section className="content-band" aria-label="CaseProof lab directory">', start);
   expect(end).toBeGreaterThan(start);
   return source.slice(start, end);
 }
@@ -76,7 +76,7 @@ function clientAccountScopeMethod(): string {
   const source = readRepoFile("web/src/api/client.ts");
   const start = source.indexOf("listCaseProofAccountScopes: async");
   expect(start).toBeGreaterThanOrEqual(0);
-  const end = source.indexOf("exportBackendData", start);
+  const end = source.indexOf("listCaseProofLabDirectoryEntries: async", start);
   expect(end).toBeGreaterThan(start);
   return source.slice(start, end);
 }
@@ -86,7 +86,7 @@ describe("CaseProof web account-scope display hardening boundary", () => {
     const source = readRepoFile("web/src/types.ts");
     const start = source.indexOf("export interface CaseProofAccountScope");
     expect(start).toBeGreaterThanOrEqual(0);
-    const end = source.indexOf("\nexport interface CDLCaseRecord", start);
+    const end = source.indexOf("\nexport interface CaseProofLabDirectoryEntry", start);
     expect(end).toBeGreaterThan(start);
     const typeSource = source.slice(start, end);
 

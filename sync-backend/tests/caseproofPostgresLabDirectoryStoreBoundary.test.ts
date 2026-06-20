@@ -184,7 +184,10 @@ describe("CaseProof Postgres lab directory store boundary", () => {
     expect(findTokenUses(runtimeRouteSurfaceFiles(), deniedRouteTokens)).toEqual([
       { relativePath: "sync-backend/src/app.ts", token: "registerCaseProofLabDirectory" },
       { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "/v1/caseproof/lab-directory" },
-      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "registerCaseProofLabDirectory" }
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "registerCaseProofLabDirectory" },
+      { relativePath: "web/src/api/client.ts", token: "/v1/caseproof/lab-directory" },
+      { relativePath: "web/src/api/client.ts", token: "listCaseProofLabDirectoryEntries" },
+      { relativePath: "web/src/App.tsx", token: "listCaseProofLabDirectoryEntries" }
     ]);
   });
 
@@ -228,7 +231,8 @@ describe("CaseProof Postgres lab directory store boundary", () => {
       .filter(
         (relativePath) =>
           relativePath !== "sync-backend/src/app.ts" &&
-          relativePath !== "sync-backend/src/routes/caseProofLabDirectory.ts"
+          relativePath !== "sync-backend/src/routes/caseProofLabDirectory.ts" &&
+          relativePath !== "web/src/api/client.ts"
       )
       .map(readRepoFile)
       .join("\n");
@@ -253,7 +257,7 @@ describe("CaseProof Postgres lab directory store boundary", () => {
     expect(source).toContain("read-only");
     expect(source).toContain("wired only through");
     expect(source).toContain("approved disabled-by-default internal read-only backend route");
-    expect(source).toContain("not web-facing");
+    expect(source).toContain("approved web display reaches it only through");
     expect(source).toContain("created_by_account_id");
     expect(source).toContain("display name is not identity");
     expect(source).toContain("no writes exist");

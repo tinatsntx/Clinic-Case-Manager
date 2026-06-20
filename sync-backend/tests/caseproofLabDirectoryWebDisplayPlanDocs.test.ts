@@ -65,15 +65,15 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents the future Settings display location without implementation approval", () => {
+  it("documents the approved Settings display location", () => {
     const source = readRepoFile(planDocPath);
     const purposeSection = section(source, "## Purpose", /\n## Allowed Display Fields/u);
 
-    expect(source).toContain("Status: web display planning and static guard only.");
-    expect(source).toContain("This plan does not implement that display.");
+    expect(source).toContain("Status: approved read-only web display implemented.");
+    expect(source).toContain("The implemented display is read-only");
     expect(purposeSection).toContain("Settings -> CaseProof lab directory");
-    expect(purposeSection).toContain("after the SQL migration, read-only Postgres store, and internal API routes have been separately approved and implemented");
-    expect(purposeSection).toContain("The web display/client itself remains unapproved and unimplemented.");
+    expect(purposeSection).toContain("after the SQL migration, read-only Postgres store, and internal API routes were separately approved and implemented");
+    expect(purposeSection).toContain("The web display/client is now implemented narrowly as a Settings-only display.");
   });
 
   it("restricts future rendering to the minimized DTO fields", () => {
@@ -123,9 +123,9 @@ describe("CaseProof lab directory web display planning docs", () => {
       "PHI"
     ];
     const activeAccountPhrases = [
-      "Web active-account runtime behavior for this display is not implemented",
+      "Web active-account runtime behavior for this display is backend-derived only",
       "approved backend route's server-derived account scope",
-      "must not invent client-side account selection",
+      "does not invent client-side account selection",
       "infer active account",
       "pick the first account",
       "pass account ID query params",
@@ -178,20 +178,20 @@ describe("CaseProof lab directory web display planning docs", () => {
     }
   });
 
-  it("records the owner checklist as unapproved future work", () => {
+  it("records the owner checklist as approved for this slice only", () => {
     const source = readRepoFile(ownerReviewDocPath);
     const requiredPhrases = [
-      "Status: owner-review checkpoint only.",
-      "No approval is recorded in this document.",
-      "[ ] Approve read-only web lab directory display?",
-      "[ ] Confirm no create/update/delete/invite/verify behavior?",
-      "[ ] Confirm no send-to-lab or lab exchange behavior?",
-      "[ ] Confirm no case packets, missing-info drafts, routing decisions, or PHI?",
-      "[ ] Confirm no account IDs or raw DB rows in the UI?",
-      "[ ] Confirm display name is not identity?",
-      "[ ] Confirm seamlessExchangeEligible is not approval to send?",
-      "[ ] Confirm no active-account inference, first-account default, query-param account selection, or stored selected account?",
-      "[ ] Confirm no production flag enablement?",
+      "Status: owner-approved read-only web display checkpoint.",
+      "Tina provided the exact approval phrase",
+      "[x] Approve read-only web lab directory display?",
+      "[x] Confirm no create/update/delete/invite/verify behavior?",
+      "[x] Confirm no send-to-lab or lab exchange behavior?",
+      "[x] Confirm no case packets, missing-info drafts, routing decisions, or PHI?",
+      "[x] Confirm no account IDs or raw DB rows in the UI?",
+      "[x] Confirm display name is not identity?",
+      "[x] Confirm seamlessExchangeEligible is not approval to send?",
+      "[x] Confirm no active-account inference, first-account default, query-param account selection, or stored selected account?",
+      "[x] Confirm no production flag enablement?",
       "Approval by reference to this document",
       "Separate Blockers"
     ];
@@ -201,7 +201,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     }
   });
 
-  it("proves the future web display and web client method do not exist while the backend route is approved", () => {
+  it("proves the approved web display and web client stay limited to read-only web files", () => {
     const webFiles = existingFiles(["web/src/App.tsx", "web/src/api/client.ts", "web/src/routes/routes.ts"])
       .concat(sourceFilesUnder("web/src/pages"))
       .concat(sourceFilesUnder("web/src/components"))
@@ -233,8 +233,15 @@ describe("CaseProof lab directory web display planning docs", () => {
       /caseproof_lab_directory_entries/iu.test(readRepoFile(relativePath))
     );
 
-    expect(webDisplayMatches).toEqual([]);
-    expect(webClientMatches).toEqual([]);
+    expect(webDisplayMatches).toEqual([
+      "web/src/App.tsx",
+      "web/src/api/client.ts",
+      "web/src/pages/SettingsPage.tsx"
+    ]);
+    expect(webClientMatches).toEqual([
+      "web/src/App.tsx",
+      "web/src/api/client.ts"
+    ]);
     expect(backendRouteMatches).toEqual([
       "sync-backend/src/routes/caseProofLabDirectory.ts",
       "sync-backend/src/app.ts"

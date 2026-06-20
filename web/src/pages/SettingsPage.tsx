@@ -4,10 +4,18 @@ import { StatusPill } from "../components/StatusPill";
 import { webConfig } from "../config";
 import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
-import type { CaseProofAccountScope } from "../types";
+import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
 function workdayText(value: number): string {
   return `${value} ${value === 1 ? "workday" : "workdays"}`;
+}
+
+function sentenceCase(value: string): string {
+  return value
+    .split(/[_-]+/u)
+    .filter(Boolean)
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
 }
 
 export function SettingsPage({
@@ -18,7 +26,9 @@ export function SettingsPage({
   patientsAvailable,
   taskItemsAvailable,
   operationalAssetsAvailable,
-  caseProofAccountScopes
+  caseProofAccountScopes,
+  caseProofLabDirectoryEntries,
+  caseProofLabDirectoryError
 }: {
   turnaroundSettings: CdlTurnaroundRuleSettings;
   onOpenReports: () => void;
@@ -28,6 +38,8 @@ export function SettingsPage({
   taskItemsAvailable: boolean;
   operationalAssetsAvailable: boolean;
   caseProofAccountScopes: CaseProofAccountScope[] | null;
+  caseProofLabDirectoryEntries: CaseProofLabDirectoryEntry[] | null | undefined;
+  caseProofLabDirectoryError: boolean;
 }) {
   const apiBaseHost = new URL(webConfig.apiBaseUrl).host;
   const authModeLabel = webConfig.authMode === "oidc" ? "OIDC" : "Token";
@@ -197,6 +209,60 @@ export function SettingsPage({
           )}
         </section>
       ) : null}
+
+      <section className="content-band" aria-label="CaseProof lab directory">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof lab directory</h2>
+            <span>Read-only directory from the backend account scope</span>
+          </div>
+        </div>
+        {caseProofLabDirectoryError ? (
+          <div className="empty-state">CaseProof lab directory could not be loaded.</div>
+        ) : caseProofLabDirectoryEntries === undefined ? (
+          <div className="empty-state">Loading CaseProof lab directory...</div>
+        ) : caseProofLabDirectoryEntries === null ? (
+          <div className="empty-state">CaseProof lab directory is not enabled in this environment.</div>
+        ) : caseProofLabDirectoryEntries.length === 0 ? (
+          <div className="empty-state">No CaseProof lab directory entries are available for this account.</div>
+        ) : (
+          <div className="settings-lab-directory-preview">
+            <p className="settings-account-scope-note">
+              Display names are recognition only. Seamless candidate status does not send cases or approve lab exchange.
+            </p>
+            <div className="table-scroll">
+              <table className="data-table settings-lab-directory-table">
+                <thead>
+                  <tr>
+                    <th>Lab</th>
+                    <th>Kind</th>
+                    <th>Connection</th>
+                    <th>CaseProof status</th>
+                    <th>Manual packet</th>
+                    <th>Seamless candidate</th>
+                    <th>Synthetic</th>
+                    <th>ID</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {caseProofLabDirectoryEntries.map((entry) => (
+                    <tr key={entry.id}>
+                      <td>{entry.displayName}</td>
+                      <td>{sentenceCase(entry.entryKind)}</td>
+                      <td>{sentenceCase(entry.connectionStatus)}</td>
+                      <td>{sentenceCase(entry.caseProofVerificationStatus)}</td>
+                      <td>{entry.manualPacketAllowed ? "Allowed candidate" : "Not indicated"}</td>
+                      <td>{entry.seamlessExchangeEligible ? "Candidate only" : "Not eligible"}</td>
+                      <td>{entry.synthetic ? "Synthetic" : "No"}</td>
+                      <td><code>{entry.id}</code></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
 
       <section className="content-band" aria-label="About">
         <div className="section-heading">

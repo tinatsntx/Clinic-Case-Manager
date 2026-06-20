@@ -181,7 +181,9 @@ describe("CaseProof web account-scope display boundary", () => {
     const source = readRepoFile("web/src/api/client.ts");
     const start = source.indexOf("listCaseProofAccountScopes: async");
     expect(start).toBeGreaterThanOrEqual(0);
-    const methodSource = source.slice(start, source.indexOf("exportBackendData", start));
+    const end = source.indexOf("listCaseProofLabDirectoryEntries: async", start);
+    expect(end).toBeGreaterThan(start);
+    const methodSource = source.slice(start, end);
 
     expect(methodSource).toContain('request<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")');
     expect(methodSource).not.toContain("/v1/case-proof/account-scopes");

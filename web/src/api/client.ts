@@ -2,6 +2,7 @@ import type {
   AuditEvent,
   AuthenticatedActor,
   CaseProofAccountScope,
+  CaseProofLabDirectoryEntry,
   CDLCaseSyncEnvelope,
   DoctorContactEnvelope,
   ExtractCasePayload,
@@ -43,6 +44,7 @@ export interface ApiClient {
   deleteTaskItem(stableId: string): Promise<TaskItemEnvelope | null>;
   listOperationalAssets(): Promise<OperationalAssetEnvelope[] | null>;
   listCaseProofAccountScopes(): Promise<CaseProofAccountScope[] | null>;
+  listCaseProofLabDirectoryEntries(): Promise<CaseProofLabDirectoryEntry[] | null>;
   exportBackendData(): Promise<BackendExportDocument>;
   dryRunIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
   commitIphoneBackup(payload: unknown | FormData): Promise<IPhoneBackupImportSummary>;
@@ -125,6 +127,45 @@ function authHeaders(session: Session | null, devAuthEnabled: boolean, authMode:
 
 function isFormData(value: unknown): value is FormData {
   return typeof FormData !== "undefined" && value instanceof FormData;
+}
+
+function parseCaseProofLabDirectoryEntry(value: unknown): CaseProofLabDirectoryEntry | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const source = value as Record<string, unknown>;
+  const {
+    id,
+    entryKind,
+    displayName,
+    connectionStatus,
+    caseProofVerificationStatus,
+    manualPacketAllowed,
+    seamlessExchangeEligible,
+    synthetic
+  } = source;
+  if (
+    typeof id !== "string" ||
+    typeof entryKind !== "string" ||
+    typeof displayName !== "string" ||
+    typeof connectionStatus !== "string" ||
+    typeof caseProofVerificationStatus !== "string" ||
+    typeof manualPacketAllowed !== "boolean" ||
+    typeof seamlessExchangeEligible !== "boolean" ||
+    typeof synthetic !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    id,
+    entryKind,
+    displayName,
+    connectionStatus,
+    caseProofVerificationStatus,
+    manualPacketAllowed,
+    seamlessExchangeEligible,
+    synthetic
+  };
 }
 
 export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode }: CreateApiClientOptions): ApiClient {
@@ -311,6 +352,22 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     listCaseProofAccountScopes: async () => {
       try {
         return (await request<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")).scopes;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    listCaseProofLabDirectoryEntries: async () => {
+      try {
+        const response = await request<{ entries: unknown[] }>("/v1/caseproof/lab-directory");
+        return Array.isArray(response.entries)
+          ? response.entries.flatMap((entry) => {
+              const parsed = parseCaseProofLabDirectoryEntry(entry);
+              return parsed === null ? [] : [parsed];
+            })
+          : [];
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;

@@ -186,7 +186,11 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
       "sync-backend/src/app.ts",
       "sync-backend/src/config.ts"
     ]);
-    expect(filesContaining(webFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled|listCaseProofLabDirectory/iu)).toEqual([]);
+    expect(filesContaining(webFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/iu)).toEqual([]);
+    expect(filesContaining(webFiles, /listCaseProofLabDirectory/iu)).toEqual([
+      "web/src/App.tsx",
+      "web/src/api/client.ts"
+    ]);
     expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectory/iu)).toEqual([
       "sync-backend/src/app.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts"

@@ -36,7 +36,7 @@ The remaining ladder is not started except for the approved disabled account-sco
 2. Schema-only migration plan.
 3. Production preflight and PHI gate additions.
 4. Admin-only synthetic route proof.
-5. Read-only internal web proof: complete narrowly as Settings-only account-scope display; lab-directory web display remains owner-gated.
+5. Read-only internal web proof: complete narrowly as Settings-only account-scope display and approved read-only lab-directory display; lab-directory smoke checks remain owner-gated.
 6. Active account selection runtime/web integration design.
 7. Human-review UI proof.
 8. No-login/public-link contract.

@@ -168,7 +168,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     expect(combined).toContain("does not approve production enablement or runtime feature expansion");
   });
 
-  it("proves current runtime paths allow only the approved store, API route, and no web artifacts", () => {
+  it("proves current runtime paths allow only the approved store, API route, and web display artifacts", () => {
     const migrationFiles = sourceFilesUnder("sync-backend/src/db/migrations", [".sql"]);
     const configAndGateFiles = existingFiles([
       "sync-backend/src/config.ts",
@@ -233,7 +233,11 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       "sync-backend/src/app.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts"
     ]);
-    expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectoryEntries|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([]);
+    expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectoryEntries|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([
+      "web/src/App.tsx",
+      "web/src/api/client.ts",
+      "web/src/pages/SettingsPage.tsx"
+    ]);
   });
 
   it("keeps this acceptance smoke guard static and side-effect-free", () => {

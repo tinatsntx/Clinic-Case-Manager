@@ -47,6 +47,7 @@ function makeApi() {
     cancelIphoneImportSession: vi.fn().mockResolvedValue(null),
     exportBackendData: vi.fn().mockRejectedValue(new Error("disabled")),
     listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+    listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null),
     extractCaseFields: vi.fn().mockResolvedValue(null),
     aiExtractAvailable: vi.fn().mockResolvedValue(false)
   };

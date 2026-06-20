@@ -127,6 +127,8 @@ Slice 56 status addendum: `sync-backend/src/platform/caseProofPostgresLabDirecto
 
 Slice 71 status addendum: `web/src/api/client.ts`, `web/src/App.tsx`, `web/src/pages/SettingsPage.tsx`, `web/src/styles/app.css`, and `web/src/types.ts` now implement the approved read-only Settings lab-directory display/client. The client takes no account/user arguments, sends no request body or query params, maps only the eight minimized DTO fields, treats 403/404 as unavailable, and the UI renders no actions, links, writes, lab exchange, production enablement, account switching, or PHI behavior.
 
+Slice 72 status addendum: hosted proof for Slice 71 is recorded. Web Sync CI run `27887422799` passed for `968625537ef913aa6fc508bfaa9f4b7b5b94178f`, confirming the read-only Settings lab-directory display/client slice on GitHub. The next implementation gate remains synthetic lab-directory acceptance smoke checks and still requires the exact smoke-check approval phrase.
+
 ## Vision Goal Backlog
 
 | Priority | Goal | Status | Blocker | Next smallest safe slice | Tests needed | Web parity | iOS parity | Phone-browser parity |

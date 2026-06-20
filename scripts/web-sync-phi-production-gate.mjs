@@ -306,6 +306,12 @@ export function runPhiProductionGate(inputEnv = process.env) {
   validateFalseFlag(
     env,
     failures,
+    "CASEPROOF_LAB_DIRECTORY_ENABLED",
+    "Set CASEPROOF_LAB_DIRECTORY_ENABLED=false until CaseProof lab directory runtime behavior is separately owner-approved."
+  );
+  validateFalseFlag(
+    env,
+    failures,
     "EXECUTIVE_REPORT_API_ENABLED",
     "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."
   );

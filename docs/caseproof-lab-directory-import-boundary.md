@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: static guard and documentation hardening. The schema-only SQL migration and restore-drill count coverage now exist, but this boundary still does not add config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: static guard and documentation hardening. The schema-only SQL migration, restore-drill count coverage, and disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold now exist, but this boundary still does not add Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Why This Boundary Exists
 
@@ -24,6 +24,7 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 - Platform barrel is for discoverability, not runtime wiring.
 - Approved direct account-scope imports in `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofAccountScopes.ts` remain allowed; this guard does not undo the account-scope endpoint.
 - The approved schema-only migration `019_caseproof_lab_directory.sql` and count-only restore-drill references to `caseproof_lab_directory_entries` are allowed; this guard still blocks runtime store, route, web, seed, and write wiring.
+- The approved disabled flag scaffold may appear only in `sync-backend/src/config.ts`, `sync-backend/.env.example`, `scripts/web-sync-production-preflight.mjs`, and `scripts/web-sync-phi-production-gate.mjs`; this guard still blocks route, store, web, seed, and write wiring.
 - Routing-decision tests may reuse fixtures by mapping synthetic rows through the pure row mapper, but runtime routing must not import the fixtures.
 - Negative assertions should report only the offending file path and matched token, not full file contents.
 
@@ -31,14 +32,14 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 
 - account-scope endpoint exists;
 - lab-directory SQL exists as schema-only `019_caseproof_lab_directory.sql`;
+- lab-directory flag exists as disabled config-only `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
 - lab-directory store/API/web display do not exist;
-- `CASEPROOF_LAB_DIRECTORY_ENABLED` is not parsed;
 - no lab-directory route, route registration, web client method, or Settings UI exists;
 - no lab-directory runtime reads/writes, seed data, production flag enablement, lab exchange, or PHI behavior exists.
 
-Future slices must intentionally update this guard when a boundary changes. A later SQL, flag, store, API, web client, or web display implementation must update the expected allowed files and tokens in the same owner-approved slice.
+Future slices must intentionally update this guard when a boundary changes. A later store, API, web client, or web display implementation must update the expected allowed files and tokens in the same owner-approved slice.
 
-The consolidated implementation handoff in `docs/caseproof-lab-directory-implementation-handoff.md` is the current single-source summary for completed lab-directory assets, absent runtime surfaces, exact approval phrases, and the next allowed implementation order. Read it before reopening any lab-directory slice.
+The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-hardening.md` records the post-migration proof that the new table remains schema-only, metadata-only, runtime-inactive, and non-PHI. The consolidated implementation handoff in `docs/caseproof-lab-directory-implementation-handoff.md` is the current single-source summary for completed lab-directory assets, absent runtime surfaces, exact approval phrases, and the next allowed implementation order. Read both before reopening any lab-directory slice.
 
 ## Guard Test
 
@@ -47,7 +48,9 @@ The consolidated implementation handoff in `docs/caseproof-lab-directory-impleme
 - fixture helper tokens stay out of runtime, web runtime, script, and seed paths;
 - pure lab-directory mapper/DTO modules stay unwired from app/routes/services/db code;
 - the platform barrel stays out of runtime code while approved direct account-scope imports remain allowed;
-- lab-directory runtime flag, store, API, and web display surfaces remain absent while the approved SQL file exists;
+- the approved disabled lab-directory runtime flag remains limited to config/env/gates while store, API, and web display surfaces remain absent;
 - this documentation and related lab-directory docs name the boundary.
+
+`sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` separately pins the approved SQL file to schema-only statements, metadata-only columns, allowed table/account references, and runtime-inactive table usage.
 
 The guard is static and side-effect-free. It reads repository files only and must not import runtime `app`, route, config, database, or server modules.

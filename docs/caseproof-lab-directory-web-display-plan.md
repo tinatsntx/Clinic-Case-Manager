@@ -107,7 +107,7 @@ Until then, no web display may:
 
 The backend must determine account scope from authenticated server-side context, not from web arguments.
 
-Future runtime visibility must also stay behind the separately planned, currently unimplemented `CASEPROOF_LAB_DIRECTORY_ENABLED=false` flag described in `docs/caseproof-lab-directory-feature-flag-plan.md`.
+Future runtime visibility must also stay behind the implemented disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` flag scaffold described in `docs/caseproof-lab-directory-feature-flag-plan.md`.
 
 ## Future Client Contract
 

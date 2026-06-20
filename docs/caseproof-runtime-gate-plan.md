@@ -1,9 +1,9 @@
 # CaseProof Runtime Gate Plan
 
 Generated: 2026-06-18
-Updated: 2026-06-19
+Updated: 2026-06-20
 
-Status: Phase 1 account schema, disabled account runtime gate, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, docs-only account-scoped authorization design, docs-only future schema migration design, docs-only production migration execution design, and docs-only lab-directory feature-flag planning only. No account switching UI, auth integration changes, account-scoped authorization runtime enforcement, additional SQL migrations, production migration runs, public links, sending, uploads, storage seams, account writes, AI execution, lab lookup, verified-lab onboarding, production flag enablement, or production PHI behavior are enabled by this document.
+Status: Phase 1 account schema, disabled account runtime gate, disabled lab-directory runtime flag scaffold, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design. No account switching UI, auth integration changes, account-scoped authorization runtime enforcement, additional SQL migrations, production migration runs, public links, sending, uploads, storage seams, account writes, AI execution, lab lookup, verified-lab onboarding, production flag enablement, or production PHI behavior are enabled by this document.
 
 ## Purpose
 
@@ -13,7 +13,7 @@ This plan defines the next ladder and the evidence required before each step can
 
 ## Runtime Gate Ladder
 
-Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, plus docs/static-only authorization, future schema migration, production migration execution design, and lab-directory feature-flag planning.
+Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, plus the disabled lab-directory runtime flag scaffold, docs/static-only authorization, future schema migration, and production migration execution design.
 
 | Order | Gate | Status | Required evidence before implementation | Blocks |
 |---:|---|---|---|---|
@@ -21,9 +21,9 @@ Later runtime gates below remain **not started** except for the explicitly appro
 | 2 | Auth and account-scoped authorization design | Complete as docs/static guard only in `docs/caseproof-account-scoped-authorization-plan.md`; account-scoped authorization runtime enforcement not started. | OIDC claim mapping, membership/role matrix, spoofed-header rejection, platform-admin scope, and account-scoped authorization documented. | Any account-scoped case web view, platform-admin surface, or account-scoped case access. |
 | 3 | Schema-only migration design | Complete as docs/static guard only in `docs/caseproof-future-schema-migration-plan.md`; no later SQL migration is approved. | `docs/caseproof-schema-migration-plan.md` and `docs/caseproof-future-schema-migration-plan.md` reviewed; rollback and restore-drill impacts documented. | Later SQL migrations, storage seams, seeds. |
 | 4 | Production migration execution design | Complete as docs/static guard only in `docs/caseproof-production-migration-execution-plan.md`; no production migration run is approved. | One-off deploy-window policy, steady-state `RUN_MIGRATIONS_ON_START=false`, restore-drill count checks, rollback, and explicit production approval documented. | Any production migration run. |
-| 5 | Feature-flag and config design | Started: `CASEPROOF_ACCOUNTS_ENABLED` implemented default false; `CASEPROOF_LAB_DIRECTORY_ENABLED=false` planned only in `docs/caseproof-lab-directory-feature-flag-plan.md`. | Tentative flags named in docs only; owner-approved naming and default-false behavior agreed. | Additional config parsing or runtime flag checks. |
-| 6 | Production preflight additions | Started: `CASEPROOF_ACCOUNTS_ENABLED` required false; lab-directory required-false behavior planned only. | `docs/caseproof-production-gates-plan.md` reviewed; required-false policy documented. | Additional production preflight code changes. |
-| 7 | PHI gate additions | Started: `CASEPROOF_ACCOUNTS_ENABLED` required false; lab-directory required-false behavior planned only. | PHI gate policy reviewed; no owner PHI GO assumed. | Additional PHI production gate code changes. |
+| 5 | Feature-flag and config design | Started: `CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED=false` implemented default false. | Owner-approved naming and default-false behavior recorded. | Additional runtime flag checks beyond approved scaffolds. |
+| 6 | Production preflight additions | Started: `CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED` required false. | `docs/caseproof-production-gates-plan.md` reviewed; required-false policy documented. | Additional production preflight code changes. |
+| 7 | PHI gate additions | Started: `CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED` required false. | PHI gate policy reviewed; no owner PHI GO assumed. | Additional PHI production gate code changes. |
 | 8 | Route manifest and disabled-route proof | Started narrowly: `GET /v1/caseproof/account-scopes` only, disabled 404-before-auth and response-minimized. | Exact method/path/body class, role, account scope, and disabled 404-before-parse tests documented for every route. | Any additional backend route registration. |
 | 9 | Verified-lab onboarding and live-lookup gate | Not started | Linked account ID, verification, connection-state persistence, and fail-closed live lookup rules documented. | Real lab lookup, verification, or onboarding. |
 | 10 | Read-only internal web proof | Started narrowly: Settings displays backend-returned account scopes only. | `docs/caseproof-web-account-scope-display-plan.md` and `docs/caseproof-web-account-scope-display-owner-review.md` record the approved read-only display contract and synthetic/minimized proof. | Account switching UI, active account state, case authorization, or any additional web UI. |

@@ -233,7 +233,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(webDisplayMatches).toEqual([]);
     expect(webClientMatches).toEqual([]);
     expect(backendRouteMatches).toEqual([]);
-    expect(flagMatches).toEqual([]);
+    expect(flagMatches).toEqual(["sync-backend/src/config.ts"]);
     expect(migrationMatches).toEqual(["sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"]);
   });
 

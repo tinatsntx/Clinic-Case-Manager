@@ -196,6 +196,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_LAB_DIRECTORY_ENABLED),
+    "CASEPROOF_LAB_DIRECTORY_ENABLED",
+    "Set CASEPROOF_LAB_DIRECTORY_ENABLED=false until CaseProof lab directory runtime behavior is separately owner-approved."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.EXECUTIVE_REPORT_API_ENABLED),
     "EXECUTIVE_REPORT_API_ENABLED",
     "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."

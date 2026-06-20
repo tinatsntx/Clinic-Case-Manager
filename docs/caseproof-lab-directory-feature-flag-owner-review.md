@@ -2,38 +2,38 @@
 
 Generated: 2026-06-19
 
-Status: owner-review checkpoint only. No approval is recorded in this document. This document records the approval boundary for future disabled runtime flag scaffolding for `CASEPROOF_LAB_DIRECTORY_ENABLED`.
+Status: approved flag scaffold recorded. Tina approved the exact flag-scaffold phrase on 2026-06-20. This document records the approval boundary for disabled runtime flag scaffolding for `CASEPROOF_LAB_DIRECTORY_ENABLED`.
 
-## Future Slice Under Review
+## Approved Slice
 
-The future slice would add the disabled backend runtime flag:
+The approved slice adds the disabled backend runtime flag:
 
 ```text
 CASEPROOF_LAB_DIRECTORY_ENABLED=false
 ```
 
-The flag would default false, be documented in `.env.example`, and be required false by production preflight and PHI gate checks. It would not implement Postgres store methods, backend API routes, web API client methods, web UI, lab exchange, writes, production flag enablement, or PHI behavior.
+The flag defaults false, is documented in `.env.example`, and is required false by production preflight and PHI gate checks. It does not implement Postgres store methods, backend API routes, web API client methods, web UI, lab exchange, writes, production flag enablement, or PHI behavior.
 
 ## Owner Checklist
 
-- [ ] Approve adding `CASEPROOF_LAB_DIRECTORY_ENABLED` to backend config?
-- [ ] Confirm default false?
-- [ ] Confirm production preflight and PHI gate require false?
-- [ ] Confirm no route implementation in the flag slice?
-- [ ] Confirm no web client or UI implementation in the flag slice?
-- [ ] Confirm no Postgres store implementation?
-- [ ] Confirm no production flag enablement?
-- [ ] Confirm no lab exchange, writes, uploads/storage, AI/model calls, or PHI behavior?
+- [x] Approve adding `CASEPROOF_LAB_DIRECTORY_ENABLED` to backend config?
+- [x] Confirm default false?
+- [x] Confirm production preflight and PHI gate require false?
+- [x] Confirm no route implementation in the flag slice?
+- [x] Confirm no web client or UI implementation in the flag slice?
+- [x] Confirm no Postgres store implementation?
+- [x] Confirm no production flag enablement?
+- [x] Confirm no lab exchange, writes, uploads/storage, AI/model calls, or PHI behavior?
 
-## Required Future Approval Phrase
+## Used Approval Phrase
 
-Future implementation is blocked until Tina says exactly:
+Implementation was unlocked when Tina said exactly:
 
 ```text
 Approved: implement the disabled CaseProof lab directory runtime flag CASEPROOF_LAB_DIRECTORY_ENABLED.
 ```
 
-Approval by reference to this document, a checkbox, or a broad "continue" message is not enough for implementation.
+Approval by reference to this document, a checkbox, or a broad "continue" message is not enough for other implementation layers.
 
 ## Separate Blockers
 

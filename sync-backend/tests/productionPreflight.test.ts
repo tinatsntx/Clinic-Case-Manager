@@ -32,6 +32,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     TASK_ITEM_SYNC_ENABLED: "false",
     OPERATIONAL_ASSET_SYNC_ENABLED: "false",
     CASEPROOF_ACCOUNTS_ENABLED: "false",
+    CASEPROOF_LAB_DIRECTORY_ENABLED: "false",
     AI_EXTRACT_ENABLED: "false",
     VITE_AUTH_MODE: "oidc",
     VITE_DEV_AUTH_ENABLED: "false",
@@ -91,6 +92,7 @@ describe("web sync production preflight", () => {
       TASK_ITEM_SYNC_ENABLED: undefined,
       OPERATIONAL_ASSET_SYNC_ENABLED: undefined,
       CASEPROOF_ACCOUNTS_ENABLED: undefined,
+      CASEPROOF_LAB_DIRECTORY_ENABLED: undefined,
       AI_EXTRACT_ENABLED: undefined,
       VITE_DEV_AUTH_ENABLED: undefined
     });
@@ -111,6 +113,7 @@ describe("web sync production preflight", () => {
       "TASK_ITEM_SYNC_ENABLED",
       "OPERATIONAL_ASSET_SYNC_ENABLED",
       "CASEPROOF_ACCOUNTS_ENABLED",
+      "CASEPROOF_LAB_DIRECTORY_ENABLED",
       "AI_EXTRACT_ENABLED",
       "VITE_DEV_AUTH_ENABLED"
     ]));
@@ -222,6 +225,16 @@ describe("web sync production preflight", () => {
     const missing = await run({ CASEPROOF_ACCOUNTS_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("CASEPROOF_ACCOUNTS_ENABLED");
+  });
+
+  it("requires the CaseProof lab-directory flag to be explicitly disabled in production", async () => {
+    const enabled = await run({ CASEPROOF_LAB_DIRECTORY_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("CASEPROOF_LAB_DIRECTORY_ENABLED");
+
+    const missing = await run({ CASEPROOF_LAB_DIRECTORY_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("CASEPROOF_LAB_DIRECTORY_ENABLED");
   });
 
   it("fails when the AI extract flag is missing (not explicitly false)", async () => {

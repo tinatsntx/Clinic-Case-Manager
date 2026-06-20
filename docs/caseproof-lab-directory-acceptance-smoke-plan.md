@@ -214,9 +214,8 @@ That phrase approves only synthetic test/smoke checks. It does not approve produ
 
 ## Current Boundary Proof
 
-At this checkpoint, the schema and restore-drill count layer exists, but the repo should still have no:
+At this checkpoint, the schema, restore-drill count layer, and disabled flag scaffold exist, but the repo should still have no:
 
-- `CASEPROOF_LAB_DIRECTORY_ENABLED` config parsing;
 - lab-directory Postgres store;
 - lab-directory API route;
 - web lab-directory client method;
@@ -224,4 +223,4 @@ At this checkpoint, the schema and restore-drill count layer exists, but the rep
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains runtime-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths still lack flag parsing, Postgres store implementation, API route, web client method, and web display.
+`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains runtime-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths still lack Postgres store implementation, API route, web client method, and web display while allowing only the disabled flag scaffold in config/env/gates.

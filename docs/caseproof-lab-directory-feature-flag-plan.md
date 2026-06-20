@@ -2,34 +2,34 @@
 
 Generated: 2026-06-19
 
-Status: feature-flag planning and static guard only. The schema-only SQL migration and restore-drill count coverage now exist. This slice does not add config parsing for `CASEPROOF_LAB_DIRECTORY_ENABLED`, does not add the flag to `.env.example`, and does not change production preflight, PHI gate, runtime route behavior, Postgres store implementation, API routes, web API client methods, UI, service wiring, auth behavior, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: disabled feature-flag scaffold implemented. The schema-only SQL migration, restore-drill count coverage, and `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold now exist. This slice does not add runtime route behavior, Postgres store implementation, API routes, web API client methods, UI, service wiring, auth behavior, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
-## Future Flag
+## Implemented Flag
 
-The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. Disabled runtime flag scaffolding is planned after the schema-only migration and restore-drill count update, and before backend API routes.
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. Disabled runtime flag scaffolding is complete after the schema-only migration and restore-drill count update, and before backend API routes.
 
 The future synthetic acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`; it requires the disabled flag proof to show default false behavior, production preflight required-false behavior, PHI gate required-false behavior, and disabled route 404 before auth.
 
-The future planning-only flag name is:
+The implemented disabled flag name is:
 
 ```text
 CASEPROOF_LAB_DIRECTORY_ENABLED=false
 ```
 
-This flag is not implemented yet:
+This flag is implemented only as disabled scaffolding:
 
-- it is not parsed by backend config;
-- it is not present in `.env.example`;
-- it is not added to production preflight;
-- it is not added to the PHI production gate;
+- it is parsed by backend config;
+- it is present in `.env.example`;
+- it is required false by production preflight;
+- it is required false by the PHI production gate;
 - it is not read by runtime routes or services;
 - it is not read by web code.
 
-When implemented later, the runtime flag must default false. Future production preflight and PHI gates must require it to be explicitly false until a separate owner-approved production window exists.
+The runtime flag defaults false. Production preflight and PHI gates require it to be explicitly false until a separate owner-approved production window exists.
 
 ## Future Gating Behavior
 
-When implemented later, `CASEPROOF_LAB_DIRECTORY_ENABLED` should gate only the future read-only lab-directory API routes:
+When later route work is separately approved, `CASEPROOF_LAB_DIRECTORY_ENABLED` should gate only the future read-only lab-directory API routes:
 
 ```http
 GET /v1/caseproof/lab-directory
@@ -65,26 +65,25 @@ Rules:
 - the account flag must not automatically enable lab-directory routes;
 - account-scope endpoint approval does not approve lab-directory endpoint approval.
 
-## Future Production Preflight And PHI Gate Behavior
+## Production Preflight And PHI Gate Behavior
 
-Future code must add required-false checks to:
+The approved flag scaffold added required-false checks to:
 
 ```text
 scripts/web-sync-production-preflight.mjs
 scripts/web-sync-phi-production-gate.mjs
 ```
 
-This slice must not modify those scripts.
+This approved slice modifies those scripts only for required-false checks.
 
-The future checks should fail when `CASEPROOF_LAB_DIRECTORY_ENABLED` is true or missing in production/PHI contexts, unless a later owner-approved production window explicitly documents the flag name, environment, account scope, data class, start/end window, approving owner, rollback owner, support owner, and verification commands.
+The checks fail when `CASEPROOF_LAB_DIRECTORY_ENABLED` is true or missing in production/PHI contexts, unless a later owner-approved production window explicitly documents the flag name, environment, account scope, data class, start/end window, approving owner, rollback owner, support owner, and verification commands.
 
-## Future Implementation Tests
+## Implementation Tests
 
-A later implementation slice must test:
+The approved flag scaffold tests:
 
 - config default false;
 - true/false parsing;
-- disabled route 404 before auth;
 - production preflight fails when true;
 - production preflight fails when missing;
 - PHI gate fails when true;
@@ -95,15 +94,15 @@ A later implementation slice must test:
 - no production enablement;
 - no lab exchange, write, upload/storage, AI/model call, or PHI behavior.
 
-## Required Future Approval Phrase
+## Used Approval Phrase
 
-Future flag scaffolding implementation is blocked until Tina provides this exact phrase:
+Flag scaffolding implementation was unlocked when Tina provided this exact phrase:
 
 ```text
 Approved: implement the disabled CaseProof lab directory runtime flag CASEPROOF_LAB_DIRECTORY_ENABLED.
 ```
 
-Approval for the future disabled flag would not approve Postgres store implementation, backend API routes, web API client methods, web display/UI, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
+Approval for the disabled flag did not approve Postgres store implementation, backend API routes, web API client methods, web display/UI, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
 
 ## Existing Blockers Preserved
 
@@ -133,4 +132,4 @@ Approved: implement the read-only web CaseProof lab directory display.
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryFeatureFlagPlanDocs.test.ts` proves this remains planning-only. It verifies the plan and owner-review docs exist, the future flag name and default-false behavior are documented, the account flag relationship is separate, the exact owner approval phrase is recorded, and no runtime config parsing, `.env.example` entry, production preflight check, PHI gate check, lab-directory route, web client method, web UI, or Postgres store implementation exists yet.
+`sync-backend/tests/caseproofLabDirectoryFeatureFlagPlanDocs.test.ts` proves the flag scaffold remains config-only and required-false. It verifies the plan and owner-review docs exist, the flag name and default-false behavior are documented, the account flag relationship is separate, the exact owner approval phrase is recorded, config/preflight/PHI-gate references are limited to the approved files, and no lab-directory route, web client method, web UI, or Postgres store implementation exists yet.

@@ -65,20 +65,19 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents the future flag as planning-only, default-false, and unimplemented", () => {
+  it("documents the flag as implemented default-false scaffolding with no route behavior", () => {
     const source = readRepoFile(planDocPath);
     const requiredPhrases = [
-      "Status: feature-flag planning and static guard only.",
+      "Status: disabled feature-flag scaffold implemented.",
       "CASEPROOF_LAB_DIRECTORY_ENABLED=false",
-      "not implemented yet",
-      "not parsed by backend config",
-      "not present in `.env.example`",
-      "not added to production preflight",
-      "not added to the PHI production gate",
+      "parsed by backend config",
+      "present in `.env.example`",
+      "required false by production preflight",
+      "required false by the PHI production gate",
       "not read by runtime routes or services",
       "not read by web code",
-      "must default false",
-      "production preflight and PHI gates must require it to be explicitly false"
+      "defaults false",
+      "Production preflight and PHI gates require it to be explicitly false"
     ];
 
     for (const phrase of requiredPhrases) {
@@ -116,10 +115,9 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
     const requiredPhrases = [
       "scripts/web-sync-production-preflight.mjs",
       "scripts/web-sync-phi-production-gate.mjs",
-      "This slice must not modify those scripts.",
+      "This approved slice modifies those scripts only for required-false checks.",
       "config default false",
       "true/false parsing",
-      "disabled route 404 before auth",
       "production preflight fails when true",
       "production preflight fails when missing",
       "PHI gate fails when true",
@@ -140,19 +138,18 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
     }
   });
 
-  it("records the owner checklist as unapproved future work", () => {
+  it("records the owner checklist as approved for the flag scaffold only", () => {
     const source = readRepoFile(ownerReviewDocPath);
     const requiredPhrases = [
-      "Status: owner-review checkpoint only.",
-      "No approval is recorded in this document.",
-      "[ ] Approve adding `CASEPROOF_LAB_DIRECTORY_ENABLED` to backend config?",
-      "[ ] Confirm default false?",
-      "[ ] Confirm production preflight and PHI gate require false?",
-      "[ ] Confirm no route implementation in the flag slice?",
-      "[ ] Confirm no web client or UI implementation in the flag slice?",
-      "[ ] Confirm no Postgres store implementation?",
-      "[ ] Confirm no production flag enablement?",
-      "[ ] Confirm no lab exchange, writes, uploads/storage, AI/model calls, or PHI behavior?",
+      "Status: approved flag scaffold recorded.",
+      "[x] Approve adding `CASEPROOF_LAB_DIRECTORY_ENABLED` to backend config?",
+      "[x] Confirm default false?",
+      "[x] Confirm production preflight and PHI gate require false?",
+      "[x] Confirm no route implementation in the flag slice?",
+      "[x] Confirm no web client or UI implementation in the flag slice?",
+      "[x] Confirm no Postgres store implementation?",
+      "[x] Confirm no production flag enablement?",
+      "[x] Confirm no lab exchange, writes, uploads/storage, AI/model calls, or PHI behavior?",
       "Approval by reference to this document",
       "Separate Blockers"
     ];
@@ -162,7 +159,7 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
     }
   });
 
-  it("proves the future lab-directory runtime flag is not implemented yet", () => {
+  it("proves the lab-directory runtime flag is implemented only in config and required-false gates", () => {
     const runtimeFiles = [
       "sync-backend/src/config.ts",
       "sync-backend/src/app.ts",
@@ -182,16 +179,21 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
       .concat(existingFiles(["sync-backend/src/app.ts", "sync-backend/src/server.ts"]));
     const migrationFiles = sourceFilesUnder("sync-backend/src/db/migrations", [".sql"]);
 
-    expect(filesContaining(runtimeFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([]);
+    expect(filesContaining(runtimeFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([
+      "scripts/web-sync-phi-production-gate.mjs",
+      "scripts/web-sync-production-preflight.mjs",
+      "sync-backend/.env.example",
+      "sync-backend/src/config.ts"
+    ]);
     expect(filesContaining(webFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled|listCaseProofLabDirectory/iu)).toEqual([]);
     expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectory/iu)).toEqual([]);
     expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
     ]);
-    expect(readRepoFile("sync-backend/src/config.ts")).not.toMatch(/caseProofLabDirectoryEnabled|CASEPROOF_LAB_DIRECTORY_ENABLED/u);
-    expect(readRepoFile("sync-backend/.env.example")).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED/u);
-    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED/u);
-    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED/u);
+    expect(readRepoFile("sync-backend/src/config.ts")).toMatch(/caseProofLabDirectoryEnabled|CASEPROOF_LAB_DIRECTORY_ENABLED/u);
+    expect(readRepoFile("sync-backend/.env.example")).toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED=false/u);
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED/u);
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED/u);
   });
 
   it("keeps this planning guard static and side-effect-free", () => {

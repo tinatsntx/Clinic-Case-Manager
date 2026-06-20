@@ -14,10 +14,9 @@ const requiredDocs = [
   "docs/caseproof-runtime-risk-register.md"
 ];
 
-const implementedFlags = ["CASEPROOF_ACCOUNTS_ENABLED"];
+const implementedFlags = ["CASEPROOF_ACCOUNTS_ENABLED", "CASEPROOF_LAB_DIRECTORY_ENABLED"];
 
 const plannedFlags = [
-  "CASEPROOF_LAB_DIRECTORY_ENABLED",
   "CASEPROOF_CASE_PACKETS_ENABLED",
   "CASEPROOF_ROUTING_ENABLED",
   "CASEPROOF_PUBLIC_LINKS_ENABLED",
@@ -90,10 +89,10 @@ describe("CaseProof runtime gate planning docs", () => {
     }
   });
 
-  it("documents the implemented accounts flag and later CaseProof flags as placeholders only", () => {
+  it("documents the implemented required-false flags and later CaseProof flags as placeholders only", () => {
     const source = readRepoFile("docs/caseproof-production-gates-plan.md");
 
-    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED` is implemented/i);
+    expect(source).toMatch(/`CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED` are implemented/i);
     expect(source).toMatch(/required-false/i);
     expect(source).toMatch(/feature flags/i);
     expect(source).toMatch(/production preflight/i);
@@ -107,7 +106,7 @@ describe("CaseProof runtime gate planning docs", () => {
     for (const approvalClass of productionGateApprovalClasses) {
       expect(source).toContain(approvalClass);
     }
-    expect(source).toMatch(/planning placeholders/i);
+    expect(source).toMatch(/remaining CaseProof feature flags are planning placeholders/i);
     expect(source).toMatch(/not implemented/i);
     expect(source).toMatch(/required-false/i);
     expect(source).toMatch(/owner-approved window/i);
@@ -123,10 +122,10 @@ describe("CaseProof runtime gate planning docs", () => {
   it("keeps the supporting gate docs anchored to stable policy tokens", () => {
     const runtimePlan = readRepoFile("docs/caseproof-runtime-gate-plan.md");
     expect(runtimePlan).toContain(
-      "Status: Phase 1 account schema, disabled account runtime gate, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, docs-only account-scoped authorization design, docs-only future schema migration design, docs-only production migration execution design, and docs-only lab-directory feature-flag planning only."
+      "Status: Phase 1 account schema, disabled account runtime gate, disabled lab-directory runtime flag scaffold, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design."
     );
     expect(runtimePlan).toContain(
-      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, plus docs/static-only authorization, future schema migration, production migration execution design, and lab-directory feature-flag planning."
+      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, plus the disabled lab-directory runtime flag scaffold, docs/static-only authorization, future schema migration, and production migration execution design."
     );
     expect(runtimePlan).toContain("Route manifest and disabled-route proof");
     expect(runtimePlan).toContain("External exchange and send gate");
@@ -149,7 +148,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(accountPlan).toContain("must not store");
   });
 
-  it("defines only the CaseProof accounts runtime flag as required-false", () => {
+  it("defines only the approved CaseProof runtime flags as required-false", () => {
     const flagFiles = [
       ...runtimeFlagFiles,
       ...filesInDirectory("deploy/render", ".yaml"),
@@ -166,12 +165,10 @@ describe("CaseProof runtime gate planning docs", () => {
       expect(flags, relativePath).toEqual(implementedFlags);
     }
 
-    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain(
-      "Set CASEPROOF_ACCOUNTS_ENABLED=false"
-    );
-    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain(
-      "Set CASEPROOF_ACCOUNTS_ENABLED=false"
-    );
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_ACCOUNTS_ENABLED=false");
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
   });
 
   it("registers only the approved backend account-scope route and no web CaseProof route", () => {

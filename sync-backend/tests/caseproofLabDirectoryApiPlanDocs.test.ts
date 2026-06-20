@@ -113,7 +113,7 @@ describe("CaseProof lab directory API planning docs", () => {
     expect(responseSection).toContain("separate admin-only plan");
   });
 
-  it("documents active-account runtime requirements and planning-only future flag", () => {
+  it("documents active-account runtime requirements and disabled flag boundary", () => {
     const source = readRepoFile(planDocPath);
     const behaviorSection = section(source, "## Required Future Runtime Behavior", /\n## Explicit Non-Goals/u);
     const requiredPhrases = [
@@ -125,10 +125,10 @@ describe("CaseProof lab directory API planning docs", () => {
       "fetch detail by `(activeAccountId, entryId)`, never by global entry ID",
       "return minimized DTOs only",
       "fail closed if no active account is selected",
-      "remain behind future flag planning name `CASEPROOF_LAB_DIRECTORY_ENABLED=false`",
+      "remain behind implemented disabled flag scaffold `CASEPROOF_LAB_DIRECTORY_ENABLED=false`",
       "remain blocked in production preflight and PHI gates until explicitly approved",
-      "`CASEPROOF_LAB_DIRECTORY_ENABLED` is planning-only in this slice",
-      "does not add config parsing"
+      "`CASEPROOF_LAB_DIRECTORY_ENABLED` is implemented only as disabled config/preflight/PHI-gate scaffolding",
+      "does not add routes"
     ];
 
     for (const phrase of requiredPhrases) {
@@ -194,7 +194,7 @@ describe("CaseProof lab directory API planning docs", () => {
     }
   });
 
-  it("proves the future lab-directory API route, web client, flag, and runtime wiring do not exist yet", () => {
+  it("proves the future lab-directory API route, web client, and runtime wiring do not exist yet", () => {
     const routeAndAppFiles = [
       ...sourceFilesUnder("sync-backend/src/routes"),
       "sync-backend/src/app.ts",
@@ -219,9 +219,9 @@ describe("CaseProof lab directory API planning docs", () => {
 
     expect(routeMatches).toEqual([]);
     expect(webClientMatches).toEqual([]);
-    expect(flagMatches).toEqual([]);
+    expect(flagMatches).toEqual(["sync-backend/src/config.ts"]);
     expect(methodMatches).toEqual([]);
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof.*lab|lab-directory/iu);
-    expect(readRepoFile("sync-backend/src/config.ts")).not.toMatch(/caseProofLabDirectory|CASEPROOF_LAB_DIRECTORY_ENABLED/u);
+    expect(readRepoFile("sync-backend/src/config.ts")).not.toMatch(/\/v1\/caseproof\/lab-directory|registerCaseProofLabDirectory/u);
   });
 });

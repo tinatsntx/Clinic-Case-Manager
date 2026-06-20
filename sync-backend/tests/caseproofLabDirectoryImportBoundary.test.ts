@@ -187,7 +187,7 @@ describe("CaseProof lab-directory import boundary", () => {
     expect(runtimePlatformImports()).toEqual(approvedRuntimePlatformImports);
   });
 
-  it("keeps lab-directory runtime surfaces absent until their separate owner gates land", () => {
+  it("keeps lab-directory runtime surfaces absent except the approved disabled flag scaffold", () => {
     const configAndGateFiles = existingFiles([
       "sync-backend/src/config.ts",
       "sync-backend/.env.example",
@@ -206,7 +206,13 @@ describe("CaseProof lab-directory import boundary", () => {
     expect(migrationFiles.filter((relativePath) => /019_caseproof_lab_directory\.sql/u.test(relativePath))).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
     ]);
-    expect(findTokenUses(configAndGateFiles, ["CASEPROOF_LAB_DIRECTORY_ENABLED", "caseProofLabDirectoryEnabled"])).toEqual([]);
+    expect(findTokenUses(configAndGateFiles, ["CASEPROOF_LAB_DIRECTORY_ENABLED", "caseProofLabDirectoryEnabled"])).toEqual([
+      { relativePath: "scripts/web-sync-phi-production-gate.mjs", token: "CASEPROOF_LAB_DIRECTORY_ENABLED" },
+      { relativePath: "scripts/web-sync-production-preflight.mjs", token: "CASEPROOF_LAB_DIRECTORY_ENABLED" },
+      { relativePath: "sync-backend/.env.example", token: "CASEPROOF_LAB_DIRECTORY_ENABLED" },
+      { relativePath: "sync-backend/src/config.ts", token: "CASEPROOF_LAB_DIRECTORY_ENABLED" },
+      { relativePath: "sync-backend/src/config.ts", token: "caseProofLabDirectoryEnabled" }
+    ]);
     expect(
       findTokenUses([...dbFiles, ...backendRouteFiles], [
         "caseproofPostgresLabDirectoryStore",

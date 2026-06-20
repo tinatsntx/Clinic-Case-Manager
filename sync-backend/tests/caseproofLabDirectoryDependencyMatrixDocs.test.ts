@@ -161,7 +161,12 @@ describe("CaseProof lab directory dependency matrix docs", () => {
       .concat(sourceFilesUnder("web/src/utils"))
       .filter((relativePath) => !relativePath.startsWith("web/src/test/"));
 
-    expect(filesContaining(configAndGateFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([]);
+    expect(filesContaining(configAndGateFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([
+      "scripts/web-sync-phi-production-gate.mjs",
+      "scripts/web-sync-production-preflight.mjs",
+      "sync-backend/.env.example",
+      "sync-backend/src/config.ts"
+    ]);
     expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
     ]);

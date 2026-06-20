@@ -74,10 +74,10 @@ A future implementation must:
 - fetch detail by `(activeAccountId, entryId)`, never by global entry ID;
 - return minimized DTOs only;
 - fail closed if no active account is selected;
-- remain behind future flag planning name `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
+- remain behind implemented disabled flag scaffold `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
 - remain blocked in production preflight and PHI gates until explicitly approved.
 
-`CASEPROOF_LAB_DIRECTORY_ENABLED` is planning-only in this slice and is further described in `docs/caseproof-lab-directory-feature-flag-plan.md`. This slice does not add config parsing, defaults, production preflight behavior, PHI gate behavior, or runtime flag checks.
+`CASEPROOF_LAB_DIRECTORY_ENABLED` is implemented only as disabled config/preflight/PHI-gate scaffolding and is further described in `docs/caseproof-lab-directory-feature-flag-plan.md`. This API plan does not add routes, stores, web clients, UI, production enablement, lab exchange, writes, or PHI behavior.
 
 ## Explicit Non-Goals
 

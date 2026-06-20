@@ -1,24 +1,23 @@
 # CaseProof Production Gates Plan
 
 Generated: 2026-06-18
-Updated: 2026-06-19
+Updated: 2026-06-20
 
-Status: `CASEPROOF_ACCOUNTS_ENABLED` is implemented as a disabled required-false runtime gate. No route, store, UI, auth behavior, account read, account write, public link, attachment, AI call, external exchange, sending, or production behavior is enabled by this document.
+Status: `CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED` are implemented as disabled required-false runtime gates. No route, store, UI, auth behavior, account read, account write, public link, attachment, AI call, external exchange, sending, or production behavior is enabled by this document.
 
 ## Implemented Disabled Flag
 
-`CASEPROOF_ACCOUNTS_ENABLED` is parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless it is explicitly `false`.
+`CASEPROOF_ACCOUNTS_ENABLED` and `CASEPROOF_LAB_DIRECTORY_ENABLED` are parsed by backend config, documented in `.env.example`, and rejected by production preflight and the PHI gate unless they are explicitly `false`.
 
-This flag is a runtime gate placeholder only. No route or service reads it yet, and there is no owner-approved window for setting it to `true`.
+These flags are runtime gate placeholders only. No lab-directory route or service reads the lab-directory flag yet, and there is no owner-approved window for setting it to `true`.
 
-Additional CaseProof feature flags remain planning placeholders only. The lab-directory flag has a dedicated planning document at `docs/caseproof-lab-directory-feature-flag-plan.md`, but it is not implemented, parsed, documented in `.env.example`, or required by production preflight or PHI gate scripts yet.
+The lab-directory flag has a dedicated boundary document at `docs/caseproof-lab-directory-feature-flag-plan.md`. Remaining CaseProof feature flags are planning placeholders only and are not implemented.
 
 ## Tentative Future Flags
 
 These names are planning placeholders. They are not implemented.
 
 ```text
-CASEPROOF_LAB_DIRECTORY_ENABLED=false
 CASEPROOF_CASE_PACKETS_ENABLED=false
 CASEPROOF_ROUTING_ENABLED=false
 CASEPROOF_PUBLIC_LINKS_ENABLED=false
@@ -29,7 +28,7 @@ CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false
 
 ## Required-False Production Policy
 
-Production preflight and PHI gate scripts require `CASEPROOF_ACCOUNTS_ENABLED=false`. Before production PHI use, future production preflight and PHI gate scripts should require every additional CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
+Production preflight and PHI gate scripts require `CASEPROOF_ACCOUNTS_ENABLED=false` and `CASEPROOF_LAB_DIRECTORY_ENABLED=false`. Before production PHI use, future production preflight and PHI gate scripts should require every additional CaseProof runtime flag to be explicitly false unless a narrow owner-approved window is recorded.
 
 Any future owner-approved override should record:
 

@@ -239,7 +239,7 @@ describe("CaseProof lab directory API DTO contract", () => {
     expect(isSafeLabDirectoryApiDto({ ...dto, displayName: "" })).toBe(false);
   });
 
-  it("stays pure and unwired from runtime routes, web client code, SQL, and config", () => {
+  it("stays pure and unwired from runtime routes, web client code, SQL, and config consumption", () => {
     const runtimeFiles = sourceFilesUnder(srcRoot).filter((file) => {
       const relativePath = relative(srcRoot, file).split(sep).join("/");
       return !relativePath.startsWith("platform/");
@@ -254,7 +254,7 @@ describe("CaseProof lab directory API DTO contract", () => {
     expect(runtimeImports.map(({ relativePath }) => relativePath)).toEqual([]);
     expect(routeMatches.map(({ relativePath }) => relativePath)).toEqual([]);
     expect(existsSync(`${migrationsDir}${sep}019_caseproof_lab_directory.sql`)).toBe(true);
-    expect(readFileSync(`${srcRoot}${sep}config.ts`, "utf8")).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED/u);
+    expect(readFileSync(`${srcRoot}${sep}config.ts`, "utf8")).not.toMatch(/labDirectoryApiDto|\/v1\/caseproof\/lab-directory/u);
   });
 
   it("documents the DTO contract without approving runtime implementation", () => {

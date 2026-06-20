@@ -208,7 +208,12 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
     ]);
-    expect(filesContaining(configAndGateFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([]);
+    expect(filesContaining(configAndGateFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([
+      "scripts/web-sync-phi-production-gate.mjs",
+      "scripts/web-sync-production-preflight.mjs",
+      "sync-backend/.env.example",
+      "sync-backend/src/config.ts"
+    ]);
     expect(filesContaining(restoreDrillFiles, /caseproof_lab_directory_entries/iu)).toEqual([
       "scripts/web-sync-db-restore-drill.mjs",
       "sync-backend/tests/dbRestoreDrill.test.ts"

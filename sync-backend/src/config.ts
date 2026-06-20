@@ -52,6 +52,7 @@ export interface AppConfig {
   taskItemSyncEnabled: boolean;
   operationalAssetSyncEnabled: boolean;
   caseProofAccountsEnabled: boolean;
+  caseProofLabDirectoryEnabled: boolean;
   aiExtractEnabled: boolean;
   aiProxyUrl?: string;
   aiProxyBearerToken?: string;
@@ -152,6 +153,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const taskItemSyncEnabled = boolEnv(env.TASK_ITEM_SYNC_ENABLED, false);
   const operationalAssetSyncEnabled = boolEnv(env.OPERATIONAL_ASSET_SYNC_ENABLED, false);
   const caseProofAccountsEnabled = boolEnv(env.CASEPROOF_ACCOUNTS_ENABLED, false);
+  const caseProofLabDirectoryEnabled = boolEnv(env.CASEPROOF_LAB_DIRECTORY_ENABLED, false);
   const aiExtractEnabled = boolEnv(env.AI_EXTRACT_ENABLED, false);
   const aiProxyUrl = env.AI_PROXY_URL?.trim() || undefined;
   const aiProxyBearerToken = env.AI_PROXY_BEARER_TOKEN?.trim() || undefined;
@@ -250,6 +252,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     taskItemSyncEnabled,
     operationalAssetSyncEnabled,
     caseProofAccountsEnabled,
+    caseProofLabDirectoryEnabled,
     aiExtractEnabled,
     aiProxyUrl,
     aiProxyBearerToken
@@ -299,6 +302,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     taskItemSyncEnabled: false,
     operationalAssetSyncEnabled: false,
     caseProofAccountsEnabled: false,
+    caseProofLabDirectoryEnabled: false,
     aiExtractEnabled: false,
     ...overrides
   };

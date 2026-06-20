@@ -31,13 +31,12 @@ const completedAssetPhrases = [
   "dependency matrix",
   "acceptance smoke plan",
   "schema-only lab-directory SQL migration",
-  "metadata-only restore-drill count coverage"
+  "metadata-only restore-drill count coverage",
+  "disabled lab-directory runtime flag scaffold",
+  "schema-boundary hardening guard"
 ];
 
 const absentRuntimeSurfaces = [
-  "`CASEPROOF_LAB_DIRECTORY_ENABLED` config parsing",
-  "production preflight required-false check for lab-directory flag",
-  "PHI gate required-false check for lab-directory flag",
   "read-only Postgres lab-directory store",
   "GET /v1/caseproof/lab-directory",
   "GET /v1/caseproof/lab-directory/:entryId",
@@ -182,8 +181,9 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "No production enablement before production/PHI gates.",
       "No lab exchange in lab-directory slices.",
       "The SQL phrase has been used for `019_caseproof_lab_directory.sql`, and restore-drill count coverage has been updated.",
-      "The next owner-gated implementation slice is the disabled feature-flag scaffold only if Tina provides the flag approval phrase.",
-      "Without the flag approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
+      "The flag phrase has been used for `CASEPROOF_LAB_DIRECTORY_ENABLED`, and production/PHI required-false gate coverage has been updated.",
+      "The next owner-gated implementation slice is the read-only Postgres lab-directory store only if Tina provides the store approval phrase.",
+      "Without the store approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
       "Do not choose unrelated Slice 26 work.",
       "Do not create duplicate verification-only commits unless tests changed or failed.",
       "Do not implement lower-layer runtime pieces out of order."
@@ -199,7 +199,7 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "Account scope web display | implemented Settings-only",
       "Lab directory SQL | implemented schema-only",
       "Lab directory restore-drill count | implemented metadata-only",
-      "Lab directory flag | not implemented",
+      "Lab directory flag | implemented disabled config-only",
       "Lab directory Postgres store | not implemented",
       "Lab directory API | not implemented",
       "Lab directory web display | not implemented",
@@ -236,7 +236,13 @@ describe("CaseProof lab directory implementation handoff docs", () => {
     expect(migrationFiles.filter((relativePath) => /019_caseproof_lab_directory\.sql/u.test(relativePath))).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
     ]);
-    expect(findTokenUses(configAndGateFiles, ["CASEPROOF_LAB_DIRECTORY_ENABLED", "caseProofLabDirectoryEnabled"])).toEqual([]);
+    expect(findTokenUses(configAndGateFiles, ["CASEPROOF_LAB_DIRECTORY_ENABLED", "caseProofLabDirectoryEnabled"])).toEqual([
+      { relativePath: "scripts/web-sync-phi-production-gate.mjs", token: "CASEPROOF_LAB_DIRECTORY_ENABLED" },
+      { relativePath: "scripts/web-sync-production-preflight.mjs", token: "CASEPROOF_LAB_DIRECTORY_ENABLED" },
+      { relativePath: "sync-backend/.env.example", token: "CASEPROOF_LAB_DIRECTORY_ENABLED" },
+      { relativePath: "sync-backend/src/config.ts", token: "CASEPROOF_LAB_DIRECTORY_ENABLED" },
+      { relativePath: "sync-backend/src/config.ts", token: "caseProofLabDirectoryEnabled" }
+    ]);
     expect(
       filesContaining(
         dbFiles,

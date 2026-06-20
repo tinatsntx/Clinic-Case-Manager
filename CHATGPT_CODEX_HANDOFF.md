@@ -880,3 +880,18 @@ Please give Codex the first implementation step.
 - The mapper reuses existing pure lab-directory semantics, returns frozen defensive copies, filters invalid entries out of list responses, preserves caller order, and does not treat DTO success as lab exchange approval.
 - Static guard coverage proves the DTO remains out of runtime source and that no lab-directory route, web client method, SQL migration, config flag parsing, Postgres store implementation, or UI exists.
 - No SQL migration, database schema change, Postgres store implementation, runtime route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, upload/storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Lab Directory Web Display Plan
+
+- Slice 42 adds docs/static guardrails only for a future read-only web lab-directory display.
+- Added `docs/caseproof-lab-directory-web-display-plan.md`, `docs/caseproof-lab-directory-web-display-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts`.
+- Updated `docs/caseproof-lab-directory-api-dto-contract.md`, `docs/caseproof-platform-roadmap.md`, `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff.
+- The future UI location is documented as `Settings -> CaseProof lab directory`, but no UI is implemented.
+- The future display may render only `id`, `entryKind`, `displayName`, `connectionStatus`, `caseProofVerificationStatus`, `manualPacketAllowed`, `seamlessExchangeEligible`, and `synthetic`.
+- The plan says `displayName` is not identity, `seamlessExchangeEligible` is not approval to send, and `manualPacketAllowed` is not automatic sending.
+- The plan forbids account IDs, raw DB rows, patient/case data, case packets, missing-info drafts, routing decisions, attachments, OCR, AI output, notes, payloads, credentialed URLs, and PHI.
+- The future client contract is no-argument, no-query-param, no-body, read-only, and backend-scoped.
+- Static guard coverage proves no web client method, web display/UI, backend lab-directory route, SQL migration, or `CASEPROOF_LAB_DIRECTORY_ENABLED` runtime config exists yet.
+- The future implementation remains blocked until Tina says exactly: `Approved: implement the read-only web CaseProof lab directory display.`
+- SQL migration, Postgres lab-directory store implementation, and backend lab-directory API routes remain separate blockers with their own exact approval phrases.
+- No SQL migration, database schema change, Postgres store implementation, runtime route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, upload/storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

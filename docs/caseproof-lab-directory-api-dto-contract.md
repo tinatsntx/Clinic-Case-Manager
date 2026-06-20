@@ -97,4 +97,4 @@ This slice does not implement:
 
 Future route implementation still requires the exact route approval phrase documented in `docs/caseproof-lab-directory-api-plan.md`, and still depends on the separately approved SQL migration and read-only Postgres lab-directory store.
 
-Future web display implementation must be separately planned and guarded. It may consume only the minimized DTO shape, must not display account IDs or raw rows, and must remain read-only and non-exchange until separately owner-approved.
+Future web display implementation is planned in `docs/caseproof-lab-directory-web-display-plan.md`, but implementation remains separately blocked. It may consume only the minimized DTO shape, must not display account IDs or raw rows, and must remain read-only and non-exchange until separately owner-approved.

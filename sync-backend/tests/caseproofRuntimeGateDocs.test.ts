@@ -154,13 +154,14 @@ describe("CaseProof runtime gate planning docs", () => {
 
     expect(handoff).toContain("## 2026-06-20 Current Continuation Note");
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
-    expect(handoff).toContain("Latest CI-verified CaseProof slice: Slice 63");
-    expect(handoff).toContain("Web Sync CI run `27884662683` passed");
+    expect(handoff).toContain("Latest CI-verified CaseProof slice: Slice 64");
+    expect(handoff).toContain("Web Sync CI run `27884864912` passed");
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
     expect(handoff).toContain("The next implementation gate is the read-only web CaseProof lab-directory display/client only if Tina provides the exact approval phrase");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
+    expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");
   });
 
   it("defines only the approved CaseProof runtime flags as required-false", () => {

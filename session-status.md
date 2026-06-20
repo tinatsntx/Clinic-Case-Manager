@@ -16,8 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
+- Latest local-verified slice commit pushed to `origin/main`: `618b55b03bbb7086ba2d8e66e404ebb325f1d817`
 - Latest GitHub CI-verified CaseProof slice commit: `fb527d8efdb8fe8c92693b1cc284f85b7213964b`
 - Latest GitHub CI evidence: Web Sync CI run `27885322652` passed for `fb527d8efdb8fe8c92693b1cc284f85b7213964b`
+- GitHub check for Slice 67: after the three-minute wait, `gh run list --commit 618b55b` returned no workflow runs.
 - Latest pushed coordination marker before this update: `d00d6a03346d58e5c7f59a2e972dd7ba9a698bcf`
 - GitHub check for Slice 66: after the three-minute wait, `gh run list --commit fb527d8` returned no workflow runs.
 - GitHub check for Slice 65: after the three-minute wait, `gh run list --commit 5fb7e7d` returned no workflow runs; a later `gh run list --branch main` showed Web Sync CI run `27885066458` passed.
@@ -40,6 +42,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Later observed Web Sync CI run `27885066458` passed for Slice 65 and refreshed coordination docs/static guards to record that hosted proof.
 - Pushed Slice 66 CI evidence refresh to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
 - Later observed Web Sync CI run `27885322652` passed for Slice 66 and refreshed coordination docs/static guards to record that hosted proof.
+- Pushed Slice 67 CI evidence refresh to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
 
 ## Slice 64 Verification Summary
 
@@ -69,6 +72,15 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Stale latest-Slice-64/no-workflow-current-state scan passed.
 - GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `fb527d8efdb8fe8c92693b1cc284f85b7213964b`.
 - Later hosted proof appeared: Web Sync CI run `27885322652` passed for `fb527d8efdb8fe8c92693b1cc284f85b7213964b`.
+
+## Slice 67 Verification Summary
+
+- Focused docs/static-guard suite passed, 1 file / 7 tests.
+- `cd sync-backend && npm test`: passed, 95 files / 1018 tests.
+- `cd sync-backend && npm run build`: passed.
+- `git diff --check`: passed.
+- Stale Slice 65/latest-CI wording scan passed.
+- GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `618b55b03bbb7086ba2d8e66e404ebb325f1d817`.
 
 ## Current Boundary
 

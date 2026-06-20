@@ -25,6 +25,12 @@ pure lab-directory row mapper before exercising routing decisions. This keeps th
 routing decision contract pure and unwired while reducing ad hoc lab-directory
 test data.
 
+Slice 50 adds `docs/caseproof-lab-directory-import-boundary.md` and
+`sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts` so fixture
+imports stay test-only. Routing tests may derive lab entries through the pure row
+mapper, but fixture imports remain forbidden in runtime and seed paths, and the
+routing contract remains unwired.
+
 ## Decision Statuses
 
 `CaseProofRoutingDecisionStatus` is controlled:

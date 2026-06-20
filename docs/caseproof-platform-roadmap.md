@@ -328,6 +328,7 @@ Completed pure modules and docs:
 - docs-only lab directory dependency matrix and gate order;
 - docs-only lab directory acceptance smoke plan;
 - test-only synthetic lab directory fixture builders adopted by existing pure lab-directory, DTO, and routing-decision tests;
+- static lab-directory import-boundary hardening for test fixtures, pure mappers, platform barrel usage, and absent runtime/web surfaces;
 - conservative CaseProof routing decision integration.
 
 Checks:

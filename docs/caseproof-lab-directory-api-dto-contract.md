@@ -12,6 +12,8 @@ The contract exists so the route response can be reviewed before it is wired. It
 
 Slice 48 adopts the shared synthetic lab-directory fixture builders in `sync-backend/tests/platformLabDirectoryApiDto.test.ts`. The tests derive DTO-ready `LabDirectoryEntry` inputs by mapping synthetic persistence rows through the existing pure row mapper, so the DTO coverage stays aligned with the fixture source without importing fixtures into runtime code.
 
+Slice 50 adds `docs/caseproof-lab-directory-import-boundary.md` and `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts`. The DTO fixture coverage remains pure and import-boundary-hardened: no DTO shape changes, no route, no web client, no UI, and no runtime DTO import are approved by this guard.
+
 ## Allowed Shape
 
 The DTO contains exactly eight fields:

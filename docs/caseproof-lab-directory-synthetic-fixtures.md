@@ -98,6 +98,12 @@ Slices 47 through 49 adopt these builders in existing pure lab-directory and rou
 
 The adoption replaces ad hoc synthetic row/account values with shared builders while keeping the tests pure and runtime-unwired. The DTO and routing-decision tests map builder rows through the existing pure persistence mapper before exercising the minimized API DTO and routing-decision contracts. It does not add SQL, a Postgres store, runtime routes, web client methods, UI, config parsing, seed data, production flag enablement, lab exchange, writes, or PHI behavior.
 
+## Import Boundary Hardening
+
+Slice 50 adds `docs/caseproof-lab-directory-import-boundary.md` and `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts` to keep this helper test-only. The fixture helper is allowed under `sync-backend/tests/helpers`; imports are limited to pure tests that derive rows or entries through existing pure mappers. Runtime, web runtime, seed, migration, route, config, preflight, PHI-gate, and production script paths must stay free of helper imports and synthetic fixture sentinels.
+
+The import-boundary guard reports only offending file paths and matched tokens. It does not dump file contents, and it does not approve any runtime lab-directory layer.
+
 ## Future Use Rule
 
 Any new lab-directory runtime slice should reuse these fixtures for synthetic tests instead of inventing ad hoc data where safe. Existing pure lab-directory tests should keep using these builders when they need standard synthetic accounts, row shapes, or DTO-ready entries derived through pure mappers. The fixture builders may support future acceptance smoke tests and future lab-directory migration/store/API/web-display tests, but they do not approve those implementation layers by themselves.

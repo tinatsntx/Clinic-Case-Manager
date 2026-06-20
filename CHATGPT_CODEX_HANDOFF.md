@@ -970,3 +970,14 @@ Please give Codex the first implementation step.
 - The routing decision contract remains pure and unwired, preserving human-review/no-autosend/no-production-approval invariants.
 - The pass is test/docs only. The fixture helper remains under `sync-backend/tests/helpers` and is not imported by runtime, web runtime, or production seed paths.
 - No SQL migration, database schema change, restore-drill code, config parsing, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Lab Directory Import Boundary Hardening
+
+- Slice 50 adds static import-boundary hardening for lab-directory fixtures, pure mapper/DTO modules, platform barrel usage, and absent runtime/web surfaces.
+- Added `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts` and `docs/caseproof-lab-directory-import-boundary.md`.
+- Updated `docs/caseproof-lab-directory-synthetic-fixtures.md`, `docs/caseproof-lab-directory-api-dto-contract.md`, `docs/caseproof-lab-directory-persistence-contract.md`, `docs/caseproof-routing-decision-contract.md`, `docs/caseproof-platform-roadmap.md`, `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff.
+- The guard keeps `caseproofLabDirectoryFixtures` and all synthetic lab-directory builder tokens out of runtime, web runtime, script, seed, and migration paths.
+- The guard keeps pure lab-directory persistence/DTO modules unwired from app/routes/services/db code, while preserving the approved direct account-scope imports in `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofAccountScopes.ts`.
+- The guard proves no `019_caseproof_lab_directory.sql`, no `CASEPROOF_LAB_DIRECTORY_ENABLED`, no Postgres lab-directory store, no backend lab-directory API route, no web API client method, and no web display exists.
+- Static guard failures report only offending file paths and matched tokens, not full source contents.
+- The pass is test/static-guard/docs only. No SQL migration, database schema change, restore-drill code, config parsing, `.env.example` entry, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

@@ -10,6 +10,32 @@ Updated: 2026-06-20
 - Browser control: do not use Chrome or browser control for this loop.
 - Coordination channels: this packet, `session-status.md`, commits on `origin/main`, and GitHub checks.
 
+## Latest Local-Verified Slice
+
+Slice 70: record hosted CI evidence for Slice 69.
+
+Commit pushed to `origin/main`:
+
+```text
+c6feb66c8c24d8ac302cb8e262fba15de3da5a43
+```
+
+Commit message:
+
+```text
+docs: record CaseProof Slice 69 CI evidence
+```
+
+Observed results:
+
+- Focused docs/static-guard suite: 1 file, 7 tests passed.
+- Backend full suite: 95 files, 1018 tests passed.
+- Backend build passed.
+- Diff check passed.
+- Direct GitHub run proof: Web Sync CI run `27885947198` passed for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
+- Helper audits confirmed the patch stayed docs/static-only.
+- After the three-minute wait, the single GitHub run check returned no workflow runs for `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`.
+
 ## Latest CI-Verified CaseProof Slice
 
 Slice 69: align CaseProof current action status.

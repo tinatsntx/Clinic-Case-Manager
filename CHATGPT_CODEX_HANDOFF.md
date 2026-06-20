@@ -7,12 +7,12 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest pushed coordination marker before the next update: `d767444b9b94d4c06113b4165cdc3dfeb64027ae`; use `git rev-parse HEAD` and `git ls-remote origin refs/heads/main` for the latest state before pushing.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 70 at `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`; the three-minute single GitHub run check returned no workflow runs for that commit.
 - Latest CI-verified CaseProof slice: Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`, with Web Sync CI run `27885947198` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 69. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, route-boundary hardening, post-route docs refresh, current-state docs/static guard refresh, coordination handoff cleanup, handoff slice-evidence refresh, Slice 65 CI-evidence refresh, Slice 66 CI-evidence refresh, Slice 67 CI-evidence refresh, Slice 68 coordination status, and Slice 69 current-action guard are complete. The next implementation gate is the read-only web CaseProof lab-directory display/client only if Tina provides the exact approval phrase `Approved: implement the read-only web CaseProof lab directory display.` Otherwise continue owner-independent docs/static guard cleanup, GitHub check follow-up, or status coordination.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 70. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, route-boundary hardening, post-route docs refresh, current-state docs/static guard refresh, coordination handoff cleanup, handoff slice-evidence refresh, Slice 65 CI-evidence refresh, Slice 66 CI-evidence refresh, Slice 67 CI-evidence refresh, Slice 68 coordination status, Slice 69 current-action guard, and Slice 70 CI-evidence refresh are complete. The next implementation gate is the read-only web CaseProof lab-directory display/client only if Tina provides the exact approval phrase `Approved: implement the read-only web CaseProof lab directory display.` Otherwise continue owner-independent docs/static guard cleanup, GitHub check follow-up, or status coordination.
 
 ## 2026-06-09 Claude Loop Continuation
 
@@ -1164,4 +1164,11 @@ Please give Codex the first implementation step.
 - Slice 70 is owner-independent coordination/docs cleanup after GitHub posted hosted proof for Slice 69.
 - Refreshed this handoff, `.codex/mastermind-packet.md`, and `session-status.md` so Slice 69 is recorded as the latest CI-verified CaseProof slice.
 - GitHub Web Sync CI run `27885947198` passed for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
+- This cleanup does not implement web display/client behavior, routes, writes, account switching, auth changes, production enablement, lab exchange, uploads/storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.
+
+## 2026-06-20 CaseProof Slice 70 Coordination Status
+
+- Slice 70 is owner-independent coordination/docs cleanup after GitHub posted hosted proof for Slice 69.
+- Local verification before push: focused `caseproofRuntimeGateDocs` suite passed, backend full suite passed (95 files / 1018 tests), backend build passed, `git diff --check` passed, direct `gh run view 27885947198` confirmed success, and helper agents confirmed the patch stayed docs/static-only.
+- After the required three-minute wait, the single GitHub run check for `c6feb66c8c24d8ac302cb8e262fba15de3da5a43` returned no workflow runs. The latest GitHub CI-backed CaseProof slice remains Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9` / Web Sync CI run `27885947198`.
 - This cleanup does not implement web display/client behavior, routes, writes, account switching, auth changes, production enablement, lab exchange, uploads/storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.

@@ -16,8 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
+- Latest local-verified slice commit pushed to `origin/main`: `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`
 - Latest GitHub CI-verified CaseProof slice commit: `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`
 - Latest GitHub CI evidence: Web Sync CI run `27885947198` passed for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`
+- GitHub check for Slice 70: after the three-minute wait, `gh run list --commit c6feb66` returned no workflow runs.
 - Latest pushed coordination marker before this update: `d767444b9b94d4c06113b4165cdc3dfeb64027ae`
 - GitHub check for Slice 69: after the three-minute wait, `gh run list --commit 5c3175a` returned no workflow runs.
 - GitHub check for Slice 68: after the three-minute wait, `gh run list --commit 4a8c69e` returned no workflow runs.
@@ -48,6 +50,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Pushed Slice 68 CI evidence refresh to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
 - Pushed Slice 69 current-action guard cleanup to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
 - Later observed Web Sync CI run `27885947198` passed for Slice 69 and refreshed coordination docs to record that hosted proof.
+- Pushed Slice 70 CI evidence refresh to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
 
 ## Slice 64 Verification Summary
 
@@ -107,6 +110,16 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Helper audits confirmed the patch stayed docs/static-only.
 - GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
 - Later hosted proof appeared: Web Sync CI run `27885947198` passed for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
+
+## Slice 70 Verification Summary
+
+- Focused docs/static-guard suite passed, 1 file / 7 tests.
+- `cd sync-backend && npm test`: passed, 95 files / 1018 tests.
+- `cd sync-backend && npm run build`: passed.
+- `git diff --check`: passed.
+- Direct GitHub run proof passed: Web Sync CI run `27885947198` succeeded for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
+- Helper audits confirmed the patch stayed docs/static-only.
+- GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`.
 
 ## Current Boundary
 

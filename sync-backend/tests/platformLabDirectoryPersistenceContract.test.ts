@@ -10,8 +10,15 @@ import {
   mapCaseProofLabDirectoryRow,
   mapLabDirectoryRowToEntry
 } from "../src/platform/labDirectoryPersistenceContract";
+import {
+  buildSyntheticInHouseLabRow,
+  buildSyntheticUnmanagedLabRow,
+  buildSyntheticVerifiedCaseProofLabRow,
+  syntheticLabDirectoryAccountIds
+} from "./helpers/caseproofLabDirectoryFixtures";
 
 const now = "2026-06-19T12:00:00.000Z";
+const accountIds = syntheticLabDirectoryAccountIds();
 const migrationsDir = fileURLToPath(new URL("../src/db/migrations", import.meta.url));
 const platformSourceDir = fileURLToPath(new URL("../src/platform", import.meta.url));
 const srcRoot = fileURLToPath(new URL("../src", import.meta.url));
@@ -36,18 +43,7 @@ const expectedRowKeys = [
 
 function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: "lab-caseproof-verified",
-    created_by_account_id: "acct-doctor-office",
-    entry_kind: "caseproof_lab",
-    display_name: "Synthetic Verified CaseProof Lab",
-    connection_status: "active",
-    caseproof_verification_status: "verified",
-    owning_account_id: null,
-    linked_caseproof_account_id: "acct-caseproof-lab",
-    synthetic: true,
-    created_at: now,
-    updated_at: now,
-    deleted_at: null,
+    ...buildSyntheticVerifiedCaseProofLabRow(),
     ...overrides
   };
 }
@@ -101,14 +97,14 @@ describe("CaseProof lab directory persistence row contract", () => {
     if (!mapped.ok || !entry.ok) throw new Error("Expected valid lab directory mapping.");
 
     expect(mapped.value).toMatchObject({
-      rowId: "lab-caseproof-verified",
-      labId: "lab-caseproof-verified",
+      rowId: "lab-synthetic-caseproof-verified",
+      labId: "lab-synthetic-caseproof-verified",
       displayName: "Synthetic Verified CaseProof Lab",
       entryKind: "caseproof_lab",
       connectionStatus: "active",
       caseProofVerificationStatus: "verified",
-      createdByAccountId: "acct-doctor-office",
-      linkedCaseProofAccountId: "acct-caseproof-lab",
+      createdByAccountId: accountIds.doctorOfficeAccountId,
+      linkedCaseProofAccountId: accountIds.dentalLabAccountId,
       owningAccountId: null,
       createdAt: now,
       updatedAt: now,
@@ -119,7 +115,7 @@ describe("CaseProof lab directory persistence row contract", () => {
       seamlessExchangeCandidate: true
     });
     expect(entry.value).toMatchObject({
-      labId: "lab-caseproof-verified",
+      labId: "lab-synthetic-caseproof-verified",
       displayName: "Synthetic Verified CaseProof Lab",
       synthetic: true
     });
@@ -129,9 +125,9 @@ describe("CaseProof lab directory persistence row contract", () => {
 
   it("keeps display names required but never trusted as identity", () => {
     const displayOnlyVerifiedName = row({
-      id: "lab-display-only",
+      id: "lab-synthetic-display-only",
       entry_kind: "unmanaged_lab",
-      display_name: "Verified CaseProof Lab",
+      display_name: "Synthetic Verified CaseProof Lab",
       connection_status: "not_connected",
       caseproof_verification_status: "not_applicable",
       linked_caseproof_account_id: null
@@ -146,7 +142,7 @@ describe("CaseProof lab directory persistence row contract", () => {
     expect(mapped.value.seamlessExchangeCandidate).toBe(false);
     expect(mapped.value.manualSelectable).toBe(true);
     expect(trusted.value).toEqual({
-      labId: "lab-display-only",
+      labId: "lab-synthetic-display-only",
       displayNameTrustedIdentity: false,
       manualOnly: true,
       internalOnly: false,
@@ -191,7 +187,7 @@ describe("CaseProof lab directory persistence row contract", () => {
           entry_kind: "unmanaged_lab",
           connection_status: "not_connected",
           caseproof_verification_status: "not_applicable",
-          linked_caseproof_account_id: "acct-caseproof-lab"
+          linked_caseproof_account_id: accountIds.dentalLabAccountId
         })
       ).success
     ).toBe(false);
@@ -199,24 +195,16 @@ describe("CaseProof lab directory persistence row contract", () => {
 
   it("maps unmanaged and in-house labs to non-seamless identities", () => {
     const unmanaged = mapCaseProofLabDirectoryRow(
-      row({
-        id: "lab-unmanaged",
-        entry_kind: "unmanaged_lab",
-        display_name: "Display Only Lab",
+      buildSyntheticUnmanagedLabRow({
+        id: "lab-synthetic-unmanaged-display",
+        display_name: "Synthetic Display Only Lab",
         connection_status: "not_connected",
-        caseproof_verification_status: "not_applicable",
-        linked_caseproof_account_id: null
       })
     );
     const inHouse = assertLabDirectoryRowTrustedIdentityRules(
-      row({
-        id: "lab-in-house",
-        entry_kind: "in_house_lab",
-        display_name: "Internal Lab",
-        connection_status: "active",
-        caseproof_verification_status: "not_applicable",
-        owning_account_id: "acct-doctor-office",
-        linked_caseproof_account_id: null
+      buildSyntheticInHouseLabRow({
+        id: "lab-synthetic-in-house-internal",
+        display_name: "Synthetic Internal Lab"
       })
     );
 
@@ -243,7 +231,8 @@ describe("CaseProof lab directory persistence row contract", () => {
       ).success
     ).toBe(false);
     expect(
-      caseProofLabDirectoryPersistenceRowSchema.safeParse(row({ owning_account_id: "acct-doctor-office" })).success
+      caseProofLabDirectoryPersistenceRowSchema.safeParse(row({ owning_account_id: accountIds.doctorOfficeAccountId }))
+        .success
     ).toBe(false);
   });
 
@@ -253,12 +242,12 @@ describe("CaseProof lab directory persistence row contract", () => {
     if (!trusted.ok) throw new Error("Expected trusted CaseProof lab identity.");
 
     expect(trusted.value).toEqual({
-      labId: "lab-caseproof-verified",
+      labId: "lab-synthetic-caseproof-verified",
       displayNameTrustedIdentity: false,
       manualOnly: false,
       internalOnly: false,
       seamlessExchangeCandidate: true,
-      verifiedCaseProofAccountId: "acct-caseproof-lab"
+      verifiedCaseProofAccountId: accountIds.dentalLabAccountId
     });
 
     for (const connection_status of ["inactive", "pending_invite", "blocked", "not_connected"]) {

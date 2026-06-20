@@ -6,10 +6,20 @@ import {
   deniedCaseProofPersistenceFieldNames,
   findDeniedCaseProofPersistenceFieldNames
 } from "../src/platform/accountPersistenceContract";
+import {
+  buildSyntheticInHouseLabRow,
+  buildSyntheticInvalidLabDirectoryRows,
+  buildSyntheticUnmanagedLabRow,
+  buildSyntheticVerifiedCaseProofLabRow,
+  syntheticLabDirectoryAccountIds
+} from "./helpers/caseproofLabDirectoryFixtures";
 import { MemoryCaseProofLabDirectoryStore } from "./helpers/memoryCaseProofLabDirectoryStore";
 
-const now = "2026-06-19T12:00:00.000Z";
 const later = "2026-06-20T12:00:00.000Z";
+const accountIds = syntheticLabDirectoryAccountIds();
+const clinicAccountId = accountIds.doctorOfficeAccountId;
+const labAccountId = accountIds.dentalLabAccountId;
+const otherAccountId = accountIds.foreignDoctorOfficeAccountId;
 const migrationsDir = fileURLToPath(new URL("../src/db/migrations", import.meta.url));
 const srcRoot = fileURLToPath(new URL("../src", import.meta.url));
 const helperPath = fileURLToPath(new URL("./helpers/memoryCaseProofLabDirectoryStore.ts", import.meta.url));
@@ -17,46 +27,31 @@ const docPath = fileURLToPath(new URL("../../docs/caseproof-lab-directory-memory
 
 function labRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: "lab-unmanaged",
-    created_by_account_id: "acct-clinic",
-    entry_kind: "unmanaged_lab",
-    display_name: "Display Only Lab",
-    connection_status: "not_connected",
-    caseproof_verification_status: "not_applicable",
-    owning_account_id: null,
-    linked_caseproof_account_id: null,
-    synthetic: true,
-    created_at: now,
-    updated_at: now,
-    deleted_at: null,
+    ...buildSyntheticUnmanagedLabRow({
+      created_by_account_id: clinicAccountId
+    }),
     ...overrides
   };
 }
 
 function caseProofLabRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return labRow({
-    id: "lab-caseproof",
-    created_by_account_id: "acct-lab",
-    entry_kind: "caseproof_lab",
-    display_name: "CaseProof Dental Lab",
-    connection_status: "active",
-    caseproof_verification_status: "verified",
-    linked_caseproof_account_id: "acct-lab",
+  return {
+    ...buildSyntheticVerifiedCaseProofLabRow({
+      created_by_account_id: labAccountId,
+      linked_caseproof_account_id: labAccountId
+    }),
     ...overrides
-  });
+  };
 }
 
 function inHouseLabRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return labRow({
-    id: "lab-in-house",
-    created_by_account_id: "acct-clinic",
-    entry_kind: "in_house_lab",
-    display_name: "Clinic Internal Lab",
-    connection_status: "active",
-    caseproof_verification_status: "not_applicable",
-    owning_account_id: "acct-clinic",
+  return {
+    ...buildSyntheticInHouseLabRow({
+      created_by_account_id: clinicAccountId,
+      owning_account_id: clinicAccountId
+    }),
     ...overrides
-  });
+  };
 }
 
 function sourceFilesUnder(pathname: string): string[] {
@@ -99,15 +94,15 @@ describe("memory CaseProof lab directory store proof", () => {
       entries: [labRow({ connection_status: "active" })]
     });
 
-    const all = await store.listLabDirectoryEntriesForAccount("acct-clinic");
-    const selectable = await store.listSelectableLabDirectoryEntriesForAccount("acct-clinic");
-    const byId = await store.getLabDirectoryEntryById("acct-clinic", "lab-unmanaged");
+    const all = await store.listLabDirectoryEntriesForAccount(clinicAccountId);
+    const selectable = await store.listSelectableLabDirectoryEntriesForAccount(clinicAccountId);
+    const byId = await store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-unmanaged");
 
     expect(all).toHaveLength(1);
     expect(Object.isFrozen(all)).toBe(true);
     expect(Object.isFrozen(all[0])).toBe(true);
     expect(byId).toMatchObject({
-      labId: "lab-unmanaged",
+      labId: "lab-synthetic-unmanaged",
       entryKind: "unmanaged_lab",
       manualSelectable: true,
       seamlessExchangeCandidate: false,
@@ -115,7 +110,7 @@ describe("memory CaseProof lab directory store proof", () => {
     });
     expect(selectable).toEqual([
       expect.objectContaining({
-        labId: "lab-unmanaged",
+        labId: "lab-synthetic-unmanaged",
         entryKind: "unmanaged_lab",
         manualSelectable: true,
         seamlessExchangeCandidate: false
@@ -129,17 +124,17 @@ describe("memory CaseProof lab directory store proof", () => {
       entries: [caseProofLabRow()]
     });
 
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-lab")).resolves.toEqual([
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(labAccountId)).resolves.toEqual([
       expect.objectContaining({
-        labId: "lab-caseproof",
+        labId: "lab-synthetic-caseproof-verified",
         entryKind: "caseproof_lab",
-        linkedCaseProofAccountId: "acct-lab",
+        linkedCaseProofAccountId: labAccountId,
         manualSelectable: true,
         seamlessExchangeCandidate: true
       })
     ]);
-    await expect(store.listLabDirectoryEntriesForAccount("acct-clinic")).resolves.toEqual([]);
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-clinic")).resolves.toEqual([]);
+    await expect(store.listLabDirectoryEntriesForAccount(clinicAccountId)).resolves.toEqual([]);
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(clinicAccountId)).resolves.toEqual([]);
   });
 
   it("keeps in-house labs internal and selectable only when owned by the same account", async () => {
@@ -147,156 +142,160 @@ describe("memory CaseProof lab directory store proof", () => {
       entries: [
         inHouseLabRow(),
         inHouseLabRow({
-          id: "lab-in-house-foreign-owned",
-          created_by_account_id: "acct-clinic",
-          owning_account_id: "acct-other",
-          display_name: "Foreign Owned Internal Lab"
+          id: "lab-synthetic-in-house-foreign-owned",
+          created_by_account_id: clinicAccountId,
+          owning_account_id: otherAccountId,
+          display_name: "Synthetic Foreign Owned Internal Lab"
         })
       ]
     });
 
-    const all = await store.listLabDirectoryEntriesForAccount("acct-clinic");
-    const selectable = await store.listSelectableLabDirectoryEntriesForAccount("acct-clinic");
+    const all = await store.listLabDirectoryEntriesForAccount(clinicAccountId);
+    const selectable = await store.listSelectableLabDirectoryEntriesForAccount(clinicAccountId);
 
-    expect(all.map((entry) => entry.labId)).toEqual(["lab-in-house", "lab-in-house-foreign-owned"]);
+    expect(all.map((entry) => entry.labId)).toEqual(["lab-synthetic-in-house-foreign-owned", "lab-synthetic-in-house"]);
     expect(selectable).toEqual([
       expect.objectContaining({
-        labId: "lab-in-house",
+        labId: "lab-synthetic-in-house",
         entryKind: "in_house_lab",
-        owningAccountId: "acct-clinic",
+        owningAccountId: clinicAccountId,
         manualSelectable: true,
         seamlessExchangeCandidate: false
       })
     ]);
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-other")).resolves.toEqual([]);
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(otherAccountId)).resolves.toEqual([]);
   });
 
   it("excludes deleted rows from lookup and active/selectable lists", async () => {
     const store = new MemoryCaseProofLabDirectoryStore({
       entries: [
-        labRow({ id: "lab-deleted", connection_status: "active", deleted_at: later }),
-        caseProofLabRow({ id: "lab-deleted-caseproof", deleted_at: later })
+        labRow({ id: "lab-synthetic-deleted", connection_status: "active", deleted_at: later }),
+        caseProofLabRow({ id: "lab-synthetic-deleted-caseproof", deleted_at: later })
       ]
     });
 
-    await expect(store.getLabDirectoryEntryById("acct-clinic", "lab-deleted")).resolves.toBeNull();
-    await expect(store.getLabDirectoryEntryById("acct-lab", "lab-deleted-caseproof")).resolves.toBeNull();
-    await expect(store.listLabDirectoryEntriesForAccount("acct-clinic")).resolves.toEqual([]);
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-lab")).resolves.toEqual([]);
+    await expect(store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-deleted")).resolves.toBeNull();
+    await expect(store.getLabDirectoryEntryById(labAccountId, "lab-synthetic-deleted-caseproof")).resolves.toBeNull();
+    await expect(store.listLabDirectoryEntriesForAccount(clinicAccountId)).resolves.toEqual([]);
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(labAccountId)).resolves.toEqual([]);
   });
 
   it("keeps disconnected rows non-seamless and excludes blocked inactive pending rows from selectable lists", async () => {
     const store = new MemoryCaseProofLabDirectoryStore({
       entries: [
-        labRow({ id: "lab-blocked", display_name: "Blocked Lab", connection_status: "blocked" }),
-        labRow({ id: "lab-inactive", display_name: "Inactive Lab", connection_status: "inactive" }),
-        labRow({ id: "lab-not-connected", display_name: "Not Connected Lab" }),
+        labRow({ id: "lab-synthetic-blocked", display_name: "Synthetic Blocked Lab", connection_status: "blocked" }),
+        labRow({ id: "lab-synthetic-inactive", display_name: "Synthetic Inactive Lab", connection_status: "inactive" }),
+        labRow({ id: "lab-synthetic-not-connected", display_name: "Synthetic Not Connected Lab" }),
         caseProofLabRow({
-          id: "lab-pending-invite",
-          display_name: "Pending Invite CaseProof Lab",
+          id: "lab-synthetic-pending-invite",
+          display_name: "Synthetic Pending Invite CaseProof Lab",
           connection_status: "pending_invite",
           caseproof_verification_status: "pending"
         })
       ]
     });
 
-    const all = await store.listLabDirectoryEntriesForAccount("acct-clinic");
-    const labAccountAll = await store.listLabDirectoryEntriesForAccount("acct-lab");
+    const all = await store.listLabDirectoryEntriesForAccount(clinicAccountId);
+    const labAccountAll = await store.listLabDirectoryEntriesForAccount(labAccountId);
 
-    expect(all.map((entry) => entry.labId)).toEqual(["lab-blocked", "lab-inactive", "lab-not-connected"]);
-    expect(all.find((entry) => entry.labId === "lab-blocked")?.manualSelectable).toBe(false);
-    expect(all.find((entry) => entry.labId === "lab-inactive")?.manualSelectable).toBe(false);
-    expect(all.find((entry) => entry.labId === "lab-not-connected")).toMatchObject({
+    expect(all.map((entry) => entry.labId)).toEqual([
+      "lab-synthetic-blocked",
+      "lab-synthetic-inactive",
+      "lab-synthetic-not-connected"
+    ]);
+    expect(all.find((entry) => entry.labId === "lab-synthetic-blocked")?.manualSelectable).toBe(false);
+    expect(all.find((entry) => entry.labId === "lab-synthetic-inactive")?.manualSelectable).toBe(false);
+    expect(all.find((entry) => entry.labId === "lab-synthetic-not-connected")).toMatchObject({
       active: false,
       manualSelectable: true,
       seamlessExchangeCandidate: false
     });
     expect(labAccountAll).toEqual([
       expect.objectContaining({
-        labId: "lab-pending-invite",
+        labId: "lab-synthetic-pending-invite",
         active: false,
         seamlessExchangeCandidate: false
       })
     ]);
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-clinic")).resolves.toEqual([
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(clinicAccountId)).resolves.toEqual([
       expect.objectContaining({
-        labId: "lab-not-connected",
+        labId: "lab-synthetic-not-connected",
         manualSelectable: true,
         seamlessExchangeCandidate: false
       })
     ]);
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-lab")).resolves.toEqual([]);
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(labAccountId)).resolves.toEqual([]);
   });
 
   it("ignores invalid rows and fails closed for invalid CaseProof and display shapes", async () => {
     const store = new MemoryCaseProofLabDirectoryStore({
       entries: [
-        caseProofLabRow({ id: "lab-missing-link", linked_caseproof_account_id: null }),
-        labRow({
-          id: "lab-non-caseproof-verified",
-          connection_status: "active",
-          caseproof_verification_status: "verified"
-        }),
-        labRow({ id: "lab-blank-display", display_name: "   " }),
-        labRow({ id: "lab-valid", display_name: "Valid Lab", connection_status: "active" })
+        ...buildSyntheticInvalidLabDirectoryRows(),
+        labRow({ id: "lab-synthetic-valid", display_name: "Synthetic Valid Lab", connection_status: "active" })
       ]
     });
 
-    await expect(store.getLabDirectoryEntryById("acct-lab", "lab-missing-link")).resolves.toBeNull();
-    await expect(store.getLabDirectoryEntryById("acct-clinic", "lab-non-caseproof-verified")).resolves.toBeNull();
-    await expect(store.getLabDirectoryEntryById("acct-clinic", "lab-blank-display")).resolves.toBeNull();
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-clinic")).resolves.toEqual([
-      expect.objectContaining({ labId: "lab-valid" })
+    await expect(
+      store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-invalid-missing-linked-account")
+    ).resolves.toBeNull();
+    await expect(
+      store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-invalid-unmanaged-verified")
+    ).resolves.toBeNull();
+    await expect(
+      store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-invalid-blank-display")
+    ).resolves.toBeNull();
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(clinicAccountId)).resolves.toEqual([
+      expect.objectContaining({ labId: "lab-synthetic-valid" })
     ]);
   });
 
   it("does not return foreign-created rows for another account", async () => {
     const store = new MemoryCaseProofLabDirectoryStore({
       entries: [
-        labRow({ id: "lab-clinic", display_name: "Clinic Lab", connection_status: "active" }),
+        labRow({ id: "lab-synthetic-clinic", display_name: "Synthetic Clinic Lab", connection_status: "active" }),
         labRow({
-          id: "lab-other",
-          created_by_account_id: "acct-other",
-          display_name: "Other Account Lab",
+          id: "lab-synthetic-other",
+          created_by_account_id: otherAccountId,
+          display_name: "Synthetic Other Account Lab",
           connection_status: "active"
         })
       ]
     });
 
-    await expect(store.listLabDirectoryEntriesForAccount("acct-clinic")).resolves.toEqual([
-      expect.objectContaining({ labId: "lab-clinic" })
+    await expect(store.listLabDirectoryEntriesForAccount(clinicAccountId)).resolves.toEqual([
+      expect.objectContaining({ labId: "lab-synthetic-clinic" })
     ]);
-    await expect(store.listLabDirectoryEntriesForAccount("acct-other")).resolves.toEqual([
-      expect.objectContaining({ labId: "lab-other" })
+    await expect(store.listLabDirectoryEntriesForAccount(otherAccountId)).resolves.toEqual([
+      expect.objectContaining({ labId: "lab-synthetic-other" })
     ]);
-    await expect(store.getLabDirectoryEntryById("acct-clinic", "lab-other")).resolves.toBeNull();
-    await expect(store.getLabDirectoryEntryById("acct-other", "lab-other")).resolves.toMatchObject({
-      labId: "lab-other"
+    await expect(store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-other")).resolves.toBeNull();
+    await expect(store.getLabDirectoryEntryById(otherAccountId, "lab-synthetic-other")).resolves.toMatchObject({
+      labId: "lab-synthetic-other"
     });
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-lab")).resolves.toEqual([]);
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(labAccountId)).resolves.toEqual([]);
   });
 
   it("fails closed for duplicate IDs and display-name collisions do not merge identity", async () => {
     const store = new MemoryCaseProofLabDirectoryStore({
       entries: [
-        labRow({ id: "lab-duplicate", display_name: "Shared Name", connection_status: "active" }),
-        labRow({ id: "lab-duplicate", display_name: "Shared Name", connection_status: "active" }),
-        labRow({ id: "lab-same-name-clinic", display_name: "Collision Lab", connection_status: "active" }),
+        labRow({ id: "lab-synthetic-duplicate", display_name: "Synthetic Shared Name", connection_status: "active" }),
+        labRow({ id: "lab-synthetic-duplicate", display_name: "Synthetic Shared Name", connection_status: "active" }),
+        labRow({ id: "lab-synthetic-same-name-clinic", display_name: "Synthetic Collision Lab", connection_status: "active" }),
         labRow({
-          id: "lab-same-name-lab",
-          created_by_account_id: "acct-lab",
-          display_name: "Collision Lab",
+          id: "lab-synthetic-same-name-lab",
+          created_by_account_id: labAccountId,
+          display_name: "Synthetic Collision Lab",
           connection_status: "active"
         })
       ]
     });
 
-    await expect(store.getLabDirectoryEntryById("acct-clinic", "lab-duplicate")).resolves.toBeNull();
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-clinic")).resolves.toEqual([
-      expect.objectContaining({ labId: "lab-same-name-clinic", displayName: "Collision Lab" })
+    await expect(store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-duplicate")).resolves.toBeNull();
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(clinicAccountId)).resolves.toEqual([
+      expect.objectContaining({ labId: "lab-synthetic-same-name-clinic", displayName: "Synthetic Collision Lab" })
     ]);
-    await expect(store.listSelectableLabDirectoryEntriesForAccount("acct-lab")).resolves.toEqual([
-      expect.objectContaining({ labId: "lab-same-name-lab", displayName: "Collision Lab" })
+    await expect(store.listSelectableLabDirectoryEntriesForAccount(labAccountId)).resolves.toEqual([
+      expect.objectContaining({ labId: "lab-synthetic-same-name-lab", displayName: "Synthetic Collision Lab" })
     ]);
   });
 
@@ -304,8 +303,8 @@ describe("memory CaseProof lab directory store proof", () => {
     const store = new MemoryCaseProofLabDirectoryStore({
       entries: [labRow({ connection_status: "active" })]
     });
-    const first = await store.getLabDirectoryEntryById("acct-clinic", "lab-unmanaged");
-    const second = await store.getLabDirectoryEntryById("acct-clinic", "lab-unmanaged");
+    const first = await store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-unmanaged");
+    const second = await store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-unmanaged");
     if (first === null || second === null) throw new Error("Expected lab row.");
 
     expect(Object.isFrozen(first)).toBe(true);
@@ -313,7 +312,7 @@ describe("memory CaseProof lab directory store proof", () => {
     expect(() => {
       (first as { entryKind: string }).entryKind = "caseproof_lab";
     }).toThrow(TypeError);
-    await expect(store.getLabDirectoryEntryById("acct-clinic", "lab-unmanaged")).resolves.toMatchObject({
+    await expect(store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-unmanaged")).resolves.toMatchObject({
       entryKind: "unmanaged_lab"
     });
   });
@@ -321,16 +320,16 @@ describe("memory CaseProof lab directory store proof", () => {
   it("does not expose PHI or payload-denylisted fields from accepted outputs", async () => {
     const store = new MemoryCaseProofLabDirectoryStore({
       entries: [
-        labRow({ id: "lab-valid", connection_status: "active" }),
-        labRow({ id: "lab-rejected-patient", patientName: "Not allowed", connection_status: "active" }),
-        caseProofLabRow({ id: "lab-rejected-token", accessToken: "not-allowed" })
+        labRow({ id: "lab-synthetic-valid", connection_status: "active" }),
+        labRow({ id: "lab-synthetic-rejected-patient", patientName: "Not allowed", connection_status: "active" }),
+        caseProofLabRow({ id: "lab-synthetic-rejected-token", accessToken: "not-allowed" })
       ]
     });
 
     const output = {
-      byId: await store.getLabDirectoryEntryById("acct-clinic", "lab-valid"),
-      all: await store.listLabDirectoryEntriesForAccount("acct-clinic"),
-      selectable: await store.listSelectableLabDirectoryEntriesForAccount("acct-clinic")
+      byId: await store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-valid"),
+      all: await store.listLabDirectoryEntriesForAccount(clinicAccountId),
+      selectable: await store.listSelectableLabDirectoryEntriesForAccount(clinicAccountId)
     };
     const outputKeys = collectKeys(output);
 
@@ -338,8 +337,8 @@ describe("memory CaseProof lab directory store proof", () => {
     for (const denied of deniedCaseProofPersistenceFieldNames) {
       expect(JSON.stringify(output)).not.toContain(denied);
     }
-    await expect(store.getLabDirectoryEntryById("acct-clinic", "lab-rejected-patient")).resolves.toBeNull();
-    await expect(store.getLabDirectoryEntryById("acct-lab", "lab-rejected-token")).resolves.toBeNull();
+    await expect(store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-rejected-patient")).resolves.toBeNull();
+    await expect(store.getLabDirectoryEntryById(labAccountId, "lab-synthetic-rejected-token")).resolves.toBeNull();
   });
 
   it("stays test-only and does not create lab directory SQL or runtime imports", () => {

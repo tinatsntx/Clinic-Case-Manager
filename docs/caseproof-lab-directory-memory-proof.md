@@ -10,6 +10,8 @@ Slice 37 defined the pure future row contract and mapper for the planned `casepr
 
 Slice 46 adds shared synthetic fixture builders in `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts`, with documentation in `docs/caseproof-lab-directory-synthetic-fixtures.md`. Future memory-store and smoke tests should reuse those builders where safe instead of inventing ad hoc lab-directory rows. The builders are test-only and are not database seed data or production data.
 
+Slice 47 adopts those shared builders in `sync-backend/tests/platformLabDirectoryMemory.test.ts` for the existing memory-store proof rows and account IDs. The proof remains test-helper-only, synthetic-only, and runtime-unwired.
+
 The proof answers these questions:
 
 - Can an active unmanaged lab row be read as a manual-only selectable lab?

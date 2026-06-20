@@ -90,6 +90,8 @@ The memory proof uses these pure mappers with constructor-provided synthetic fix
 
 Slice 46 adds shared synthetic row builders in `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts`, with tests in `sync-backend/tests/caseproofLabDirectoryFixtures.test.ts` and docs in `docs/caseproof-lab-directory-synthetic-fixtures.md`. The builders output frozen `CaseProofLabDirectoryPersistenceRow` objects for tests only and are not production seed data.
 
+Slice 47 adopts those shared builders in `sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts` for existing pure mapper coverage instead of local ad hoc row fixtures. The mapper contract remains pure and does not add SQL, runtime store wiring, routes, UI, seed data, production enablement, or PHI behavior.
+
 Slice 39 adds `docs/caseproof-postgres-lab-directory-store-plan.md` and `docs/caseproof-postgres-lab-directory-store-owner-review.md` as the future read-only Postgres implementation checkpoint. That checkpoint is docs/static tests only; it does not implement a Postgres store.
 
 ## Identity Invariants

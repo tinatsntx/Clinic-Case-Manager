@@ -1,8 +1,9 @@
 # CaseProof Lab Directory Web Display Plan
 
 Generated: 2026-06-19
+Updated: 2026-06-20
 
-Status: web display planning and static guard only. The schema-only SQL migration and restore-drill count coverage now exist, but this slice does not add Postgres store implementation, runtime routes, route registration, service wiring, web API client methods, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, send-to-lab behavior, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: web display planning and static guard only. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, and read-only Postgres store now exist, but this slice does not add runtime routes, route registration, service wiring, web API client methods, UI, auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, send-to-lab behavior, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -164,7 +165,7 @@ Future web display implementation is blocked until Tina provides this exact phra
 Approved: implement the read-only web CaseProof lab directory display.
 ```
 
-Approval for the future web display would not approve SQL migration creation, Postgres store implementation, backend API routes, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
+Approval for the future web display would not approve SQL migration changes, new store behavior, backend API routes, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
 
 ## Existing Blockers Preserved
 
@@ -174,7 +175,7 @@ The SQL migration approval phrase has been used for the schema-only migration:
 Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
 ```
 
-The Postgres store implementation remains blocked until Tina provides:
+The Postgres store approval phrase has already been used for the platform-local read-only store:
 
 ```text
 Approved: implement the read-only CaseProof Postgres lab directory store.
@@ -190,4 +191,4 @@ The future web display must not be implemented before those prerequisites exist 
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts` proves this remains planning-only. It verifies the plan and owner-review docs exist, future UI location and allowed DTO fields are documented, forbidden fields are documented, display-name and seamless-candidate boundaries are explicit, future client rules are parameter-free and read-only, required future tests and approval phrases are recorded, and no web client method, web UI display, backend lab-directory route, SQL migration, or runtime config flag exists yet.
+`sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts` proves this remains planning-only. It verifies the plan and owner-review docs exist, future UI location and allowed DTO fields are documented, forbidden fields are documented, display-name and seamless-candidate boundaries are explicit, future client rules are parameter-free and read-only, required future tests and approval phrases are recorded, and no web client method, web UI display, or backend lab-directory route exists yet.

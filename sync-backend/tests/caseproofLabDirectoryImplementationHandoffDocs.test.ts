@@ -33,11 +33,11 @@ const completedAssetPhrases = [
   "schema-only lab-directory SQL migration",
   "metadata-only restore-drill count coverage",
   "disabled lab-directory runtime flag scaffold",
-  "schema-boundary hardening guard"
+  "schema-boundary hardening guard",
+  "read-only Postgres lab-directory store"
 ];
 
 const absentRuntimeSurfaces = [
-  "read-only Postgres lab-directory store",
   "GET /v1/caseproof/lab-directory",
   "GET /v1/caseproof/lab-directory/:entryId",
   "web `listCaseProofLabDirectoryEntries` client method",
@@ -182,8 +182,9 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "No lab exchange in lab-directory slices.",
       "The SQL phrase has been used for `019_caseproof_lab_directory.sql`, and restore-drill count coverage has been updated.",
       "The flag phrase has been used for `CASEPROOF_LAB_DIRECTORY_ENABLED`, and production/PHI required-false gate coverage has been updated.",
-      "The next owner-gated implementation slice is the read-only Postgres lab-directory store only if Tina provides the store approval phrase.",
-      "Without the store approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
+      "The store phrase has been used for the read-only Postgres lab-directory store, and the adapter remains platform-local and unwired.",
+      "The next owner-gated implementation slice is the internal read-only lab-directory API routes only if Tina provides the API route approval phrase.",
+      "Without the API route approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
       "Do not choose unrelated Slice 26 work.",
       "Do not create duplicate verification-only commits unless tests changed or failed.",
       "Do not implement lower-layer runtime pieces out of order."
@@ -200,7 +201,7 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "Lab directory SQL | implemented schema-only",
       "Lab directory restore-drill count | implemented metadata-only",
       "Lab directory flag | implemented disabled config-only",
-      "Lab directory Postgres store | not implemented",
+      "Lab directory Postgres store | implemented read-only platform-local",
       "Lab directory API | not implemented",
       "Lab directory web display | not implemented",
       "Lab directory synthetic smoke checks | not implemented",

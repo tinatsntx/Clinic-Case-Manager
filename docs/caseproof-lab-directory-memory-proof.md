@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: test-only proof. `sync-backend/tests/helpers/memoryCaseProofLabDirectoryStore.ts` is a synthetic in-memory read store for Vitest coverage only. It is not exported from the production platform barrel, is not imported by runtime code, and does not add Postgres store implementation, runtime routes, route registration, service wiring, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: test-only proof. `sync-backend/tests/helpers/memoryCaseProofLabDirectoryStore.ts` is a synthetic in-memory read store for Vitest coverage only. It is not exported from the production platform barrel, is not imported by runtime code, and does not add runtime routes, route registration, service wiring, UI, auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Why This Exists
 
-Slice 37 defined the pure future row contract and mapper for the planned `caseproof_lab_directory_entries` table. The memory proof exercises future lookup behavior using synthetic fixture rows without a Postgres store. The schema-only SQL table now exists, but no Postgres store exists yet.
+Slice 37 defined the pure row contract and mapper for the planned `caseproof_lab_directory_entries` table. The memory proof exercises lookup behavior using synthetic fixture rows without touching Postgres. The schema-only SQL table now exists, and the Postgres store now exists separately as a platform-local read-only adapter.
 
 Slice 46 adds shared synthetic fixture builders in `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts`, with documentation in `docs/caseproof-lab-directory-synthetic-fixtures.md`. Future memory-store and smoke tests should reuse those builders where safe instead of inventing ad hoc lab-directory rows. The builders are test-only and are not database seed data or production data.
 

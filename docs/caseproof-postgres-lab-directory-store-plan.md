@@ -1,32 +1,33 @@
 # CaseProof Postgres Lab Directory Store Plan
 
 Generated: 2026-06-19
+Updated: 2026-06-20
 
-Status: implementation plan and static guard only. The schema-only SQL migration and restore-drill count coverage now exist. This slice does not add database schema changes, a Postgres store implementation, runtime routes, route registration, service wiring, UI, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: approved read-only implementation complete. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, and platform-local read-only Postgres lab directory store now exist. This slice does not add database schema changes, runtime routes, route registration, service wiring, UI, auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-Slice 37 defined the pure row contract and mapper for the `caseproof_lab_directory_entries` table. Slice 38 added a test-only memory proof that exercises lookup behavior with synthetic fixtures. This plan defines the owner-review checkpoint for a future read-only Postgres lab directory store, but does not implement it.
+Slice 37 defined the pure row contract and mapper for the `caseproof_lab_directory_entries` table. Slice 38 added a test-only memory proof that exercises lookup behavior with synthetic fixtures. Slice 56 implements the approved platform-local read-only Postgres lab directory store in `sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts`.
 
-The SQL migration approval phrase has been used for the schema-only migration in `docs/caseproof-lab-directory-migration-readiness.md`. The future Postgres store implementation remains separately blocked until Tina approves the exact implementation phrase in this document.
+The SQL migration approval phrase has been used for the schema-only migration in `docs/caseproof-lab-directory-migration-readiness.md`. Tina approved the exact Postgres store implementation phrase in Codex on 2026-06-20.
 
 The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding, and before internal API routes or web display.
 
-## Future Read-Only Store Methods
+## Implemented Read-Only Store Methods
 
-A future implementation may implement only these read-only methods:
+The implementation exposes only these read-only methods:
 
 - `getLabDirectoryEntryById(createdByAccountId, entryId)`
 - `listLabDirectoryEntriesForAccount(createdByAccountId)`
 - `listSelectableLabDirectoryEntriesForAccount(createdByAccountId)`
 
-The implementation must stay read-only only. It must not add create, update, delete, upsert, archive, repair, seed, route integration, UI integration, lab exchange, production enablement, auth behavior, config behavior, or write behavior.
+The implementation stays read-only only. It must not add create, update, delete, upsert, archive, repair, seed, route integration, UI integration, lab exchange, production enablement, auth behavior, config behavior, or write behavior.
 
-The future store must reuse the pure mappers from `sync-backend/src/platform/labDirectoryPersistenceContract.ts` and the selectable/manual/seamless behavior from `sync-backend/src/platform/labDirectory.ts`. It must not duplicate validation logic.
+The store must reuse the pure mappers from `sync-backend/src/platform/labDirectoryPersistenceContract.ts` and the selectable/manual/seamless behavior from `sync-backend/src/platform/labDirectory.ts`. It must not duplicate validation logic.
 
-## Future Query Predicate Contracts
+## Implemented Query Predicate Contracts
 
-The examples below are predicate contracts and prose only. They are not SQL implementation.
+The predicates below are implemented by explicit-column read queries in `sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts`.
 
 ### `getLabDirectoryEntryById(createdByAccountId, entryId)`
 
@@ -72,9 +73,9 @@ It must preserve the Slice 38 behavior that Disconnected unmanaged or in-house m
 - Unmanaged labs remain manual-only and are never seamless exchange candidates.
 - CaseProof lab exchange, sharing, and cross-account visibility are not implemented by this plan.
 
-## Future Implementation Tests
+## Implementation Tests
 
-A future implementation slice must test:
+The implementation slice tests:
 
 - query requires `created_by_account_id`;
 - query excludes deleted rows;
@@ -92,21 +93,20 @@ A future implementation slice must test:
 - no UI integration;
 - no PHI or payload fields returned.
 
-## Future Owner Approval Phrase
+## Owner Approval Phrase Used
 
-The future implementation is blocked until Tina provides this exact phrase:
+Tina approved this exact phrase before implementation:
 
 ```text
 Approved: implement the read-only CaseProof Postgres lab directory store.
 ```
 
-Approval for this future adapter would not imply approval for routes, UI, runtime service wiring, production flag enablement, writes, lab exchange, or PHI behavior.
+Approval for this adapter does not imply approval for routes, UI, runtime service wiring, production flag enablement, writes, lab exchange, or PHI behavior.
 
 ## Explicit Non-Goals
 
-This planning slice does not implement or approve:
+This store implementation does not approve:
 
-- a Postgres lab directory store;
 - runtime routes;
 - route registration;
 - service wiring;

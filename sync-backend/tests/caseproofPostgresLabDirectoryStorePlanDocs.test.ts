@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const planDocPath = "docs/caseproof-postgres-lab-directory-store-plan.md";
 const ownerReviewDocPath = "docs/caseproof-postgres-lab-directory-store-owner-review.md";
-const futureStorePath = "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts";
+const storePath = "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts";
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -53,9 +53,9 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents only future read-only store methods and mapper reuse", () => {
+  it("documents only approved read-only store methods and mapper reuse", () => {
     const source = readRepoFile(planDocPath);
-    const methodsSection = section(source, "## Future Read-Only Store Methods", /\n## Future Query/u);
+    const methodsSection = section(source, "## Implemented Read-Only Store Methods", /\n## Implemented Query/u);
     const requiredPhrases = [
       "`getLabDirectoryEntryById(createdByAccountId, entryId)`",
       "`listLabDirectoryEntriesForAccount(createdByAccountId)`",
@@ -72,7 +72,7 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     }
   });
 
-  it("documents required future query predicates and account boundaries", () => {
+  it("documents required query predicates and account boundaries", () => {
     const source = readRepoFile(planDocPath);
     const getByIdSection = section(
       source,
@@ -132,7 +132,7 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     }
   });
 
-  it("records future implementation tests and the exact owner approval checkpoint", () => {
+  it("records implementation tests and the exact owner approval checkpoint", () => {
     const plan = readRepoFile(planDocPath);
     const ownerReview = readRepoFile(ownerReviewDocPath);
     const combined = `${plan}\n${ownerReview}`;
@@ -157,18 +157,18 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     for (const phrase of requiredPhrases) {
       expect(combined.includes(phrase), phrase).toBe(true);
     }
-    expect(ownerReview).toContain("[ ] Approve read-only Postgres lab directory store implementation?");
-    expect(ownerReview).toContain("[ ] Confirm no global entry ID lookup?");
-    expect(ownerReview).toContain("[ ] Confirm pure mappers must be reused?");
-    expect(ownerReview).toContain("[ ] Confirm no production flag enablement?");
+    expect(ownerReview).toContain("Decision recorded: Tina approved the read-only Postgres lab directory store implementation");
+    expect(ownerReview).toContain("[x] Approve read-only Postgres lab directory store implementation?");
+    expect(ownerReview).toContain("[x] Confirm no global entry ID lookup?");
+    expect(ownerReview).toContain("[x] Confirm pure mappers must be reused?");
+    expect(ownerReview).toContain("[x] Confirm no production flag enablement?");
   });
 
   it("documents explicit non-enablement for SQL, runtime, UI, writes, production, and PHI", () => {
     const combined = `${readRepoFile(planDocPath)}\n${readRepoFile(ownerReviewDocPath)}`;
     const requiredPhrases = [
-      "Status: implementation plan and static guard only.",
+      "Status: approved read-only implementation complete.",
       "database schema changes",
-      "Postgres store implementation",
       "runtime routes",
       "route registration",
       "service wiring",
@@ -190,7 +190,7 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     }
   });
 
-  it("proves the future implementation, migration, route, and runtime wiring do not exist yet", () => {
+  it("proves the approved implementation exists without migration, route, or runtime wiring expansion", () => {
     const migrations = readdirSync(pathFor("sync-backend/src/db/migrations")).filter((entry) => entry.endsWith(".sql"));
     const sourceFiles = sourceFilesUnder("sync-backend/src");
     const appAndRouteFiles = sourceFiles.filter((file) =>
@@ -198,7 +198,7 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
       file === "sync-backend/src/server.ts" ||
       file.startsWith("sync-backend/src/routes/")
     );
-    const futureStoreReferences = sourceFiles.filter((file) =>
+    const storeReferences = sourceFiles.filter((file) =>
       /caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore|LabDirectoryPostgresStore/u.test(
         readRepoFile(file)
       )
@@ -208,13 +208,13 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     );
     const platformIndex = readRepoFile("sync-backend/src/platform/index.ts");
 
-    expect(existsSync(pathFor(futureStorePath))).toBe(false);
+    expect(existsSync(pathFor(storePath))).toBe(true);
     expect(migrations).toContain("018_caseproof_accounts.sql");
     expect(migrations).toContain("019_caseproof_lab_directory.sql");
     expect(migrations.filter((entry) => /caseproof_lab_directory/iu.test(entry))).toEqual([
       "019_caseproof_lab_directory.sql"
     ]);
-    expect(futureStoreReferences).toEqual([]);
+    expect(storeReferences).toEqual([storePath]);
     expect(labDirectoryRuntimeRoutes).toEqual([]);
     expect(platformIndex).not.toMatch(/caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore/u);
   });

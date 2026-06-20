@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: dependency-order documentation and static guard. The schema-only SQL migration, restore-drill count update, and disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold are implemented. This slice does not add Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: dependency-order documentation and static guard. The schema-only SQL migration, restore-drill count update, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, and read-only Postgres store are implemented. This slice does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -13,7 +13,7 @@ Before any lab-directory runtime behavior can exist, the earlier gates in this d
 
 The future synthetic end-to-end acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`. It proves this order with synthetic data and static/runtime checks after separate implementation approvals, but does not approve implementation by itself.
 
-The current consolidated handoff is `docs/caseproof-lab-directory-implementation-handoff.md`. It records completed assets, blocked runtime surfaces, the do-not-duplicate Slice 26 note, exact approval phrases, and the next-action rule that the read-only Postgres store remains blocked until Tina gives the exact store phrase. The post-migration schema boundary is hardened in `docs/caseproof-lab-directory-schema-boundary-hardening.md`.
+The current consolidated handoff is `docs/caseproof-lab-directory-implementation-handoff.md`. It records completed assets, blocked runtime surfaces, the do-not-duplicate Slice 26 note, exact approval phrases, and the next-action rule that internal API routes remain blocked until Tina gives the exact API route phrase. The post-migration schema boundary is hardened in `docs/caseproof-lab-directory-schema-boundary-hardening.md`.
 
 ## Required Dependency Order
 
@@ -27,7 +27,7 @@ The current consolidated handoff is `docs/caseproof-lab-directory-implementation
    complete as `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config only, default false, and required false in production preflight and PHI gates.
 
 4. Read-only Postgres lab-directory store:
-   implement only read-only lookup/list methods, with no routes, no UI, and no writes.
+   complete as platform-local read-only lookup/list methods, with no routes, no UI, and no writes.
 
 5. Internal read-only backend API routes:
    `GET /v1/caseproof/lab-directory` and `GET /v1/caseproof/lab-directory/:entryId`, behind the disabled runtime flag and active account scope.
@@ -93,15 +93,14 @@ Approved: implement the read-only web CaseProof lab directory display.
 
 At this checkpoint, the repo should still have no:
 
-- lab-directory Postgres store adapter;
 - lab-directory API route;
 - web lab-directory client method;
 - web lab-directory display.
 
-The schema-only migration, restore-drill count coverage, and disabled flag scaffold are allowed. Pure platform contracts, pure DTO mappers, docs, static tests, and test-only memory helpers are also allowed. They do not authorize route, store, web, write, production enablement, or PHI behavior.
+The schema-only migration, restore-drill count coverage, disabled flag scaffold, and approved platform-local read-only Postgres store are allowed. Pure platform contracts, pure DTO mappers, docs, static tests, and test-only memory helpers are also allowed. They do not authorize route, web, write, production enablement, or PHI behavior.
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryDependencyMatrixDocs.test.ts` proves this matrix remains runtime-static. It verifies the matrix and owner-review docs exist, all eight dependency steps are listed in order, all five approval phrases are present exactly, gate rules are documented, and targeted runtime paths still lack Postgres store implementation, backend API routes, web API client method, and web display while allowing only the disabled flag scaffold in config/env/gates.
+`sync-backend/tests/caseproofLabDirectoryDependencyMatrixDocs.test.ts` proves this matrix remains runtime-static. It verifies the matrix and owner-review docs exist, all eight dependency steps are listed in order, all five approval phrases are present exactly, gate rules are documented, and targeted runtime paths allow the approved read-only store while still lacking backend API routes, web API client method, and web display.
 
-`sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` adds the post-migration hardening proof that `019_caseproof_lab_directory.sql` remains schema-only, metadata-only, runtime-inactive, and non-PHI.
+`sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` adds the post-migration hardening proof that `019_caseproof_lab_directory.sql` remains schema-only, metadata-only, route-inactive, and non-PHI.

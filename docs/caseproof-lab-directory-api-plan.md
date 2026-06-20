@@ -1,12 +1,13 @@
 # CaseProof Lab Directory API Plan
 
 Generated: 2026-06-19
+Updated: 2026-06-20
 
-Status: route/API implementation plan and static guard only. The schema-only SQL migration and restore-drill count coverage now exist, but this slice does not add Postgres store implementation, runtime routes, route registration, service wiring, UI, web API client methods, auth or config behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: route/API implementation plan and static guard only. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, and read-only Postgres store now exist, but this slice does not add runtime routes, route registration, service wiring, UI, web API client methods, auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-The lab-directory contract, future row mapper, memory proof, and Postgres store plan define metadata-only lookup semantics. This document plans the future internal read-only API surface that may expose minimized lab-directory entries after the SQL migration and read-only Postgres store are separately approved and implemented.
+The lab-directory contract, row mapper, memory proof, and implemented read-only Postgres store define metadata-only lookup semantics. This document plans the future internal read-only API surface that may expose minimized lab-directory entries after route implementation is separately approved.
 
 This plan does not implement those routes.
 
@@ -124,7 +125,7 @@ Future route implementation is blocked until Tina provides this exact phrase:
 Approved: implement the read-only internal CaseProof lab directory API routes.
 ```
 
-Approval for these future routes would not approve SQL migration creation, Postgres store implementation, writes, UI, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
+Approval for these future routes would not approve SQL migration changes, new store behavior, writes, UI, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
 
 ## Existing Blockers Preserved
 
@@ -134,7 +135,7 @@ The SQL migration approval phrase has been used for the schema-only migration:
 Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
 ```
 
-The Postgres store implementation remains blocked until Tina provides:
+The Postgres store approval phrase has already been used for the platform-local read-only store:
 
 ```text
 Approved: implement the read-only CaseProof Postgres lab directory store.

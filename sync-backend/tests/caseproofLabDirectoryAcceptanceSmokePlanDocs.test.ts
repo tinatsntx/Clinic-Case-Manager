@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const planDocPath = "docs/caseproof-lab-directory-acceptance-smoke-plan.md";
 const ownerReviewDocPath = "docs/caseproof-lab-directory-acceptance-smoke-owner-review.md";
+const approvedStorePath = "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts";
 const smokeApprovalPhrase = "Approved: implement the synthetic CaseProof lab directory acceptance smoke checks.";
 
 const approvalPhrases = [
@@ -167,7 +168,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     expect(combined).toContain("does not approve production enablement or runtime feature expansion");
   });
 
-  it("proves current runtime paths still have no lab-directory implementation artifacts", () => {
+  it("proves current runtime paths allow only the approved store and no API/web artifacts", () => {
     const migrationFiles = sourceFilesUnder("sync-backend/src/db/migrations", [".sql"]);
     const configAndGateFiles = existingFiles([
       "sync-backend/src/config.ts",
@@ -190,7 +191,11 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       .concat(sourceFilesUnder("sync-backend/src/auth"))
       .concat(sourceFilesUnder("sync-backend/src/reporting"))
       .concat(sourceFilesUnder("sync-backend/src/validation"))
-      .filter((relativePath) => relativePath !== "sync-backend/src/platform/labDirectoryApiDto.ts");
+      .filter(
+        (relativePath) =>
+          relativePath !== "sync-backend/src/platform/labDirectoryApiDto.ts" &&
+          relativePath !== approvedStorePath
+      );
     const backendRouteFiles = sourceFilesUnder("sync-backend/src/routes")
       .concat(existingFiles(["sync-backend/src/app.ts", "sync-backend/src/server.ts"]));
     const webRuntimeFiles = existingFiles(["web/src/App.tsx", "web/src/api/client.ts", "web/src/config.ts", "web/src/routes/routes.ts"])
@@ -219,6 +224,9 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       "sync-backend/tests/dbRestoreDrill.test.ts"
     ]);
     expect(filesContaining(dbFiles, /caseproof_lab_directory_entries|LabDirectoryStore|labDirectoryStore|caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory/iu)).toEqual([]);
+    expect(
+      filesContaining([approvedStorePath], /caseproof_lab_directory_entries|PostgresCaseProofLabDirectoryStore/iu)
+    ).toEqual([approvedStorePath]);
     expect(filesContaining(backendImplementationFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory|caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory|LabDirectoryStore|labDirectoryStore/iu)).toEqual([]);
     expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory/iu)).toEqual([]);
     expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectoryEntries|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([]);

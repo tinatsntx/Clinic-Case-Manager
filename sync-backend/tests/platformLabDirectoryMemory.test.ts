@@ -366,7 +366,7 @@ describe("memory CaseProof lab directory store proof", () => {
     expect(doc).toContain("sync-backend/tests/helpers/memoryCaseProofLabDirectoryStore.ts");
     expect(doc).toContain("caseproof_lab_directory_entries");
     expect(doc).toContain("019_caseproof_lab_directory.sql");
-    expect(doc).toContain("no Postgres store exists yet");
+    expect(doc).toContain("Postgres store now exists separately as a platform-local read-only adapter");
     expect(doc).toContain("display name is not identity");
     expect(doc).toContain("unmanaged, CaseProof, and in-house");
     expect(doc).toContain("not exported from the production platform barrel");

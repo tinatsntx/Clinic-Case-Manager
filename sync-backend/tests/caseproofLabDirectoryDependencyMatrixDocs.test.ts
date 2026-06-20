@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const matrixDocPath = "docs/caseproof-lab-directory-implementation-dependency-matrix.md";
 const ownerReviewDocPath = "docs/caseproof-lab-directory-gate-order-owner-review.md";
+const approvedStorePath = "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts";
 
 const approvalPhrases = [
   "Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.",
@@ -130,7 +131,7 @@ describe("CaseProof lab directory dependency matrix docs", () => {
     }
   });
 
-  it("proves current runtime paths still have no lab-directory implementation artifacts", () => {
+  it("proves current runtime paths allow only the approved store and no API/web artifacts", () => {
     const configAndGateFiles = existingFiles([
       "sync-backend/src/config.ts",
       "sync-backend/.env.example",
@@ -171,7 +172,9 @@ describe("CaseProof lab directory dependency matrix docs", () => {
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
     ]);
     expect(filesContaining(dbFiles, /caseproof_lab_directory_entries|LabDirectoryStore|labDirectoryStore/iu)).toEqual([]);
-    expect(filesContaining(platformFiles, /caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory/iu)).toEqual([]);
+    expect(
+      filesContaining(platformFiles, /caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore/iu)
+    ).toEqual([approvedStorePath]);
     expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory/iu)).toEqual([]);
     expect(filesContaining(backendRuntimeEscapeFiles, /\/v1\/caseproof\/lab-directory|caseproof_lab_directory_entries|caseProofLabDirectoryApi|caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory|LabDirectoryStore|labDirectoryStore/iu)).toEqual([]);
     expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([]);

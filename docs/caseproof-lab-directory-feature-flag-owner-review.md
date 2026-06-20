@@ -21,7 +21,7 @@ The flag defaults false, is documented in `.env.example`, and is required false 
 - [x] Confirm production preflight and PHI gate require false?
 - [x] Confirm no route implementation in the flag slice?
 - [x] Confirm no web client or UI implementation in the flag slice?
-- [x] Confirm no Postgres store implementation?
+- [x] Confirm no Postgres store implementation in the flag slice?
 - [x] Confirm no production flag enablement?
 - [x] Confirm no lab exchange, writes, uploads/storage, AI/model calls, or PHI behavior?
 

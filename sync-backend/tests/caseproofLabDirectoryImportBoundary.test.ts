@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const approvedStorePath = "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts";
 
 const fixtureRuntimeTokens = [
   "caseproofLabDirectoryFixtures",
@@ -187,7 +188,7 @@ describe("CaseProof lab-directory import boundary", () => {
     expect(runtimePlatformImports()).toEqual(approvedRuntimePlatformImports);
   });
 
-  it("keeps lab-directory runtime surfaces absent except the approved disabled flag scaffold", () => {
+  it("keeps lab-directory runtime surfaces absent except the approved disabled flag scaffold and store", () => {
     const configAndGateFiles = existingFiles([
       "sync-backend/src/config.ts",
       "sync-backend/.env.example",
@@ -201,6 +202,7 @@ describe("CaseProof lab-directory import boundary", () => {
       ...sourceFilesUnder("sync-backend/src/routes"),
       ...sourceFilesUnder("sync-backend/src/services")
     ];
+    const platformFiles = sourceFilesUnder("sync-backend/src/platform");
     const webRuntimeFiles = sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"));
 
     expect(migrationFiles.filter((relativePath) => /019_caseproof_lab_directory\.sql/u.test(relativePath))).toEqual([
@@ -225,6 +227,16 @@ describe("CaseProof lab-directory import boundary", () => {
         "registerCaseProofLabDirectory"
       ])
     ).toEqual([]);
+    expect(
+      findTokenUses(platformFiles, [
+        "caseProofPostgresLabDirectoryStore",
+        "PostgresCaseProofLabDirectoryStore",
+        "caseproof_lab_directory_entries"
+      ])
+    ).toEqual([
+      { relativePath: approvedStorePath, token: "caseproof_lab_directory_entries" },
+      { relativePath: approvedStorePath, token: "PostgresCaseProofLabDirectoryStore" }
+    ]);
     expect(
       findTokenUses(webRuntimeFiles, [
         "/v1/caseproof/lab-directory",
@@ -253,7 +265,8 @@ describe("CaseProof lab-directory import boundary", () => {
     expectFileToContainToken(boundaryDoc, "Platform barrel is for discoverability, not runtime wiring");
     expectFileToContainToken(boundaryDoc, "account-scope endpoint exists");
     expectFileToContainToken(boundaryDoc, "lab-directory SQL exists as schema-only");
-    expectFileToContainToken(boundaryDoc, "lab-directory store/API/web display do not exist");
+    expectFileToContainToken(boundaryDoc, "lab-directory store exists as a platform-local read-only adapter");
+    expectFileToContainToken(boundaryDoc, "lab-directory API/web display do not exist");
     expectFileToContainToken(boundaryDoc, "Future slices must intentionally update this guard");
     for (const existingDoc of existingDocs) {
       expectFileToContainToken(existingDoc, "docs/caseproof-lab-directory-import-boundary.md");

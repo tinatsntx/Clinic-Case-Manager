@@ -1,8 +1,9 @@
 # CaseProof Lab Directory Acceptance Smoke Plan
 
 Generated: 2026-06-19
+Updated: 2026-06-20
 
-Status: acceptance smoke planning and static guard only. The schema-only SQL migration and restore-drill count coverage now exist, but this smoke plan does not add config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: acceptance smoke planning and static guard only. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, and read-only Postgres store now exist, but this smoke plan does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -68,7 +69,7 @@ Proof:
 
 ### Stage 4 - Postgres store proof
 
-Future store reads only from `caseproof_lab_directory_entries`.
+Implemented store reads only from `caseproof_lab_directory_entries`.
 
 Proof:
 
@@ -214,13 +215,14 @@ That phrase approves only synthetic test/smoke checks. It does not approve produ
 
 ## Current Boundary Proof
 
-At this checkpoint, the schema, restore-drill count layer, and disabled flag scaffold exist, but the repo should still have no:
+At this checkpoint, the schema, restore-drill count layer, disabled flag scaffold, and approved read-only Postgres store exist, but the repo should still have no:
 
-- lab-directory Postgres store;
 - lab-directory API route;
 - web lab-directory client method;
 - web lab-directory display.
 
+The store remains platform-local and unwired from app routes, services, web code, seeds, production enablement, writes, and PHI behavior.
+
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains runtime-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths still lack Postgres store implementation, API route, web client method, and web display while allowing only the disabled flag scaffold in config/env/gates.
+`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains runtime-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths allow only the approved read-only store while still lacking API route, web client method, and web display.

@@ -224,10 +224,11 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
     }
   });
 
-  it("keeps runtime paths inactive except the migration and restore-drill count reference", () => {
+  it("keeps route and app runtime paths inactive except the migration, restore-drill count, and approved store reference", () => {
     const allowedTableReferences = new Set([
       migrationPath,
-      "scripts/web-sync-db-restore-drill.mjs"
+      "scripts/web-sync-db-restore-drill.mjs",
+      "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts"
     ]);
     const runtimeFiles = runtimeFilesForLabDirectory();
     const filesToScanForTableUse = runtimeFiles.filter((relativePath) => !allowedTableReferences.has(relativePath));
@@ -243,7 +244,8 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
         ![
           "sync-backend/src/platform/labDirectory.ts",
           "sync-backend/src/platform/labDirectoryApiDto.ts",
-          "sync-backend/src/platform/labDirectoryPersistenceContract.ts"
+          "sync-backend/src/platform/labDirectoryPersistenceContract.ts",
+          "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts"
         ].includes(relativePath)
     );
     const implementationTokens = runtimeTokens.filter(
@@ -261,7 +263,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
     expect(findTokenUses(runtimeImplementationFiles, implementationTokens)).toEqual([]);
   });
 
-  it("documents the schema-only, metadata-only, runtime-inactive, non-PHI boundary", () => {
+  it("documents the schema-only, metadata-only, route-inactive, non-PHI boundary", () => {
     expect(existsSync(pathFor(boundaryDocPath))).toBe(true);
 
     const doc = readRepoFile(boundaryDocPath);
@@ -272,12 +274,12 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
     for (const phrase of [
       "schema-only",
       "metadata-only",
-      "runtime-inactive",
+      "route-inactive",
       "non-PHI",
       "019_caseproof_lab_directory.sql",
       "caseproof_lab_directory_entries",
       storeApprovalPhrase,
-      "No runtime route, store, API, web client, UI, write path, seed path, production flag enablement, or PHI behavior is approved by this hardening."
+      "No runtime route, API, web client, UI, write path, seed path, production flag enablement, or PHI behavior is approved by this hardening."
     ]) {
       expect(doc.includes(phrase), phrase).toBe(true);
     }

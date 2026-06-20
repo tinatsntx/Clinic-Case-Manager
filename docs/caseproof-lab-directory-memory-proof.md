@@ -8,6 +8,8 @@ Status: test-only proof. `sync-backend/tests/helpers/memoryCaseProofLabDirectory
 
 Slice 37 defined the pure future row contract and mapper for the planned `caseproof_lab_directory_entries` table. The memory proof exercises future lookup behavior using synthetic fixture rows before any SQL table exists yet and before any Postgres store exists yet. In this slice, no SQL table exists yet and no Postgres store exists yet.
 
+Slice 46 adds shared synthetic fixture builders in `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts`, with documentation in `docs/caseproof-lab-directory-synthetic-fixtures.md`. Future memory-store and smoke tests should reuse those builders where safe instead of inventing ad hoc lab-directory rows. The builders are test-only and are not database seed data or production data.
+
 The proof answers these questions:
 
 - Can an active unmanaged lab row be read as a manual-only selectable lab?

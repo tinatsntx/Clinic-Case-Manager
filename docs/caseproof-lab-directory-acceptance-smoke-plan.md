@@ -28,6 +28,8 @@ The future smoke must use only obviously synthetic fixtures:
 
 The smoke must not use real lab names, real patient names, real doctor names, real account identifiers, PHI, case payloads, OCR text, credentialed URLs, screenshots, or raw production logs.
 
+Shared synthetic fixture builders for these examples live in `sync-backend/tests/helpers/caseproofLabDirectoryFixtures.ts` and are documented in `docs/caseproof-lab-directory-synthetic-fixtures.md`. They are test-only and are not database seed data or production data.
+
 ## Acceptance Smoke Ladder
 
 ### Stage 1 - schema proof

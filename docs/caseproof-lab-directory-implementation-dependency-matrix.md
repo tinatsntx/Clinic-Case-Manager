@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: dependency-order documentation and static guard. The schema-only SQL migration, restore-drill count update, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres store, and pure API policy adoption guard are implemented. This slice does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: dependency-order documentation and static guard. The schema-only SQL migration, restore-drill count update, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres store, pure API policy adoption guard, and internal read-only backend API routes are implemented. This slice does not add web API client methods, UI, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -13,7 +13,7 @@ Before any lab-directory runtime behavior can exist, the earlier gates in this d
 
 The future synthetic end-to-end acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`. It proves this order with synthetic data and static/runtime checks after separate implementation approvals, but does not approve implementation by itself.
 
-The current consolidated handoff is `docs/caseproof-lab-directory-implementation-handoff.md`. It records completed assets, blocked runtime surfaces, the do-not-duplicate Slice 26 note, exact approval phrases, and the next-action rule that internal API routes remain blocked until Tina gives the exact API route phrase. The post-migration schema boundary is hardened in `docs/caseproof-lab-directory-schema-boundary-hardening.md`, the approved store boundary is hardened in `docs/caseproof-postgres-lab-directory-store-boundary.md`, and the pure future API policy is documented in `docs/caseproof-lab-directory-api-policy-contract.md`.
+The current consolidated handoff is `docs/caseproof-lab-directory-implementation-handoff.md`. It records completed assets, blocked runtime surfaces, the do-not-duplicate Slice 26 note, exact approval phrases, and the next-action rule that the read-only web display remains owner-gated. The post-migration schema boundary is hardened in `docs/caseproof-lab-directory-schema-boundary-hardening.md`, the approved store boundary is hardened in `docs/caseproof-postgres-lab-directory-store-boundary.md`, and the route-adopted pure API policy is documented in `docs/caseproof-lab-directory-api-policy-contract.md`.
 
 ## Required Dependency Order
 
@@ -95,22 +95,28 @@ Approved: implement the read-only web CaseProof lab directory display.
 - Display name is never identity.
 - `seamlessExchangeEligible` is diagnostic/candidate state, not approval to send.
 
-## Current Absence Proof
+## Current Runtime Boundary
 
-At this checkpoint, the repo should still have no:
+At this checkpoint, the repo may contain only these approved lab-directory runtime surfaces:
 
-- lab-directory API route;
+- disabled-by-default backend `GET /v1/caseproof/lab-directory`;
+- disabled-by-default backend `GET /v1/caseproof/lab-directory/:entryId`;
+- app wiring that constructs the Postgres lab-directory store only when `CASEPROOF_LAB_DIRECTORY_ENABLED=true` and a database URL is present;
+- route-only use of the pure API policy and minimized DTO mapper.
+
+The repo must still have no:
+
 - web lab-directory client method;
 - web lab-directory display.
 
-The schema-only migration, restore-drill count coverage, disabled flag scaffold, and approved platform-local read-only Postgres store are allowed. Pure platform contracts, pure DTO mappers, docs, static tests, and test-only memory helpers are also allowed. They do not authorize route, web, write, production enablement, or PHI behavior.
+The schema-only migration, restore-drill count coverage, disabled flag scaffold, approved platform-local read-only Postgres store, and approved internal route are allowed. Pure platform contracts, pure DTO mappers, docs, static tests, and test-only memory helpers are also allowed. They do not authorize web, write, production enablement, lab exchange, public/no-login links, or PHI behavior.
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryDependencyMatrixDocs.test.ts` proves this matrix remains runtime-static. It verifies the matrix and owner-review docs exist, all eight dependency steps are listed in order, all five approval phrases are present exactly, gate rules are documented, and targeted runtime paths allow the approved read-only store while still lacking backend API routes, web API client method, and web display.
+`sync-backend/tests/caseproofLabDirectoryDependencyMatrixDocs.test.ts` proves this matrix remains boundary-static. It verifies the matrix and owner-review docs exist, all eight dependency steps are listed in order, all five approval phrases are present exactly, gate rules are documented, and targeted runtime paths allow only the approved read-only store and backend API route while still lacking any web API client method or web display.
 
 `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` adds the post-migration hardening proof that `019_caseproof_lab_directory.sql` remains schema-only, metadata-only, route-inactive, and non-PHI.
 
-`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` adds the post-store hardening proof that the read-only Postgres adapter remains platform-local, explicit-column, account-bound, write-free, route-free, web-unwired, production-disabled, and PHI-free.
+`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` adds the post-store hardening proof that the read-only Postgres adapter remains explicit-column, account-bound, write-free, wired only through the approved disabled internal route, web-unwired, production-disabled, and PHI-free.
 
-`sync-backend/tests/platformLabDirectoryApiPolicy.test.ts` adds the pre-route policy proof that future lab-directory list/detail route decisions remain disabled-404-before-auth preserving, account-scope-bound, spoof-resistant, read-only, route-free, web-unwired, and PHI-free until the API route approval phrase is provided.
+`sync-backend/tests/platformLabDirectoryApiPolicy.test.ts` adds the policy proof that lab-directory list/detail route decisions remain disabled-404-before-auth preserving, account-scope-bound, spoof-resistant, read-only, web-unwired, and PHI-free. `sync-backend/tests/caseproofLabDirectoryRouteBoundary.test.ts` hardens the implemented route boundary.

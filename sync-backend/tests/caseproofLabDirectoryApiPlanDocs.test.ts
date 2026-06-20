@@ -92,7 +92,7 @@ describe("CaseProof lab directory API planning docs", () => {
     for (const phrase of requiredPhrases) {
       expect(policySection.includes(phrase), phrase).toBe(true);
     }
-    expect(policyDoc).toContain("Future route implementation must use this policy or equivalent tests");
+    expect(policyDoc).toContain("The implemented route uses this policy before any lab-directory store read");
   });
 
   it("restricts the future response to minimized lab-directory DTO fields", () => {

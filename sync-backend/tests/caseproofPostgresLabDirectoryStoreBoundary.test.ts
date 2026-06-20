@@ -251,7 +251,8 @@ describe("CaseProof Postgres lab directory store boundary", () => {
 
     expect(source).toContain("store exists");
     expect(source).toContain("read-only");
-    expect(source).toContain("not route-wired");
+    expect(source).toContain("wired only through");
+    expect(source).toContain("approved disabled-by-default internal read-only backend route");
     expect(source).toContain("not web-facing");
     expect(source).toContain("created_by_account_id");
     expect(source).toContain("display name is not identity");

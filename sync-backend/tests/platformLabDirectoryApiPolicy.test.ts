@@ -263,11 +263,11 @@ describe("CaseProof lab-directory API policy contract", () => {
     expect(policySource).not.toMatch(/(?:accountId|userId).*query|query.*(?:accountId|userId)/iu);
   });
 
-  it("documents the pure policy contract without approving routes", () => {
+  it("documents the pure policy contract without approving web, writes, or PHI behavior", () => {
     const doc = readRepoFile("docs/caseproof-lab-directory-api-policy-contract.md");
 
-    expect(doc).toContain("not a route");
-    expect(doc).toContain("not runtime behavior");
+    expect(doc).toContain("not itself a route");
+    expect(doc).toContain("approved route calls it before any lab-directory store read");
     expect(doc).toContain("404 before auth");
     expect(doc).toContain("authenticated actor");
     expect(doc).toContain("active account scope");
@@ -276,6 +276,6 @@ describe("CaseProof lab-directory API policy contract", () => {
     expect(doc).toContain("writes");
     expect(doc).toContain("public links");
     expect(doc).toContain("PHI access");
-    expect(doc).toContain("Future route implementation");
+    expect(doc).toContain("Route Adoption Gate");
   });
 });

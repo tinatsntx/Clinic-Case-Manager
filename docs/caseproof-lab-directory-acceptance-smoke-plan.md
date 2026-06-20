@@ -3,17 +3,17 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: acceptance smoke planning and static guard only. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, and read-only Postgres store now exist, but this smoke plan does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: acceptance smoke planning and static guard only. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, and internal read-only backend API routes now exist, but this smoke plan does not add web API client methods, UI, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-This plan defines the future synthetic acceptance smoke path for the lab-directory ladder:
+This plan defines the synthetic acceptance smoke path for the lab-directory ladder:
 
 ```text
 schema -> restore-drill count -> disabled runtime flag -> read-only Postgres store -> internal API routes -> read-only web client -> Settings web display -> hardening proof
 ```
 
-It explains how a later approved implementation can be proven end-to-end without enabling production behavior. This smoke plan does not approve implementation by itself.
+It explains how later approved implementation layers can be proven end-to-end without enabling production behavior. This smoke plan does not approve implementation by itself.
 
 Use `docs/caseproof-lab-directory-implementation-handoff.md` as the consolidated checkpoint before running any future smoke or implementation slice. The handoff records the completed owner-independent assets, current absent runtime surfaces, exact approval phrases, implementation order, and Slice 26 do-not-duplicate rule.
 
@@ -78,11 +78,11 @@ Proof:
 - no writes;
 - created-by-account boundary is enforced;
 - foreign account rows are excluded.
-- static boundary proof confirms the store is not route-wired, not web-facing, and not production-enabled.
+- static boundary proof confirms the store is wired only through the approved disabled backend route, not web-facing, and not production-enabled.
 
 ### Stage 5 - internal API proof
 
-Future routes:
+Implemented internal routes:
 
 ```http
 GET /v1/caseproof/lab-directory
@@ -93,8 +93,8 @@ Proof:
 
 - pure API policy preserves disabled 404 before auth;
 - pure API policy rejects client-provided accountId/userId boundaries;
-- future route must evaluate the pure API policy before any store read;
-- route tests must prove policy adoption or equivalent behavior in the route slice;
+- implemented route evaluates the pure API policy before any store read;
+- route tests prove policy adoption or equivalent behavior in the route slice;
 - authenticated actor required when enabled;
 - active account scope required;
 - no global entry lookup;
@@ -220,16 +220,15 @@ That phrase approves only synthetic test/smoke checks. It does not approve produ
 
 ## Current Boundary Proof
 
-At this checkpoint, the schema, restore-drill count layer, disabled flag scaffold, and approved read-only Postgres store exist, but the repo should still have no:
+At this checkpoint, the schema, restore-drill count layer, disabled flag scaffold, approved read-only Postgres store, and internal read-only backend API routes exist. The repo should still have no:
 
-- lab-directory API route;
 - web lab-directory client method;
 - web lab-directory display.
 
-The store remains platform-local and unwired from app routes, services, web code, seeds, production enablement, writes, and PHI behavior.
+The store is wired only through `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofLabDirectory.ts` behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`. It remains unwired from other routes, services, web code, seeds, production enablement, writes, lab exchange, public/no-login links, and PHI behavior.
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains runtime-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths allow only the approved read-only store while still lacking API route, web client method, and web display.
+`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains boundary-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths allow only the approved read-only store and backend route while still lacking any web client method or web display.
 
-`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately proves the approved store remains read-only, account-bound, one-table-only, explicit-column, unwired from runtime/web surfaces, route-free while the disabled flag scaffold exists, and PHI-free.
+`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately proves the approved store remains read-only, account-bound, one-table-only, explicit-column, wired only through the approved disabled backend route, web-free, production-disabled, and PHI-free.

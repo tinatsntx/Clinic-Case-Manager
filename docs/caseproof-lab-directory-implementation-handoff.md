@@ -116,7 +116,7 @@ Make these order rules explicit in any future slice:
 | Account scope web display | implemented Settings-only | `docs/caseproof-web-account-scope-display-plan.md` | gated/read-only | none; do not re-run Slice 26 unless tests fail |
 | Lab directory SQL | implemented schema-only | `sync-backend/src/db/migrations/019_caseproof_lab_directory.sql`; `docs/caseproof-lab-directory-migration-readiness.md` | no runtime active | none for existing SQL |
 | Lab directory restore-drill count | implemented metadata-only | `scripts/web-sync-db-restore-drill.mjs`; `docs/web-sync/database-backup-restore-drill.md` | no runtime active | none for existing count proof |
-| Lab directory flag | implemented disabled config-only | `docs/caseproof-lab-directory-feature-flag-plan.md`; `sync-backend/src/config.ts` | no route/store runtime active | none for existing flag scaffold |
+| Lab directory flag | implemented disabled config-only | `docs/caseproof-lab-directory-feature-flag-plan.md`; `sync-backend/src/config.ts` | route/store dark by default | none for existing flag scaffold |
 | Lab directory Postgres store | implemented read-only route-wired | `sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts`; `docs/caseproof-postgres-lab-directory-store-plan.md` | disabled by lab-directory flag gates | none for existing store |
 | Lab directory API | implemented backend-only | `sync-backend/src/routes/caseProofLabDirectory.ts`; `docs/caseproof-lab-directory-api-plan.md` | yes, disabled by lab-directory flag gates | none for existing route |
 | Lab directory web display | not implemented | `docs/caseproof-lab-directory-web-display-plan.md` | no | web display approval phrase |
@@ -127,7 +127,7 @@ Make these order rules explicit in any future slice:
 
 `sync-backend/tests/caseproofLabDirectoryImplementationHandoffDocs.test.ts` proves this handoff exists, records the completed assets, marks Slice 26 complete/do-not-duplicate, lists absent web runtime surfaces, preserves exact approval phrases, records the implementation order, and proves current runtime paths allow only the disabled backend API route plus no web client method or web display.
 
-`sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` proves the approved lab-directory migration remains schema-only, metadata-only, route-inactive, and non-PHI, with table-name references limited to the migration, count-only restore drill, and approved platform-local read-only store outside docs/tests.
+`sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` proves the approved lab-directory migration remains schema-only, metadata-only, and non-PHI, with table-name references limited to the migration, count-only restore drill, approved platform-local read-only store, and approved disabled backend route outside docs/tests.
 
 `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` proves the approved read-only Postgres lab-directory store remains explicit-column, account-bound, one-table-only, write-free, wired only through the approved route, web-unwired, production-disabled, and PHI-free, with negative failures limited to offending file paths and matched tokens.
 

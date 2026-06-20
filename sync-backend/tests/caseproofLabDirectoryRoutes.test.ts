@@ -164,6 +164,34 @@ describe("CaseProof lab-directory routes", () => {
     }
   });
 
+  it("returns 404 before auth, account scope, or store access on disabled detail routes", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    const app = buildApp({
+      config: testConfig({ devAuthEnabled: false, syncApiToken: "synthetic-token-with-enough-length" }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore
+    });
+
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/caseproof/lab-directory/lab-synthetic-caseproof-verified",
+        headers: {
+          "x-dev-user": "ignored-attacker",
+          "x-dev-role": "admin"
+        }
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+      expectOnlyListMembershipLookups(accountStore, []);
+      expectNoLabDirectoryLookups(labDirectoryStore);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("requires an authenticated actor when enabled", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
@@ -220,14 +248,16 @@ describe("CaseProof lab-directory routes", () => {
     try {
       const response = await app.inject({
         method: "GET",
-        url: "/v1/caseproof/lab-directory?accountId=acct-attacker&userId=attacker",
+        url: "/v1/caseproof/lab-directory?accountId=acct-attacker&userId=attacker&activeAccountId=acct-attacker&createdByAccountId=acct-attacker",
         headers: {
           ...viewerHeaders,
+          "x-account-id": "acct-attacker",
           "x-caseproof-account-id": "acct-attacker",
           "content-type": "application/json"
         },
         payload: JSON.stringify({
           accountId: "acct-attacker",
+          activeAccountId: "acct-attacker",
           createdByAccountId: "acct-attacker",
           userId: "attacker"
         })
@@ -237,6 +267,7 @@ describe("CaseProof lab-directory routes", () => {
       expectOnlyListMembershipLookups(accountStore, [actorUserId]);
       expect(labDirectoryStore.listLookups).toEqual([accountIds.doctorOfficeAccountId]);
       expect(labDirectoryStore.detailLookups).toEqual([]);
+      expect(labDirectoryStore.selectableLookups).toEqual([]);
       const body = response.json() as { entries: Array<Record<string, unknown>> };
       expect(body).toEqual({
         entries: [
@@ -293,6 +324,7 @@ describe("CaseProof lab-directory routes", () => {
         accountIds.doctorOfficeAccountId,
         accountIds.dentalLabAccountId,
         accountIds.foreignDoctorOfficeAccountId,
+        "activeAccountId",
         "acct-attacker",
         "attacker",
         "patient",
@@ -331,6 +363,8 @@ describe("CaseProof lab-directory routes", () => {
       expect(labDirectoryStore.detailLookups).toEqual([
         [accountIds.doctorOfficeAccountId, "lab-synthetic-caseproof-verified"]
       ]);
+      expect(labDirectoryStore.listLookups).toEqual([]);
+      expect(labDirectoryStore.selectableLookups).toEqual([]);
       expect(response.json()).toEqual({
         entry: {
           id: "lab-synthetic-caseproof-verified",
@@ -343,6 +377,74 @@ describe("CaseProof lab-directory routes", () => {
           synthetic: true
         }
       });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("ignores spoofed account and user values on detail lookups", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    labDirectoryStore.recordsByAccount.set(accountIds.doctorOfficeAccountId, [
+      recordFromRow(buildSyntheticVerifiedCaseProofLabRow())
+    ]);
+    labDirectoryStore.recordsByAccount.set(accountIds.foreignDoctorOfficeAccountId, [
+      recordFromRow(
+        buildSyntheticVerifiedCaseProofLabRow({
+          id: "lab-synthetic-caseproof-verified",
+          created_by_account_id: accountIds.foreignDoctorOfficeAccountId,
+          display_name: "Synthetic Foreign Spoofed Lab"
+        })
+      )
+    ]);
+    const app = buildApp({
+      config: testConfig({ caseProofLabDirectoryEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore
+    });
+
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url:
+          "/v1/caseproof/lab-directory/lab-synthetic-caseproof-verified?accountId=acct-attacker&userId=attacker&activeAccountId=acct-attacker&createdByAccountId=acct-attacker",
+        headers: {
+          ...viewerHeaders,
+          "x-account-id": "acct-attacker",
+          "x-caseproof-account-id": "acct-attacker",
+          "content-type": "application/json"
+        },
+        payload: JSON.stringify({
+          accountId: "acct-attacker",
+          activeAccountId: "acct-attacker",
+          createdByAccountId: "acct-attacker",
+          userId: "attacker"
+        })
+      });
+
+      expect(response.statusCode).toBe(200);
+      expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+      expect(labDirectoryStore.detailLookups).toEqual([
+        [accountIds.doctorOfficeAccountId, "lab-synthetic-caseproof-verified"]
+      ]);
+      expect(labDirectoryStore.listLookups).toEqual([]);
+      expect(labDirectoryStore.selectableLookups).toEqual([]);
+      expect(response.body).toContain("Synthetic Verified CaseProof Lab");
+      expect(response.body).not.toContain("Synthetic Foreign Spoofed Lab");
+      for (const deniedToken of [
+        "createdByAccountId",
+        "created_by_account_id",
+        "owningAccountId",
+        "linkedCaseProofAccountId",
+        accountIds.doctorOfficeAccountId,
+        accountIds.foreignDoctorOfficeAccountId,
+        "activeAccountId",
+        "acct-attacker",
+        "attacker"
+      ]) {
+        expect(response.body).not.toContain(deniedToken);
+      }
     } finally {
       await app.close();
     }
@@ -431,14 +533,19 @@ describe("CaseProof lab-directory routes", () => {
 
     try {
       for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
-        const response = await app.inject({
-          method,
-          url: "/v1/caseproof/lab-directory",
-          headers: viewerHeaders,
-          payload: JSON.stringify({ accountId: "acct-attacker" })
-        });
+        for (const url of [
+          "/v1/caseproof/lab-directory",
+          "/v1/caseproof/lab-directory/lab-synthetic-caseproof-verified"
+        ]) {
+          const response = await app.inject({
+            method,
+            url,
+            headers: viewerHeaders,
+            payload: JSON.stringify({ accountId: "acct-attacker" })
+          });
 
-        expect(response.statusCode).toBe(404);
+          expect(response.statusCode).toBe(404);
+        }
       }
       expectOnlyListMembershipLookups(accountStore, []);
       expectNoLabDirectoryLookups(labDirectoryStore);

@@ -2,7 +2,7 @@
 
 Generated: 2026-06-20
 
-Status: tests and documentation hardening for the approved read-only Postgres lab-directory store. This slice does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.
+Status: tests and documentation hardening for the approved read-only Postgres lab-directory store. The store is now wired only through the approved disabled-by-default internal read-only backend route. This boundary does not add web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.
 
 ## Boundary Summary
 
@@ -14,7 +14,7 @@ It is read-only. It exposes only:
 - `listLabDirectoryEntriesForAccount(createdByAccountId)`;
 - `listSelectableLabDirectoryEntriesForAccount(createdByAccountId)`.
 
-The store is not route-wired. It is not imported by backend app, route, service, database connection/type, or web runtime files. It is not web-facing and has no Settings display, web client method, or public URL.
+The store is wired only through `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofLabDirectory.ts` for the approved internal read-only route. It is not imported by other backend routes, services, database connection/type files, or web runtime files. It is not web-facing and has no Settings display, web client method, write route, lab-exchange route, public/no-login route, or public URL.
 
 The store reads only `caseproof_lab_directory_entries` and uses explicit metadata columns:
 
@@ -39,7 +39,7 @@ No writes exist. The store must not add create, insert, update, delete, upsert, 
 
 No lab exchange exists. The selectable/seamless flags remain pure metadata contract output and do not send, upload, share, route, or exchange case packets.
 
-No production enablement exists. `CASEPROOF_LAB_DIRECTORY_ENABLED` remains required-false in config defaults, production preflight, and PHI production gate checks, and it does not register any lab-directory route.
+No production enablement exists. `CASEPROOF_LAB_DIRECTORY_ENABLED` remains default false and required-false in production preflight and PHI production gate checks. The approved route returns 404 before auth while disabled.
 
 No PHI behavior exists. The store returns minimized lab-directory metadata mapped through existing pure mappers and does not expose patient, case, OCR, payload, token, attachment, message, or audit body fields.
 
@@ -47,24 +47,27 @@ No PHI behavior exists. The store returns minimized lab-directory metadata mappe
 
 `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` proves:
 
-- the store file exists but is unwired from app, routes, services, database connection/type files, and web runtime files;
-- no lab-directory route strings appear in backend, web, script, native iOS `Sources`, or `Supporting` runtime surfaces;
+- the store file exists and is wired only through app plus the approved read-only backend route;
+- lab-directory route strings appear only in the approved backend route/app surfaces and not in web, script, native iOS `Sources`, or `Supporting` runtime surfaces;
 - the store source contains no write-style method or SQL tokens;
 - the store source contains no `SELECT *`;
 - the store source targets only `caseproof_lab_directory_entries`;
 - the store source does not touch case packet, requirement, missing-info, or routing-decision tables;
 - the store source uses explicit columns and account-bound predicates;
-- the disabled lab-directory flag remains route-free;
+- the disabled lab-directory flag remains scoped to the approved backend route;
 - negative assertions report only offending file paths and matched tokens.
 
 `sync-backend/tests/platformPostgresLabDirectoryStore.test.ts` separately proves runtime behavior against a queued query client, including account-bound detail lookup, deleted-row exclusion, invalid-row fail-closed behavior, foreign-row exclusion, duplicate-ID fail-closed behavior, display-name non-identity across accounts, selectable/manual/seamless pure semantics, frozen defensive copies, and PHI/payload field denial.
 
 ## Next Layer
 
-The next runtime layer is internal read-only API routes. It must remain separate and route-gated until Tina gives the exact approval phrase:
+The internal read-only API routes are implemented, route-gated, and remain disabled by default:
 
-```text
-Approved: implement the read-only internal CaseProof lab directory API routes.
+```http
+GET /v1/caseproof/lab-directory
+GET /v1/caseproof/lab-directory/:entryId
 ```
 
-That future layer must still use `CASEPROOF_LAB_DIRECTORY_ENABLED`, require authenticated actor and active account scope, call only this read-only store, return a minimized DTO, and add no web client, UI, writes, production enablement, lab exchange, or PHI behavior.
+They use `CASEPROOF_LAB_DIRECTORY_ENABLED`, require authenticated actor and active account scope when enabled, call only this read-only store, return minimized DTOs, and add no web client, UI, writes, production enablement, lab exchange, public/no-login links, or PHI behavior.
+
+The next owner-gated layer is a read-only web CaseProof lab-directory display. It must add no account/user request arguments, no query/body account scope, no writes, no lab exchange, no production enablement, and no PHI behavior.

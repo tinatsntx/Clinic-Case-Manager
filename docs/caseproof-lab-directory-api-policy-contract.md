@@ -2,19 +2,19 @@
 
 Generated: 2026-06-20
 
-Status: pure policy contract and tests only. This slice does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.
+Status: pure policy contract consumed only by the approved internal read-only backend lab-directory routes. This contract and its route adoption do not add web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.
 
 ## Purpose
 
-`sync-backend/src/platform/labDirectoryApiPolicy.ts` defines the future read-only lab-directory API route decision contract before those routes exist.
+`sync-backend/src/platform/labDirectoryApiPolicy.ts` defines the read-only lab-directory API route decision contract consumed by `sync-backend/src/routes/caseProofLabDirectory.ts`.
 
 The policy answers one narrow question:
 
 ```text
-Given disabled flag state, authenticated actor state, active account scope, operation, and optional entry id, should the future list/detail route behave as disabled, unauthenticated, active-account-required, invalid-request, or allowed?
+Given disabled flag state, authenticated actor state, active account scope, operation, and optional entry id, should the list/detail route behave as disabled, unauthenticated, active-account-required, invalid-request, or allowed?
 ```
 
-It is not a route. It is not runtime behavior. It is not app wiring. It does not call the Postgres store. It does not read a database. It does not return lab-directory entries.
+It is not itself a route, store, or database reader. The approved route calls it before any lab-directory store read; the policy module does not call the Postgres store, read a database, or return lab-directory entries.
 
 ## Policy Rules
 
@@ -25,7 +25,7 @@ It is not a route. It is not runtime behavior. It is not app wiring. It does not
 - Missing or invalid active account scope fails closed with `active_account_required`.
 - List operation requires no entry id.
 - Detail operation requires a valid entry id.
-- Client-provided accountId/userId boundaries are forbidden; the active account scope is the only future account boundary.
+- Client-provided accountId/userId boundaries are forbidden; the active account scope is the only account boundary.
 - Allowed means read-only internal API policy is satisfied; it is not authorization for lab exchange.
 - Allowed does not imply write permission.
 - Allowed does not imply public link access.
@@ -68,18 +68,18 @@ Results and reason-code arrays are frozen defensive copies.
 - handles list/detail request validation deterministically;
 - returns minimized schema-safe frozen results;
 - does not authorize lab exchange, writes, public links, or PHI access;
-- remains route-free, web-free, and runtime-unwired.
+- is consumed only by the approved internal route while remaining web-free, write-free, production-disabled, lab-exchange-free, and PHI-free.
 
-The broader import boundary is documented in `docs/caseproof-lab-directory-import-boundary.md`; this policy contract must remain test/planning-only until a separately owner-approved route slice intentionally consumes it.
+The broader import boundary is documented in `docs/caseproof-lab-directory-import-boundary.md`; this policy contract must remain route-only and must not be imported by services, web clients, UI, writes, production enablement, lab exchange, or PHI behavior.
 
-Future route implementation must use this policy or equivalent tests before adding internal read-only lab-directory routes.
+The implemented route uses this policy before any lab-directory store read and has route-level tests proving equivalent disabled, auth, active-account, spoofing, and DTO boundaries.
 
-## Future Route Gate
+## Route Adoption Gate
 
-The future route implementation is still blocked until Tina provides this exact phrase:
+The route implementation was unlocked by Tina's exact phrase:
 
 ```text
 Approved: implement the read-only internal CaseProof lab directory API routes.
 ```
 
-Approval for this pure policy contract does not approve routes, route registration, service wiring, web client/UI, writes, production enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
+Approval for this pure policy contract and its internal route adoption does not approve web client/UI, writes, production enablement, lab exchange, public links, uploads/storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.

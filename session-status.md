@@ -16,8 +16,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest verified slice commit pushed to `origin/main`: `bb2c7201a883cc44bfc44d66d7997fd6f23ff03f`
-- Coordination commit already pushed to `origin/main`: `7c15219a15944d956be61c784e0b7eb25953b794`
+- Latest verified slice commit pushed to `origin/main`: `3f49af98a15d6df30b72e4b5a010119d27f360d6`
+- Prior coordination commits already pushed to `origin/main`: `7c15219a15944d956be61c784e0b7eb25953b794`, `6a866e995cf8df877afd0456fe43b1215ef74541`
 - The latest docs-only coordination SHA should be checked with `git log -1` before handoff; it may be this file's own commit.
 - Unrelated local item left untouched: `.claude/`
 
@@ -27,18 +27,16 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Confirmed `.codex/mastermind-packet.md` and `session-status.md` did not previously exist.
 - Pushed Slice 61 to GitHub with a guarded fetch first.
 - Created this file and `.codex/mastermind-packet.md` as the file-based coordination surface requested by the active goal.
+- Pushed Slice 62 docs/static-guard refresh to GitHub with a guarded fetch first.
 
-## Slice 61 Verification Summary
+## Slice 62 Verification Summary
 
+- Focused docs/static-guard suite passed, 10 files / 77 tests.
 - `cd sync-backend && npm test`: passed, 95 files / 1016 tests.
 - `cd sync-backend && npm run build`: passed.
-- `cd web && npm test`: passed, 18 files / 246 tests.
-- `cd web && npm run build`: passed.
-- `docker compose -f docker-compose.web-sync.yml config`: passed.
-- GitHub Web Sync CI run `27884015096` passed for `bb2c7201a883cc44bfc44d66d7997fd6f23ff03f`.
-- No separate Web Sync CI run is expected for coordination commit `7c15219a15944d956be61c784e0b7eb25953b794` because the workflow is path-filtered and that commit touched only `.codex/mastermind-packet.md` and `session-status.md`.
+- GitHub Web Sync CI run `27884338330` passed for `3f49af98a15d6df30b72e4b5a010119d27f360d6`.
 - `git diff --cached --check`: passed.
-- Staged safety scans passed for secrets, PHI-shaped added lines, write-route creep, public/no-login route creep, web client/UI creep, SQL write creep, account-boundary spoofing creep, production flag enablement creep, and PHI-shaped route/DTO creep.
+- Staged safety scans passed for secret-like added lines, PHI-shaped added lines, and runtime/config/script/env file creep.
 
 ## Current Boundary
 

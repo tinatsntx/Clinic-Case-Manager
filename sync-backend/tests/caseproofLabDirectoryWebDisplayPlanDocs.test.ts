@@ -72,7 +72,8 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(source).toContain("Status: web display planning and static guard only.");
     expect(source).toContain("This plan does not implement that display.");
     expect(purposeSection).toContain("Settings -> CaseProof lab directory");
-    expect(purposeSection).toContain("after the SQL migration, read-only Postgres store, internal API routes, active-account runtime boundary, and web implementation are separately approved and implemented");
+    expect(purposeSection).toContain("after the SQL migration, read-only Postgres store, and internal API routes have been separately approved and implemented");
+    expect(purposeSection).toContain("The web display/client itself remains unapproved and unimplemented.");
   });
 
   it("restricts future rendering to the minimized DTO fields", () => {
@@ -122,7 +123,9 @@ describe("CaseProof lab directory web display planning docs", () => {
       "PHI"
     ];
     const activeAccountPhrases = [
-      "Active account runtime behavior is not implemented",
+      "Web active-account runtime behavior for this display is not implemented",
+      "approved backend route's server-derived account scope",
+      "must not invent client-side account selection",
       "infer active account",
       "pick the first account",
       "pass account ID query params",

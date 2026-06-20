@@ -224,7 +224,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
     }
   });
 
-  it("keeps route and app runtime paths inactive except the migration, restore-drill count, and approved store reference", () => {
+  it("keeps table references inactive while limiting route and app references to the approved backend boundary", () => {
     const allowedTableReferences = new Set([
       migrationPath,
       "scripts/web-sync-db-restore-drill.mjs",
@@ -266,7 +266,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
     expect(findTokenUses(runtimeImplementationFiles, implementationTokens)).toEqual([]);
   });
 
-  it("documents the schema-only, metadata-only, route-inactive, non-PHI boundary", () => {
+  it("documents the schema-only, metadata-only, table-route-inactive, non-PHI boundary", () => {
     expect(existsSync(pathFor(boundaryDocPath))).toBe(true);
 
     const doc = readRepoFile(boundaryDocPath);
@@ -277,12 +277,12 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
     for (const phrase of [
       "schema-only",
       "metadata-only",
-      "route-inactive",
+      "table-route-inactive",
       "non-PHI",
       "019_caseproof_lab_directory.sql",
       "caseproof_lab_directory_entries",
       storeApprovalPhrase,
-      "No runtime route, API, web client, UI, write path, seed path, production flag enablement, or PHI behavior is approved by this hardening."
+      "No additional runtime route, web client, UI, write path, seed path, production flag enablement, or PHI behavior is approved by this hardening."
     ]) {
       expect(doc.includes(phrase), phrase).toBe(true);
     }

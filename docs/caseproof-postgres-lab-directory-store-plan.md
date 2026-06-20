@@ -3,17 +3,17 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: approved read-only implementation complete. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, and platform-local read-only Postgres lab directory store now exist. This slice does not add database schema changes, runtime routes, route registration, service wiring, UI, auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: approved read-only implementation complete. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, platform-local read-only Postgres lab directory store, and approved disabled-by-default internal API routes now exist. The store implementation itself did not add route behavior, and the later route slice wires the store only through the approved read-only backend lab-directory routes. This plan does not add database schema changes, web API client methods, UI, auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
 Slice 37 defined the pure row contract and mapper for the `caseproof_lab_directory_entries` table. Slice 38 added a test-only memory proof that exercises lookup behavior with synthetic fixtures. Slice 56 implements the approved platform-local read-only Postgres lab directory store in `sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts`.
 
-Slice 57 hardens that store boundary in `docs/caseproof-postgres-lab-directory-store-boundary.md` and `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts`. The hardening is static and behavior-test only. It does not wire the store into app routes, services, database connection helpers, web code, production enablement, lab exchange, or PHI behavior.
+Slice 57 hardens that store boundary in `docs/caseproof-postgres-lab-directory-store-boundary.md` and `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts`. The hardening is static and behavior-test only. A later approved route slice wires the store only through `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofLabDirectory.ts`; the store remains unwired from services, database connection helpers, web code, production enablement, lab exchange, or PHI behavior.
 
 The SQL migration approval phrase has been used for the schema-only migration in `docs/caseproof-lab-directory-migration-readiness.md`. Tina approved the exact Postgres store implementation phrase in Codex on 2026-06-20.
 
-The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding, and before internal API routes or web display.
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding. The internal API route phrase has since been used; web display remains owner-gated.
 
 ## Implemented Read-Only Store Methods
 
@@ -91,10 +91,10 @@ The implementation slice tests:
 - explicit column list only;
 - no `SELECT *`;
 - no write methods;
-- no route registration;
+- no route registration in the store slice;
 - no UI integration;
 - no PHI or payload fields returned.
-- no app/routes/services/db/web runtime wiring.
+- no app/routes/services/db/web runtime wiring in the store slice.
 - static guard failures report only offending file paths and matched tokens.
 
 ## Owner Approval Phrase Used
@@ -105,14 +105,14 @@ Tina approved this exact phrase before implementation:
 Approved: implement the read-only CaseProof Postgres lab directory store.
 ```
 
-Approval for this adapter does not imply approval for routes, UI, runtime service wiring, production flag enablement, writes, lab exchange, or PHI behavior.
+Approval for this adapter did not imply approval for routes, UI, runtime service wiring, production flag enablement, writes, lab exchange, or PHI behavior. The internal API route approval was a separate later gate.
 
 ## Explicit Non-Goals
 
 This store implementation does not approve:
 
-- runtime routes;
-- route registration;
+- new runtime routes beyond the approved disabled read-only lab-directory routes;
+- new route registration beyond the approved lab-directory route registration;
 - service wiring;
 - UI;
 - auth or config behavior changes;
@@ -128,8 +128,8 @@ This store implementation does not approve:
 - routing-decision tables;
 - PHI behavior.
 
-## Future API Planning Boundary
+## API Implementation Boundary
 
-Slice 40 adds `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static checkpoint for future internal read-only lab-directory API routes. It does not implement routes, route registration, service wiring, web API client methods, config flags, runtime reads, production enablement, or PHI behavior.
+Slice 40 added `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static checkpoint for future internal read-only lab-directory API routes. The exact API route approval phrase was later used, and the backend routes now exist behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`.
 
-The next runtime implementation layer remains the internal read-only lab-directory API routes, and it is still blocked until Tina provides the exact API route approval phrase recorded in `docs/caseproof-lab-directory-implementation-handoff.md`.
+The next runtime implementation layer remains the read-only web CaseProof lab-directory display/client, and it is still blocked until Tina provides the exact web-display approval phrase recorded in `docs/caseproof-lab-directory-implementation-handoff.md`.

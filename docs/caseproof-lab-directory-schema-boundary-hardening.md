@@ -2,7 +2,7 @@
 
 Generated: 2026-06-20
 
-Status: static guard and documentation hardening after the approved schema-only migration, disabled flag scaffold, and read-only Postgres store. This document does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, attachment tables, public-link tables, or PHI behavior.
+Status: static guard and documentation hardening after the approved schema-only migration, disabled flag scaffold, read-only Postgres store, and disabled-by-default internal API routes. This document does not add new backend routes, route registration beyond the approved lab-directory route, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, attachment tables, public-link tables, or PHI behavior.
 
 ## Purpose
 
@@ -12,7 +12,7 @@ The required proof terms for this checkpoint are:
 
 - schema-only;
 - metadata-only;
-- route-inactive;
+- table-route-inactive;
 - non-PHI.
 
 ## Boundary Rules
@@ -21,10 +21,10 @@ The required proof terms for this checkpoint are:
 - Schema-only excludes DML, triggers, functions, policies, views, grants, role/database/schema changes, comments, row-level-security changes, seed data, and default value generation.
 - Metadata-only means the table keeps the bounded column set for lab-directory identity and status metadata.
 - Metadata-only excludes patient, case, OCR, raw payload, credential, public-link, AI, attachment, routing, draft, blob, and freeform JSON columns.
-- Route-inactive means the table name may appear in the migration, the count-only restore drill, and the approved platform-local read-only Postgres store, but not in route, service, config, preflight, PHI-gate, seed, web client, or UI code.
-- The disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` scaffold may appear in config, `.env.example`, production preflight, and the PHI gate, but it must not be consumed by routes, services, stores, web client code, or UI.
+- Table-route-inactive means the table name may appear in the migration, the count-only restore drill, and the approved platform-local read-only Postgres store, but not in route, service, config, preflight, PHI-gate, seed, web client, or UI code.
+- The disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` scaffold may appear in config, `.env.example`, production preflight, the PHI gate, `sync-backend/src/app.ts`, and the approved read-only lab-directory route. It must not be consumed by services, unrelated routes, stores, web client code, or UI.
 - Non-PHI means the table stores no patient identifiers, clinical notes, raw OCR, image bytes, attachments, URLs, tokens, or case-packet content.
-- No runtime route, API, web client, UI, write path, seed path, production flag enablement, or PHI behavior is approved by this hardening.
+- No additional runtime route, web client, UI, write path, seed path, production flag enablement, or PHI behavior is approved by this hardening.
 
 ## Allowed References
 
@@ -38,10 +38,14 @@ The migration may reference `caseproof_accounts` as the account table for `creat
 
 ## Current Runtime Boundary
 
-At this checkpoint, these remain absent:
+At this checkpoint, the approved disabled-by-default internal backend routes exist:
 
-- `GET /v1/caseproof/lab-directory`;
-- `GET /v1/caseproof/lab-directory/:entryId`;
+```http
+GET /v1/caseproof/lab-directory
+GET /v1/caseproof/lab-directory/:entryId
+```
+
+These remain absent:
 - web lab-directory API client methods;
 - Settings lab-directory UI;
 - lab exchange behavior;
@@ -56,11 +60,13 @@ The Postgres store approval phrase has been used:
 Approved: implement the read-only CaseProof Postgres lab directory store.
 ```
 
-The next owner-gated implementation remains blocked until Tina gives the exact API route phrase recorded in `docs/caseproof-lab-directory-implementation-handoff.md`.
+The internal API route approval phrase has also been used for the disabled-by-default backend routes:
 
 ```text
 Approved: implement the read-only internal CaseProof lab directory API routes.
 ```
+
+The next owner-gated implementation remains blocked until Tina gives the exact web-display phrase recorded in `docs/caseproof-lab-directory-implementation-handoff.md`.
 
 ## Guard Test
 
@@ -69,7 +75,7 @@ Approved: implement the read-only internal CaseProof lab directory API routes.
 - the migration has one table statement and metadata index statements only;
 - the migration targets only `caseproof_lab_directory_entries` and references only `caseproof_accounts`;
 - the column list remains metadata-only and excludes PHI, payload, route, flag, and lab-exchange fields;
-- route and app runtime paths remain inactive except the migration, count-only restore-drill reference, approved platform-local store, and disabled flag scaffold;
+- table references remain inactive outside the migration, count-only restore-drill reference, and approved platform-local store; route and app references remain limited to the approved disabled backend route boundary;
 - this document is linked from the consolidated handoff, import-boundary doc, and dependency matrix.
 
 The guard is static and side-effect-free. It reads repository files only and must not import runtime `app`, route, config, database, or server modules.

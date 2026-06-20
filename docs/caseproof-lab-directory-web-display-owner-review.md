@@ -12,7 +12,7 @@ The future slice would add a read-only web display, likely at:
 Settings -> CaseProof lab directory
 ```
 
-It would consume only the minimized `CaseProofLabDirectoryApiDto` shape after the SQL migration, read-only Postgres store, internal API routes, and active-account runtime boundary are separately approved and implemented.
+It would consume only the minimized `CaseProofLabDirectoryApiDto` shape from the approved disabled-by-default internal API routes. The web client/display layer and any client-side active-account behavior remain unapproved and unimplemented.
 
 Allowed future display fields:
 
@@ -57,7 +57,7 @@ This owner-review package does not approve:
 
 - SQL migration `019_caseproof_lab_directory.sql`;
 - Postgres lab-directory store implementation;
-- backend lab-directory API route implementation;
+- new or changed backend lab-directory API route behavior beyond the approved disabled read-only routes;
 - web API client method implementation;
 - runtime route registration;
 - account switching or active-account persistence;

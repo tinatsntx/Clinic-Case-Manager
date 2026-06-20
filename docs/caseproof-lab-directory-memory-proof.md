@@ -102,13 +102,13 @@ This proof does not implement:
 
 ## Next Gates
 
-The schema-only SQL phrase has been used for `019_caseproof_lab_directory.sql`. Before a Postgres lab-directory store can be created, Tina must provide the separate store approval phrase documented in `docs/caseproof-postgres-lab-directory-store-plan.md`.
+The schema-only SQL phrase has been used for `019_caseproof_lab_directory.sql`, and the separate store approval phrase has been used for the platform-local read-only Postgres lab-directory store documented in `docs/caseproof-postgres-lab-directory-store-plan.md`.
 
-Slice 39 adds `docs/caseproof-postgres-lab-directory-store-plan.md`, `docs/caseproof-postgres-lab-directory-store-owner-review.md`, and `sync-backend/tests/caseproofPostgresLabDirectoryStorePlanDocs.test.ts` as a docs/static owner-review package for a future read-only Postgres lab directory store. It does not implement that store.
+Slice 39 added `docs/caseproof-postgres-lab-directory-store-plan.md`, `docs/caseproof-postgres-lab-directory-store-owner-review.md`, and `sync-backend/tests/caseproofPostgresLabDirectoryStorePlanDocs.test.ts` as a docs/static owner-review package for a future read-only Postgres lab directory store. Slice 56 later implemented that store after exact owner approval.
 
-Slice 40 adds `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static owner-review package for future internal read-only lab-directory API routes. It does not implement routes or web API client methods.
+Slice 40 added `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static owner-review package for future internal read-only lab-directory API routes. Slice 60 later implemented those disabled-by-default backend routes after exact owner approval. No web API client methods or web display exist yet.
 
-Before a real Postgres lab-directory implementation, a later owner-approved slice should document and test:
+The Postgres lab-directory implementation documents and tests:
 
 - exact read-only method names;
 - explicit SQL column lists;
@@ -120,4 +120,4 @@ Before a real Postgres lab-directory implementation, a later owner-approved slic
 - display-name collision behavior;
 - no raw-row echoes;
 - no PHI, credentials, tokens, OCR, file, image, note, payload, or free-text fields;
-- no routes, UI, writes, production flag enablement, or PHI behavior.
+- no web client, UI, writes, production flag enablement, or PHI behavior.

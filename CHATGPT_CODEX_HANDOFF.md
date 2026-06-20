@@ -1080,3 +1080,10 @@ Please give Codex the first implementation step.
 - Updated docs/status/handoff files so the current state is backend-route-implemented and web-client/display-absent, not route-blocked.
 - Static guards prove route strings appear only in the approved backend route, mutating route methods/write SQL/web client/UI/public/no-login/lab-exchange/case-packet/missing-info/routing/PHI-shaped fields remain absent, and production flag enablement remains absent.
 - No web API client method, UI, auth integration change, runtime write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior was added.
+
+## 2026-06-20 CaseProof Lab Directory Post-Route Docs Boundary Refresh
+
+- Slice 62 is an owner-independent docs/static-guard cleanup after Slice 61.
+- Updated `docs/caseproof-lab-directory-web-display-plan.md`, `docs/caseproof-lab-directory-web-display-owner-review.md`, `docs/caseproof-lab-directory-feature-flag-plan.md`, `docs/caseproof-lab-directory-schema-boundary-hardening.md`, `docs/caseproof-postgres-lab-directory-store-plan.md`, and `docs/caseproof-lab-directory-memory-proof.md` so they consistently describe the current post-route state.
+- Updated `sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts`, `sync-backend/tests/caseproofLabDirectoryFeatureFlagPlanDocs.test.ts`, and `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` to pin the same boundary: approved disabled backend lab-directory routes exist; web client/display remains absent and blocked by the exact web-display approval phrase.
+- The refresh adds no web API client method, UI, new backend route, route registration beyond the approved route, auth integration change, runtime write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.

@@ -3,11 +3,11 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: web display planning and static guard only. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, and read-only Postgres store now exist, but this slice does not add runtime routes, route registration, service wiring, web API client methods, UI, auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, send-to-lab behavior, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: web display planning and static guard only. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, and approved disabled-by-default internal API routes now exist, but this plan does not add web API client methods, UI, auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, send-to-lab behavior, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-This plan defines a future read-only web display for CaseProof lab-directory entries after the SQL migration, read-only Postgres store, internal API routes, active-account runtime boundary, and web implementation are separately approved and implemented.
+This plan defines a future read-only web display for CaseProof lab-directory entries after the SQL migration, read-only Postgres store, and internal API routes have been separately approved and implemented. The web display/client itself remains unapproved and unimplemented.
 
 The first future location should be:
 
@@ -94,9 +94,9 @@ No CaseProof lab directory entries are available for this account.
 
 ## Active Account Boundary
 
-Active account runtime behavior is not implemented. The future web display must wait for an approved account-boundary design and backend route implementation before runtime implementation.
+Web active-account runtime behavior for this display is not implemented. The future web display must rely on the approved backend route's server-derived account scope and must not invent client-side account selection, query-param account scope, or stored lab-directory account state.
 
-Until then, no web display may:
+Until the exact web-display approval phrase is provided, no web display may:
 
 - infer active account;
 - pick the first account;
@@ -165,7 +165,7 @@ Future web display implementation is blocked until Tina provides this exact phra
 Approved: implement the read-only web CaseProof lab directory display.
 ```
 
-Approval for the future web display would not approve SQL migration changes, new store behavior, backend API routes, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
+Approval for the future web display would not approve SQL migration changes, new store behavior, new backend API routes, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
 
 ## Existing Blockers Preserved
 
@@ -181,14 +181,14 @@ The Postgres store approval phrase has already been used for the platform-local 
 Approved: implement the read-only CaseProof Postgres lab directory store.
 ```
 
-The internal API route implementation remains blocked until Tina provides:
+The internal API route approval phrase has already been used for the disabled-by-default backend routes:
 
 ```text
 Approved: implement the read-only internal CaseProof lab directory API routes.
 ```
 
-The future web display must not be implemented before those prerequisites exist and are verified.
+The future web display must not be implemented until the web-display phrase is separately provided and the existing backend route boundary is verified.
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts` proves this remains planning-only. It verifies the plan and owner-review docs exist, future UI location and allowed DTO fields are documented, forbidden fields are documented, display-name and seamless-candidate boundaries are explicit, future client rules are parameter-free and read-only, required future tests and approval phrases are recorded, and no web client method, web UI display, or backend lab-directory route exists yet.
+`sync-backend/tests/caseproofLabDirectoryWebDisplayPlanDocs.test.ts` proves this remains planning-only for the web layer. It verifies the plan and owner-review docs exist, future UI location and allowed DTO fields are documented, forbidden fields are documented, display-name and seamless-candidate boundaries are explicit, future client rules are parameter-free and read-only, required future tests and approval phrases are recorded, the approved backend route boundary is recognized, and no web client method or web UI display exists yet.

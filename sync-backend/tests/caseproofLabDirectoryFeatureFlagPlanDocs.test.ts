@@ -65,7 +65,7 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents the flag as implemented default-false scaffolding with no route behavior", () => {
+  it("documents the flag as implemented default-false scaffolding with route behavior limited to the approved API gate", () => {
     const source = readRepoFile(planDocPath);
     const requiredPhrases = [
       "Status: disabled feature-flag scaffold implemented.",
@@ -74,8 +74,8 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
       "present in `.env.example`",
       "required false by production preflight",
       "required false by the PHI production gate",
-      "not read by runtime routes or services",
-      "not read by web code",
+      "consumed only by the approved app bootstrap and read-only lab-directory route boundary",
+      "not read by services, unrelated routes, stores, or web code",
       "defaults false",
       "Production preflight and PHI gates require it to be explicitly false"
     ];
@@ -85,7 +85,7 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
     }
   });
 
-  it("documents future route gating and separates it from the existing account flag", () => {
+  it("documents approved route gating and separates it from the existing account flag", () => {
     const source = readRepoFile(planDocPath);
     const requiredPhrases = [
       "GET /v1/caseproof/lab-directory",
@@ -100,7 +100,7 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
       "CASEPROOF_ACCOUNTS_ENABLED",
       "the account scopes flag exists already",
       "the lab-directory flag is separate",
-      "future lab-directory routes require account support and lab-directory support",
+      "approved lab-directory routes require account support and lab-directory support",
       "the lab-directory flag must not be treated as account authorization",
       "the account flag must not automatically enable lab-directory routes"
     ];

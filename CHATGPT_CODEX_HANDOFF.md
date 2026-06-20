@@ -8,7 +8,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
 - Latest local-verified CaseProof slice before the next coordination update: Slice 70 at `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`; the three-minute single GitHub run check returned no workflow runs for that commit.
-- Latest pushed coordination marker before this status-hygiene update: `72d91a7af9dacb49a1bc4dbfb041560d8fa40647`; a direct GitHub run lookup for that marker also returned no workflow runs.
+- Most recent audited coordination marker before this status update: `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`; a direct GitHub run lookup for that marker also returned no workflow runs.
 - Latest CI-verified CaseProof slice: Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`, with Web Sync CI run `27885947198` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
@@ -1177,7 +1177,7 @@ Please give Codex the first implementation step.
 ## 2026-06-20 CaseProof Post-Slice 70 Coordination Audit
 
 - This is owner-independent coordination/status hygiene after Slice 70, not the owner-gated web-display implementation.
-- Helper agents confirmed `main` and `origin/main` are at `72d91a7af9dacb49a1bc4dbfb041560d8fa40647`, while the latest local-verified slice remains Slice 70 at `c6feb66c8c24d8ac302cb8e262fba15de3da5a43` and the latest CI-verified CaseProof slice remains Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9` / Web Sync CI run `27885947198`.
-- Direct GitHub run lookups for both `c6feb66c8c24d8ac302cb8e262fba15de3da5a43` and `72d91a7af9dacb49a1bc4dbfb041560d8fa40647` returned no workflow runs.
+- Helper agents confirmed `main` and `origin/main` were at `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`, while the latest local-verified slice remains Slice 70 at `c6feb66c8c24d8ac302cb8e262fba15de3da5a43` and the latest CI-verified CaseProof slice remains Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9` / Web Sync CI run `27885947198`.
+- Direct GitHub run lookups for `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`, `72d91a7af9dacb49a1bc4dbfb041560d8fa40647`, and `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4` returned no workflow runs.
 - The next implementation gate remains blocked until Tina provides exactly `Approved: implement the read-only web CaseProof lab directory display.`
 - This audit does not implement web display/client behavior, routes, writes, account switching, auth changes, production enablement, lab exchange, uploads/storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.

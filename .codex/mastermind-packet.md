@@ -12,55 +12,55 @@ Updated: 2026-06-20
 
 ## Latest Verified Slice
 
-Slice 63: refresh CaseProof lab-directory current-state docs/static guards after approved backend route/store/flag layers.
+Slice 64: refresh CaseProof coordination handoff and owner-gated web-display wording.
 
 Commit pushed to `origin/main`:
 
 ```text
-ae9c8b7c3eebb74256a413392a31ec07da9ae15b
+c157e50a2b66c9048d793e86e94a65d3f78c5b94
 ```
 
 Commit message:
 
 ```text
-docs: refresh CaseProof lab directory runtime status
+docs: refresh CaseProof coordination handoff
 ```
 
 What changed:
 
-- Refreshed current-state lab-directory docs that still described the approved disabled flag, read-only store, or disabled backend routes as future or absent.
-- Updated DTO, persistence, fixture, production-gate, runtime-gate, platform-index, dependency-matrix, import-boundary, contract, and loop-status docs.
-- Updated static guards in `sync-backend/tests/platformLabDirectoryApiDto.test.ts`, `sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts`, `sync-backend/tests/caseproofLabDirectoryFixtures.test.ts`, `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`, and `sync-backend/tests/platformIndex.test.ts`.
-- Added platform-index documentation coverage for approved direct lab-directory runtime consumers without widening the pure platform barrel.
+- Refreshed `CHATGPT_CODEX_HANDOFF.md` so the current continuation block points at the active checkout, no-browser coordination rule, Slice 63 CI evidence, and owner-gated web-display phrase instead of the old Slice 61/Chrome-control carryover.
+- Normalized `docs/caseproof-runtime-gate-plan.md` wording so the lab-directory web display is consistently described as owner-gated.
+- Updated `session-status.md` to distinguish the latest CI-verified slice commit from prior pushed coordination markers.
+- Added `sync-backend/tests/caseproofRuntimeGateDocs.test.ts` coverage for the no-browser handoff, Slice 63 evidence, and Slice 64 coordination cleanup note.
 
 Boundary confirmations:
 
-- The approved disabled backend lab-directory list/detail routes are recognized as implemented.
-- The approved read-only Postgres lab-directory store and disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` flag are recognized as implemented.
-- Web lab-directory client/display remains absent and blocked by the exact web-display approval phrase.
+- The exact web-display phrase remains recorded only as a future gate, not as granted approval.
+- Chrome/browser control remains forbidden for this coordination loop.
+- Web lab-directory client/display remains absent and owner-gated by the exact web-display approval phrase.
 - No route expansion, web client, UI, account switching, write path, production enablement, public/no-login link, lab exchange, case packet behavior, missing-info behavior, routing-decision behavior, uploads/storage, AI/model call, or PHI behavior was added.
 
 Verification completed locally before push:
 
 ```text
-cd sync-backend && npm test -- --run tests/platformLabDirectoryApiDto.test.ts tests/platformLabDirectoryPersistenceContract.test.ts tests/caseproofLabDirectoryFixtures.test.ts tests/caseproofRuntimeGateDocs.test.ts tests/platformIndex.test.ts tests/caseproofLabDirectoryDependencyMatrixDocs.test.ts tests/caseproofLabDirectoryImportBoundary.test.ts tests/caseproofLabDirectorySchemaBoundary.test.ts
+cd sync-backend && npm test -- --run tests/caseproofRuntimeGateDocs.test.ts tests/platformIndex.test.ts
 cd sync-backend && npm test
 cd sync-backend && npm run build
-git diff --cached --check
-stale current-state phrase scan for future/absent route-store-flag wording
+git diff --check
+stale handoff phrase scan for old Chrome/Slice-61 carryover
 ```
 
 Observed results:
 
-- Focused docs/static-guard suite: 8 files, 57 tests passed.
-- Backend full suite: 95 files, 1017 tests passed.
+- Focused docs/static-guard suite: 2 files, 11 tests passed.
+- Backend full suite: 95 files, 1018 tests passed.
 - Backend build passed.
-- Diff check and stale current-state scan passed; remaining matches were historical notes or intentional `table-route-inactive` wording.
-- GitHub Web Sync CI run `27884662683` completed successfully for `ae9c8b7c3eebb74256a413392a31ec07da9ae15b`.
+- Diff check and stale handoff phrase scan passed; remaining matches were negative assertions in tests.
+- GitHub Web Sync CI run `27884864912` completed successfully for `c157e50a2b66c9048d793e86e94a65d3f78c5b94`.
 
 ## Next Proposed Slice
 
-Slice 64 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
+Slice 65 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
 
 Do not begin implementation unless Tina provides the exact web display approval phrase already recorded in the lab-directory docs:
 

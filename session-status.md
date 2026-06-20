@@ -16,8 +16,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest verified slice commit pushed to `origin/main`: `ae9c8b7c3eebb74256a413392a31ec07da9ae15b`
-- Latest pushed coordination commit before this status refresh: `97c6604be09452018491b0f826266e1f28b7f60d`
+- Latest verified slice commit pushed to `origin/main`: `c157e50a2b66c9048d793e86e94a65d3f78c5b94`
+- Latest pushed coordination commit before Slice 64: `97c6604be09452018491b0f826266e1f28b7f60d`
 - Prior coordination commits already pushed to `origin/main`: `9df69d92ca23901474ecf8608ee8a034121f9551`, `7c15219a15944d956be61c784e0b7eb25953b794`, `6a866e995cf8df877afd0456fe43b1215ef74541`
 - Unrelated local item left untouched: `.claude/`
 
@@ -30,15 +30,17 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Pushed Slice 62 docs/static-guard refresh to GitHub with a guarded fetch first.
 - Spawned helper agents for the Slice 63 docs/static audit and patched the stale current-state language they identified.
 - Pushed Slice 63 docs/static current-state refresh to GitHub and verified Web Sync CI.
+- Spawned helper agents for the Slice 64 owner-safe coordination audit and patched the stale handoff/browser-control carryover they identified.
+- Pushed Slice 64 coordination handoff cleanup to GitHub and verified Web Sync CI.
 
-## Slice 63 Verification Summary
+## Slice 64 Verification Summary
 
-- Focused docs/static-guard suite passed, 8 files / 57 tests.
-- `cd sync-backend && npm test`: passed, 95 files / 1017 tests.
+- Focused docs/static-guard suite passed, 2 files / 11 tests.
+- `cd sync-backend && npm test`: passed, 95 files / 1018 tests.
 - `cd sync-backend && npm run build`: passed.
-- GitHub Web Sync CI run `27884662683` passed for `ae9c8b7c3eebb74256a413392a31ec07da9ae15b`.
-- `git diff --cached --check`: passed.
-- Stale current-state scan passed; remaining matches were historical notes or intentional `table-route-inactive` wording.
+- GitHub Web Sync CI run `27884864912` passed for `c157e50a2b66c9048d793e86e94a65d3f78c5b94`.
+- `git diff --check`: passed.
+- Stale handoff phrase scan passed; remaining matches were negative assertions in tests.
 
 ## Current Boundary
 

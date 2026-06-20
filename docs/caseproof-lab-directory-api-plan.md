@@ -23,6 +23,8 @@ These future routes must be internal, authenticated, read-only, and gated. They 
 
 ## Future Response Shape
 
+The minimized DTO contract is now documented in `docs/caseproof-lab-directory-api-dto-contract.md` and implemented as a pure, unwired mapper in `sync-backend/src/platform/labDirectoryApiDto.ts`. Future routes should reuse that contract rather than returning raw directory entries or database rows.
+
 The future list endpoint should return only minimized lab-directory entries safe for internal display:
 
 ```ts

@@ -870,3 +870,13 @@ Please give Codex the first implementation step.
 - Static guard coverage proves the plan and owner-review docs exist, the exact approval phrase is documented, no backend route, route registration, web API client, config flag, runtime wiring, POST/PUT/PATCH/DELETE method, or web route exists yet.
 - SQL migration and Postgres lab-directory store implementation remain separate blockers with their own exact approval phrases.
 - No SQL migration, database schema change, Postgres store implementation, runtime route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, upload/storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Lab Directory API DTO Contract
+
+- Slice 41 adds `sync-backend/src/platform/labDirectoryApiDto.ts` as a pure, unwired mapper from valid lab-directory entries to the future minimized internal API DTO.
+- Added `sync-backend/tests/platformLabDirectoryApiDto.test.ts` and `docs/caseproof-lab-directory-api-dto-contract.md`.
+- Updated `sync-backend/src/platform/index.ts`, `sync-backend/tests/platformIndex.test.ts`, `docs/caseproof-platform-contract-index.md`, `docs/caseproof-lab-directory-api-plan.md`, `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff.
+- The DTO shape is exactly `id`, `entryKind`, `displayName`, `connectionStatus`, `caseProofVerificationStatus`, `manualPacketAllowed`, `seamlessExchangeEligible`, and `synthetic`.
+- The mapper reuses existing pure lab-directory semantics, returns frozen defensive copies, filters invalid entries out of list responses, preserves caller order, and does not treat DTO success as lab exchange approval.
+- Static guard coverage proves the DTO remains out of runtime source and that no lab-directory route, web client method, SQL migration, config flag parsing, Postgres store implementation, or UI exists.
+- No SQL migration, database schema change, Postgres store implementation, runtime route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, upload/storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

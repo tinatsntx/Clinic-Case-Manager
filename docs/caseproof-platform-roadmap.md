@@ -330,6 +330,7 @@ Completed pure modules and docs:
 - test-only synthetic lab directory fixture builders adopted by existing pure lab-directory, DTO, and routing-decision tests;
 - static lab-directory import-boundary hardening for test fixtures, pure mappers, platform barrel usage, and absent runtime/web surfaces;
 - consolidated lab-directory implementation handoff and static guard for completed assets, absent runtime surfaces, exact approval phrases, implementation order, and the Slice 26 do-not-duplicate rule;
+- approval-phrase drift guard proving every lab-directory `Approved:` phrase remains one of the six canonical owner-gated phrases;
 - conservative CaseProof routing decision integration.
 
 Checks:

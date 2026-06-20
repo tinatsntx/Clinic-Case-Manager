@@ -31,7 +31,8 @@ The following lab-directory assets are complete and may be referenced as prior w
 - web display plan in `docs/caseproof-lab-directory-web-display-plan.md`;
 - feature-flag plan in `docs/caseproof-lab-directory-feature-flag-plan.md`;
 - dependency matrix in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`;
-- acceptance smoke plan in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`.
+- acceptance smoke plan in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`;
+- approval phrase drift guard in `docs/caseproof-lab-directory-approval-phrase-drift-guard.md`.
 
 Read-only web CaseProof account-scope display is already implemented. Do not re-run Slice 26 unless tests fail.
 
@@ -57,6 +58,8 @@ At this checkpoint, these still do not exist:
 ## Approval Phrase Matrix
 
 Each blocked layer requires the exact phrase in its row. Approval by reference, broad continuation approval, or approval for one row does not unlock another row.
+
+Every executable `Approved:` phrase in lab-directory docs must match the six canonical phrases exactly. `docs/caseproof-lab-directory-approval-phrase-drift-guard.md` exists only to prevent phrase drift; it does not approve SQL, flags, stores, routes, web display, smoke checks, or runtime behavior.
 
 | Layer | Exact approval phrase |
 |---|---|
@@ -114,5 +117,7 @@ Make these order rules explicit in any future slice:
 ## Static Guard
 
 `sync-backend/tests/caseproofLabDirectoryImplementationHandoffDocs.test.ts` proves this handoff exists, records the completed assets, marks Slice 26 complete/do-not-duplicate, lists absent runtime surfaces, preserves exact approval phrases, records the implementation order, and proves current runtime paths still have no lab-directory SQL, config parsing, Postgres store, API route, web client method, or web display.
+
+`sync-backend/tests/caseproofLabDirectoryApprovalPhraseDriftDocs.test.ts` proves every lab-directory `Approved:` phrase remains one of the six canonical phrases above, and reports only offending paths and phrase text if drift appears.
 
 The guard uses targeted scans only. Negative assertion failures should report only offending file paths and matched tokens, not full file contents.

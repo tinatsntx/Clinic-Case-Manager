@@ -992,3 +992,13 @@ Please give Codex the first implementation step.
 - The static guard proves the handoff exists, adjacent docs reference it, completed assets and absent runtime surfaces are recorded, approval phrases are exact, implementation order is sequenced, and runtime paths still lack lab-directory SQL, flag parsing, Postgres store, API route, web client method, and web display.
 - Static guard failures report only offending file paths and matched tokens, not full source contents.
 - The pass is docs/static-guard only. No SQL migration, database schema change, restore-drill code, config parsing, `.env.example` entry, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Lab Directory Approval Phrase Drift Guard
+
+- Slice 52 adds a docs/static guard for lab-directory approval phrase drift.
+- Added `docs/caseproof-lab-directory-approval-phrase-drift-guard.md` and `sync-backend/tests/caseproofLabDirectoryApprovalPhraseDriftDocs.test.ts`.
+- Updated `docs/caseproof-lab-directory-implementation-handoff.md`, `docs/caseproof-platform-roadmap.md`, `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff.
+- The guard records the six canonical lab-directory `Approved:` phrases for SQL migration, disabled flag scaffold, Postgres store, internal API routes, web display, and synthetic smoke checks.
+- The static test proves every executable lab-directory `Approved:` phrase in `docs/caseproof-lab-directory*.md` and `docs/caseproof-postgres-lab-directory*.md` remains one of those six canonical phrases.
+- Static guard failures report only offending file paths and phrase text, not full source contents.
+- The pass is docs/static-guard only. No SQL migration, database schema change, restore-drill code, config parsing, `.env.example` entry, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

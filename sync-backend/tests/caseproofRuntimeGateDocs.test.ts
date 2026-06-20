@@ -157,6 +157,7 @@ describe("CaseProof runtime gate planning docs", () => {
     const currentNoteStart = handoff.indexOf("## 2026-06-20 Current Continuation Note");
     const nextNoteStart = handoff.indexOf("## 2026-06-09 Claude Loop Continuation");
     const currentNote = handoff.slice(currentNoteStart, nextNoteStart);
+    const latestLocalMatch = currentNote.match(/Latest local-verified CaseProof slice .*: Slice (?<slice>\d+) at/u);
     const latestCiMatch = currentNote.match(
       /Latest CI-verified CaseProof slice: Slice \d+ at `[0-9a-f]{40}`, with Web Sync CI run `\d+` passed\./u
     );
@@ -173,6 +174,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(packet).toContain(`Slice ${latestCiParts?.slice}`);
     expect(packet).toContain(latestCiParts?.sha);
     expect(packet).toContain(`Web Sync CI run \`${latestCiParts?.run}\``);
+    const expectedActionSlice = latestLocalMatch?.groups?.slice ?? latestCiParts?.slice;
+    expect(expectedActionSlice).toBeDefined();
+    expect(currentNote).toContain(`Current action: continue the CaseProof lab-directory gate ladder after Slice ${expectedActionSlice}`);
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
     expect(handoff).toContain("The next implementation gate is the read-only web CaseProof lab-directory display/client only if Tina provides the exact approval phrase");

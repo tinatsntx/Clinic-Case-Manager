@@ -239,7 +239,7 @@ describe("CaseProof lab directory API DTO contract", () => {
     expect(isSafeLabDirectoryApiDto({ ...dto, displayName: "" })).toBe(false);
   });
 
-  it("stays pure and unwired from runtime routes, web client code, SQL, and config consumption", () => {
+  it("stays pure and is only consumed by the approved internal read-only route", () => {
     const runtimeFiles = sourceFilesUnder(srcRoot).filter((file) => {
       const relativePath = relative(srcRoot, file).split(sep).join("/");
       return !relativePath.startsWith("platform/");
@@ -251,8 +251,12 @@ describe("CaseProof lab directory API DTO contract", () => {
       .map((file) => ({ relativePath: relativeRepoPath(file), source: readFileSync(file, "utf8") }))
       .filter(({ source }) => /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory/iu.test(source));
 
-    expect(runtimeImports.map(({ relativePath }) => relativePath)).toEqual([]);
-    expect(routeMatches.map(({ relativePath }) => relativePath)).toEqual([]);
+    expect(runtimeImports.map(({ relativePath }) => relativePath)).toEqual([
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
+    expect(routeMatches.map(({ relativePath }) => relativePath)).toEqual([
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
     expect(existsSync(`${migrationsDir}${sep}019_caseproof_lab_directory.sql`)).toBe(true);
     expect(readFileSync(`${srcRoot}${sep}config.ts`, "utf8")).not.toMatch(/labDirectoryApiDto|\/v1\/caseproof\/lab-directory/u);
   });

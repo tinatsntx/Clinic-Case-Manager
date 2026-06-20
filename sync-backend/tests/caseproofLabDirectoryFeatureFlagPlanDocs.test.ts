@@ -183,10 +183,14 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
       "scripts/web-sync-phi-production-gate.mjs",
       "scripts/web-sync-production-preflight.mjs",
       "sync-backend/.env.example",
+      "sync-backend/src/app.ts",
       "sync-backend/src/config.ts"
     ]);
     expect(filesContaining(webFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled|listCaseProofLabDirectory/iu)).toEqual([]);
-    expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectory/iu)).toEqual([]);
+    expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectory/iu)).toEqual([
+      "sync-backend/src/app.ts",
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
     expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
     ]);

@@ -15,7 +15,7 @@ The lab-directory work now has several safe preparatory assets:
 - pure routing-decision coverage;
 - test-only synthetic fixtures.
 
-Those assets are useful only if their import boundaries stay crisp. Fixtures are not production data, and pure DTO/mapper modules are contracts, not runtime behavior. This guard exists to make accidental wiring noisy before a later owner-gated runtime slice changes the boundary intentionally.
+Those assets are useful only if their import boundaries stay crisp. Fixtures are not production data, and pure DTO/mapper modules are contracts that are now consumed only by the approved internal read-only route. This guard exists to make accidental wiring noisy before a later owner-gated runtime slice changes the boundary intentionally.
 
 ## Static Boundary Rules
 
@@ -23,7 +23,7 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 - Fixtures must never be imported by runtime or seed code.
 - Fixtures must never be referenced by migration, route, config, preflight, PHI-gate, web runtime, or production script paths.
 - Pure lab-directory persistence, DTO mapper, and API policy modules may export through `sync-backend/src/platform/index.ts` for discoverability, but runtime app/routes/services/db code must not import them yet.
-- Future lab-directory API route work must update this guard with explicit allowed route-policy wiring in the same owner-approved commit; until then `labDirectoryApiPolicy` remains planning/test-only.
+- Lab-directory API route work updated this guard with explicit allowed route-policy wiring in the same owner-approved commit; `labDirectoryApiPolicy` remains route-only and must stay out of services, web client code, and UI.
 - Platform barrel is for discoverability, not runtime wiring.
 - Approved direct account-scope imports in `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofAccountScopes.ts` remain allowed; this guard does not undo the account-scope endpoint.
 - The approved schema-only migration `019_caseproof_lab_directory.sql` and count-only restore-drill references to `caseproof_lab_directory_entries` are allowed; this guard still blocks runtime store, route, web, seed, and write wiring.
@@ -38,7 +38,7 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 - lab-directory SQL exists as schema-only `019_caseproof_lab_directory.sql`;
 - lab-directory flag exists as disabled config-only `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
 - lab-directory store exists as a platform-local read-only adapter;
-- lab-directory API/web display do not exist;
+- lab-directory API routes exist backend-only; web display and web client methods do not exist;
 - no lab-directory route, route registration, web client method, or Settings UI exists;
 - no lab-directory runtime reads/writes, seed data, production flag enablement, lab exchange, or PHI behavior exists.
 
@@ -53,7 +53,7 @@ The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-h
 - fixture helper tokens stay out of runtime, web runtime, script, and seed paths;
 - pure lab-directory mapper/DTO/policy modules stay unwired from app/routes/services/db code;
 - the platform barrel stays out of runtime code while approved direct account-scope imports remain allowed;
-- the approved disabled lab-directory runtime flag remains limited to config/env/gates while the approved store remains platform-local and API/web display surfaces remain absent;
+- the approved disabled lab-directory runtime flag remains limited to config/env/gates plus the approved backend route, while web display surfaces remain absent;
 - this documentation and related lab-directory docs name the boundary.
 
 `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` separately pins the approved SQL file to schema-only statements, metadata-only columns, allowed table/account references, and route-inactive table usage.

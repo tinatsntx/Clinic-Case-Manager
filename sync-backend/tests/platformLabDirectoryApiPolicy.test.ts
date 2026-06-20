@@ -246,12 +246,16 @@ describe("CaseProof lab-directory API policy contract", () => {
     ]);
   });
 
-  it("stays pure, route-free, web-free, and runtime-unwired", () => {
+  it("stays pure, web-free, and only wired through the approved internal read-only route", () => {
     const policySource = readRepoFile(policyPath);
     const runtimeFiles = runtimeSourceFiles();
 
-    expect(matchingFiles(runtimeFiles, /labDirectoryApiPolicy|evaluateCaseProofLabDirectoryApiPolicy/u)).toEqual([]);
-    expect(matchingFiles(runtimeFiles, /\/v1\/caseproof\/lab-directory/iu)).toEqual([]);
+    expect(matchingFiles(runtimeFiles, /labDirectoryApiPolicy|evaluateCaseProofLabDirectoryApiPolicy/u)).toEqual([
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
+    expect(matchingFiles(runtimeFiles, /\/v1\/caseproof\/lab-directory/iu)).toEqual([
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
     expect(matchingFiles(runtimeFiles, /listCaseProofLabDirectoryEntries|Settings -> CaseProof lab directory/u)).toEqual([]);
     expect(policySource).not.toMatch(
       /\b(?:Fastify|express|router|app\.get|app\.post|fetch|DATABASE_URL|CASEPROOF_LAB_DIRECTORY_ENABLED|INSERT|UPDATE|DELETE|UPSERT|ON CONFLICT|localStorage|window|document)\b/iu

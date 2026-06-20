@@ -36,12 +36,11 @@ const completedAssetPhrases = [
   "disabled lab-directory runtime flag scaffold",
   "schema-boundary hardening guard",
   "read-only Postgres lab-directory store",
-  "pure lab-directory API policy contract"
+  "pure lab-directory API policy contract",
+  "read-only internal lab-directory API routes"
 ];
 
 const absentRuntimeSurfaces = [
-  "GET /v1/caseproof/lab-directory",
-  "GET /v1/caseproof/lab-directory/:entryId",
   "web `listCaseProofLabDirectoryEntries` client method",
   "Settings -> CaseProof lab directory display",
   "lab exchange behavior",
@@ -184,11 +183,12 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "No lab exchange in lab-directory slices.",
       "The SQL phrase has been used for `019_caseproof_lab_directory.sql`, and restore-drill count coverage has been updated.",
       "The flag phrase has been used for `CASEPROOF_LAB_DIRECTORY_ENABLED`, and production/PHI required-false gate coverage has been updated.",
-      "The store phrase has been used for the read-only Postgres lab-directory store, and the adapter remains platform-local and unwired.",
-      "The next owner-gated implementation slice is the internal read-only lab-directory API routes only if Tina provides the API route approval phrase.",
-      "Without the API route approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
-      "Future route implementation must adopt `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read or add equivalent route-level tests in the same owner-approved commit.",
-      "Until that exact approval phrase exists, `labDirectoryApiPolicy` must stay out of app, route, service, web client, and UI runtime paths.",
+      "The store phrase has been used for the read-only Postgres lab-directory store, and the adapter is wired only through the approved disabled-by-default internal API route.",
+      "The API route phrase has been used for the read-only internal lab-directory API routes.",
+      "The next owner-gated implementation slice is the read-only web CaseProof lab-directory display only if Tina provides the web display approval phrase.",
+      "Without the web display approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
+      "The implemented route adopts `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read and derives account scope server-side.",
+      "`labDirectoryApiPolicy` must stay out of service, web client, and UI runtime paths except for the approved internal route.",
       "Do not choose unrelated Slice 26 work.",
       "Do not create duplicate verification-only commits unless tests changed or failed.",
       "Do not implement lower-layer runtime pieces out of order."
@@ -205,8 +205,8 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "Lab directory SQL | implemented schema-only",
       "Lab directory restore-drill count | implemented metadata-only",
       "Lab directory flag | implemented disabled config-only",
-      "Lab directory Postgres store | implemented read-only platform-local",
-      "Lab directory API | not implemented",
+      "Lab directory Postgres store | implemented read-only route-wired",
+      "Lab directory API | implemented backend-only",
       "Lab directory web display | not implemented",
       "Lab directory synthetic smoke checks | not implemented",
       "Lab exchange | not implemented"
@@ -217,7 +217,7 @@ describe("CaseProof lab directory implementation handoff docs", () => {
     }
   });
 
-  it("proves current runtime paths still lack lab-directory implementation artifacts", () => {
+  it("proves current runtime paths allow only approved lab-directory API artifacts", () => {
     const migrationFiles = sourceFilesUnder("sync-backend/src/db/migrations", [".sql"]);
     const configAndGateFiles = existingFiles([
       "sync-backend/src/config.ts",
@@ -261,7 +261,10 @@ describe("CaseProof lab directory implementation handoff docs", () => {
         /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory|caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore|PostgresLabDirectoryStore/iu,
         "lab-directory-backend-runtime"
       )
-    ).toEqual([]);
+    ).toEqual([
+      { relativePath: "sync-backend/src/app.ts", token: "lab-directory-backend-runtime" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "lab-directory-backend-runtime" }
+    ]);
     expect(
       filesContaining(
         webRuntimeFiles,

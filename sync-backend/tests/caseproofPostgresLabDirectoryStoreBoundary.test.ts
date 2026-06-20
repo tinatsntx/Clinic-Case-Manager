@@ -173,11 +173,19 @@ function storeColumnList(): string[] {
 }
 
 describe("CaseProof Postgres lab directory store boundary", () => {
-  it("keeps the approved store file present but unwired from app, routes, services, db, and web runtime", () => {
+  it("keeps the approved store wired only through app and the read-only route", () => {
     expect(existsSync(pathFor(storePath))).toBe(true);
 
-    expect(findTokenUses(appRouteServiceDbAndWebFiles(), deniedRuntimeTokens)).toEqual([]);
-    expect(findTokenUses(runtimeRouteSurfaceFiles(), deniedRouteTokens)).toEqual([]);
+    expect(findTokenUses(appRouteServiceDbAndWebFiles(), deniedRuntimeTokens)).toEqual([
+      { relativePath: "sync-backend/src/app.ts", token: "caseProofPostgresLabDirectoryStore" },
+      { relativePath: "sync-backend/src/app.ts", token: "PostgresCaseProofLabDirectoryStore" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "caseProofPostgresLabDirectoryStore" }
+    ]);
+    expect(findTokenUses(runtimeRouteSurfaceFiles(), deniedRouteTokens)).toEqual([
+      { relativePath: "sync-backend/src/app.ts", token: "registerCaseProofLabDirectory" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "/v1/caseproof/lab-directory" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "registerCaseProofLabDirectory" }
+    ]);
   });
 
   it("keeps the store read-only and limited to the approved lab-directory table", () => {
@@ -211,11 +219,20 @@ describe("CaseProof Postgres lab directory store boundary", () => {
     expect(storeSource).not.toMatch(/\bcreated_by_account_id\s*=\s*\$1[\s\S]{0,120}\bOR\b/iu);
   });
 
-  it("keeps the disabled lab-directory flag route-free in config and production gates", () => {
+  it("keeps the disabled lab-directory flag route-scoped and production-disabled", () => {
     const configSource = readRepoFile("sync-backend/src/config.ts");
     const productionPreflightSource = readRepoFile("scripts/web-sync-production-preflight.mjs");
     const phiGateSource = readRepoFile("scripts/web-sync-phi-production-gate.mjs");
-    const runtimeSources = appRouteServiceDbAndWebFiles().map(readRepoFile).join("\n");
+    const runtimeFiles = appRouteServiceDbAndWebFiles();
+    const nonLabDirectoryRouteSources = runtimeFiles
+      .filter(
+        (relativePath) =>
+          relativePath !== "sync-backend/src/app.ts" &&
+          relativePath !== "sync-backend/src/routes/caseProofLabDirectory.ts"
+      )
+      .map(readRepoFile)
+      .join("\n");
+    const runtimeSources = runtimeFiles.map(readRepoFile).join("\n");
 
     expect(configSource).toMatch(
       /const\s+caseProofLabDirectoryEnabled\s*=\s*boolEnv\(env\.CASEPROOF_LAB_DIRECTORY_ENABLED,\s*false\)/u
@@ -223,9 +240,9 @@ describe("CaseProof Postgres lab directory store boundary", () => {
     expect(configSource).toMatch(/caseProofLabDirectoryEnabled:\s*false/u);
     expect(productionPreflightSource).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
     expect(phiGateSource).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
-    expect(runtimeSources).not.toMatch(/caseProofLabDirectoryEnabled/u);
+    expect(nonLabDirectoryRouteSources).not.toMatch(/caseProofLabDirectoryEnabled/u);
     expect(runtimeSources).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED\s*=\s*true/iu);
-    expect(runtimeSources).not.toMatch(/\/v1\/caseproof\/lab-directory/iu);
+    expect(nonLabDirectoryRouteSources).not.toMatch(/\/v1\/caseproof\/lab-directory/iu);
   });
 
   it("documents the boundary and next route-gated layer", () => {

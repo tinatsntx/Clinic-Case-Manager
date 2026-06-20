@@ -62,31 +62,31 @@ describe("CaseProof lab directory API planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents future internal read-only route candidates without implementation approval", () => {
+  it("documents implemented internal read-only route candidates with owner approval", () => {
     const source = readRepoFile(planDocPath);
-    const routeSection = section(source, "## Future Route Candidates", /\n## Future Policy Adoption/u);
+    const routeSection = section(source, "## Implemented Route Surface", /\n## Implemented Policy Adoption/u);
 
-    expect(source).toContain("Status: route/API implementation plan and static guard only.");
+    expect(source).toContain("Status: read-only internal API route implemented and static-guarded.");
     expect(routeSection).toContain("GET /v1/caseproof/lab-directory");
     expect(routeSection).toContain("GET /v1/caseproof/lab-directory/:entryId");
     expect(routeSection).toContain("internal, authenticated, read-only, and gated");
     expect(routeSection).toContain("not public/no-login routes");
     expect(routeSection).toContain("must not be used for lab exchange");
-    expect(source).toContain("This plan does not implement those routes.");
+    expect(source).toContain("registered from `sync-backend/src/app.ts` behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`");
   });
 
-  it("requires future routes to adopt the pure API policy before store reads", () => {
+  it("requires routes to adopt the pure API policy before store reads", () => {
     const source = readRepoFile(planDocPath);
     const policyDoc = readRepoFile(policyDocPath);
-    const policySection = section(source, "## Future Policy Adoption", /\n## Future Response Shape/u);
+    const policySection = section(source, "## Implemented Policy Adoption", /\n## Response Shape/u);
     const requiredPhrases = [
-      "adopt `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read",
+      "adopts `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read",
       "server-derived flag state, authenticated actor state, active account scope, operation, and optional entry id",
       "must not accept `accountId`, `userId`, or active-account boundary values from query params, path params, request bodies, or web client arguments",
       "preserve disabled 404 before auth",
       "`allowed` does not authorize writes, lab exchange, public links, uploads/storage, AI/model calls, case packets, missing-info, routing decisions, or PHI access",
-      "static guards must keep `labDirectoryApiPolicy` and `evaluateCaseProofLabDirectoryApiPolicy` out of app, route, service, web client, and UI runtime paths",
-      "must update those guards in the same owner-approved commit"
+      "allow `labDirectoryApiPolicy` and `evaluateCaseProofLabDirectoryApiPolicy` only in the approved internal route",
+      "must stay out of service, web client, and UI runtime paths"
     ];
 
     for (const phrase of requiredPhrases) {
@@ -97,7 +97,7 @@ describe("CaseProof lab directory API planning docs", () => {
 
   it("restricts the future response to minimized lab-directory DTO fields", () => {
     const source = readRepoFile(planDocPath);
-    const responseSection = section(source, "## Future Response Shape", /\n## Required Future Runtime Behavior/u);
+    const responseSection = section(source, "## Response Shape", /\n## Runtime Behavior/u);
     const allowedFields = [
       "id",
       "entryKind",
@@ -137,7 +137,7 @@ describe("CaseProof lab directory API planning docs", () => {
 
   it("documents active-account runtime requirements and disabled flag boundary", () => {
     const source = readRepoFile(planDocPath);
-    const behaviorSection = section(source, "## Required Future Runtime Behavior", /\n## Explicit Non-Goals/u);
+    const behaviorSection = section(source, "## Runtime Behavior", /\n## Explicit Non-Goals/u);
     const requiredPhrases = [
       "require an authenticated actor",
       "require an active CaseProof account scope",
@@ -149,8 +149,8 @@ describe("CaseProof lab directory API planning docs", () => {
       "fail closed if no active account is selected",
       "remain behind implemented disabled flag scaffold `CASEPROOF_LAB_DIRECTORY_ENABLED=false`",
       "remain blocked in production preflight and PHI gates until explicitly approved",
-      "`CASEPROOF_LAB_DIRECTORY_ENABLED` is implemented only as disabled config/preflight/PHI-gate scaffolding",
-      "does not add routes"
+      "`CASEPROOF_LAB_DIRECTORY_ENABLED` is implemented as disabled config/preflight/PHI-gate scaffolding",
+      "does not add web clients, UI, production enablement, lab exchange, writes, or PHI behavior"
     ];
 
     for (const phrase of requiredPhrases) {
@@ -194,19 +194,18 @@ describe("CaseProof lab directory API planning docs", () => {
     }
   });
 
-  it("records the owner checklist as unapproved future work", () => {
+  it("records the owner checklist as approved route work with preserved blockers", () => {
     const source = readRepoFile(ownerReviewDocPath);
     const requiredPhrases = [
-      "Status: owner-review checkpoint only.",
-      "No approval is recorded in this document.",
-      "[ ] Approve read-only internal lab directory API routes?",
-      "[ ] Confirm no create/update/delete/invite/verify behavior?",
-      "[ ] Confirm routes require active account scope?",
-      "[ ] Confirm list uses active account ID as directory boundary?",
-      "[ ] Confirm detail lookup is by activeAccountId + entryId, not global entry ID?",
-      "[ ] Confirm response excludes account IDs and raw DB rows?",
-      "[ ] Confirm no lab exchange or case packets?",
-      "[ ] Confirm no production flag enablement?",
+      "Status: owner approval recorded and backend route implemented.",
+      "[x] Approve read-only internal lab directory API routes?",
+      "[x] Confirm no create/update/delete/invite/verify behavior?",
+      "[x] Confirm routes require active account scope?",
+      "[x] Confirm list uses active account ID as directory boundary?",
+      "[x] Confirm detail lookup is by activeAccountId + entryId, not global entry ID?",
+      "[x] Confirm response excludes account IDs and raw DB rows?",
+      "[x] Confirm no lab exchange or case packets?",
+      "[x] Confirm no production flag enablement?",
       "Approval by reference to this document",
       "Separate Blockers"
     ];
@@ -216,7 +215,7 @@ describe("CaseProof lab directory API planning docs", () => {
     }
   });
 
-  it("proves the future lab-directory API route, web client, and runtime wiring do not exist yet", () => {
+  it("proves the lab-directory API route is the only approved runtime wiring and web client remains absent", () => {
     const routeAndAppFiles = [
       ...sourceFilesUnder("sync-backend/src/routes"),
       "sync-backend/src/app.ts",
@@ -245,8 +244,13 @@ describe("CaseProof lab directory API planning docs", () => {
       /\bapp\.(?:post|put|patch|delete)\s*\(\s*["']\/v1\/caseproof\/lab-directory/iu.test(readRepoFile(relativePath))
     );
 
-    expect(routeMatches).toEqual([]);
-    expect(policyRuntimeMatches).toEqual([]);
+    expect(routeMatches).toEqual([
+      "sync-backend/src/routes/caseProofLabDirectory.ts",
+      "sync-backend/src/app.ts"
+    ]);
+    expect(policyRuntimeMatches).toEqual([
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
     expect(webClientMatches).toEqual([]);
     expect(flagMatches).toEqual(["sync-backend/src/config.ts"]);
     expect(methodMatches).toEqual([]);

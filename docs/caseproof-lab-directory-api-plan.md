@@ -3,46 +3,46 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: route/API implementation plan and static guard only. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, and read-only Postgres store now exist, but this slice does not add runtime routes, route registration, service wiring, UI, web API client methods, auth or config behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: read-only internal API route implemented and static-guarded. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, and backend lab-directory API routes now exist, but this slice does not add UI, web API client methods, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
-The lab-directory contract, row mapper, memory proof, implemented read-only Postgres store, minimized API DTO, and pure API policy contract define metadata-only lookup and route-decision semantics. This document plans the future internal read-only API surface that may expose minimized lab-directory entries after route implementation is separately approved.
+The lab-directory contract, row mapper, memory proof, implemented read-only Postgres store, minimized API DTO, and pure API policy contract define metadata-only lookup and route-decision semantics. This document records the internal read-only API surface that exposes minimized lab-directory entries after route implementation approval.
 
-This plan does not implement those routes.
+The backend routes are implemented in `sync-backend/src/routes/caseProofLabDirectory.ts` and registered from `sync-backend/src/app.ts` behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`.
 
 The pure API policy contract is documented in `docs/caseproof-lab-directory-api-policy-contract.md` and implemented in `sync-backend/src/platform/labDirectoryApiPolicy.ts`. It is not a route, does not call the store, and adds no runtime behavior.
 
 The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. Internal API routes come after schema, restore-drill, disabled flag scaffolding, and read-only Postgres store implementation.
 
-The future synthetic acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`; its internal API proof requires authenticated actor, active account scope, no global entry lookup, minimized DTO fields, and no POST/PUT/PATCH/DELETE routes after separate implementation approvals.
+The future synthetic acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`; its internal API proof requires authenticated actor, active account scope, no global entry lookup, minimized DTO fields, and no POST/PUT/PATCH/DELETE routes.
 
-## Future Route Candidates
+## Implemented Route Surface
 
-Future internal route candidates:
+Implemented internal routes:
 
 ```http
 GET /v1/caseproof/lab-directory
 GET /v1/caseproof/lab-directory/:entryId
 ```
 
-These future routes must be internal, authenticated, read-only, and gated. They are not public/no-login routes and must not be used for lab exchange.
+These routes are internal, authenticated, read-only, and gated. They are not public/no-login routes and must not be used for lab exchange.
 
-## Future Policy Adoption
+## Implemented Policy Adoption
 
-The future route slice must adopt `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read or DTO mapping, or it must add equivalent route-level tests in the same owner-approved commit. This policy decision must be based only on server-derived flag state, authenticated actor state, active account scope, operation, and optional entry id.
+The route slice adopts `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read or DTO mapping. This policy decision is based only on server-derived flag state, authenticated actor state, active account scope, operation, and optional entry id.
 
-Future routes must not accept `accountId`, `userId`, or active-account boundary values from query params, path params, request bodies, or web client arguments. The active account scope remains the only account boundary.
+Routes must not accept `accountId`, `userId`, or active-account boundary values from query params, path params, request bodies, or web client arguments. The server-derived active account scope remains the only account boundary.
 
 The policy must preserve disabled 404 before auth. When the policy returns `allowed`, the route may continue only to read-only metadata lookup for the active account; `allowed` does not authorize writes, lab exchange, public links, uploads/storage, AI/model calls, case packets, missing-info, routing decisions, or PHI access.
 
-Until Tina provides the exact API route approval phrase, static guards must keep `labDirectoryApiPolicy` and `evaluateCaseProofLabDirectoryApiPolicy` out of app, route, service, web client, and UI runtime paths. The route-implementation slice that intentionally wires the policy must update those guards in the same owner-approved commit.
+Static guards allow `labDirectoryApiPolicy` and `evaluateCaseProofLabDirectoryApiPolicy` only in the approved internal route. They must stay out of service, web client, and UI runtime paths.
 
-## Future Response Shape
+## Response Shape
 
-The minimized DTO contract is now documented in `docs/caseproof-lab-directory-api-dto-contract.md` and implemented as a pure, unwired mapper in `sync-backend/src/platform/labDirectoryApiDto.ts`. Future routes should reuse that contract rather than returning raw directory entries or database rows.
+The minimized DTO contract is documented in `docs/caseproof-lab-directory-api-dto-contract.md` and implemented as a pure mapper in `sync-backend/src/platform/labDirectoryApiDto.ts`. Routes reuse that contract rather than returning raw directory entries or database rows.
 
-The future list endpoint should return only minimized lab-directory entries safe for internal display:
+The list endpoint returns only minimized lab-directory entries safe for internal display:
 
 ```ts
 id
@@ -55,9 +55,9 @@ seamlessExchangeEligible
 synthetic
 ```
 
-The future single-entry endpoint must use the same minimized shape.
+The single-entry endpoint uses the same minimized shape.
 
-The future response must not include:
+The response must not include:
 
 - `createdByAccountId`
 - `owningAccountId`
@@ -75,9 +75,9 @@ The future response must not include:
 
 If internal diagnostics later need account IDs, that must be a separate admin-only plan and owner-approved slice, not this route.
 
-## Required Future Runtime Behavior
+## Runtime Behavior
 
-A future implementation must:
+The implementation must:
 
 - preserve the pure API policy behavior or equivalent tests;
 - require an authenticated actor;
@@ -91,13 +91,13 @@ A future implementation must:
 - remain behind implemented disabled flag scaffold `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
 - remain blocked in production preflight and PHI gates until explicitly approved.
 
-`CASEPROOF_LAB_DIRECTORY_ENABLED` is implemented only as disabled config/preflight/PHI-gate scaffolding and is further described in `docs/caseproof-lab-directory-feature-flag-plan.md`. This API plan does not add routes, stores, web clients, UI, production enablement, lab exchange, writes, or PHI behavior.
+`CASEPROOF_LAB_DIRECTORY_ENABLED` is implemented as disabled config/preflight/PHI-gate scaffolding and is further described in `docs/caseproof-lab-directory-feature-flag-plan.md`. This API slice does not add web clients, UI, production enablement, lab exchange, writes, or PHI behavior.
 
 The pure policy contract preserves disabled 404 before auth, rejects client-provided `accountId`/`userId` boundary fields, and treats an allowed read decision as non-authorization for lab exchange, writes, public links, or PHI access.
 
 ## Explicit Non-Goals
 
-The future route must not:
+The route must not:
 
 - create labs;
 - update labs;
@@ -114,9 +114,9 @@ The future route must not:
 - upload or store files;
 - call AI/model services.
 
-## Future Implementation Tests
+## Implementation Tests
 
-A future route implementation slice must test:
+The route implementation tests:
 
 - 404/disabled behavior when `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
 - unauthenticated requests are rejected;
@@ -132,15 +132,15 @@ A future route implementation slice must test:
 - POST, PUT, PATCH, and DELETE methods are absent;
 - production preflight and PHI gate require `CASEPROOF_LAB_DIRECTORY_ENABLED=false` until a future approved window exists.
 
-## Required Future Approval Phrase
+## Approval Phrase Used
 
-Future route implementation is blocked until Tina provides this exact phrase:
+Route implementation was unlocked by this exact phrase:
 
 ```text
 Approved: implement the read-only internal CaseProof lab directory API routes.
 ```
 
-Approval for these future routes would not approve SQL migration changes, new store behavior, writes, UI, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
+Approval for these routes did not approve SQL migration changes, new store behavior, writes, UI, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
 
 ## Existing Blockers Preserved
 
@@ -156,4 +156,4 @@ The Postgres store approval phrase has already been used for the platform-local 
 Approved: implement the read-only CaseProof Postgres lab directory store.
 ```
 
-The future API routes must not be implemented before those prerequisites exist and are verified.
+The API routes were implemented only after those prerequisites existed and were verified.

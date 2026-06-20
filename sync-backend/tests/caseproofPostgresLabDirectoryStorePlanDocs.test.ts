@@ -190,7 +190,7 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     }
   });
 
-  it("proves the approved implementation exists without migration, route, or runtime wiring expansion", () => {
+  it("proves the approved store implementation exists with only the approved app and route wiring", () => {
     const migrations = readdirSync(pathFor("sync-backend/src/db/migrations")).filter((entry) => entry.endsWith(".sql"));
     const sourceFiles = sourceFilesUnder("sync-backend/src");
     const appAndRouteFiles = sourceFiles.filter((file) =>
@@ -214,8 +214,15 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     expect(migrations.filter((entry) => /caseproof_lab_directory/iu.test(entry))).toEqual([
       "019_caseproof_lab_directory.sql"
     ]);
-    expect(storeReferences).toEqual([storePath]);
-    expect(labDirectoryRuntimeRoutes).toEqual([]);
+    expect(storeReferences).toEqual([
+      "sync-backend/src/app.ts",
+      storePath,
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
+    expect(labDirectoryRuntimeRoutes).toEqual([
+      "sync-backend/src/app.ts",
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
     expect(platformIndex).not.toMatch(/caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore/u);
   });
 });

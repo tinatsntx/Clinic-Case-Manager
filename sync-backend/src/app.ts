@@ -11,11 +11,16 @@ import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
 import { PostgresCaseProofAccountStore } from "./platform/caseProofPostgresAccountStore";
 import type { CaseProofAccountStore } from "./platform/caseProofAccountStoreContract";
+import {
+  PostgresCaseProofLabDirectoryStore,
+  type CaseProofLabDirectoryStore
+} from "./platform/caseProofPostgresLabDirectoryStore";
 import type { AuditWriter } from "./routes/deviceRecords";
 import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerAIExtractRoutes, type FetchFn } from "./routes/aiExtract";
 import { registerCaseProofAccountScopeRoutes } from "./routes/caseProofAccountScopes";
+import { registerCaseProofLabDirectoryRoutes } from "./routes/caseProofLabDirectory";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
@@ -34,11 +39,16 @@ export interface BuildAppOptions {
   config: AppConfig;
   store?: CaseStore;
   caseProofAccountStore?: ClosableCaseProofAccountStore;
+  caseProofLabDirectoryStore?: ClosableCaseProofLabDirectoryStore;
   labWorkLogStore?: LabWorkLogStore;
   fetchFn?: FetchFn;
 }
 
 type ClosableCaseProofAccountStore = CaseProofAccountStore & {
+  close?: () => Promise<void>;
+};
+
+type ClosableCaseProofLabDirectoryStore = CaseProofLabDirectoryStore & {
   close?: () => Promise<void>;
 };
 
@@ -117,12 +127,35 @@ function postgresCaseProofAccountStore(databaseUrl: string): ClosableCaseProofAc
   return accountStore;
 }
 
-export function buildApp({ config, store, caseProofAccountStore, labWorkLogStore, fetchFn }: BuildAppOptions) {
+function postgresCaseProofLabDirectoryStore(databaseUrl: string): ClosableCaseProofLabDirectoryStore {
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
+  });
+  const labDirectoryStore = new PostgresCaseProofLabDirectoryStore(pool) as ClosableCaseProofLabDirectoryStore;
+  labDirectoryStore.close = () => pool.end();
+  return labDirectoryStore;
+}
+
+export function buildApp({
+  config,
+  store,
+  caseProofAccountStore,
+  caseProofLabDirectoryStore,
+  labWorkLogStore,
+  fetchFn
+}: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
+  const shouldResolveCaseProofAccountStore = config.caseProofAccountsEnabled || config.caseProofLabDirectoryEnabled;
   const resolvedCaseProofAccountStore =
     caseProofAccountStore ??
-    (config.caseProofAccountsEnabled && config.databaseUrl ? postgresCaseProofAccountStore(config.databaseUrl) : undefined);
+    (shouldResolveCaseProofAccountStore && config.databaseUrl ? postgresCaseProofAccountStore(config.databaseUrl) : undefined);
+  const resolvedCaseProofLabDirectoryStore =
+    caseProofLabDirectoryStore ??
+    (config.caseProofLabDirectoryEnabled && config.databaseUrl
+      ? postgresCaseProofLabDirectoryStore(config.databaseUrl)
+      : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =
     labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());
   const service = new CDLCaseService(caseStore);
@@ -208,6 +241,7 @@ export function buildApp({ config, store, caseProofAccountStore, labWorkLogStore
   registerReportRoutes(app, config, caseStore);
   registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
   registerCaseProofAccountScopeRoutes(app, config, resolvedCaseProofAccountStore);
+  registerCaseProofLabDirectoryRoutes(app, config, resolvedCaseProofAccountStore, resolvedCaseProofLabDirectoryStore);
 
   const exportStore: ExportStore = {
     listCases: (includeDeleted) => caseStore.listCases(includeDeleted),
@@ -237,6 +271,7 @@ export function buildApp({ config, store, caseProofAccountStore, labWorkLogStore
   app.addHook("onClose", async () => {
     await caseStore.close?.();
     await resolvedCaseProofAccountStore?.close?.();
+    await resolvedCaseProofLabDirectoryStore?.close?.();
   });
 
   return app;

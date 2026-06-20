@@ -326,9 +326,10 @@ describe("CaseProof account-scope selection contract", () => {
     const routeFiles = sourceFilesUnder("sync-backend/src/routes");
     const appSource = readRepoFile("sync-backend/src/app.ts");
     const selectionSource = readRepoFile("sync-backend/src/platform/accountScopeSelection.ts");
+    const backendSelectionPattern = /accountScopeSelection|selectAccountScope|selectedAccount/u;
 
-    expect(matchingFiles(backendRuntimeFiles, /accountScopeSelection|selectAccountScope|activeAccount|selectedAccount/u)).toEqual([]);
-    expect(matchingFiles(routeFiles, /accountScopeSelection|selectAccountScope|activeAccount|selectedAccount/u)).toEqual([]);
+    expect(matchingFiles(backendRuntimeFiles, backendSelectionPattern)).toEqual([]);
+    expect(matchingFiles(routeFiles, backendSelectionPattern)).toEqual([]);
     expect(matchingFiles(webRuntimeFiles, /accountScopeSelection|selectAccountScope|activeAccount|selectedAccount/u)).toEqual([]);
     expect(appSource).not.toMatch(/accountScopeSelection|selectAccountScope|activeAccount|selectedAccount/u);
     expect(selectionSource).not.toMatch(

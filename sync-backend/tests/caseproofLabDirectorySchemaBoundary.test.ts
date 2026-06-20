@@ -241,6 +241,8 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
     const runtimeImplementationFiles = runtimeFiles.filter(
       (relativePath) =>
         relativePath !== migrationPath &&
+        relativePath !== "sync-backend/src/app.ts" &&
+        relativePath !== "sync-backend/src/routes/caseProofLabDirectory.ts" &&
         ![
           "sync-backend/src/platform/labDirectory.ts",
           "sync-backend/src/platform/labDirectoryApiDto.ts",

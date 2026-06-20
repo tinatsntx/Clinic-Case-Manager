@@ -131,7 +131,7 @@ describe("CaseProof lab directory dependency matrix docs", () => {
     }
   });
 
-  it("proves current runtime paths allow only the approved store and no API/web artifacts", () => {
+  it("proves current runtime paths allow only the approved store, API route, and no web artifacts", () => {
     const configAndGateFiles = existingFiles([
       "sync-backend/src/config.ts",
       "sync-backend/.env.example",
@@ -175,7 +175,10 @@ describe("CaseProof lab directory dependency matrix docs", () => {
     expect(
       filesContaining(platformFiles, /caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore/iu)
     ).toEqual([approvedStorePath]);
-    expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory/iu)).toEqual([]);
+    expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory/iu)).toEqual([
+      "sync-backend/src/app.ts",
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
     expect(filesContaining(backendRuntimeEscapeFiles, /\/v1\/caseproof\/lab-directory|caseproof_lab_directory_entries|caseProofLabDirectoryApi|caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory|LabDirectoryStore|labDirectoryStore/iu)).toEqual([]);
     expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([]);
   });

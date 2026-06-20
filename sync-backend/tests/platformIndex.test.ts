@@ -102,7 +102,8 @@ describe("CaseProof platform index", () => {
 
     expect(runtimePlatformSubmoduleImports.map(({ relativePath }) => relativePath).sort()).toEqual([
       "app.ts",
-      "routes/caseProofAccountScopes.ts"
+      "routes/caseProofAccountScopes.ts",
+      "routes/caseProofLabDirectory.ts"
     ]);
   });
 });

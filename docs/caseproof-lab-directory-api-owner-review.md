@@ -2,20 +2,20 @@
 
 Generated: 2026-06-19
 
-Status: owner-review checkpoint only. No approval is recorded in this document. No lab-directory API route implementation exists yet.
+Status: owner approval recorded and backend route implemented. This approval was used only for internal, authenticated, read-only lab-directory API routes; it did not approve web UI, writes, production enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior.
 
-## Proposed Future Scope
+## Approved Scope
 
-A future owner-approved slice may implement only internal, authenticated, read-only lab-directory API routes:
+The owner-approved slice implemented only internal, authenticated, read-only lab-directory API routes:
 
 ```http
 GET /v1/caseproof/lab-directory
 GET /v1/caseproof/lab-directory/:entryId
 ```
 
-The future routes must use the active account scope as the directory boundary, call only read-only lab-directory store methods, and return minimized lab-directory DTOs only.
+The routes use the server-derived active account scope as the directory boundary, call only read-only lab-directory store methods, and return minimized lab-directory DTOs only.
 
-The future response fields may include only:
+The response fields may include only:
 
 - `id`
 - `entryKind`
@@ -26,21 +26,19 @@ The future response fields may include only:
 - `seamlessExchangeEligible`
 - `synthetic`
 
-The future routes must not return `createdByAccountId`, `owningAccountId`, `linkedCaseProofAccountId`, raw DB rows, patient data, case data, case packets, missing-info drafts, routing decisions, attachments, OCR, AI output, or PHI.
+The routes must not return `createdByAccountId`, `owningAccountId`, `linkedCaseProofAccountId`, raw DB rows, patient data, case data, case packets, missing-info drafts, routing decisions, attachments, OCR, AI output, or PHI.
 
 ## Non-Approval Boundaries
 
-This owner-review package does not approve:
+This owner-review package did not approve:
 
 - SQL migrations;
 - database schema changes;
 - Postgres store implementation;
-- runtime routes or route registration;
-- service wiring in `app.ts`;
 - web API client methods;
 - UI;
 - auth or config behavior changes;
-- runtime reads or writes;
+- runtime writes;
 - create, update, delete, invite, verify, or seed behavior;
 - account switching;
 - public or no-login links;
@@ -55,30 +53,30 @@ This owner-review package does not approve:
 
 ## Owner Checklist
 
-- [ ] Approve read-only internal lab directory API routes?
-- [ ] Confirm no create/update/delete/invite/verify behavior?
-- [ ] Confirm routes require active account scope?
-- [ ] Confirm list uses active account ID as directory boundary?
-- [ ] Confirm detail lookup is by activeAccountId + entryId, not global entry ID?
-- [ ] Confirm response excludes account IDs and raw DB rows?
-- [ ] Confirm no lab exchange or case packets?
-- [ ] Confirm no production flag enablement?
-- [ ] Confirm no public/no-login links?
-- [ ] Confirm no PHI, OCR, notes, file bytes, image data, payloads, credentialed URLs, tokens, prompts, model responses, or free text can appear in outputs?
+- [x] Approve read-only internal lab directory API routes?
+- [x] Confirm no create/update/delete/invite/verify behavior?
+- [x] Confirm routes require active account scope?
+- [x] Confirm list uses active account ID as directory boundary?
+- [x] Confirm detail lookup is by activeAccountId + entryId, not global entry ID?
+- [x] Confirm response excludes account IDs and raw DB rows?
+- [x] Confirm no lab exchange or case packets?
+- [x] Confirm no production flag enablement?
+- [x] Confirm no public/no-login links?
+- [x] Confirm no PHI, OCR, notes, file bytes, image data, payloads, credentialed URLs, tokens, prompts, model responses, or free text can appear in outputs?
 
-## Required Future Approval Phrase
+## Approval Phrase Used
 
-The API implementation must not start until Tina provides this exact phrase:
+The API implementation was unlocked only after Tina provided this exact phrase:
 
 ```text
 Approved: implement the read-only internal CaseProof lab directory API routes.
 ```
 
-Approval by reference to this document, approval with missing account-boundary terms, or approval that omits read-only scope is insufficient.
+Approval by reference to this document, approval with missing account-boundary terms, or approval that omits read-only scope remains insufficient for any future API expansion.
 
 ## Separate Blockers
 
-The SQL migration and Postgres store remain separate blockers. The future API implementation may not proceed until the schema and read-only store prerequisites are separately approved, implemented, and verified.
+The SQL migration and Postgres store were separate blockers. The API implementation proceeded only after the schema and read-only store prerequisites were separately approved, implemented, and verified.
 
 SQL migration approval phrase:
 
@@ -92,4 +90,4 @@ Postgres store approval phrase:
 Approved: implement the read-only CaseProof Postgres lab directory store.
 ```
 
-Approval for the future API routes would still not approve UI, writes, lab exchange, production flag enablement, public links, uploads/storage, AI/model calls, or PHI behavior.
+Approval for these API routes still did not approve UI, writes, lab exchange, production flag enablement, public links, uploads/storage, AI/model calls, or PHI behavior.

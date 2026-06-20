@@ -281,7 +281,7 @@ describe("CaseProof lab directory persistence row contract", () => {
     expect(isActiveLabDirectoryRow(row({ deleted_at: "2026-06-20T12:00:00.000Z" }))).toBe(false);
   });
 
-  it("stays pure and unwired from runtime code", () => {
+  it("stays pure and is only consumed by the approved read-only route", () => {
     const runtimeFiles = sourceFilesUnder(srcRoot).filter((file) => {
       const relativePath = relative(srcRoot, file).split(sep).join("/");
       return !relativePath.startsWith("platform/");
@@ -294,7 +294,9 @@ describe("CaseProof lab directory persistence row contract", () => {
       })
       .filter(({ source }) => /labDirectoryPersistenceContract/.test(source));
 
-    expect(runtimeImports.map(({ relativePath }) => relativePath)).toEqual([]);
+    expect(runtimeImports.map(({ relativePath }) => relativePath)).toEqual([
+      "routes/caseProofLabDirectory.ts"
+    ]);
     expect(existsSync(`${migrationsDir}${sep}019_caseproof_lab_directory.sql`)).toBe(true);
   });
 

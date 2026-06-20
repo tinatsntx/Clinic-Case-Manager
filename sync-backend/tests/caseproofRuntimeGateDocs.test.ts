@@ -171,7 +171,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain("Set CASEPROOF_LAB_DIRECTORY_ENABLED=false");
   });
 
-  it("registers only the approved backend account-scope route and no web CaseProof route", () => {
+  it("registers only the approved backend account-scope and lab-directory routes and no web CaseProof route", () => {
     const routePattern = /caseproof|case-proof|caseProof|CASEPROOF_|lab-exchange/i;
     const runtimeRouteFiles = [
       "sync-backend/src/app.ts",
@@ -186,6 +186,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(filesRegisteringCaseProofRoutes.sort()).toEqual([
       "sync-backend/src/app.ts",
       "sync-backend/src/routes/caseProofAccountScopes.ts",
+      "sync-backend/src/routes/caseProofLabDirectory.ts",
       "web/src/App.tsx",
       "web/src/api/client.ts"
     ]);

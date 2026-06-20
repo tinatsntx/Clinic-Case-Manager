@@ -373,15 +373,22 @@ describe("Postgres CaseProof lab directory store", () => {
     expect(JSON.stringify(output)).not.toContain("accessToken");
   });
 
-  it("keeps the store read-only, unwired, and limited to the lab-directory table", () => {
+  it("keeps the store read-only, app-and-route-wired only, and limited to the lab-directory table", () => {
     const storeSource = readRepoFile("sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts");
-    const runtimeSources = [
+    const runtimeFiles = [
       "sync-backend/src/app.ts",
       "sync-backend/src/config.ts",
       "sync-backend/src/db/seed.ts",
       "sync-backend/src/db/seedData.ts",
       ...sourceFilesUnder("sync-backend/src/routes")
-    ].map(readRepoFile).join("\n");
+    ];
+    const storeRuntimeMatches = runtimeFiles
+      .filter((file) => /caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore/u.test(readRepoFile(file)))
+      .sort();
+    const routeRuntimeMatches = runtimeFiles
+      .filter((file) => /\/v1\/caseproof\/lab-directory/iu.test(readRepoFile(file)))
+      .sort();
+    const runtimeSources = runtimeFiles.map(readRepoFile).join("\n");
     const caseProofTables = Array.from(
       new Set(
         Array.from(storeSource.matchAll(/\b(?:FROM|JOIN)\s+(caseproof_[a-z0-9_]+)\b/giu))
@@ -393,8 +400,11 @@ describe("Postgres CaseProof lab directory store", () => {
     expect(storeSource).not.toMatch(/\b(INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
     expect(storeSource).not.toMatch(/\b(CREATE|ALTER|DROP|TRUNCATE)\s+(TABLE|INDEX|SCHEMA)\b/iu);
     expect(storeSource).not.toMatch(/SELECT\s+\*/iu);
-    expect(runtimeSources).not.toMatch(/caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore/u);
-    expect(runtimeSources).not.toMatch(/\/v1\/caseproof\/lab-directory/iu);
+    expect(storeRuntimeMatches).toEqual([
+      "sync-backend/src/app.ts",
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
+    expect(routeRuntimeMatches).toEqual(["sync-backend/src/routes/caseProofLabDirectory.ts"]);
     expect(runtimeSources).not.toMatch(/CASEPROOF_LAB_DIRECTORY_ENABLED\s*=\s*true/iu);
   });
 });

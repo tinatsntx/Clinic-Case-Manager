@@ -168,7 +168,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     expect(combined).toContain("does not approve production enablement or runtime feature expansion");
   });
 
-  it("proves current runtime paths allow only the approved store and no API/web artifacts", () => {
+  it("proves current runtime paths allow only the approved store, API route, and no web artifacts", () => {
     const migrationFiles = sourceFilesUnder("sync-backend/src/db/migrations", [".sql"]);
     const configAndGateFiles = existingFiles([
       "sync-backend/src/config.ts",
@@ -229,7 +229,10 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       filesContaining([approvedStorePath], /caseproof_lab_directory_entries|PostgresCaseProofLabDirectoryStore/iu)
     ).toEqual([approvedStorePath]);
     expect(filesContaining(backendImplementationFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory|caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory|LabDirectoryStore|labDirectoryStore/iu)).toEqual([]);
-    expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory|labDirectoryApiPolicy|evaluateCaseProofLabDirectoryApiPolicy/iu)).toEqual([]);
+    expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory|labDirectoryApiPolicy|evaluateCaseProofLabDirectoryApiPolicy/iu)).toEqual([
+      "sync-backend/src/app.ts",
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ]);
     expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectoryEntries|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([]);
   });
 

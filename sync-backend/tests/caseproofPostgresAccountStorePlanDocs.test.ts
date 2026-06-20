@@ -200,7 +200,11 @@ describe("CaseProof Postgres account store planning docs", () => {
   });
 
   it("confirms only the later-approved endpoint consumes the read-only adapter", () => {
-    const approvedRuntimeFiles = ["sync-backend/src/app.ts", "sync-backend/src/routes/caseProofAccountScopes.ts"];
+    const approvedRuntimeFiles = [
+      "sync-backend/src/app.ts",
+      "sync-backend/src/routes/caseProofAccountScopes.ts",
+      "sync-backend/src/routes/caseProofLabDirectory.ts"
+    ];
     const targetedFiles = [...implementationBoundaryFiles, ...routeFiles()].filter(
       (relativePath) => !approvedRuntimeFiles.includes(relativePath)
     );

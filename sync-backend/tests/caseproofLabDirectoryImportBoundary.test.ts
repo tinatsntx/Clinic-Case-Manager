@@ -34,12 +34,44 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/app.ts"
   },
   {
+    modulePath: "./platform/caseProofPostgresLabDirectoryStore",
+    relativePath: "sync-backend/src/app.ts"
+  },
+  {
     modulePath: "../platform/accountIsolation",
     relativePath: "sync-backend/src/routes/caseProofAccountScopes.ts"
   },
   {
     modulePath: "../platform/caseProofAccountStoreContract",
     relativePath: "sync-backend/src/routes/caseProofAccountScopes.ts"
+  },
+  {
+    modulePath: "../platform/accountIsolation",
+    relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
+  },
+  {
+    modulePath: "../platform/caseProofAccountStoreContract",
+    relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
+  },
+  {
+    modulePath: "../platform/caseProofPostgresLabDirectoryStore",
+    relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
+  },
+  {
+    modulePath: "../platform/labDirectory",
+    relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
+  },
+  {
+    modulePath: "../platform/labDirectoryApiDto",
+    relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
+  },
+  {
+    modulePath: "../platform/labDirectoryApiPolicy",
+    relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
+  },
+  {
+    modulePath: "../platform/labDirectoryPersistenceContract",
+    relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
   }
 ];
 
@@ -179,8 +211,13 @@ describe("CaseProof lab-directory import boundary", () => {
     ).toEqual([]);
   });
 
-  it("keeps pure lab-directory mapper and DTO modules unwired from runtime app, route, service, and db code", () => {
-    expect(filesMatching(backendRuntimeFiles(), pureLabDirectoryImportPattern, "pure-lab-directory-import")).toEqual([]);
+  it("keeps pure lab-directory mapper and DTO modules wired only through the approved read-only route", () => {
+    expect(filesMatching(backendRuntimeFiles(), pureLabDirectoryImportPattern, "pure-lab-directory-import")).toEqual([
+      {
+        relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts",
+        token: "pure-lab-directory-import"
+      }
+    ]);
   });
 
   it("keeps the platform barrel out of runtime code while preserving approved direct account-scope imports", () => {
@@ -188,7 +225,7 @@ describe("CaseProof lab-directory import boundary", () => {
     expect(runtimePlatformImports()).toEqual(approvedRuntimePlatformImports);
   });
 
-  it("keeps lab-directory runtime surfaces absent except the approved disabled flag scaffold and store", () => {
+  it("keeps lab-directory runtime surfaces limited to the approved disabled flag, store, and read-only route", () => {
     const configAndGateFiles = existingFiles([
       "sync-backend/src/config.ts",
       "sync-backend/.env.example",
@@ -228,7 +265,18 @@ describe("CaseProof lab-directory import boundary", () => {
         "evaluateCaseProofLabDirectoryApiPolicy",
         "registerCaseProofLabDirectory"
       ])
-    ).toEqual([]);
+    ).toEqual([
+      { relativePath: "sync-backend/src/app.ts", token: "caseProofPostgresLabDirectoryStore" },
+      { relativePath: "sync-backend/src/app.ts", token: "PostgresCaseProofLabDirectoryStore" },
+      { relativePath: "sync-backend/src/app.ts", token: "PostgresLabDirectoryStore" },
+      { relativePath: "sync-backend/src/app.ts", token: "registerCaseProofLabDirectory" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "/v1/caseproof/lab-directory" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "caseProofPostgresLabDirectoryStore" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "evaluateCaseProofLabDirectoryApiPolicy" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "labDirectoryApiPolicy" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "PostgresLabDirectoryStore" },
+      { relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts", token: "registerCaseProofLabDirectory" }
+    ]);
     expect(
       findTokenUses(platformFiles, [
         "caseProofPostgresLabDirectoryStore",
@@ -264,14 +312,14 @@ describe("CaseProof lab-directory import boundary", () => {
 
     expectFileToContainToken(boundaryDoc, "Fixtures are not production data");
     expectFileToContainToken(boundaryDoc, "Fixtures must never be imported by runtime or seed code");
-    expectFileToContainToken(boundaryDoc, "pure DTO/mapper modules are contracts, not runtime behavior");
+    expectFileToContainToken(boundaryDoc, "pure DTO/mapper modules are contracts that are now consumed only by the approved internal read-only route");
     expectFileToContainToken(boundaryDoc, "explicit allowed route-policy wiring in the same owner-approved commit");
-    expectFileToContainToken(boundaryDoc, "until then `labDirectoryApiPolicy` remains planning/test-only");
+    expectFileToContainToken(boundaryDoc, "`labDirectoryApiPolicy` remains route-only");
     expectFileToContainToken(boundaryDoc, "Platform barrel is for discoverability, not runtime wiring");
     expectFileToContainToken(boundaryDoc, "account-scope endpoint exists");
     expectFileToContainToken(boundaryDoc, "lab-directory SQL exists as schema-only");
     expectFileToContainToken(boundaryDoc, "lab-directory store exists as a platform-local read-only adapter");
-    expectFileToContainToken(boundaryDoc, "lab-directory API/web display do not exist");
+    expectFileToContainToken(boundaryDoc, "lab-directory API routes exist backend-only; web display and web client methods do not exist");
     expectFileToContainToken(boundaryDoc, "Future slices must intentionally update this guard");
     for (const existingDoc of existingDocs) {
       expectFileToContainToken(existingDoc, "docs/caseproof-lab-directory-import-boundary.md");

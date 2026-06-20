@@ -324,6 +324,7 @@ Completed pure modules and docs:
 - docs-only read-only lab directory API route plan;
 - pure minimized lab directory API DTO contract;
 - docs-only read-only lab directory web display plan;
+- docs-only lab directory feature flag plan;
 - conservative CaseProof routing decision integration.
 
 Checks:

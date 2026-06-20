@@ -11,7 +11,7 @@ Status: `CASEPROOF_ACCOUNTS_ENABLED` is implemented as a disabled required-false
 
 This flag is a runtime gate placeholder only. No route or service reads it yet, and there is no owner-approved window for setting it to `true`.
 
-Additional CaseProof feature flags remain planning placeholders only.
+Additional CaseProof feature flags remain planning placeholders only. The lab-directory flag has a dedicated planning document at `docs/caseproof-lab-directory-feature-flag-plan.md`, but it is not implemented, parsed, documented in `.env.example`, or required by production preflight or PHI gate scripts yet.
 
 ## Tentative Future Flags
 

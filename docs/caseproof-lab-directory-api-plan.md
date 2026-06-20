@@ -73,7 +73,7 @@ A future implementation must:
 - remain behind future flag planning name `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
 - remain blocked in production preflight and PHI gates until explicitly approved.
 
-`CASEPROOF_LAB_DIRECTORY_ENABLED` is planning-only in this slice. This slice does not add config parsing, defaults, production preflight behavior, PHI gate behavior, or runtime flag checks.
+`CASEPROOF_LAB_DIRECTORY_ENABLED` is planning-only in this slice and is further described in `docs/caseproof-lab-directory-feature-flag-plan.md`. This slice does not add config parsing, defaults, production preflight behavior, PHI gate behavior, or runtime flag checks.
 
 ## Explicit Non-Goals
 

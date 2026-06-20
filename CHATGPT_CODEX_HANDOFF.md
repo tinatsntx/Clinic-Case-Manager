@@ -895,3 +895,17 @@ Please give Codex the first implementation step.
 - The future implementation remains blocked until Tina says exactly: `Approved: implement the read-only web CaseProof lab directory display.`
 - SQL migration, Postgres lab-directory store implementation, and backend lab-directory API routes remain separate blockers with their own exact approval phrases.
 - No SQL migration, database schema change, Postgres store implementation, runtime route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, upload/storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Lab Directory Feature Flag Plan
+
+- Slice 43 adds docs/static guardrails only for the future disabled lab-directory runtime flag.
+- Added `docs/caseproof-lab-directory-feature-flag-plan.md`, `docs/caseproof-lab-directory-feature-flag-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryFeatureFlagPlanDocs.test.ts`.
+- Updated `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-web-display-plan.md`, `docs/caseproof-runtime-gate-plan.md`, `docs/caseproof-production-gates-plan.md`, `docs/caseproof-platform-roadmap.md`, `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff.
+- The future planning-only flag is documented as `CASEPROOF_LAB_DIRECTORY_ENABLED=false`.
+- The plan states the flag is not implemented, not parsed by backend config, not present in `.env.example`, not added to production preflight or PHI gate checks, not read by runtime routes/services, and not read by web code.
+- Future behavior requires default false, disabled route 404 before auth, authenticated actor, active CaseProof account scope, read-only store methods, minimized DTOs, and no lab exchange or write behavior.
+- The plan separates `CASEPROOF_LAB_DIRECTORY_ENABLED` from the existing `CASEPROOF_ACCOUNTS_ENABLED`; the account flag must not automatically enable lab-directory routes.
+- Static guard coverage proves no config parsing, `.env.example` entry, production preflight check, PHI gate check, lab-directory route, web client method, web UI, SQL migration, or Postgres store implementation exists yet.
+- The future flag scaffolding remains blocked until Tina says exactly: `Approved: implement the disabled CaseProof lab directory runtime flag CASEPROOF_LAB_DIRECTORY_ENABLED.`
+- SQL migration, Postgres lab-directory store implementation, backend lab-directory API routes, and web display remain separate blockers with their own exact approval phrases.
+- No SQL migration, database schema change, Postgres store implementation, runtime route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, upload/storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

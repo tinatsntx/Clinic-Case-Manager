@@ -123,10 +123,10 @@ describe("CaseProof runtime gate planning docs", () => {
   it("keeps the supporting gate docs anchored to stable policy tokens", () => {
     const runtimePlan = readRepoFile("docs/caseproof-runtime-gate-plan.md");
     expect(runtimePlan).toContain(
-      "Status: Phase 1 account schema, disabled account runtime gate, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design only."
+      "Status: Phase 1 account schema, disabled account runtime gate, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, docs-only account-scoped authorization design, docs-only future schema migration design, docs-only production migration execution design, and docs-only lab-directory feature-flag planning only."
     );
     expect(runtimePlan).toContain(
-      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, plus docs/static-only authorization, future schema migration, and production migration execution design."
+      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, plus docs/static-only authorization, future schema migration, production migration execution design, and lab-directory feature-flag planning."
     );
     expect(runtimePlan).toContain("Route manifest and disabled-route proof");
     expect(runtimePlan).toContain("External exchange and send gate");

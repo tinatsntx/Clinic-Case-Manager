@@ -42,7 +42,7 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 
 Future slices must intentionally update this guard when a boundary changes. A later API, web client, or web display implementation must update the expected allowed files and tokens in the same owner-approved slice.
 
-The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-hardening.md` records the post-migration proof that the new table remains schema-only, metadata-only, route-inactive, and non-PHI. The consolidated implementation handoff in `docs/caseproof-lab-directory-implementation-handoff.md` is the current single-source summary for completed lab-directory assets, absent runtime surfaces, exact approval phrases, and the next allowed implementation order. Read both before reopening any lab-directory slice.
+The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-hardening.md` records the post-migration proof that the new table remains schema-only, metadata-only, route-inactive, and non-PHI. The Postgres store boundary hardening in `docs/caseproof-postgres-lab-directory-store-boundary.md` records the proof that the approved read-only store remains explicit-column, account-bound, write-free, route-free, web-unwired, production-disabled, and PHI-free. The consolidated implementation handoff in `docs/caseproof-lab-directory-implementation-handoff.md` is the current single-source summary for completed lab-directory assets, absent runtime surfaces, exact approval phrases, and the next allowed implementation order. Read these before reopening any lab-directory slice.
 
 ## Guard Test
 
@@ -55,5 +55,7 @@ The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-h
 - this documentation and related lab-directory docs name the boundary.
 
 `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` separately pins the approved SQL file to schema-only statements, metadata-only columns, allowed table/account references, and route-inactive table usage.
+
+`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately pins the approved store to read-only source, explicit columns, `created_by_account_id` predicates, absent route/web wiring, and route-free disabled flag behavior.
 
 The guard is static and side-effect-free. It reads repository files only and must not import runtime `app`, route, config, database, or server modules.

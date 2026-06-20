@@ -205,6 +205,74 @@ describe("Postgres CaseProof lab directory store", () => {
     expect(pool.queries[0].values).toEqual([clinicAccountId]);
   });
 
+  it("excludes deleted and foreign rows without merging display names across account boundaries", async () => {
+    const pool = new QueueingPool([
+      [
+        unmanagedRow({
+          id: "lab-synthetic-shared-name",
+          display_name: "Synthetic Shared Display Lab",
+          connection_status: "active"
+        }),
+        unmanagedRow({
+          id: "lab-synthetic-shared-name",
+          created_by_account_id: foreignAccountId,
+          display_name: "Synthetic Shared Display Lab",
+          connection_status: "active"
+        }),
+        unmanagedRow({
+          id: "lab-synthetic-deleted-list",
+          display_name: "Synthetic Deleted List Lab",
+          deleted_at: later
+        }),
+        unmanagedRow({
+          id: "lab-synthetic-foreign-list",
+          created_by_account_id: foreignAccountId,
+          display_name: "Synthetic Shared Display Lab",
+          connection_status: "active"
+        })
+      ]
+    ]);
+    const store = new PostgresCaseProofLabDirectoryStore(pool);
+
+    const entries = await store.listLabDirectoryEntriesForAccount(clinicAccountId);
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        labId: "lab-synthetic-shared-name",
+        createdByAccountId: clinicAccountId,
+        displayName: "Synthetic Shared Display Lab"
+      })
+    ]);
+  });
+
+  it("does not treat linked or owning account ids as the directory boundary", async () => {
+    const pool = new QueueingPool([
+      [
+        caseProofLabRow({
+          id: "lab-synthetic-linked-to-requested",
+          created_by_account_id: foreignAccountId,
+          linked_caseproof_account_id: clinicAccountId
+        }),
+        inHouseLabRow({
+          id: "lab-synthetic-owned-by-requested",
+          created_by_account_id: foreignAccountId,
+          owning_account_id: clinicAccountId
+        }),
+        unmanagedRow({
+          id: "lab-synthetic-valid-boundary",
+          display_name: "Synthetic Valid Boundary Lab",
+          connection_status: "active"
+        })
+      ]
+    ]);
+    const store = new PostgresCaseProofLabDirectoryStore(pool);
+
+    const entries = await store.listSelectableLabDirectoryEntriesForAccount(clinicAccountId);
+
+    expect(entries.map((entry) => entry.labId)).toEqual(["lab-synthetic-valid-boundary"]);
+    expect(entries.every((entry) => entry.createdByAccountId === clinicAccountId)).toBe(true);
+  });
+
   it("builds selectable entries from existing pure manual and seamless semantics", async () => {
     const pool = new QueueingPool([
       [
@@ -250,6 +318,31 @@ describe("Postgres CaseProof lab directory store", () => {
         seamlessExchangeCandidate: true
       })
     ]);
+  });
+
+  it("returns frozen defensive copies for detail and list reads", async () => {
+    const pool = new QueueingPool([
+      [unmanagedRow({ connection_status: "active" })],
+      [unmanagedRow({ connection_status: "active" })],
+      [unmanagedRow({ connection_status: "active" })],
+      [unmanagedRow({ connection_status: "active" })]
+    ]);
+    const store = new PostgresCaseProofLabDirectoryStore(pool);
+
+    const firstDetail = await store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-unmanaged");
+    const secondDetail = await store.getLabDirectoryEntryById(clinicAccountId, "lab-synthetic-unmanaged");
+    const firstList = await store.listLabDirectoryEntriesForAccount(clinicAccountId);
+    const secondList = await store.listLabDirectoryEntriesForAccount(clinicAccountId);
+
+    expect(firstDetail).not.toBe(secondDetail);
+    expect(Object.isFrozen(firstDetail)).toBe(true);
+    expect(Object.isFrozen(secondDetail)).toBe(true);
+    expect(firstList).not.toBe(secondList);
+    expect(firstList[0]).not.toBe(secondList[0]);
+    expect(Object.isFrozen(firstList)).toBe(true);
+    expect(Object.isFrozen(firstList[0])).toBe(true);
+    expect(Object.isFrozen(secondList)).toBe(true);
+    expect(Object.isFrozen(secondList[0])).toBe(true);
   });
 
   it("does not expose PHI, payload, or raw database field names from accepted outputs", async () => {

@@ -9,6 +9,8 @@ Status: approved read-only implementation complete. The schema-only SQL migratio
 
 Slice 37 defined the pure row contract and mapper for the `caseproof_lab_directory_entries` table. Slice 38 added a test-only memory proof that exercises lookup behavior with synthetic fixtures. Slice 56 implements the approved platform-local read-only Postgres lab directory store in `sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts`.
 
+Slice 57 hardens that store boundary in `docs/caseproof-postgres-lab-directory-store-boundary.md` and `sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts`. The hardening is static and behavior-test only. It does not wire the store into app routes, services, database connection helpers, web code, production enablement, lab exchange, or PHI behavior.
+
 The SQL migration approval phrase has been used for the schema-only migration in `docs/caseproof-lab-directory-migration-readiness.md`. Tina approved the exact Postgres store implementation phrase in Codex on 2026-06-20.
 
 The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding, and before internal API routes or web display.
@@ -92,6 +94,8 @@ The implementation slice tests:
 - no route registration;
 - no UI integration;
 - no PHI or payload fields returned.
+- no app/routes/services/db/web runtime wiring.
+- static guard failures report only offending file paths and matched tokens.
 
 ## Owner Approval Phrase Used
 
@@ -127,3 +131,5 @@ This store implementation does not approve:
 ## Future API Planning Boundary
 
 Slice 40 adds `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static checkpoint for future internal read-only lab-directory API routes. It does not implement routes, route registration, service wiring, web API client methods, config flags, runtime reads, production enablement, or PHI behavior.
+
+The next runtime implementation layer remains the internal read-only lab-directory API routes, and it is still blocked until Tina provides the exact API route approval phrase recorded in `docs/caseproof-lab-directory-implementation-handoff.md`.

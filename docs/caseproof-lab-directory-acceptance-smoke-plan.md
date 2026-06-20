@@ -78,6 +78,7 @@ Proof:
 - no writes;
 - created-by-account boundary is enforced;
 - foreign account rows are excluded.
+- static boundary proof confirms the store is not route-wired, not web-facing, and not production-enabled.
 
 ### Stage 5 - internal API proof
 
@@ -226,3 +227,5 @@ The store remains platform-local and unwired from app routes, services, web code
 ## Static Guard
 
 `sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains runtime-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths allow only the approved read-only store while still lacking API route, web client method, and web display.
+
+`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately proves the approved store remains read-only, account-bound, one-table-only, explicit-column, unwired from runtime/web surfaces, route-free while the disabled flag scaffold exists, and PHI-free.

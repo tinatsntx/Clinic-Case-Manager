@@ -331,6 +331,7 @@ Completed pure modules and docs:
 - static lab-directory import-boundary hardening for test fixtures, pure mappers, platform barrel usage, and absent runtime/web surfaces;
 - consolidated lab-directory implementation handoff and static guard for completed assets, absent runtime surfaces, exact approval phrases, implementation order, and the Slice 26 do-not-duplicate rule;
 - approval-phrase drift guard proving every lab-directory `Approved:` phrase remains one of the six canonical owner-gated phrases;
+- approved read-only Postgres lab-directory store plus store-boundary hardening proving it remains account-bound, read-only, route-free, web-unwired, production-disabled, and PHI-free;
 - conservative CaseProof routing decision integration.
 
 Checks:

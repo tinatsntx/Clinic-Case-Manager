@@ -10,7 +10,7 @@ Updated: 2026-06-20
 - Browser control: do not use Chrome or browser control for this loop.
 - Coordination channels: this packet, `session-status.md`, commits on `origin/main`, and GitHub checks.
 
-## Latest Local-Verified Slice
+## Latest CI-Verified CaseProof Slice
 
 Slice 69: align CaseProof current action status.
 
@@ -34,6 +34,7 @@ Observed results:
 - Diff check passed.
 - Helper audits confirmed the patch stayed docs/static-only.
 - After the three-minute wait, the single GitHub run check returned no workflow runs for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
+- A later GitHub run-list refresh showed Web Sync CI run `27885947198` completed successfully for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
 
 ## Previous Local-Verified Slice
 
@@ -61,7 +62,7 @@ Observed results:
 - CI-evidence consistency scan passed.
 - After the three-minute wait, the single GitHub run check returned no workflow runs for `4a8c69e2fc0b75bf614faab848fbc7404b9bf9d2`.
 
-## Latest CI-Verified CaseProof Slice
+## Previous CI-Verified CaseProof Slice
 
 Slice 67: record hosted CI evidence for Slice 66 and relax CI-evidence guard churn.
 
@@ -87,35 +88,9 @@ Observed results:
 - After the three-minute wait, the single GitHub run check returned no workflow runs for `618b55b03bbb7086ba2d8e66e404ebb325f1d817`.
 - A later GitHub run-list refresh showed Web Sync CI run `27885544037` completed successfully for `618b55b03bbb7086ba2d8e66e404ebb325f1d817`.
 
-## Previous CI-Verified CaseProof Slice
-
-Slice 66: record hosted CI evidence for Slice 65 and refresh stale latest-CI wording.
-
-Commit pushed to `origin/main`:
-
-```text
-fb527d8efdb8fe8c92693b1cc284f85b7213964b
-```
-
-Commit message:
-
-```text
-docs: record CaseProof Slice 65 CI evidence
-```
-
-Observed results:
-
-- Focused docs/static-guard suite: 1 file, 7 tests passed.
-- Backend full suite: 95 files, 1018 tests passed.
-- Backend build passed.
-- Diff check passed.
-- Stale latest-Slice-64/no-workflow-current-state scan passed.
-- After the three-minute wait, the single GitHub run check returned no workflow runs for `fb527d8efdb8fe8c92693b1cc284f85b7213964b`.
-- A later GitHub run-list refresh showed Web Sync CI run `27885322652` completed successfully for `fb527d8efdb8fe8c92693b1cc284f85b7213964b`.
-
 ## Next Proposed Slice
 
-Slice 70 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
+Slice 71 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
 
 Do not begin implementation unless Tina provides the exact web display approval phrase already recorded in the lab-directory docs:
 

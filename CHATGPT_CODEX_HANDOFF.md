@@ -7,8 +7,8 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`; the three-minute single GitHub run check returned no workflow runs for that commit.
-- Latest CI-verified CaseProof slice: Slice 67 at `618b55b03bbb7086ba2d8e66e404ebb325f1d817`, with Web Sync CI run `27885544037` passed.
+- Latest pushed coordination marker before the next update: `d767444b9b94d4c06113b4165cdc3dfeb64027ae`; use `git rev-parse HEAD` and `git ls-remote origin refs/heads/main` for the latest state before pushing.
+- Latest CI-verified CaseProof slice: Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`, with Web Sync CI run `27885947198` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
@@ -1157,4 +1157,11 @@ Please give Codex the first implementation step.
 - Updated the current continuation note so the current-action slice matches the latest local-verified slice and added a dynamic static guard for that relationship.
 - Local verification before push: focused `caseproofRuntimeGateDocs` suite passed, backend full suite passed (95 files / 1018 tests), backend build passed, `git diff --check` passed, and helper agents confirmed the patch stayed docs/static-only.
 - After the required three-minute wait, the single GitHub run check for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9` returned no workflow runs. The latest GitHub CI-backed CaseProof slice remains Slice 67 at `618b55b03bbb7086ba2d8e66e404ebb325f1d817` / Web Sync CI run `27885544037`.
+- This cleanup does not implement web display/client behavior, routes, writes, account switching, auth changes, production enablement, lab exchange, uploads/storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.
+
+## 2026-06-20 CaseProof Slice 69 CI Evidence Refresh
+
+- Slice 70 is owner-independent coordination/docs cleanup after GitHub posted hosted proof for Slice 69.
+- Refreshed this handoff, `.codex/mastermind-packet.md`, and `session-status.md` so Slice 69 is recorded as the latest CI-verified CaseProof slice.
+- GitHub Web Sync CI run `27885947198` passed for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
 - This cleanup does not implement web display/client behavior, routes, writes, account switching, auth changes, production enablement, lab exchange, uploads/storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, or PHI behavior.

@@ -154,8 +154,8 @@ describe("CaseProof runtime gate planning docs", () => {
 
     expect(handoff).toContain("## 2026-06-20 Current Continuation Note");
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
-    expect(handoff).toContain("Latest CI-verified CaseProof slice: Slice 64");
-    expect(handoff).toContain("Web Sync CI run `27884864912` passed");
+    expect(handoff).toContain("Latest CI-verified CaseProof slice: Slice 65");
+    expect(handoff).toContain("Web Sync CI run `27885066458` passed");
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
     expect(handoff).toContain("The next implementation gate is the read-only web CaseProof lab-directory display/client only if Tina provides the exact approval phrase");

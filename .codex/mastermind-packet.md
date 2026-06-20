@@ -10,7 +10,7 @@ Updated: 2026-06-20
 - Browser control: do not use Chrome or browser control for this loop.
 - Coordination channels: this packet, `session-status.md`, commits on `origin/main`, and GitHub checks.
 
-## Latest Local-Verified Slice
+## Latest CI-Verified CaseProof Slice
 
 Slice 65: refresh CaseProof handoff slice evidence and stale continuation wording.
 
@@ -29,7 +29,7 @@ docs: refresh CaseProof handoff slice evidence
 What changed:
 
 - Refreshed `CHATGPT_CODEX_HANDOFF.md` so the current continuation block no longer treats Slice 63 as the current gate-ladder position.
-- Updated `sync-backend/tests/caseproofRuntimeGateDocs.test.ts` to pin Slice 64 as the latest GitHub CI-verified CaseProof slice and reject reintroducing the stale "after Slice 63" continuation phrase.
+- Updated `sync-backend/tests/caseproofRuntimeGateDocs.test.ts` to reject reintroducing the stale "after Slice 63" continuation phrase.
 
 Boundary confirmations:
 
@@ -55,12 +55,12 @@ Observed results:
 - Backend build passed.
 - Diff check passed.
 - Stale Slice 63 current-action scan passed; the only remaining match is the negative assertion in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`.
-- After the three-minute wait, the single GitHub run check returned no workflow runs for `5fb7e7dc1092af12f3419a7dddff104b5db4fae2`.
-- Latest GitHub CI-backed CaseProof slice remains Slice 64 at `c157e50a2b66c9048d793e86e94a65d3f78c5b94`, with Web Sync CI run `27884864912` passed.
+- The initial three-minute single GitHub run check returned no workflow runs for `5fb7e7dc1092af12f3419a7dddff104b5db4fae2`.
+- A later GitHub run-list refresh showed Web Sync CI run `27885066458` completed successfully for `5fb7e7dc1092af12f3419a7dddff104b5db4fae2`.
 
 ## Next Proposed Slice
 
-Slice 66 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
+Slice 67 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
 
 Do not begin implementation unless Tina provides the exact web display approval phrase already recorded in the lab-directory docs:
 

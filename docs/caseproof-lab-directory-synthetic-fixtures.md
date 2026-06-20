@@ -89,13 +89,14 @@ Fixtures must not contain:
 
 ## Adoption Proof
 
-Slices 47 and 48 adopt these builders in existing pure lab-directory tests:
+Slices 47 through 49 adopt these builders in existing pure lab-directory and routing-decision tests:
 
 - `sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts`
 - `sync-backend/tests/platformLabDirectoryMemory.test.ts`
 - `sync-backend/tests/platformLabDirectoryApiDto.test.ts`
+- `sync-backend/tests/platformCaseProofRoutingDecision.test.ts`
 
-The adoption replaces ad hoc synthetic row/account values with shared builders while keeping the tests pure and runtime-unwired. The DTO test maps builder rows through the existing pure persistence mapper before exercising the minimized API DTO contract. It does not add SQL, a Postgres store, runtime routes, web client methods, UI, config parsing, seed data, production flag enablement, lab exchange, writes, or PHI behavior.
+The adoption replaces ad hoc synthetic row/account values with shared builders while keeping the tests pure and runtime-unwired. The DTO and routing-decision tests map builder rows through the existing pure persistence mapper before exercising the minimized API DTO and routing-decision contracts. It does not add SQL, a Postgres store, runtime routes, web client methods, UI, config parsing, seed data, production flag enablement, lab exchange, writes, or PHI behavior.
 
 ## Future Use Rule
 

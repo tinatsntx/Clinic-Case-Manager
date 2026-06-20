@@ -961,3 +961,12 @@ Please give Codex the first implementation step.
 - The minimized DTO contract still exposes exactly `id`, `entryKind`, `displayName`, `connectionStatus`, `caseProofVerificationStatus`, `manualPacketAllowed`, `seamlessExchangeEligible`, and `synthetic`.
 - The pass is test/docs only. The fixture helper remains under `sync-backend/tests/helpers` and is not imported by runtime, web runtime, or production seed paths.
 - No SQL migration, database schema change, restore-drill code, config parsing, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Routing Decision Fixture Adoption
+
+- Slice 49 adopts the shared synthetic lab-directory fixture builders in the pure routing-decision contract tests.
+- Updated `sync-backend/tests/platformCaseProofRoutingDecision.test.ts`, `docs/caseproof-routing-decision-contract.md`, `docs/caseproof-lab-directory-synthetic-fixtures.md`, `docs/caseproof-platform-roadmap.md`, `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff.
+- The routing-decision tests now derive unmanaged, verified CaseProof, and in-house `LabDirectoryEntry` inputs by mapping synthetic persistence rows through the existing pure row mapper.
+- The routing decision contract remains pure and unwired, preserving human-review/no-autosend/no-production-approval invariants.
+- The pass is test/docs only. The fixture helper remains under `sync-backend/tests/helpers` and is not imported by runtime, web runtime, or production seed paths.
+- No SQL migration, database schema change, restore-drill code, config parsing, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

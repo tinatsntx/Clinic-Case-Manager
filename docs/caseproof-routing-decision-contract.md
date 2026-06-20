@@ -18,6 +18,13 @@ It answers one future product question without executing any runtime action:
 For this clinic account, this lab, and this packet, what future action would be allowed?
 ```
 
+Slice 49 adopts the shared test-only synthetic lab-directory fixture builders in
+`sync-backend/tests/platformCaseProofRoutingDecision.test.ts`. The routing tests
+now derive lab entries by mapping synthetic persistence rows through the existing
+pure lab-directory row mapper before exercising routing decisions. This keeps the
+routing decision contract pure and unwired while reducing ad hoc lab-directory
+test data.
+
 ## Decision Statuses
 
 `CaseProofRoutingDecisionStatus` is controlled:

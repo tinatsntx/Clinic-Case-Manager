@@ -7,10 +7,19 @@ import {
 import type { AccountScope } from "../src/platform/accountIsolation";
 import type { CasePacket } from "../src/platform/casePacket";
 import type { LabDirectoryEntry } from "../src/platform/labDirectory";
+import { mapLabDirectoryRowToEntry } from "../src/platform/labDirectoryPersistenceContract";
+import {
+  buildSyntheticInHouseLabRow,
+  buildSyntheticUnmanagedLabRow,
+  buildSyntheticVerifiedCaseProofLabRow
+} from "./helpers/caseproofLabDirectoryFixtures";
+
+const defaultAccountId = "synthetic-dental-office";
+const defaultLabId = "synthetic-lab";
 
 function account(overrides: Partial<AccountScope> = {}): AccountScope {
   return {
-    accountId: "synthetic-dental-office",
+    accountId: defaultAccountId,
     accountKind: "doctor_office",
     userId: "synthetic-user",
     membershipRole: "operator",
@@ -19,25 +28,60 @@ function account(overrides: Partial<AccountScope> = {}): AccountScope {
 }
 
 function lab(overrides: Partial<LabDirectoryEntry> = {}): LabDirectoryEntry {
+  const base = labEntryBaseFor(overrides);
   return {
-    labId: "synthetic-lab",
-    displayName: "Synthetic Lab",
-    entryKind: "unmanaged_lab",
-    connectionStatus: "not_connected",
-    caseProofVerificationStatus: "not_applicable",
-    owningAccountId: null,
-    linkedCaseProofAccountId: null,
-    createdByAccountId: "synthetic-dental-office",
+    ...base,
     synthetic: false,
     ...overrides
   };
 }
 
+function labEntryBaseFor(overrides: Partial<LabDirectoryEntry>): LabDirectoryEntry {
+  const labId = overrides.labId ?? defaultLabId;
+  const createdByAccountId = overrides.createdByAccountId ?? defaultAccountId;
+
+  if (overrides.entryKind === "caseproof_lab") {
+    return entryFromSyntheticRow(
+      buildSyntheticVerifiedCaseProofLabRow({
+        id: labId,
+        created_by_account_id: createdByAccountId,
+        linked_caseproof_account_id: overrides.linkedCaseProofAccountId ?? "synthetic-caseproof-lab-account"
+      })
+    );
+  }
+
+  if (overrides.entryKind === "in_house_lab") {
+    return entryFromSyntheticRow(
+      buildSyntheticInHouseLabRow({
+        id: labId,
+        created_by_account_id: createdByAccountId,
+        owning_account_id: overrides.owningAccountId ?? createdByAccountId
+      })
+    );
+  }
+
+  return entryFromSyntheticRow(
+    buildSyntheticUnmanagedLabRow({
+      id: labId,
+      created_by_account_id: createdByAccountId,
+      display_name: "Synthetic Lab"
+    })
+  );
+}
+
+function entryFromSyntheticRow(row: unknown): LabDirectoryEntry {
+  const result = mapLabDirectoryRowToEntry(row);
+  if (!result.ok) {
+    throw new Error("Expected synthetic lab-directory row to map to a valid routing entry.");
+  }
+  return result.value;
+}
+
 function packet(overrides: Partial<CasePacket> = {}): CasePacket {
   return {
     packetId: "synthetic-packet",
-    sourceAccountId: "synthetic-dental-office",
-    targetLabId: "synthetic-lab",
+    sourceAccountId: defaultAccountId,
+    targetLabId: defaultLabId,
     routingMode: "unmanaged_lab",
     patientDisplayKey: "SYNTHETIC, S0000",
     providerName: "Synthetic Provider",

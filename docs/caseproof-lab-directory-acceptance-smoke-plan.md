@@ -1,0 +1,225 @@
+# CaseProof Lab Directory Acceptance Smoke Plan
+
+Generated: 2026-06-19
+
+Status: acceptance smoke planning and static guard only. This slice does not add SQL migrations, database schema changes, restore-drill code, config parsing, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+
+## Purpose
+
+This plan defines the future synthetic acceptance smoke path for the lab-directory ladder:
+
+```text
+schema -> restore-drill count -> disabled runtime flag -> read-only Postgres store -> internal API routes -> read-only web client -> Settings web display -> hardening proof
+```
+
+It explains how a later approved implementation can be proven end-to-end without enabling production behavior. This smoke plan does not approve implementation by itself.
+
+## Future Synthetic Smoke Scenario
+
+The future smoke must use only obviously synthetic fixtures:
+
+| Fixture | Purpose |
+|---|---|
+| `synthetic-doctor-office-alpha` | Active doctor-office account that owns the directory entries. |
+| `synthetic-dental-lab-alpha` | Separate dental-lab account used only as linked CaseProof account metadata. |
+| `synthetic-unmanaged-lab-alpha` | Unmanaged lab entry that proves manual-only behavior. |
+| `synthetic-verified-caseproof-lab-alpha` | Verified linked CaseProof lab entry that proves metadata-only seamless-candidate display. |
+| `synthetic-in-house-lab-alpha` | In-house lab entry owned by the doctor-office account. |
+
+The smoke must not use real lab names, real patient names, real doctor names, real account identifiers, PHI, case payloads, OCR text, credentialed URLs, screenshots, or raw production logs.
+
+## Acceptance Smoke Ladder
+
+### Stage 1 - schema proof
+
+Future migration `019_caseproof_lab_directory.sql` creates future table `caseproof_lab_directory_entries`.
+
+Proof:
+
+- table exists after the migration;
+- only expected columns exist;
+- constraints reject invalid rows;
+- no Phase 3+ tables exist.
+
+### Stage 2 - restore-drill proof
+
+Future restore drill includes a count comparison for `caseproof_lab_directory_entries`.
+
+Proof:
+
+- backup/restore count includes the new table;
+- logs show metadata-only count proof;
+- no row payloads or PHI appear in restore logs.
+
+### Stage 3 - disabled flag proof
+
+Future flag `CASEPROOF_LAB_DIRECTORY_ENABLED=false` remains default false.
+
+Proof:
+
+- config defaults false;
+- production preflight requires false;
+- PHI gate requires false;
+- disabled routes return 404 before auth.
+
+### Stage 4 - Postgres store proof
+
+Future store reads only from `caseproof_lab_directory_entries`.
+
+Proof:
+
+- query uses explicit columns;
+- no `SELECT *`;
+- no writes;
+- created-by-account boundary is enforced;
+- foreign account rows are excluded.
+
+### Stage 5 - internal API proof
+
+Future routes:
+
+```http
+GET /v1/caseproof/lab-directory
+GET /v1/caseproof/lab-directory/:entryId
+```
+
+Proof:
+
+- authenticated actor required when enabled;
+- active account scope required;
+- no global entry lookup;
+- response uses minimized DTO fields only;
+- no POST, PUT, PATCH, or DELETE route exists.
+
+### Stage 6 - web client proof
+
+Future web method:
+
+```ts
+listCaseProofLabDirectoryEntries()
+```
+
+Proof:
+
+- no `accountId` argument;
+- no `userId` argument;
+- no accountId/userId query params;
+- no request body;
+- 403 and 404 handled as disabled or unavailable.
+
+### Stage 7 - Settings web display proof
+
+Future UI location:
+
+```text
+Settings -> CaseProof lab directory
+```
+
+Proof:
+
+- read-only display;
+- allowed DTO fields only;
+- no send/create/invite/verify buttons;
+- no lab exchange;
+- no PHI;
+- no account IDs or raw DB rows.
+
+### Stage 8 - hardening proof
+
+After each runtime slice, prove:
+
+- no production enablement;
+- no PHI behavior;
+- no write behavior;
+- no public/no-login links;
+- no lab exchange;
+- production preflight and PHI gates remain false-required.
+
+## Pass Criteria
+
+The future lab-directory feature is not acceptance-smoke complete until all of these pass:
+
+- schema tests;
+- restore-drill tests;
+- feature-flag tests;
+- production preflight tests;
+- PHI gate tests;
+- Postgres store tests;
+- API route tests;
+- web client tests;
+- web display tests;
+- static boundary tests;
+- full backend tests;
+- full web tests;
+- backend and web builds;
+- docker compose config;
+- secret and PHI-shaped scans.
+
+## Failure And Abort Criteria
+
+Abort the future smoke or implementation if any of these appear:
+
+- any real PHI in tests, docs, or logs;
+- any production enablement;
+- any route available without the flag;
+- any disabled route authenticates before 404;
+- any accountId/userId supplied by web client;
+- any accountId/userId query params;
+- any global lookup for a lab-directory entry;
+- any write path added;
+- any lab exchange action added;
+- any account ID or raw row exposed in a web DTO or UI;
+- any `SELECT *`;
+- any unreviewed Phase 3+ table added.
+
+## Approval Phrase References
+
+The source of truth for implementation approval order remains `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. These existing phrases are referenced here only to keep the smoke plan consistent:
+
+```text
+Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
+```
+
+```text
+Approved: implement the disabled CaseProof lab directory runtime flag CASEPROOF_LAB_DIRECTORY_ENABLED.
+```
+
+```text
+Approved: implement the read-only CaseProof Postgres lab directory store.
+```
+
+```text
+Approved: implement the read-only internal CaseProof lab directory API routes.
+```
+
+```text
+Approved: implement the read-only web CaseProof lab directory display.
+```
+
+This smoke plan does not approve implementation by itself, and approval for the smoke plan does not approve SQL, flag, store, API, web, production, write, lab exchange, or PHI behavior.
+
+## Future Smoke-Check Approval Phrase
+
+Future synthetic smoke-check implementation is blocked until Tina provides this exact phrase:
+
+```text
+Approved: implement the synthetic CaseProof lab directory acceptance smoke checks.
+```
+
+That phrase approves only synthetic test/smoke checks. It does not approve production enablement or runtime feature expansion.
+
+## Current Absence Proof
+
+At this checkpoint, the repo should still have no:
+
+- `019_caseproof_lab_directory.sql`;
+- `CASEPROOF_LAB_DIRECTORY_ENABLED` config parsing;
+- restore-drill count for `caseproof_lab_directory_entries`;
+- lab-directory Postgres store;
+- lab-directory API route;
+- web lab-directory client method;
+- web lab-directory display.
+
+## Static Guard
+
+`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains docs/static only. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths still lack lab-directory SQL migration, flag parsing, restore-drill count changes, Postgres store implementation, API route, web client method, and web display.

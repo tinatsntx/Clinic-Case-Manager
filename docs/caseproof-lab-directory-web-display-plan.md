@@ -18,6 +18,8 @@ This plan does not implement that display.
 
 The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The web display comes after schema, restore-drill, disabled flag scaffolding, read-only Postgres store, internal API routes, and a read-only web API client.
 
+The future synthetic acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`; its web display proof requires the Settings display to remain read-only, render allowed DTO fields only, exclude account IDs and raw rows, and avoid send/create/invite/verify buttons, lab exchange, and PHI after separate implementation approvals.
+
 ## Allowed Display Fields
 
 The future display may render only the minimized DTO fields from `CaseProofLabDirectoryApiDto`:

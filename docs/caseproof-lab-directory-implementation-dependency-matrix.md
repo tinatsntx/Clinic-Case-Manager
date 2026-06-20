@@ -10,6 +10,8 @@ This matrix makes the required implementation order explicit before any lab-dire
 
 Before any lab-directory runtime behavior can exist, the earlier gates in this document must land first. Owner-gated implementation steps must use the exact approval phrases listed below, and ordered substeps must be explicitly verified in their adjacent approved slice. Steps are not interchangeable. Later steps depend on earlier ones.
 
+The future synthetic end-to-end acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`. It proves this order with synthetic data and static/runtime checks after separate implementation approvals, but does not approve implementation by itself.
+
 ## Required Dependency Order
 
 1. Schema-only migration:

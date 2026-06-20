@@ -326,6 +326,7 @@ Completed pure modules and docs:
 - docs-only read-only lab directory web display plan;
 - docs-only lab directory feature flag plan;
 - docs-only lab directory dependency matrix and gate order;
+- docs-only lab directory acceptance smoke plan;
 - conservative CaseProof routing decision integration.
 
 Checks:

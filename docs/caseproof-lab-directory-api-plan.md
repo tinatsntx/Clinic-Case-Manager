@@ -12,6 +12,8 @@ This plan does not implement those routes.
 
 The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. Internal API routes come after schema, restore-drill, disabled flag scaffolding, and read-only Postgres store implementation.
 
+The future synthetic acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`; its internal API proof requires authenticated actor, active account scope, no global entry lookup, minimized DTO fields, and no POST/PUT/PATCH/DELETE routes after separate implementation approvals.
+
 ## Future Route Candidates
 
 Future internal route candidates:

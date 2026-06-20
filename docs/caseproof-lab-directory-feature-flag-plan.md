@@ -8,6 +8,8 @@ Status: feature-flag planning and static guard only. This slice does not add con
 
 The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. Disabled runtime flag scaffolding is planned after the schema-only migration and restore-drill count update, and before backend API routes.
 
+The future synthetic acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`; it requires the disabled flag proof to show default false behavior, production preflight required-false behavior, PHI gate required-false behavior, and disabled route 404 before auth.
+
 The future planning-only flag name is:
 
 ```text

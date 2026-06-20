@@ -10,6 +10,31 @@ Updated: 2026-06-20
 - Browser control: do not use Chrome or browser control for this loop.
 - Coordination channels: this packet, `session-status.md`, commits on `origin/main`, and GitHub checks.
 
+## Latest Local-Verified Slice
+
+Slice 66: record hosted CI evidence for Slice 65 and refresh stale latest-CI wording.
+
+Commit pushed to `origin/main`:
+
+```text
+fb527d8efdb8fe8c92693b1cc284f85b7213964b
+```
+
+Commit message:
+
+```text
+docs: record CaseProof Slice 65 CI evidence
+```
+
+Observed results:
+
+- Focused docs/static-guard suite: 1 file, 7 tests passed.
+- Backend full suite: 95 files, 1018 tests passed.
+- Backend build passed.
+- Diff check passed.
+- Stale latest-Slice-64/no-workflow-current-state scan passed.
+- After the three-minute wait, the single GitHub run check returned no workflow runs for `fb527d8efdb8fe8c92693b1cc284f85b7213964b`.
+
 ## Latest CI-Verified CaseProof Slice
 
 Slice 65: refresh CaseProof handoff slice evidence and stale continuation wording.

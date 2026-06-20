@@ -224,6 +224,8 @@ describe("CaseProof lab-directory import boundary", () => {
         "caseproof_lab_directory_entries",
         "/v1/caseproof/lab-directory",
         "caseProofLabDirectoryApi",
+        "labDirectoryApiPolicy",
+        "evaluateCaseProofLabDirectoryApiPolicy",
         "registerCaseProofLabDirectory"
       ])
     ).toEqual([]);
@@ -263,6 +265,8 @@ describe("CaseProof lab-directory import boundary", () => {
     expectFileToContainToken(boundaryDoc, "Fixtures are not production data");
     expectFileToContainToken(boundaryDoc, "Fixtures must never be imported by runtime or seed code");
     expectFileToContainToken(boundaryDoc, "pure DTO/mapper modules are contracts, not runtime behavior");
+    expectFileToContainToken(boundaryDoc, "explicit allowed route-policy wiring in the same owner-approved commit");
+    expectFileToContainToken(boundaryDoc, "until then `labDirectoryApiPolicy` remains planning/test-only");
     expectFileToContainToken(boundaryDoc, "Platform barrel is for discoverability, not runtime wiring");
     expectFileToContainToken(boundaryDoc, "account-scope endpoint exists");
     expectFileToContainToken(boundaryDoc, "lab-directory SQL exists as schema-only");

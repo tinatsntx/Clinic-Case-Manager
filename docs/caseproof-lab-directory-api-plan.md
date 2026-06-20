@@ -28,6 +28,16 @@ GET /v1/caseproof/lab-directory/:entryId
 
 These future routes must be internal, authenticated, read-only, and gated. They are not public/no-login routes and must not be used for lab exchange.
 
+## Future Policy Adoption
+
+The future route slice must adopt `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read or DTO mapping, or it must add equivalent route-level tests in the same owner-approved commit. This policy decision must be based only on server-derived flag state, authenticated actor state, active account scope, operation, and optional entry id.
+
+Future routes must not accept `accountId`, `userId`, or active-account boundary values from query params, path params, request bodies, or web client arguments. The active account scope remains the only account boundary.
+
+The policy must preserve disabled 404 before auth. When the policy returns `allowed`, the route may continue only to read-only metadata lookup for the active account; `allowed` does not authorize writes, lab exchange, public links, uploads/storage, AI/model calls, case packets, missing-info, routing decisions, or PHI access.
+
+Until Tina provides the exact API route approval phrase, static guards must keep `labDirectoryApiPolicy` and `evaluateCaseProofLabDirectoryApiPolicy` out of app, route, service, web client, and UI runtime paths. The route-implementation slice that intentionally wires the policy must update those guards in the same owner-approved commit.
+
 ## Future Response Shape
 
 The minimized DTO contract is now documented in `docs/caseproof-lab-directory-api-dto-contract.md` and implemented as a pure, unwired mapper in `sync-backend/src/platform/labDirectoryApiDto.ts`. Future routes should reuse that contract rather than returning raw directory entries or database rows.

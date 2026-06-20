@@ -229,7 +229,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       filesContaining([approvedStorePath], /caseproof_lab_directory_entries|PostgresCaseProofLabDirectoryStore/iu)
     ).toEqual([approvedStorePath]);
     expect(filesContaining(backendImplementationFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory|caseProofPostgresLabDirectoryStore|postgresLabDirectory|PostgresLabDirectory|LabDirectoryStore|labDirectoryStore/iu)).toEqual([]);
-    expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory/iu)).toEqual([]);
+    expect(filesContaining(backendRouteFiles, /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory|labDirectoryApiPolicy|evaluateCaseProofLabDirectoryApiPolicy/iu)).toEqual([]);
     expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectoryEntries|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([]);
   });
 

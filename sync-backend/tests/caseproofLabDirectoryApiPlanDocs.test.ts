@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const planDocPath = "docs/caseproof-lab-directory-api-plan.md";
+const policyDocPath = "docs/caseproof-lab-directory-api-policy-contract.md";
 const ownerReviewDocPath = "docs/caseproof-lab-directory-api-owner-review.md";
 const exactApiApprovalPhrase = "Approved: implement the read-only internal CaseProof lab directory API routes.";
 const exactMigrationApprovalPhrase =
@@ -57,12 +58,13 @@ function section(source: string, heading: string, nextHeadingPattern: RegExp): s
 describe("CaseProof lab directory API planning docs", () => {
   it("keeps the future API plan and owner-review docs present", () => {
     expect(existsSync(pathFor(planDocPath))).toBe(true);
+    expect(existsSync(pathFor(policyDocPath))).toBe(true);
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
   it("documents future internal read-only route candidates without implementation approval", () => {
     const source = readRepoFile(planDocPath);
-    const routeSection = section(source, "## Future Route Candidates", /\n## Future Response Shape/u);
+    const routeSection = section(source, "## Future Route Candidates", /\n## Future Policy Adoption/u);
 
     expect(source).toContain("Status: route/API implementation plan and static guard only.");
     expect(routeSection).toContain("GET /v1/caseproof/lab-directory");
@@ -71,6 +73,26 @@ describe("CaseProof lab directory API planning docs", () => {
     expect(routeSection).toContain("not public/no-login routes");
     expect(routeSection).toContain("must not be used for lab exchange");
     expect(source).toContain("This plan does not implement those routes.");
+  });
+
+  it("requires future routes to adopt the pure API policy before store reads", () => {
+    const source = readRepoFile(planDocPath);
+    const policyDoc = readRepoFile(policyDocPath);
+    const policySection = section(source, "## Future Policy Adoption", /\n## Future Response Shape/u);
+    const requiredPhrases = [
+      "adopt `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read",
+      "server-derived flag state, authenticated actor state, active account scope, operation, and optional entry id",
+      "must not accept `accountId`, `userId`, or active-account boundary values from query params, path params, request bodies, or web client arguments",
+      "preserve disabled 404 before auth",
+      "`allowed` does not authorize writes, lab exchange, public links, uploads/storage, AI/model calls, case packets, missing-info, routing decisions, or PHI access",
+      "static guards must keep `labDirectoryApiPolicy` and `evaluateCaseProofLabDirectoryApiPolicy` out of app, route, service, web client, and UI runtime paths",
+      "must update those guards in the same owner-approved commit"
+    ];
+
+    for (const phrase of requiredPhrases) {
+      expect(policySection.includes(phrase), phrase).toBe(true);
+    }
+    expect(policyDoc).toContain("Future route implementation must use this policy or equivalent tests");
   });
 
   it("restricts the future response to minimized lab-directory DTO fields", () => {
@@ -202,10 +224,16 @@ describe("CaseProof lab directory API planning docs", () => {
     ].filter((relativePath) => existsSync(pathFor(relativePath)));
     const webRuntimeFiles = sourceFilesUnder("web/src").filter((relativePath) => !relativePath.startsWith("web/src/test/"));
     const backendRuntimeFiles = sourceFilesUnder("sync-backend/src");
+    const backendIntegrationFiles = Array.from(
+      new Set(routeAndAppFiles.concat(sourceFilesUnder("sync-backend/src/services")))
+    );
     const routeMatches = routeAndAppFiles.filter((relativePath) =>
       /\/v1\/caseproof\/lab-directory|caseproof\/lab-directory|caseProofLabDirectoryApi|registerCaseProofLabDirectory/iu.test(
         readRepoFile(relativePath)
       )
+    );
+    const policyRuntimeMatches = backendIntegrationFiles.filter((relativePath) =>
+      /labDirectoryApiPolicy|evaluateCaseProofLabDirectoryApiPolicy/u.test(readRepoFile(relativePath))
     );
     const webClientMatches = webRuntimeFiles.filter((relativePath) =>
       /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectory|getCaseProofLabDirectory/iu.test(readRepoFile(relativePath))
@@ -218,6 +246,7 @@ describe("CaseProof lab directory API planning docs", () => {
     );
 
     expect(routeMatches).toEqual([]);
+    expect(policyRuntimeMatches).toEqual([]);
     expect(webClientMatches).toEqual([]);
     expect(flagMatches).toEqual(["sync-backend/src/config.ts"]);
     expect(methodMatches).toEqual([]);

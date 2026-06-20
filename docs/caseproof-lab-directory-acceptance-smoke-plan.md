@@ -93,6 +93,8 @@ Proof:
 
 - pure API policy preserves disabled 404 before auth;
 - pure API policy rejects client-provided accountId/userId boundaries;
+- future route must evaluate the pure API policy before any store read;
+- route tests must prove policy adoption or equivalent behavior in the route slice;
 - authenticated actor required when enabled;
 - active account scope required;
 - no global entry lookup;

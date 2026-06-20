@@ -23,6 +23,7 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 - Fixtures must never be imported by runtime or seed code.
 - Fixtures must never be referenced by migration, route, config, preflight, PHI-gate, web runtime, or production script paths.
 - Pure lab-directory persistence, DTO mapper, and API policy modules may export through `sync-backend/src/platform/index.ts` for discoverability, but runtime app/routes/services/db code must not import them yet.
+- Future lab-directory API route work must update this guard with explicit allowed route-policy wiring in the same owner-approved commit; until then `labDirectoryApiPolicy` remains planning/test-only.
 - Platform barrel is for discoverability, not runtime wiring.
 - Approved direct account-scope imports in `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofAccountScopes.ts` remain allowed; this guard does not undo the account-scope endpoint.
 - The approved schema-only migration `019_caseproof_lab_directory.sql` and count-only restore-drill references to `caseproof_lab_directory_entries` are allowed; this guard still blocks runtime store, route, web, seed, and write wiring.

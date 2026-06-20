@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: dependency-order documentation and static guard. The schema-only SQL migration, restore-drill count update, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, and read-only Postgres store are implemented. This slice does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: dependency-order documentation and static guard. The schema-only SQL migration, restore-drill count update, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres store, and pure API policy adoption guard are implemented. This slice does not add backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -31,6 +31,9 @@ The current consolidated handoff is `docs/caseproof-lab-directory-implementation
 
 4a. Pure lab-directory API policy:
    complete as an unwired decision contract for future list/detail routes, with no routes, no app wiring, no web client, no writes, and no runtime behavior.
+
+4b. Pure policy adoption guard:
+   complete as route-plan docs/static coverage requiring future routes to evaluate the policy before any store read or add equivalent route-level tests in the same owner-approved commit.
 
 5. Internal read-only backend API routes:
    `GET /v1/caseproof/lab-directory` and `GET /v1/caseproof/lab-directory/:entryId`, behind the disabled runtime flag and active account scope.

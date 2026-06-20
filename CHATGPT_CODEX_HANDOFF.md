@@ -12,7 +12,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Original checkout note: `C:\Users\mstin\code\Clinic-Case-Manager` is on an older dirty branch and is intentionally left untouched.
 - Chrome coordination status: prefer Browser/Chrome control for ChatGPT Pro coordination so Tina can keep using the computer. Computer Use is a fallback only if the browser bridge cannot reach the active Pro tab.
 - Latest visible ChatGPT Pro step: `test: add automated CDL bidirectional sync smoke harness`. This is already present on current `main` in `Tests\Services\WebCDLSyncBidirectionalSmokeHarnessTests.swift` from commit `f3292a7`.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 58. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, and pure lab-directory API policy contract are complete; the next runtime gate is blocked until Tina gives the exact internal lab-directory API route approval phrase.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 59. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, and policy-adoption route-plan/static guards are complete; the next runtime gate is blocked until Tina gives the exact internal lab-directory API route approval phrase.
 
 ## 2026-06-09 Claude Loop Continuation
 
@@ -1056,4 +1056,12 @@ Please give Codex the first implementation step.
 - Exported the policy from the pure platform barrel and updated `sync-backend/tests/platformIndex.test.ts`.
 - Updated API plan, implementation handoff, import boundary, dependency matrix, acceptance smoke plan, contract index, status docs, master prompt, and this handoff.
 - The policy preserves disabled `404` before auth, requires authenticated actor and valid active account scope when enabled, rejects client-supplied account/user boundary fields, validates list/detail entry-id rules, returns minimized frozen policy results, and does not authorize lab exchange, writes, public links, or PHI access.
+- No backend route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-20 CaseProof Lab Directory API Policy Adoption Guard
+
+- Slice 59 adds owner-independent docs/static guard adoption for the pure lab-directory API policy.
+- Updated `docs/caseproof-lab-directory-api-plan.md` to require future routes to evaluate `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read or add equivalent route-level tests in the same owner-approved commit.
+- Updated `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts`, `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts`, `sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts`, and `sync-backend/tests/caseproofLabDirectoryImplementationHandoffDocs.test.ts` so the policy stays out of app, route, service, web client, and UI runtime paths until the exact API route approval phrase opens that slice.
+- The adoption guard rejects account/user boundary values from query params, path params, request bodies, and web client arguments; preserves disabled 404 before auth; and records that `allowed` policy results still do not authorize writes, lab exchange, public links, uploads/storage, AI/model calls, case packets, missing-info, routing decisions, or PHI access.
 - No backend route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

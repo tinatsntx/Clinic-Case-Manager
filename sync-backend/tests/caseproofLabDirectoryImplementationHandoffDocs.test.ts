@@ -187,6 +187,8 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "The store phrase has been used for the read-only Postgres lab-directory store, and the adapter remains platform-local and unwired.",
       "The next owner-gated implementation slice is the internal read-only lab-directory API routes only if Tina provides the API route approval phrase.",
       "Without the API route approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
+      "Future route implementation must adopt `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read or add equivalent route-level tests in the same owner-approved commit.",
+      "Until that exact approval phrase exists, `labDirectoryApiPolicy` must stay out of app, route, service, web client, and UI runtime paths.",
       "Do not choose unrelated Slice 26 work.",
       "Do not create duplicate verification-only commits unless tests changed or failed.",
       "Do not implement lower-layer runtime pieces out of order."

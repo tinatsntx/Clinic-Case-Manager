@@ -20,7 +20,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Latest GitHub CI-verified CaseProof slice commit: `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`
 - Latest GitHub CI evidence: Web Sync CI run `27885947198` passed for `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`
 - GitHub check for Slice 70: after the three-minute wait, `gh run list --commit c6feb66` returned no workflow runs.
-- Latest pushed coordination marker before this update: `d767444b9b94d4c06113b4165cdc3dfeb64027ae`
+- Latest pushed coordination marker before this status-hygiene update: `72d91a7af9dacb49a1bc4dbfb041560d8fa40647`
+- GitHub check for Slice 70 coordination marker: direct `gh run list --commit 72d91a7` returned no workflow runs.
 - GitHub check for Slice 69: after the three-minute wait, `gh run list --commit 5c3175a` returned no workflow runs.
 - GitHub check for Slice 68: after the three-minute wait, `gh run list --commit 4a8c69e` returned no workflow runs.
 - GitHub check for Slice 67: after the three-minute wait, `gh run list --commit 618b55b` returned no workflow runs.
@@ -51,6 +52,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Pushed Slice 69 current-action guard cleanup to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
 - Later observed Web Sync CI run `27885947198` passed for Slice 69 and refreshed coordination docs to record that hosted proof.
 - Pushed Slice 70 CI evidence refresh to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
+- Spawned helper agents for a post-Slice 70 coordination audit; they confirmed no new Web Sync CI evidence for `c6feb66` or `72d91a7`, no web-display approval phrase, and no warranted runtime implementation.
 
 ## Slice 64 Verification Summary
 

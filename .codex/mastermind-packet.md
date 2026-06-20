@@ -36,6 +36,16 @@ Observed results:
 - Helper audits confirmed the patch stayed docs/static-only.
 - After the three-minute wait, the single GitHub run check returned no workflow runs for `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`.
 
+## Latest Coordination Marker
+
+The latest pushed coordination marker before this status-hygiene update is:
+
+```text
+72d91a7af9dacb49a1bc4dbfb041560d8fa40647
+```
+
+Direct GitHub run lookup for that marker returned no workflow runs. The latest local-verified implementation/docs slice remains Slice 70 at `c6feb66c8c24d8ac302cb8e262fba15de3da5a43`; the latest CI-verified CaseProof slice remains Slice 69 at `5c3175aa8f399e7bb4537aa08a700c1c47a56cb9`.
+
 ## Latest CI-Verified CaseProof Slice
 
 Slice 69: align CaseProof current action status.

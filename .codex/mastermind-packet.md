@@ -10,7 +10,7 @@ Updated: 2026-06-20
 - Browser control: do not use Chrome or browser control for this loop.
 - Coordination channels: this packet, `session-status.md`, commits on `origin/main`, and GitHub checks.
 
-## Latest Local-Verified Slice
+## Latest CI-Verified CaseProof Slice
 
 Slice 66: record hosted CI evidence for Slice 65 and refresh stale latest-CI wording.
 
@@ -34,8 +34,9 @@ Observed results:
 - Diff check passed.
 - Stale latest-Slice-64/no-workflow-current-state scan passed.
 - After the three-minute wait, the single GitHub run check returned no workflow runs for `fb527d8efdb8fe8c92693b1cc284f85b7213964b`.
+- A later GitHub run-list refresh showed Web Sync CI run `27885322652` completed successfully for `fb527d8efdb8fe8c92693b1cc284f85b7213964b`.
 
-## Latest CI-Verified CaseProof Slice
+## Previous CI-Verified CaseProof Slice
 
 Slice 65: refresh CaseProof handoff slice evidence and stale continuation wording.
 
@@ -85,7 +86,7 @@ Observed results:
 
 ## Next Proposed Slice
 
-Slice 67 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
+Slice 68 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
 
 Do not begin implementation unless Tina provides the exact web display approval phrase already recorded in the lab-directory docs:
 

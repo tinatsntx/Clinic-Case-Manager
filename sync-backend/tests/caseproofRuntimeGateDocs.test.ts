@@ -154,8 +154,25 @@ describe("CaseProof runtime gate planning docs", () => {
 
     expect(handoff).toContain("## 2026-06-20 Current Continuation Note");
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
-    expect(handoff).toContain("Latest CI-verified CaseProof slice: Slice 65");
-    expect(handoff).toContain("Web Sync CI run `27885066458` passed");
+    const currentNoteStart = handoff.indexOf("## 2026-06-20 Current Continuation Note");
+    const nextNoteStart = handoff.indexOf("## 2026-06-09 Claude Loop Continuation");
+    const currentNote = handoff.slice(currentNoteStart, nextNoteStart);
+    const latestCiMatch = currentNote.match(
+      /Latest CI-verified CaseProof slice: Slice \d+ at `[0-9a-f]{40}`, with Web Sync CI run `\d+` passed\./u
+    );
+    expect(latestCiMatch).not.toBeNull();
+
+    const latestCiParts = latestCiMatch?.[0].match(
+      /Slice (?<slice>\d+) at `(?<sha>[0-9a-f]{40})`, with Web Sync CI run `(?<run>\d+)` passed/u
+    )?.groups;
+    expect(latestCiParts).toBeDefined();
+    expect(readRepoFile("session-status.md")).toContain(
+      `Latest GitHub CI evidence: Web Sync CI run \`${latestCiParts?.run}\` passed for \`${latestCiParts?.sha}\``
+    );
+    const packet = readRepoFile(".codex/mastermind-packet.md");
+    expect(packet).toContain(`Slice ${latestCiParts?.slice}`);
+    expect(packet).toContain(latestCiParts?.sha);
+    expect(packet).toContain(`Web Sync CI run \`${latestCiParts?.run}\``);
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
     expect(handoff).toContain("The next implementation gate is the read-only web CaseProof lab-directory display/client only if Tina provides the exact approval phrase");

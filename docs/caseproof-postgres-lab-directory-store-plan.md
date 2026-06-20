@@ -10,6 +10,8 @@ Slice 37 defined the pure future row contract and mapper for the planned `casepr
 
 The future SQL migration remains blocked until Tina provides the exact migration approval phrase in `docs/caseproof-lab-directory-migration-readiness.md`. The future Postgres store implementation remains separately blocked until Tina approves the exact implementation phrase in this document.
 
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding, and before internal API routes or web display.
+
 ## Future Read-Only Store Methods
 
 A future implementation may implement only these read-only methods:

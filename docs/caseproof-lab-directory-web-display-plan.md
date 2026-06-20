@@ -16,6 +16,8 @@ Settings -> CaseProof lab directory
 
 This plan does not implement that display.
 
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The web display comes after schema, restore-drill, disabled flag scaffolding, read-only Postgres store, internal API routes, and a read-only web API client.
+
 ## Allowed Display Fields
 
 The future display may render only the minimized DTO fields from `CaseProofLabDirectoryApiDto`:

@@ -909,3 +909,14 @@ Please give Codex the first implementation step.
 - The future flag scaffolding remains blocked until Tina says exactly: `Approved: implement the disabled CaseProof lab directory runtime flag CASEPROOF_LAB_DIRECTORY_ENABLED.`
 - SQL migration, Postgres lab-directory store implementation, backend lab-directory API routes, and web display remain separate blockers with their own exact approval phrases.
 - No SQL migration, database schema change, Postgres store implementation, runtime route, route registration, service wiring, web API client method, UI, auth/config behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, upload/storage behavior, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Lab Directory Dependency Matrix
+
+- Slice 44 adds docs/static guardrails only for the lab-directory implementation dependency matrix and owner gate order.
+- Added `docs/caseproof-lab-directory-implementation-dependency-matrix.md`, `docs/caseproof-lab-directory-gate-order-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryDependencyMatrixDocs.test.ts`.
+- Updated `docs/caseproof-lab-directory-migration-readiness.md`, `docs/caseproof-lab-directory-feature-flag-plan.md`, `docs/caseproof-postgres-lab-directory-store-plan.md`, `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-web-display-plan.md`, `docs/caseproof-platform-roadmap.md`, `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff.
+- The matrix records the required order: schema-only migration, restore-drill count update, disabled runtime flag scaffolding, read-only Postgres lab-directory store, internal read-only backend API routes, read-only web API client, read-only web display, and hardening after each runtime slice.
+- It records all five exact future approval phrases for SQL migration, disabled runtime flag, read-only Postgres store, internal API routes, and web display.
+- The gate-order owner-review doc makes clear that approval by reference, broad approval to continue, or approval for one phrase does not approve any other phrase.
+- Static guard coverage proves no `019_caseproof_lab_directory.sql`, no `CASEPROOF_LAB_DIRECTORY_ENABLED` config parsing or `.env.example` entry, no production preflight/PHI gate code, no Postgres lab-directory adapter, no backend lab-directory route, no web client method, and no web display exists yet.
+- No SQL migration, database schema change, restore-drill code, config parsing, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

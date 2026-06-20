@@ -6,6 +6,8 @@ Status: feature-flag planning and static guard only. This slice does not add con
 
 ## Future Flag
 
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. Disabled runtime flag scaffolding is planned after the schema-only migration and restore-drill count update, and before backend API routes.
+
 The future planning-only flag name is:
 
 ```text

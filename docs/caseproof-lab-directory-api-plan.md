@@ -10,6 +10,8 @@ The lab-directory contract, future row mapper, memory proof, and Postgres store 
 
 This plan does not implement those routes.
 
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. Internal API routes come after schema, restore-drill, disabled flag scaffolding, and read-only Postgres store implementation.
+
 ## Future Route Candidates
 
 Future internal route candidates:

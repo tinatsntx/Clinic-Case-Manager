@@ -1,0 +1,104 @@
+# CaseProof Lab Directory Implementation Dependency Matrix
+
+Generated: 2026-06-19
+
+Status: dependency-order documentation and static guard only. This slice does not add SQL migrations, database schema changes, config parsing for `CASEPROOF_LAB_DIRECTORY_ENABLED`, `.env.example` entries, production preflight code, PHI gate code, Postgres store implementation, backend routes, route registration, service wiring, web API client methods, UI, auth behavior changes, runtime reads or writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+
+## Purpose
+
+This matrix makes the required implementation order explicit before any lab-directory runtime behavior can exist.
+
+Before any lab-directory runtime behavior can exist, the earlier gates in this document must land first. Owner-gated implementation steps must use the exact approval phrases listed below, and ordered substeps must be explicitly verified in their adjacent approved slice. Steps are not interchangeable. Later steps depend on earlier ones.
+
+## Required Dependency Order
+
+1. Schema-only migration:
+   `019_caseproof_lab_directory.sql`, creating only table `caseproof_lab_directory_entries`.
+
+2. Restore drill count update:
+   include `caseproof_lab_directory_entries` in restore-drill count expectations before production migration execution or enablement.
+
+3. Disabled runtime flag scaffolding:
+   implement `CASEPROOF_LAB_DIRECTORY_ENABLED=false` as config only, default false, and required false in production preflight and PHI gates.
+
+4. Read-only Postgres lab-directory store:
+   implement only read-only lookup/list methods, with no routes, no UI, and no writes.
+
+5. Internal read-only backend API routes:
+   `GET /v1/caseproof/lab-directory` and `GET /v1/caseproof/lab-directory/:entryId`, behind the disabled runtime flag and active account scope.
+
+6. Read-only web API client:
+   no `accountId` argument, no `userId` argument, no query params, and no request body.
+
+7. Read-only web display:
+   `Settings -> CaseProof lab directory`, rendering only minimized DTO fields.
+
+8. Hardening after each runtime slice:
+   boundary, static, docs, and behavior tests must pass before expanding to another lab-directory runtime layer.
+
+## Approval Phrase Matrix
+
+This matrix intentionally records only the five exact future approval phrases that unlock owner-gated implementation work. Restore-drill count updates and read-only web API client work are ordered dependency steps; they must be included and verified in their adjacent approved slices unless a later owner-review document adds a separate exact approval phrase for them.
+
+### SQL Migration Approval
+
+```text
+Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
+```
+
+### Runtime Flag Approval
+
+```text
+Approved: implement the disabled CaseProof lab directory runtime flag CASEPROOF_LAB_DIRECTORY_ENABLED.
+```
+
+### Postgres Store Approval
+
+```text
+Approved: implement the read-only CaseProof Postgres lab directory store.
+```
+
+### API Route Approval
+
+```text
+Approved: implement the read-only internal CaseProof lab directory API routes.
+```
+
+### Web Display Approval
+
+```text
+Approved: implement the read-only web CaseProof lab directory display.
+```
+
+## Gate Rules
+
+- No API before schema and store.
+- No web display before API and DTO.
+- No runtime route before flag scaffold exists.
+- No production enablement before production preflight and PHI gates explicitly allow it.
+- No lab exchange in any lab-directory display or API slice.
+- No writes until a separate write-path plan exists.
+- No public or no-login links in lab-directory slices.
+- No active-account bypass: backend must determine account scope, not client query params.
+- Display name is never identity.
+- `seamlessExchangeEligible` is diagnostic/candidate state, not approval to send.
+
+## Current Absence Proof
+
+At this checkpoint, the repo should still have no:
+
+- `019_caseproof_lab_directory.sql`;
+- `CASEPROOF_LAB_DIRECTORY_ENABLED` config parsing;
+- `.env.example` entry for `CASEPROOF_LAB_DIRECTORY_ENABLED`;
+- production preflight required-false check for `CASEPROOF_LAB_DIRECTORY_ENABLED`;
+- PHI gate required-false check for `CASEPROOF_LAB_DIRECTORY_ENABLED`;
+- lab-directory Postgres store adapter;
+- lab-directory API route;
+- web lab-directory client method;
+- web lab-directory display.
+
+Pure platform contracts, pure DTO mappers, docs, static tests, and test-only memory helpers are allowed. They do not authorize runtime behavior.
+
+## Static Guard
+
+`sync-backend/tests/caseproofLabDirectoryDependencyMatrixDocs.test.ts` proves this matrix remains docs/static only. It verifies the matrix and owner-review docs exist, all eight dependency steps are listed in order, all five approval phrases are present exactly, gate rules are documented, and targeted runtime paths still lack SQL migration, flag config parsing, preflight/PHI gate checks, Postgres store implementation, backend API routes, web API client method, and web display.

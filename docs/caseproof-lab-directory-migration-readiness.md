@@ -123,6 +123,8 @@ That mapper is not the SQL migration and not a Postgres store. It exists only to
 
 ## Required Future Approval Phrase
 
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The schema-only migration is the first required implementation step; later flag, store, API, and web display work must not bypass it.
+
 The future SQL slice is blocked until Tina provides this exact identifier-bearing phrase, with the filename changed only if the actual next migration number changes:
 
 ```text

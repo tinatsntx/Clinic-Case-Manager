@@ -952,3 +952,12 @@ Please give Codex the first implementation step.
 - The memory-store proof now uses the same shared fixture builders plus `buildSyntheticInvalidLabDirectoryRows`, preserving the same fail-closed, duplicate-ID, deleted-row, account-boundary, display-name non-identity, and PHI/payload-denylist coverage.
 - The pass is test/docs only. The helper remains under `sync-backend/tests/helpers` and is not imported by runtime, web runtime, or production seed paths.
 - No SQL migration, database schema change, restore-drill code, config parsing, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Lab Directory DTO Fixture Adoption
+
+- Slice 48 adopts the shared synthetic lab-directory fixture builders in the pure API DTO contract tests.
+- Updated `sync-backend/tests/platformLabDirectoryApiDto.test.ts`, `docs/caseproof-lab-directory-api-dto-contract.md`, `docs/caseproof-lab-directory-synthetic-fixtures.md`, `docs/caseproof-platform-roadmap.md`, `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff.
+- The DTO tests now derive unmanaged, verified CaseProof, pending CaseProof, revoked CaseProof, and in-house `LabDirectoryEntry` inputs by mapping synthetic persistence rows through the existing pure row mapper.
+- The minimized DTO contract still exposes exactly `id`, `entryKind`, `displayName`, `connectionStatus`, `caseProofVerificationStatus`, `manualPacketAllowed`, `seamlessExchangeEligible`, and `synthetic`.
+- The pass is test/docs only. The fixture helper remains under `sync-backend/tests/helpers` and is not imported by runtime, web runtime, or production seed paths.
+- No SQL migration, database schema change, restore-drill code, config parsing, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

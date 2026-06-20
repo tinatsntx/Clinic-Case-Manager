@@ -89,13 +89,14 @@ Fixtures must not contain:
 
 ## Adoption Proof
 
-Slice 47 adopts these builders in existing pure lab-directory tests:
+Slices 47 and 48 adopt these builders in existing pure lab-directory tests:
 
 - `sync-backend/tests/platformLabDirectoryPersistenceContract.test.ts`
 - `sync-backend/tests/platformLabDirectoryMemory.test.ts`
+- `sync-backend/tests/platformLabDirectoryApiDto.test.ts`
 
-The adoption replaces ad hoc synthetic row/account values with shared builders while keeping the tests pure and runtime-unwired. It does not add SQL, a Postgres store, runtime routes, web client methods, UI, config parsing, seed data, production flag enablement, lab exchange, writes, or PHI behavior.
+The adoption replaces ad hoc synthetic row/account values with shared builders while keeping the tests pure and runtime-unwired. The DTO test maps builder rows through the existing pure persistence mapper before exercising the minimized API DTO contract. It does not add SQL, a Postgres store, runtime routes, web client methods, UI, config parsing, seed data, production flag enablement, lab exchange, writes, or PHI behavior.
 
 ## Future Use Rule
 
-Any new lab-directory runtime slice should reuse these fixtures for synthetic tests instead of inventing ad hoc data where safe. Existing pure lab-directory tests should keep using these builders when they need standard synthetic accounts or row shapes. The fixture builders may support future acceptance smoke tests and future lab-directory migration/store/API/web-display tests, but they do not approve those implementation layers by themselves.
+Any new lab-directory runtime slice should reuse these fixtures for synthetic tests instead of inventing ad hoc data where safe. Existing pure lab-directory tests should keep using these builders when they need standard synthetic accounts, row shapes, or DTO-ready entries derived through pure mappers. The fixture builders may support future acceptance smoke tests and future lab-directory migration/store/API/web-display tests, but they do not approve those implementation layers by themselves.

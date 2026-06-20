@@ -11,6 +11,14 @@ import {
   type CaseProofLabDirectoryApiDto
 } from "../src/platform/labDirectoryApiDto";
 import type { LabDirectoryEntry } from "../src/platform/labDirectory";
+import { mapLabDirectoryRowToEntry } from "../src/platform/labDirectoryPersistenceContract";
+import {
+  buildSyntheticInHouseLabRow,
+  buildSyntheticPendingCaseProofLabRow,
+  buildSyntheticRevokedCaseProofLabRow,
+  buildSyntheticUnmanagedLabRow,
+  buildSyntheticVerifiedCaseProofLabRow
+} from "./helpers/caseproofLabDirectoryFixtures";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const srcRoot = fileURLToPath(new URL("../src", import.meta.url));
@@ -31,17 +39,45 @@ const expectedDtoKeys = [
 const deniedDtoPattern =
   /createdByAccountId|owningAccountId|linkedCaseProofAccountId|accountId|patient|casePacket|missingInfo|routingDecision|attachment|ocr|ai|raw|payload|bytes|notes/i;
 
-function entry(overrides: Partial<LabDirectoryEntry> = {}): LabDirectoryEntry {
+function entryFromSyntheticRow(row: unknown): LabDirectoryEntry {
+  const result = mapLabDirectoryRowToEntry(row);
+  if (!result.ok) {
+    throw new Error("Expected synthetic lab-directory row to map to a valid entry.");
+  }
+  return result.value;
+}
+
+function unmanagedEntry(overrides: Partial<LabDirectoryEntry> = {}): LabDirectoryEntry {
   return {
-    labId: "lab-alpha",
-    displayName: "Alpha Dental Lab",
-    entryKind: "unmanaged_lab",
-    connectionStatus: "not_connected",
-    caseProofVerificationStatus: "not_applicable",
-    owningAccountId: null,
-    linkedCaseProofAccountId: null,
-    createdByAccountId: "acct-doctor-office",
-    synthetic: false,
+    ...entryFromSyntheticRow(buildSyntheticUnmanagedLabRow()),
+    ...overrides
+  };
+}
+
+function verifiedCaseProofEntry(overrides: Partial<LabDirectoryEntry> = {}): LabDirectoryEntry {
+  return {
+    ...entryFromSyntheticRow(buildSyntheticVerifiedCaseProofLabRow()),
+    ...overrides
+  };
+}
+
+function pendingCaseProofEntry(overrides: Partial<LabDirectoryEntry> = {}): LabDirectoryEntry {
+  return {
+    ...entryFromSyntheticRow(buildSyntheticPendingCaseProofLabRow()),
+    ...overrides
+  };
+}
+
+function revokedCaseProofEntry(overrides: Partial<LabDirectoryEntry> = {}): LabDirectoryEntry {
+  return {
+    ...entryFromSyntheticRow(buildSyntheticRevokedCaseProofLabRow()),
+    ...overrides
+  };
+}
+
+function inHouseEntry(overrides: Partial<LabDirectoryEntry> = {}): LabDirectoryEntry {
+  return {
+    ...entryFromSyntheticRow(buildSyntheticInHouseLabRow()),
     ...overrides
   };
 }
@@ -77,17 +113,17 @@ function expectExactDtoKeys(dto: CaseProofLabDirectoryApiDto): void {
 
 describe("CaseProof lab directory API DTO contract", () => {
   it("maps valid lab-directory entries to the exact minimized API DTO shape", () => {
-    const dto = mapLabDirectoryEntryToApiDto(entry());
+    const dto = mapLabDirectoryEntryToApiDto(unmanagedEntry());
 
     expect(dto).toEqual({
-      id: "lab-alpha",
+      id: "lab-synthetic-unmanaged",
       entryKind: "unmanaged_lab",
-      displayName: "Alpha Dental Lab",
+      displayName: "Synthetic Unmanaged Lab",
       connectionStatus: "not_connected",
       caseProofVerificationStatus: "not_applicable",
       manualPacketAllowed: true,
       seamlessExchangeEligible: false,
-      synthetic: false
+      synthetic: true
     });
     expect(dto).not.toBeNull();
     if (dto === null) throw new Error("Expected DTO.");
@@ -97,19 +133,11 @@ describe("CaseProof lab directory API DTO contract", () => {
   });
 
   it("keeps display names visible but never exposes account identity fields", () => {
-    const dto = mapLabDirectoryEntryToApiDto(
-      entry({
-        displayName: "Verified CaseProof Lab",
-        entryKind: "caseproof_lab",
-        connectionStatus: "active",
-        caseProofVerificationStatus: "verified",
-        linkedCaseProofAccountId: "acct-linked-lab"
-      })
-    );
+    const dto = mapLabDirectoryEntryToApiDto(verifiedCaseProofEntry());
 
     expect(dto).toMatchObject({
-      id: "lab-alpha",
-      displayName: "Verified CaseProof Lab",
+      id: "lab-synthetic-caseproof-verified",
+      displayName: "Synthetic Verified CaseProof Lab",
       manualPacketAllowed: true,
       seamlessExchangeEligible: true
     });
@@ -121,23 +149,9 @@ describe("CaseProof lab directory API DTO contract", () => {
   });
 
   it("maps unmanaged, CaseProof, and in-house entries through existing pure lab semantics", () => {
-    const unmanaged = mapLabDirectoryEntryToApiDto(entry());
-    const verifiedCaseProof = mapLabDirectoryEntryToApiDto(
-      entry({
-        entryKind: "caseproof_lab",
-        connectionStatus: "active",
-        caseProofVerificationStatus: "verified",
-        linkedCaseProofAccountId: "acct-linked-lab"
-      })
-    );
-    const inHouse = mapLabDirectoryEntryToApiDto(
-      entry({
-        labId: "lab-in-house",
-        entryKind: "in_house_lab",
-        connectionStatus: "active",
-        owningAccountId: "acct-doctor-office"
-      })
-    );
+    const unmanaged = mapLabDirectoryEntryToApiDto(unmanagedEntry());
+    const verifiedCaseProof = mapLabDirectoryEntryToApiDto(verifiedCaseProofEntry());
+    const inHouse = mapLabDirectoryEntryToApiDto(inHouseEntry());
 
     expect(unmanaged).toMatchObject({
       entryKind: "unmanaged_lab",
@@ -160,7 +174,7 @@ describe("CaseProof lab directory API DTO contract", () => {
     expect(mapLabDirectoryEntryToApiDto({ labId: "" })).toBeNull();
     expect(
       mapLabDirectoryEntryToApiDto(
-        entry({
+        verifiedCaseProofEntry({
           entryKind: "caseproof_lab",
           connectionStatus: "active",
           caseProofVerificationStatus: "verified",
@@ -170,41 +184,21 @@ describe("CaseProof lab directory API DTO contract", () => {
     ).toBeNull();
 
     const response = buildLabDirectoryListResponse([
-      entry({ labId: "lab-one" }),
+      unmanagedEntry({ labId: "lab-synthetic-one" }),
       { labId: "" },
-      entry({ labId: "lab-two" })
+      unmanagedEntry({ labId: "lab-synthetic-two" })
     ]);
-    expect(response.entries.map((dto) => dto.id)).toEqual(["lab-one", "lab-two"]);
+    expect(response.entries.map((dto) => dto.id)).toEqual(["lab-synthetic-one", "lab-synthetic-two"]);
     expect(response.entries.every((dto) => isSafeLabDirectoryApiDto(dto))).toBe(true);
   });
 
   it("keeps blocked, inactive, pending, revoked, and not-connected entries out of seamless exchange", () => {
     const blockedInputs = [
-      entry({
-        entryKind: "caseproof_lab",
-        connectionStatus: "blocked",
-        caseProofVerificationStatus: "verified",
-        linkedCaseProofAccountId: "acct-linked-lab"
-      }),
-      entry({
-        entryKind: "caseproof_lab",
-        connectionStatus: "inactive",
-        caseProofVerificationStatus: "verified",
-        linkedCaseProofAccountId: "acct-linked-lab"
-      }),
-      entry({
-        entryKind: "caseproof_lab",
-        connectionStatus: "pending_invite",
-        caseProofVerificationStatus: "pending",
-        linkedCaseProofAccountId: "acct-linked-lab"
-      }),
-      entry({
-        entryKind: "caseproof_lab",
-        connectionStatus: "active",
-        caseProofVerificationStatus: "revoked",
-        linkedCaseProofAccountId: "acct-linked-lab"
-      }),
-      entry()
+      verifiedCaseProofEntry({ connectionStatus: "blocked" }),
+      verifiedCaseProofEntry({ connectionStatus: "inactive" }),
+      pendingCaseProofEntry(),
+      revokedCaseProofEntry(),
+      unmanagedEntry()
     ];
 
     for (const input of blockedInputs) {
@@ -214,26 +208,19 @@ describe("CaseProof lab directory API DTO contract", () => {
   });
 
   it("returns mutation-safe entry and list response copies while preserving caller ordering", () => {
-    const first = entry({ labId: "lab-first" });
-    const second = entry({
-      labId: "lab-second",
-      entryKind: "caseproof_lab",
-      connectionStatus: "active",
-      caseProofVerificationStatus: "verified",
-      linkedCaseProofAccountId: "acct-linked-lab",
-      synthetic: true
-    });
+    const first = unmanagedEntry({ labId: "lab-synthetic-first" });
+    const second = verifiedCaseProofEntry({ labId: "lab-synthetic-second" });
     const list = buildLabDirectoryListResponse([first, second]);
     const detail = buildLabDirectoryEntryResponse(second);
 
-    first.labId = "lab-mutated";
-    second.displayName = "Mutated Display";
+    first.labId = "lab-synthetic-mutated";
+    second.displayName = "Synthetic Mutated Display";
 
-    expect(list.entries.map((dto) => dto.id)).toEqual(["lab-first", "lab-second"]);
-    expect(list.entries[1]?.displayName).toBe("Alpha Dental Lab");
+    expect(list.entries.map((dto) => dto.id)).toEqual(["lab-synthetic-first", "lab-synthetic-second"]);
+    expect(list.entries[1]?.displayName).toBe("Synthetic Verified CaseProof Lab");
     expect(list.entries[1]?.synthetic).toBe(true);
-    expect(detail?.entry.id).toBe("lab-second");
-    expect(detail?.entry.displayName).toBe("Alpha Dental Lab");
+    expect(detail?.entry.id).toBe("lab-synthetic-second");
+    expect(detail?.entry.displayName).toBe("Synthetic Verified CaseProof Lab");
     expect(Object.isFrozen(list)).toBe(true);
     expect(Object.isFrozen(list.entries)).toBe(true);
     expect(Object.isFrozen(list.entries[0])).toBe(true);
@@ -242,7 +229,7 @@ describe("CaseProof lab directory API DTO contract", () => {
   });
 
   it("rejects unsafe DTO objects with extra keys or invalid fields", () => {
-    const dto = mapLabDirectoryEntryToApiDto(entry());
+    const dto = mapLabDirectoryEntryToApiDto(unmanagedEntry());
     if (dto === null) throw new Error("Expected DTO.");
 
     expect(caseProofLabDirectoryApiDtoSchema.safeParse(dto).success).toBe(true);

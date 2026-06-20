@@ -10,6 +10,8 @@ Status: pure DTO contract, mapper, tests, and documentation only. This slice doe
 
 The contract exists so the route response can be reviewed before it is wired. It maps from the existing pure `LabDirectoryEntry` semantics and does not create a database, route, web display, or exchange path.
 
+Slice 48 adopts the shared synthetic lab-directory fixture builders in `sync-backend/tests/platformLabDirectoryApiDto.test.ts`. The tests derive DTO-ready `LabDirectoryEntry` inputs by mapping synthetic persistence rows through the existing pure row mapper, so the DTO coverage stays aligned with the fixture source without importing fixtures into runtime code.
+
 ## Allowed Shape
 
 The DTO contains exactly eight fields:

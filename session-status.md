@@ -16,9 +16,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest verified slice commit pushed to `origin/main`: `c157e50a2b66c9048d793e86e94a65d3f78c5b94`
-- Latest pushed coordination commit before Slice 64: `97c6604be09452018491b0f826266e1f28b7f60d`
-- Prior coordination commits already pushed to `origin/main`: `9df69d92ca23901474ecf8608ee8a034121f9551`, `7c15219a15944d956be61c784e0b7eb25953b794`, `6a866e995cf8df877afd0456fe43b1215ef74541`
+- Latest local-verified slice commit pushed to `origin/main`: `5fb7e7dc1092af12f3419a7dddff104b5db4fae2`
+- Latest GitHub CI-verified CaseProof slice commit: `c157e50a2b66c9048d793e86e94a65d3f78c5b94`
+- Latest GitHub CI evidence: Web Sync CI run `27884864912` passed for `c157e50a2b66c9048d793e86e94a65d3f78c5b94`
+- GitHub check for Slice 65: after the three-minute wait, `gh run list --commit 5fb7e7d` returned no workflow runs.
+- Prior coordination commits already pushed to `origin/main`: `eaf9877a3106a45feee70b8d46151ab6f8270782`, `97c6604be09452018491b0f826266e1f28b7f60d`, `9df69d92ca23901474ecf8608ee8a034121f9551`, `7c15219a15944d956be61c784e0b7eb25953b794`, `6a866e995cf8df877afd0456fe43b1215ef74541`
 - Unrelated local item left untouched: `.claude/`
 
 ## Completed This Session
@@ -32,6 +34,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Pushed Slice 63 docs/static current-state refresh to GitHub and verified Web Sync CI.
 - Spawned helper agents for the Slice 64 owner-safe coordination audit and patched the stale handoff/browser-control carryover they identified.
 - Pushed Slice 64 coordination handoff cleanup to GitHub and verified Web Sync CI.
+- Spawned helper agents for the Slice 65 owner-safe handoff evidence audit and patched the stale Slice 63 current-action language they identified.
+- Pushed Slice 65 handoff evidence refresh to GitHub, waited three minutes, and checked once; no workflow run appeared for that commit.
 
 ## Slice 64 Verification Summary
 
@@ -41,6 +45,15 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - GitHub Web Sync CI run `27884864912` passed for `c157e50a2b66c9048d793e86e94a65d3f78c5b94`.
 - `git diff --check`: passed.
 - Stale handoff phrase scan passed; remaining matches were negative assertions in tests.
+
+## Slice 65 Verification Summary
+
+- Focused docs/static-guard suite passed, 1 file / 7 tests.
+- `cd sync-backend && npm test`: passed, 95 files / 1018 tests.
+- `cd sync-backend && npm run build`: passed.
+- `git diff --check`: passed.
+- Stale Slice 63 current-action scan passed; remaining match is the negative assertion in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`.
+- GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `5fb7e7dc1092af12f3419a7dddff104b5db4fae2`.
 
 ## Current Boundary
 

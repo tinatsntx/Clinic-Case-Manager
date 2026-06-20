@@ -10,28 +10,26 @@ Updated: 2026-06-20
 - Browser control: do not use Chrome or browser control for this loop.
 - Coordination channels: this packet, `session-status.md`, commits on `origin/main`, and GitHub checks.
 
-## Latest Verified Slice
+## Latest Local-Verified Slice
 
-Slice 64: refresh CaseProof coordination handoff and owner-gated web-display wording.
+Slice 65: refresh CaseProof handoff slice evidence and stale continuation wording.
 
 Commit pushed to `origin/main`:
 
 ```text
-c157e50a2b66c9048d793e86e94a65d3f78c5b94
+5fb7e7dc1092af12f3419a7dddff104b5db4fae2
 ```
 
 Commit message:
 
 ```text
-docs: refresh CaseProof coordination handoff
+docs: refresh CaseProof handoff slice evidence
 ```
 
 What changed:
 
-- Refreshed `CHATGPT_CODEX_HANDOFF.md` so the current continuation block points at the active checkout, no-browser coordination rule, Slice 63 CI evidence, and owner-gated web-display phrase instead of the old Slice 61/Chrome-control carryover.
-- Normalized `docs/caseproof-runtime-gate-plan.md` wording so the lab-directory web display is consistently described as owner-gated.
-- Updated `session-status.md` to distinguish the latest CI-verified slice commit from prior pushed coordination markers.
-- Added `sync-backend/tests/caseproofRuntimeGateDocs.test.ts` coverage for the no-browser handoff, Slice 63 evidence, and Slice 64 coordination cleanup note.
+- Refreshed `CHATGPT_CODEX_HANDOFF.md` so the current continuation block no longer treats Slice 63 as the current gate-ladder position.
+- Updated `sync-backend/tests/caseproofRuntimeGateDocs.test.ts` to pin Slice 64 as the latest GitHub CI-verified CaseProof slice and reject reintroducing the stale "after Slice 63" continuation phrase.
 
 Boundary confirmations:
 
@@ -43,24 +41,26 @@ Boundary confirmations:
 Verification completed locally before push:
 
 ```text
-cd sync-backend && npm test -- --run tests/caseproofRuntimeGateDocs.test.ts tests/platformIndex.test.ts
+cd sync-backend && npm test -- --run tests/caseproofRuntimeGateDocs.test.ts
 cd sync-backend && npm test
 cd sync-backend && npm run build
 git diff --check
-stale handoff phrase scan for old Chrome/Slice-61 carryover
+stale Slice 63 current-action scan
 ```
 
 Observed results:
 
-- Focused docs/static-guard suite: 2 files, 11 tests passed.
+- Focused docs/static-guard suite: 1 file, 7 tests passed.
 - Backend full suite: 95 files, 1018 tests passed.
 - Backend build passed.
-- Diff check and stale handoff phrase scan passed; remaining matches were negative assertions in tests.
-- GitHub Web Sync CI run `27884864912` completed successfully for `c157e50a2b66c9048d793e86e94a65d3f78c5b94`.
+- Diff check passed.
+- Stale Slice 63 current-action scan passed; the only remaining match is the negative assertion in `sync-backend/tests/caseproofRuntimeGateDocs.test.ts`.
+- After the three-minute wait, the single GitHub run check returned no workflow runs for `5fb7e7dc1092af12f3419a7dddff104b5db4fae2`.
+- Latest GitHub CI-backed CaseProof slice remains Slice 64 at `c157e50a2b66c9048d793e86e94a65d3f78c5b94`, with Web Sync CI run `27884864912` passed.
 
 ## Next Proposed Slice
 
-Slice 65 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
+Slice 66 candidate: read-only web CaseProof lab-directory display/client adoption boundary.
 
 Do not begin implementation unless Tina provides the exact web display approval phrase already recorded in the lab-directory docs:
 

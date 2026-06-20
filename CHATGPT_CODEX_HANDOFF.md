@@ -981,3 +981,14 @@ Please give Codex the first implementation step.
 - The guard proves no `019_caseproof_lab_directory.sql`, no `CASEPROOF_LAB_DIRECTORY_ENABLED`, no Postgres lab-directory store, no backend lab-directory API route, no web API client method, and no web display exists.
 - Static guard failures report only offending file paths and matched tokens, not full source contents.
 - The pass is test/static-guard/docs only. No SQL migration, database schema change, restore-drill code, config parsing, `.env.example` entry, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.
+
+## 2026-06-19 CaseProof Lab Directory Implementation Handoff
+
+- Slice 51 adds the consolidated lab-directory implementation handoff in `docs/caseproof-lab-directory-implementation-handoff.md`.
+- Added `sync-backend/tests/caseproofLabDirectoryImplementationHandoffDocs.test.ts`.
+- Updated `docs/caseproof-lab-directory-import-boundary.md`, `docs/caseproof-lab-directory-implementation-dependency-matrix.md`, `docs/caseproof-lab-directory-acceptance-smoke-plan.md`, `docs/caseproof-platform-roadmap.md`, `docs/vision-goal-loop-status.md`, `MASTER_GOAL_PROMPT.md`, and this handoff.
+- The handoff lists completed owner-independent lab-directory assets, current absent runtime surfaces, exact approval phrases, the correct implementation order, next-action rules, and a completed/blocked scoreboard.
+- It explicitly records that the read-only web CaseProof account-scope display is already implemented and should not be rerun as Slice 26 unless tests fail.
+- The static guard proves the handoff exists, adjacent docs reference it, completed assets and absent runtime surfaces are recorded, approval phrases are exact, implementation order is sequenced, and runtime paths still lack lab-directory SQL, flag parsing, Postgres store, API route, web client method, and web display.
+- Static guard failures report only offending file paths and matched tokens, not full source contents.
+- The pass is docs/static-guard only. No SQL migration, database schema change, restore-drill code, config parsing, `.env.example` entry, production preflight code, PHI gate code, Postgres store implementation, backend route, route registration, service wiring, web API client method, UI, auth behavior change, runtime read/write, seed data, production flag enablement, public/no-login link, lab exchange, uploads/storage, AI/model call, case packet table, missing-info table, routing-decision table, or PHI behavior was added.

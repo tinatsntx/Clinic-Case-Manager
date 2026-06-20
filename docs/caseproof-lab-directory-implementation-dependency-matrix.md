@@ -12,6 +12,8 @@ Before any lab-directory runtime behavior can exist, the earlier gates in this d
 
 The future synthetic end-to-end acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`. It proves this order with synthetic data and static/runtime checks after separate implementation approvals, but does not approve implementation by itself.
 
+The current consolidated handoff is `docs/caseproof-lab-directory-implementation-handoff.md`. It records completed assets, blocked runtime surfaces, the do-not-duplicate Slice 26 note, exact approval phrases, and the next-action rule that SQL work remains blocked until Tina gives the exact schema-only migration phrase.
+
 ## Required Dependency Order
 
 1. Schema-only migration:
@@ -79,6 +81,7 @@ Approved: implement the read-only web CaseProof lab directory display.
 - No runtime route before flag scaffold exists.
 - No production enablement before production preflight and PHI gates explicitly allow it.
 - No lab exchange in any lab-directory display or API slice.
+- No lab exchange in lab-directory slices.
 - No writes until a separate write-path plan exists.
 - No public or no-login links in lab-directory slices.
 - No active-account bypass: backend must determine account scope, not client query params.

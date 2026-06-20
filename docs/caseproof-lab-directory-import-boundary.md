@@ -37,6 +37,8 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 
 Future slices must intentionally update this guard when a boundary changes. A later SQL, flag, store, API, web client, or web display implementation must update the expected allowed files and tokens in the same owner-approved slice.
 
+The consolidated implementation handoff in `docs/caseproof-lab-directory-implementation-handoff.md` is the current single-source summary for completed lab-directory assets, absent runtime surfaces, exact approval phrases, and the next allowed implementation order. Read it before reopening any lab-directory slice.
+
 ## Guard Test
 
 `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts` proves:

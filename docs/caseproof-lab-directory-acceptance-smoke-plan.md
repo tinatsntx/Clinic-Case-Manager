@@ -14,6 +14,8 @@ schema -> restore-drill count -> disabled runtime flag -> read-only Postgres sto
 
 It explains how a later approved implementation can be proven end-to-end without enabling production behavior. This smoke plan does not approve implementation by itself.
 
+Use `docs/caseproof-lab-directory-implementation-handoff.md` as the consolidated checkpoint before running any future smoke or implementation slice. The handoff records the completed owner-independent assets, current absent runtime surfaces, exact approval phrases, implementation order, and Slice 26 do-not-duplicate rule.
+
 ## Future Synthetic Smoke Scenario
 
 The future smoke must use only obviously synthetic fixtures:

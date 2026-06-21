@@ -7,7 +7,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 104 request-body parser proof; implementation SHA will be recorded after the guarded push.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 105 request-body schema class mismatch guard; implementation SHA will be recorded after the guarded push.
 - Most recent audited coordination marker before this status update: `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`; a direct GitHub run lookup for that marker returned Web Sync CI run `27902709983` passed.
 - Latest CI-verified CaseProof slice: Slice 103 at `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`, with Web Sync CI run `27902709983` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
@@ -20,7 +20,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 98 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
 - Slice 97 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 104. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, metadata-only external exchange request-body schema planning, the pure request-body schema contract, historical disabled/no-parse request-body schema runtime non-adoption proof, Slice 99 hosted CI evidence refresh, request-body parser-readiness guard, Slice 101 hosted CI evidence refresh, Slice 102 hosted CI evidence refresh, Slice 103 hosted CI evidence refresh, and route-local request-body parser proof are complete. The next implementation gate remains later external-exchange behavior beyond sanitized parser proof.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 105. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, metadata-only external exchange request-body schema planning, the pure request-body schema contract, historical disabled/no-parse request-body schema runtime non-adoption proof, Slice 99 hosted CI evidence refresh, request-body parser-readiness guard, Slice 101 hosted CI evidence refresh, Slice 102 hosted CI evidence refresh, Slice 103 hosted CI evidence refresh, and route-local request-body parser proof are complete. Slice 105 additionally guards wrong request-body schema classes failing closed on enabled synthetic POST routes. The next implementation gate remains later external-exchange behavior beyond sanitized parser proof.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -252,6 +252,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Malformed, oversized, unsupported, and risky bodies fail closed without lab-directory lookup, fetch/send behavior, writes, public links, attachments, AI, production flag enablement, or PHI behavior.
 - This slice adds no draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
 - Local verification passed: focused parser-proof/docs suite 7 files / 42 tests, high-risk external-exchange/production gate suite 8 files / 109 tests, focused schema/status rerun 6 files / 39 tests, backend full suite 118 files / 1163 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+
+## 2026-06-21 CaseProof Slice 105 Request-Body Schema Class Mismatch Guard
+
+- The external-exchange route tests now explicitly prove that valid metadata-only POST bodies from the wrong documented body class fail closed on create, confirm, and cancel draft candidates.
+- The route policy can still report the server-derived route as allowed metadata-only, but the mismatched body schema response is sanitized `schema_rejected` with `requestBodySchemaAllowed=false`, no body identifier echo, no lab-directory lookup, and no fetch/send behavior.
+- Parser-readiness and parser-proof docs now record that wrong documented body classes fail closed for their routes.
+- This slice adds no draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
+- Local verification passed: focused parser-proof/docs suite 7 files / 49 tests, high-risk external-exchange/production gate suite 7 files / 121 tests, backend full suite 118 files / 1164 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## 2026-06-09 Claude Loop Continuation
 

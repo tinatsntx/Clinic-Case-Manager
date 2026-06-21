@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 104: route-local request-body parser proof.
+Slice 105: request-body schema class mismatch guard.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 104 implementation commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 105 implementation commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof exchange body parser proof
+test: guard CaseProof exchange body class mismatch
 ```
 
 Observed results:
@@ -73,6 +73,9 @@ Observed results:
 - Parser responses return only sanitized policy/parser metadata and omit schema versions, packet/review/routing/draft identifiers, idempotency-key values, lab-directory entry IDs, and raw body content.
 - Malformed, oversized, unsupported, and risky bodies fail closed without lab-directory lookup, fetch/send behavior, writes, public links, attachments, AI, production flag enablement, or PHI behavior.
 - Slice 104 local verification passed: focused parser-proof/docs suite 7 files / 42 tests, high-risk external-exchange/production gate suite 8 files / 109 tests, focused schema/status rerun 6 files / 39 tests, backend full suite 118 files / 1163 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+- Slice 105 adds explicit fail-closed coverage for valid metadata-only POST bodies submitted to the wrong documented external-exchange route body class.
+- Create, confirm, and cancel draft candidates now prove mismatched body classes return sanitized `schema_rejected` with `requestBodySchemaAllowed=false`, no body identifier echo, no lab-directory lookup, and no fetch/send behavior.
+- Slice 105 local verification passed: focused parser-proof/docs suite 7 files / 49 tests, high-risk external-exchange/production gate suite 7 files / 121 tests, backend full suite 118 files / 1164 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## Most Recent Audited Coordination Marker
 

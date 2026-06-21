@@ -603,6 +603,123 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("fails closed when enabled POST body schema class does not match the route body class", async () => {
+    const mismatchCases = [
+      {
+        label: "confirmation body posted to create route",
+        url: "/v1/caseproof/external-exchange/drafts",
+        operation: "create_draft",
+        routeTemplate: "/v1/caseproof/external-exchange/drafts",
+        routeBodyClass: "metadata_only_draft_request",
+        actualBodyClass: "metadata_only_staff_confirmation",
+        payload: validRequestBodiesByOperation.confirm_draft
+      },
+      {
+        label: "cancellation body posted to confirm route",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic/confirm",
+        operation: "confirm_draft",
+        routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/confirm",
+        routeBodyClass: "metadata_only_staff_confirmation",
+        actualBodyClass: "metadata_only_cancellation",
+        payload: validRequestBodiesByOperation.cancel_draft
+      },
+      {
+        label: "draft request body posted to cancel route",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic/cancel",
+        operation: "cancel_draft",
+        routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/cancel",
+        routeBodyClass: "metadata_only_cancellation",
+        actualBodyClass: "metadata_only_draft_request",
+        payload: validRequestBodiesByOperation.create_draft
+      }
+    ] as const;
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by CaseProof external exchange body-class mismatch proof");
+    };
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      fetchFn
+    });
+
+    try {
+      for (const mismatchCase of mismatchCases) {
+        const response = await app.inject({
+          method: "POST",
+          url: mismatchCase.url,
+          headers: { ...operatorHeaders, "content-type": "application/json" },
+          payload: JSON.stringify(mismatchCase.payload)
+        });
+
+        expect(response.statusCode, mismatchCase.label).toBe(400);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+          requestBodySchema: Record<string, unknown>;
+        };
+        expect(body).toMatchObject({
+          policy: {
+            status: "allowed_metadata_only",
+            httpStatus: 200,
+            operation: mismatchCase.operation,
+            method: "POST",
+            routeTemplate: mismatchCase.routeTemplate,
+            bodyClass: mismatchCase.routeBodyClass,
+            routePolicyAllowed: true,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          },
+          requestBodySchema: {
+            status: "schema_rejected",
+            bodyClass: mismatchCase.actualBodyClass,
+            requestBodySchemaAllowed: false,
+            routeBodyParsingAllowed: false,
+            draftPersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          }
+        });
+        expect(body.requestBodySchema.reasonCodes).toEqual(expect.arrayContaining([
+          "invalid_request",
+          "metadata_only_schema_allowed",
+          "send_dispatch_forbidden"
+        ]));
+        expect(response.body).not.toContain("acct-synthetic-doctor-office");
+        expect(response.body).not.toContain(actorUserId);
+        expectNoRequestBodyIdentifierEcho(response.body);
+      }
+
+      expectOnlyListMembershipLookups(accountStore, mismatchCases.map(() => actorUserId));
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expect(fetchCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("fails closed on enabled malformed, oversized, unsupported, and risky POST bodies without echoing content", async () => {
     const bodyCases = [
       {

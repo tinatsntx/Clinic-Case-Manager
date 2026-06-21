@@ -78,6 +78,7 @@ describe("CaseProof external exchange request-body parser readiness", () => {
     for (const required of [
       "Disabled `404` still occurs before auth and before body parsing",
       "limited to the three POST draft route candidates",
+      "A valid metadata-only body from the wrong documented body class still fails closed for that route",
       "GET /v1/caseproof/external-exchange/drafts/:draftId` remains no-body",
       "Server-derived actor, role, account scope, verified lab facts, packet-review facts, and routing facts remain authoritative",
       "Exactly one active, non-deleted account membership is still required",

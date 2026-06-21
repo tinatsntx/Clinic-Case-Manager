@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 104 request-body parser proof; implementation SHA will be recorded after the guarded push.
+- Latest local-verified slice in this working tree: Slice 105 request-body schema class mismatch guard; implementation SHA will be recorded after the guarded push.
 - Latest GitHub CI-verified CaseProof slice commit: `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
 - Latest GitHub CI evidence: Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
+- GitHub check for Slice 104: after the three-minute wait, `gh run list --commit 1d09055b --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 103: after the three-minute wait, Web Sync CI run `27902709983` completed successfully for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`.
 - GitHub check for Slice 102: after the three-minute wait, Web Sync CI run `27902575239` completed successfully for `2613cc82779d86eb3bb1d8f269732135282c99af`.
 - GitHub check for Slice 101: after the three-minute wait, Web Sync CI run `27898201708` completed successfully for `bdb17a6cac9a998cebc8cbcc5eb776d27181f170`.
@@ -551,6 +552,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Parser responses are sanitized and omit schema versions, packet/review/routing/draft identifiers, idempotency-key values, lab-directory entry IDs, and raw body content.
 - This slice adds no draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
 - Local verification passed: focused parser-proof/docs suite 7 files / 42 tests, high-risk external-exchange/production gate suite 8 files / 109 tests, focused schema/status rerun 6 files / 39 tests, backend full suite 118 files / 1163 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+
+## Slice 105 Verification Summary
+
+- Added explicit fail-closed coverage for valid metadata-only POST bodies submitted to the wrong external-exchange route body class.
+- The guard covers create, confirm, and cancel draft candidates: the server-derived route policy can remain allowed metadata-only, but the mismatched body schema is downgraded to sanitized `schema_rejected` with `requestBodySchemaAllowed=false`.
+- Parser-readiness and parser-proof docs now record that wrong documented body classes fail closed for their routes.
+- This slice adds no draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
+- Local verification passed: focused parser-proof/docs suite 7 files / 49 tests, high-risk external-exchange/production gate suite 7 files / 121 tests, backend full suite 118 files / 1164 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## Slice 101 Verification Summary
 

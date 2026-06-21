@@ -17,14 +17,15 @@ Any parser or exchange expansion must keep proving all of these:
 
 1. Disabled `404` still occurs before auth and before body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
 2. Parser adoption is limited to the three POST draft route candidates and their documented schema labels.
-3. `GET /v1/caseproof/external-exchange/drafts/:draftId` remains no-body; any body fails closed.
-4. Server-derived actor, role, account scope, verified lab facts, packet-review facts, and routing facts remain authoritative.
-5. Exactly one active, non-deleted account membership is still required before draft posture is evaluated.
-6. Client-provided account, actor, role, membership, lab, linked account, route-permission, patient, PHI, delivery, public-link, attachment, AI, dispatch, lab-acceptance, and status-write fields still fail closed.
-7. Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed.
-8. Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content.
-9. All parser results keep route enablement, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, writes, and production PHI entry false unless a later tracked gate separately changes one of those scopes.
-10. No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
+3. A valid metadata-only body from the wrong documented body class still fails closed for that route.
+4. `GET /v1/caseproof/external-exchange/drafts/:draftId` remains no-body; any body fails closed.
+5. Server-derived actor, role, account scope, verified lab facts, packet-review facts, and routing facts remain authoritative.
+6. Exactly one active, non-deleted account membership is still required before draft posture is evaluated.
+7. Client-provided account, actor, role, membership, lab, linked account, route-permission, patient, PHI, delivery, public-link, attachment, AI, dispatch, lab-acceptance, and status-write fields still fail closed.
+8. Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed.
+9. Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content.
+10. All parser results keep route enablement, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, writes, and production PHI entry false unless a later tracked gate separately changes one of those scopes.
+11. No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
 
 ## Slice 104 Satisfaction
 

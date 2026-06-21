@@ -21,10 +21,20 @@ The response does not include account IDs, user IDs, raw idempotency keys, idemp
 
 This is not route adoption of server facts. The create-draft route still passes `null` for `exchangeSendContractResult` and `serverDraftContext` into draft assembly, so `draftAssembly` continues to report `server_assembly_required` and `preparationInputReady: false`.
 
-`caseProofExternalExchangeDraftServerFactSourcesContract` now records the pure route-unconsumed backend source-derivation plan for those same source families. It names `decideCaseProofRouting`, `reviewCasePacketWithTemplate`, the approved read-only lab-directory lookup posture, and server-generated draft context as future backend-owned derivation families while rejecting client-provided facts. It does not derive those facts, call those helpers, or route-consume the server-facts assembler.
+`caseProofExternalExchangeDraftServerFactSourcesContract` now records the route-level source-plan adoption proof for those same source families. The create-draft parser-proof route consumes it only as a minimized `draftServerFactSources` object that names `decideCaseProofRouting`, `reviewCasePacketWithTemplate`, the approved read-only lab-directory lookup posture, and server-generated draft context as future backend-owned derivation families while rejecting client-provided facts. It does not derive those facts, call those helpers, perform live lookup, or route-consume the server-facts assembler.
 
-`caseProofExternalExchangeDraftServerFactDerivationContract` now records the pure route-unconsumed backend source-fact derivation proof for those same source families. It derives compact routing decision, packet review, verified-lab lookup, and strict server draft-context facts from pure helpers and trusted synthetic inputs, but it still does not route-consume the server-facts assembler, call pure preparation, call prepared-draft preflight, call `createPreparedDraftIfAbsent`, perform live lookup, or create POST route draft persistence.
+`caseProofExternalExchangeDraftServerFactDerivationContract` now records the pure backend
+source-fact derivation proof for those same source families and is consumed only by the
+create-draft route as sanitized `draftServerFactDerivation` metadata. It derives compact routing
+decision, packet review, verified-lab lookup, and strict server draft-context facts from pure
+helpers and trusted synthetic inputs, but its route consumer strips those fact payloads and still
+does not route-consume the server-facts assembler, call pure preparation, call prepared-draft
+preflight, call `createPreparedDraftIfAbsent`, perform live lookup, or create POST route draft
+persistence.
 
-Future route adoption must retrieve or derive the required server routing decision, packet review, verified-lab lookup or explicit non-CaseProof lookup summary, and server draft context from backend-owned runtime sources before calling the pure server-facts assembler. That future slice must keep the route response minimized and still avoid pure preparation, prepared-draft preflight, store writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior unless separately tracked and verified.
+Future route adoption must call the pure server-facts assembler from the derived source facts.
+That future slice must keep the route response minimized and still avoid pure preparation,
+prepared-draft preflight, store writes, dispatch, lab exchange, status writes, public links,
+attachments, AI, production flag enablement, and PHI behavior unless separately tracked and verified.
 
 The intended backend source families are existing pure routing and review contracts (`decideCaseProofRouting` and `reviewCasePacketWithTemplate`), verified lab-directory identity/connection facts from the approved read-only lab-directory store and trusted lab-directory row fields, and server-created draft context values such as draft ID, linked CaseProof account posture, idempotency digest, and timestamps. This slice only names those source families; it does not fetch, assemble, persist, or pass them into the server-facts assembler.

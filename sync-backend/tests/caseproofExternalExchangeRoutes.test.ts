@@ -6,6 +6,11 @@ import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import type { FetchFn } from "../src/routes/aiExtract";
 import type {
+  CaseProofExternalExchangeDraftSourceRetrievalInput,
+  CaseProofExternalExchangeDraftSourceRetrievalResult,
+  CaseProofExternalExchangeDraftSourceRetriever
+} from "../src/routes/caseProofExternalExchange";
+import type {
   CaseProofAccountMembershipRecord,
   CaseProofAccountRecord,
   CaseProofAccountStore
@@ -17,6 +22,7 @@ import {
   type CaseProofExternalExchangeDraftPersistenceRecord
 } from "../src/platform/caseProofExternalExchangeDraftPersistenceContract";
 import type { CaseProofExternalExchangeDraftReadStore } from "../src/platform/caseProofPostgresExternalExchangeDraftStore";
+import { buildSyntheticVerifiedCaseProofLabRow } from "./helpers/caseproofLabDirectoryFixtures";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const now = "2026-06-21T00:00:00.000Z";
@@ -214,6 +220,57 @@ class FakeCaseProofExternalExchangeDraftStore implements CaseProofExternalExchan
   }
 }
 
+class FakeCaseProofExternalExchangeDraftSourceRetriever
+  implements CaseProofExternalExchangeDraftSourceRetriever
+{
+  readonly calls: CaseProofExternalExchangeDraftSourceRetrievalInput[] = [];
+
+  async getDraftSourceFacts(
+    input: CaseProofExternalExchangeDraftSourceRetrievalInput
+  ): Promise<CaseProofExternalExchangeDraftSourceRetrievalResult> {
+    this.calls.push(input);
+    return {
+      casePacket: {
+        packetId: validRequestBodiesByOperation.create_draft.reviewedPacketId,
+        sourceAccountId: activeAccountId,
+        targetLabId: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
+        routingMode: "caseproof_lab",
+        patientDisplayKey: "SYNTHETIC, S0000",
+        providerName: "Synthetic Provider",
+        caseType: "Crown",
+        product: "Synthetic Zirconia",
+        tooth: "19",
+        shade: "A2",
+        requestedReturnDate: "2026-06-30T13:00:00.000Z",
+        doctorCaseId: "SYN-CASE-001",
+        requirementSummary: [
+          { requirementKey: "scan_or_impression", status: "received", waiverReason: null },
+          { requirementKey: "bite", status: "received", waiverReason: null },
+          { requirementKey: "opposing", status: "received", waiverReason: null }
+        ]
+      },
+      templateKey: "single_crown",
+      labDirectoryRow: buildSyntheticVerifiedCaseProofLabRow({
+        id: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
+        created_by_account_id: activeAccountId,
+        linked_caseproof_account_id: "acct-synthetic-caseproof-lab"
+      }),
+      serverDraftContext: {
+        draftId: "draft-synthetic-prepared",
+        targetLabDirectoryEntryId: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
+        linkedCaseProofAccountId: "acct-synthetic-caseproof-lab",
+        idempotencyKeyDigest: "digest:synthetic-packet-request",
+        synthetic: true,
+        createdAt: now,
+        updatedAt: later
+      },
+      ownerApprovedVaExternalExchange: false,
+      humanReviewConfirmed: true,
+      staffConfirmationRecorded: true
+    };
+  }
+}
+
 function readRepoFile(relativePath: string): string {
   return readFileSync(resolve(repoRoot, relativePath), "utf8");
 }
@@ -295,6 +352,13 @@ function expectOnlyDraftDetailLookups(
 
 function expectNoDraftStoreWrites(store: FakeCaseProofExternalExchangeDraftStore): void {
   expect(store.writeCandidates).toEqual([]);
+}
+
+function expectOnlyDraftSourceRetrievals(
+  retriever: FakeCaseProofExternalExchangeDraftSourceRetriever,
+  operations: string[]
+): void {
+  expect(retriever.calls.map((call) => call.routePolicy.operation)).toEqual(operations);
 }
 
 function expectNoRequestBodyIdentifierEcho(responseBody: string): void {
@@ -551,6 +615,101 @@ const exactDraftServerFactsReadinessResponseKeys = [
   "productionPhiEntryAllowed",
   "requiredControls",
   "reasonCodes"
+] as const;
+
+const exactDraftServerFactSourcesResponseKeys = [
+  "status",
+  "requiredRole",
+  "serverFactSourceDerivationAllowed",
+  "serverDerivedActiveAccountScopeAvailable",
+  "draftRequestBodyAccepted",
+  "sourceDerivations",
+  "backendOwnedSourceDerivationsPlanned",
+  "clientProvidedSourceFactsAccepted",
+  "serverRoutingDecisionAvailable",
+  "packetReviewAvailable",
+  "verifiedLabLookupAvailable",
+  "serverDraftContextAvailable",
+  "exchangeSendContractResultAvailable",
+  "serverFactsContractCallAllowed",
+  "routeConsumerAllowed",
+  "preparationInputReady",
+  "purePreparationContractCallAllowed",
+  "preparedDraftPreflightAvailable",
+  "preparedDraftStoreCallAllowed",
+  "metadataOnlySourcePlan",
+  "rawIdempotencyKeyIncluded",
+  "draftWritePersistenceAllowed",
+  "draftPersistenceAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "requiredControls",
+  "reasonCodes"
+] as const;
+
+const exactDraftServerFactDerivationResponseKeys = [
+  "status",
+  "requiredRole",
+  "sourceRetrievalAllowed",
+  "routePolicyAccepted",
+  "serverDerivedActiveAccountScopeAvailable",
+  "draftRequestBodyAccepted",
+  "casePacketSourceAvailable",
+  "requirementTemplateSourceAvailable",
+  "labDirectoryRowSourceAvailable",
+  "serverDraftContextSourceAvailable",
+  "casePacketAccepted",
+  "trustedLabDirectoryRowAccepted",
+  "routingDecisionDerived",
+  "packetReviewDerived",
+  "verifiedLabLookupDerived",
+  "serverDraftContextDerived",
+  "serverFactsInputReady",
+  "serverFactsContractCallAllowed",
+  "routeConsumerAllowed",
+  "preparationInputReady",
+  "purePreparationContractCallAllowed",
+  "preparedDraftPreflightAvailable",
+  "preparedDraftStoreCallAllowed",
+  "metadataOnlySourceDerivation",
+  "rawIdempotencyKeyIncluded",
+  "draftWritePersistenceAllowed",
+  "draftPersistenceAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "requiredControls",
+  "reasonCodes"
+] as const;
+
+const exactDraftServerFactSourcePlanKeys = [
+  "source",
+  "backendOwned",
+  "clientProvided",
+  "derivation",
+  "inputBoundary",
+  "currentRouteAvailable",
+  "routeConsumerAllowed",
+  "runtimeLookupAllowed",
+  "writeAllowed",
+  "phiIncluded"
 ] as const;
 
 function expectExactObjectKeys(value: Record<string, unknown>, expectedKeys: readonly string[]): void {
@@ -1160,6 +1319,7 @@ describe("CaseProof external exchange disabled routes", () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
     const draftStore = new FakeCaseProofExternalExchangeDraftStore();
+    const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever();
     let fetchCalls = 0;
     const fetchFn: FetchFn = async () => {
       fetchCalls += 1;
@@ -1171,6 +1331,7 @@ describe("CaseProof external exchange disabled routes", () => {
       caseProofAccountStore: accountStore,
       caseProofLabDirectoryStore: labDirectoryStore,
       caseProofExternalExchangeDraftStore: draftStore,
+      caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
       fetchFn
     });
 
@@ -1191,6 +1352,8 @@ describe("CaseProof external exchange disabled routes", () => {
           draftPreparationHandoff?: Record<string, unknown>;
           draftAssembly?: Record<string, unknown>;
           draftServerFactsReadiness?: Record<string, unknown>;
+          draftServerFactSources?: Record<string, unknown>;
+          draftServerFactDerivation?: Record<string, unknown>;
         };
         expectExactObjectKeys(
           body,
@@ -1198,6 +1361,8 @@ describe("CaseProof external exchange disabled routes", () => {
             ? [
                 "draftAssembly",
                 "draftPreparationHandoff",
+                "draftServerFactDerivation",
+                "draftServerFactSources",
                 "draftServerFactsReadiness",
                 "draftWriteReadiness",
                 "policy",
@@ -1426,11 +1591,186 @@ describe("CaseProof external exchange disabled routes", () => {
           );
           expect(body.draftServerFactsReadiness?.reasonCodes).toContain("preparation_input_not_ready");
           expect(body.draftServerFactsReadiness?.reasonCodes).toContain("draft_write_forbidden");
+          expect(body.draftServerFactSources).toBeDefined();
+          expectExactObjectKeys(body.draftServerFactSources ?? {}, exactDraftServerFactSourcesResponseKeys);
+          expect(body.draftServerFactSources).toMatchObject({
+            status: "server_fact_sources_planned",
+            requiredRole: "operator_or_stricter",
+            serverFactSourceDerivationAllowed: true,
+            serverDerivedActiveAccountScopeAvailable: true,
+            draftRequestBodyAccepted: true,
+            backendOwnedSourceDerivationsPlanned: true,
+            clientProvidedSourceFactsAccepted: false,
+            serverRoutingDecisionAvailable: false,
+            packetReviewAvailable: false,
+            verifiedLabLookupAvailable: false,
+            serverDraftContextAvailable: false,
+            exchangeSendContractResultAvailable: false,
+            serverFactsContractCallAllowed: false,
+            routeConsumerAllowed: false,
+            preparationInputReady: false,
+            purePreparationContractCallAllowed: false,
+            preparedDraftPreflightAvailable: false,
+            preparedDraftStoreCallAllowed: false,
+            metadataOnlySourcePlan: true,
+            rawIdempotencyKeyIncluded: false,
+            draftWritePersistenceAllowed: false,
+            draftPersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          });
+          expect(body.draftServerFactSources?.sourceDerivations).toHaveLength(4);
+          for (const sourceDerivation of body.draftServerFactSources?.sourceDerivations as Record<string, unknown>[]) {
+            expectExactObjectKeys(sourceDerivation, exactDraftServerFactSourcePlanKeys);
+            expect(sourceDerivation).toMatchObject({
+              backendOwned: true,
+              clientProvided: false,
+              currentRouteAvailable: false,
+              routeConsumerAllowed: false,
+              runtimeLookupAllowed: false,
+              writeAllowed: false,
+              phiIncluded: false
+            });
+          }
+          expect(body.draftServerFactSources?.sourceDerivations).toEqual([
+            expect.objectContaining({
+              source: "server_routing_decision",
+              derivation: "decide_caseproof_routing"
+            }),
+            expect.objectContaining({
+              source: "packet_review",
+              derivation: "review_case_packet_with_template"
+            }),
+            expect.objectContaining({
+              source: "verified_lab_lookup",
+              derivation: "read_only_verified_lab_directory_lookup"
+            }),
+            expect.objectContaining({
+              source: "server_draft_context",
+              derivation: "server_generated_draft_context"
+            })
+          ]);
+          expect(body.draftServerFactSources?.requiredControls).toContain(
+            "backend_owned_fact_sources_required"
+          );
+          expect(body.draftServerFactSources?.requiredControls).toContain("route_consumer_not_enabled");
+          expect(body.draftServerFactSources?.requiredControls).toContain(
+            "draft_server_facts_contract_not_called"
+          );
+          expect(body.draftServerFactSources?.requiredControls).toContain("store_write_not_called");
+          expect(body.draftServerFactSources?.reasonCodes).toContain(
+            "server_routing_decision_derivation_planned"
+          );
+          expect(body.draftServerFactSources?.reasonCodes).toContain("packet_review_derivation_planned");
+          expect(body.draftServerFactSources?.reasonCodes).toContain("verified_lab_lookup_derivation_planned");
+          expect(body.draftServerFactSources?.reasonCodes).toContain("server_draft_context_derivation_planned");
+          expect(body.draftServerFactSources?.reasonCodes).toContain("source_facts_not_available");
+          expect(body.draftServerFactSources?.reasonCodes).toContain(
+            "draft_server_facts_contract_not_called"
+          );
+          expect(body.draftServerFactSources?.reasonCodes).toContain("preparation_input_not_ready");
+          expect(body.draftServerFactSources?.reasonCodes).toContain("draft_write_forbidden");
+          expect(body.draftServerFactDerivation).toBeDefined();
+          expectExactObjectKeys(
+            body.draftServerFactDerivation ?? {},
+            exactDraftServerFactDerivationResponseKeys
+          );
+          expect(body.draftServerFactDerivation).toMatchObject({
+            status: "server_fact_sources_derived",
+            requiredRole: "operator_or_stricter",
+            sourceRetrievalAllowed: true,
+            routePolicyAccepted: true,
+            serverDerivedActiveAccountScopeAvailable: true,
+            draftRequestBodyAccepted: true,
+            casePacketSourceAvailable: true,
+            requirementTemplateSourceAvailable: true,
+            labDirectoryRowSourceAvailable: true,
+            serverDraftContextSourceAvailable: true,
+            casePacketAccepted: true,
+            trustedLabDirectoryRowAccepted: true,
+            routingDecisionDerived: true,
+            packetReviewDerived: true,
+            verifiedLabLookupDerived: true,
+            serverDraftContextDerived: true,
+            serverFactsInputReady: true,
+            serverFactsContractCallAllowed: false,
+            routeConsumerAllowed: false,
+            preparationInputReady: false,
+            purePreparationContractCallAllowed: false,
+            preparedDraftPreflightAvailable: false,
+            preparedDraftStoreCallAllowed: false,
+            metadataOnlySourceDerivation: true,
+            rawIdempotencyKeyIncluded: false,
+            draftWritePersistenceAllowed: false,
+            draftPersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          });
+          expect(body.draftServerFactDerivation?.requiredControls).toEqual([
+            "route_policy_required",
+            "server_derived_active_account_scope_required",
+            "request_body_schema_required",
+            "strict_draft_request_body_required",
+            "case_packet_required",
+            "requirement_template_required",
+            "trusted_lab_directory_row_required",
+            "routing_decision_derived_server_side",
+            "packet_review_derived_server_side",
+            "verified_lab_lookup_derived_server_side",
+            "server_draft_context_derived_server_side",
+            "server_facts_contract_not_called",
+            "route_consumer_not_enabled",
+            "pure_preparation_contract_not_called",
+            "prepared_draft_preflight_not_called",
+            "store_write_not_called",
+            "metadata_only_source_derivation",
+            "no_autosend",
+            "disabled_by_default"
+          ]);
+          expect(body.draftServerFactDerivation?.reasonCodes).toEqual(
+            expect.arrayContaining([
+              "routing_decision_derived",
+              "packet_review_derived",
+              "verified_lab_lookup_derived",
+              "server_draft_context_derived",
+              "server_facts_input_ready",
+              "server_facts_contract_not_called",
+              "route_consumer_not_enabled",
+              "pure_preparation_contract_not_called",
+              "prepared_draft_preflight_not_available",
+              "store_write_not_called",
+              "metadata_only_source_derivation",
+              "raw_idempotency_key_forbidden",
+              "draft_write_forbidden",
+              "writes_forbidden",
+              "production_phi_entry_not_allowed"
+            ])
+          );
         } else {
           expect(body).not.toHaveProperty("draftWriteReadiness");
           expect(body).not.toHaveProperty("draftPreparationHandoff");
           expect(body).not.toHaveProperty("draftAssembly");
           expect(body).not.toHaveProperty("draftServerFactsReadiness");
+          expect(body).not.toHaveProperty("draftServerFactSources");
+          expect(body).not.toHaveProperty("draftServerFactDerivation");
         }
         expect(body.requestBodySchema.requiredControls).toContain("route_body_parser_separate");
         expect(body.requestBodySchema.reasonCodes).toContain("metadata_only_schema_allowed");
@@ -1443,6 +1783,7 @@ describe("CaseProof external exchange disabled routes", () => {
       expectNoLabDirectoryLookups(labDirectoryStore);
       expectOnlyDraftDetailLookups(draftStore, []);
       expectNoDraftStoreWrites(draftStore);
+      expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft"]);
       expect(fetchCalls).toBe(0);
     } finally {
       await app.close();
@@ -1980,6 +2321,8 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftPreparationHandoffContract");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftAssemblyContract");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftWriteReadinessContract");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftServerFactSourcesContract");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftServerFactDerivationContract");
     expect(routeSource).toContain("requestBodyParserProofHandler");
     expect(routeSource).toContain("requestBodyPolicyByRequest");
     expect(routeSource).toContain("requestBodyContextByRequest");
@@ -1990,13 +2333,17 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("config.caseProofExternalExchangeEnabled");
     expect(routeSource).toContain("listMembershipsForUser(userId)");
     expect(routeSource).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(routeSource).not.toMatch(
+      /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|assertLabDirectoryRowTrustedIdentityRules|getLabDirectoryEntryById|listLabDirectoryEntriesForAccount|listSelectableLabDirectoryEntriesForAccount)\s*\(/u
+    );
+    expect(routeSource).not.toMatch(/evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
     expect(routeSource).not.toMatch(/\brequireRole\b|\brequest\.query\b|\brequest\.actor\b/u);
     expect(routeSource).not.toMatch(/\bpreValidation\b|\bpreHandler\b|\baddContentTypeParser\b|\bJSON\.parse\b|bodySchema|schema:\s*\{/u);
     expect(routeSource).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
     expect(routeSource).not.toMatch(/\b(?:fetch|mailto|twilio|sendgrid|smtp|webhook|EDI|portal|publicUrl|signedUrl|upload|download|fileBytes|base64|OpenAI|AI_PROXY|AIProxy|model|prompt|ocr|patient|caseNote|credentialedUrl|rawPrompt|rawResponse|providerPayload)\b/u);
     expect(
       appSource.match(
-        /registerCaseProofExternalExchangeRoutes\(\s*app,\s*config,\s*resolvedCaseProofAccountStore,\s*resolvedCaseProofExternalExchangeDraftStore\s*\)/gu
+        /registerCaseProofExternalExchangeRoutes\(\s*app,\s*config,\s*resolvedCaseProofAccountStore,\s*resolvedCaseProofExternalExchangeDraftStore,\s*caseProofExternalExchangeDraftSourceRetriever\s*\)/gu
       )?.length
     ).toBe(1);
   });

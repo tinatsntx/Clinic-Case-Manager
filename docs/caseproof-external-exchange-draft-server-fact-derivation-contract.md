@@ -1,13 +1,20 @@
 # CaseProof External Exchange Draft Server Fact-Derivation Contract
 
-Status: pure metadata-only server-owned source-derivation proof. This slice adds
+Status: pure metadata-only server-owned source-derivation proof with a single
+sanitized route consumer. This is the single route consumer for source derivation and a
+sanitized `draftServerFactDerivation` response proof. This slice adds
 `caseProofExternalExchangeDraftServerFactDerivationContract` after the Slice 128
-source-planning contract and before any create-draft route consumes server facts.
+source-planning contract and wires it only into the create-draft parser-proof route
+as minimized `draftServerFactDerivation` metadata before any route consumes server facts.
 
-The contract is route-unconsumed. It derives compact source facts from existing pure
-helpers, but it does not call `evaluateCaseProofExternalExchangeDraftServerFactsContract`,
+The contract derives compact source facts from existing pure helpers. The route may call
+the contract only after backend-owned source objects have been supplied by an injected
+source retriever, and the route response strips the derived fact payloads. Neither the
+contract nor its route consumer calls `evaluateCaseProofExternalExchangeDraftServerFactsContract`,
 the pure draft-preparation contract, prepared-draft preflight, `createPreparedDraftIfAbsent`,
 or any route write path.
+
+In short, this route proof does not call `evaluateCaseProofExternalExchangeDraftServerFactsContract`.
 
 ## Derived Source Facts
 
@@ -52,17 +59,18 @@ entry, routing decision ID, linked CaseProof account, and server draft context m
 
 ## Boundary
 
-This is not route adoption. `sync-backend/src/routes/caseProofExternalExchange.ts` still does not
-import this contract, derive these facts, call the server-facts assembler, call pure preparation,
-call prepared-draft preflight, or call `createPreparedDraftIfAbsent`.
+This is sanitized route adoption of source derivation only. `sync-backend/src/routes/caseProofExternalExchange.ts`
+imports this contract and may return `draftServerFactDerivation`, but it does not call
+`decideCaseProofRouting`, `reviewCasePacketWithTemplate`, `mapCaseProofLabDirectoryRow`,
+`assertLabDirectoryRowTrustedIdentityRules`, any lab-directory store lookup, the server-facts
+assembler, pure preparation, prepared-draft preflight, or `createPreparedDraftIfAbsent`.
 
-This slice adds no route, no writes, no UI, no SQL migration, no Postgres query, no live lookup,
+This slice adds no new route, no writes, no UI, no SQL migration, no Postgres query, no live lookup,
 no lab onboarding, no API client, no config flag, no production flag enablement, no POST route
 draft persistence, no dispatch, no lab exchange, no status-event write, no lab-acceptance write,
 no public/no-login link, no attachment storage, no AI/model call, no pilot start, and no PHI
 behavior.
 
-Future route adoption must separately prove backend-only source retrieval, minimized route output,
-server-facts assembler adoption, and continued separation from pure preparation, prepared-draft
-preflight, store writes, dispatch, lab exchange, public links, attachments, AI, production flag
-enablement, and PHI behavior.
+Future route adoption must separately prove server-facts assembler adoption and continued
+separation from pure preparation, prepared-draft preflight, store writes, dispatch, lab exchange,
+public links, attachments, AI, production flag enablement, and PHI behavior.

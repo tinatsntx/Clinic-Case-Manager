@@ -24,7 +24,10 @@ import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerAIExtractRoutes, type FetchFn } from "./routes/aiExtract";
 import { registerCaseProofAccountScopeRoutes } from "./routes/caseProofAccountScopes";
-import { registerCaseProofExternalExchangeRoutes } from "./routes/caseProofExternalExchange";
+import {
+  registerCaseProofExternalExchangeRoutes,
+  type CaseProofExternalExchangeDraftSourceRetriever
+} from "./routes/caseProofExternalExchange";
 import { registerCaseProofLabDirectoryRoutes } from "./routes/caseProofLabDirectory";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
@@ -46,6 +49,7 @@ export interface BuildAppOptions {
   caseProofAccountStore?: ClosableCaseProofAccountStore;
   caseProofLabDirectoryStore?: ClosableCaseProofLabDirectoryStore;
   caseProofExternalExchangeDraftStore?: ClosableCaseProofExternalExchangeDraftStore;
+  caseProofExternalExchangeDraftSourceRetriever?: CaseProofExternalExchangeDraftSourceRetriever;
   labWorkLogStore?: LabWorkLogStore;
   fetchFn?: FetchFn;
 }
@@ -167,6 +171,7 @@ export function buildApp({
   caseProofAccountStore,
   caseProofLabDirectoryStore,
   caseProofExternalExchangeDraftStore,
+  caseProofExternalExchangeDraftSourceRetriever,
   labWorkLogStore,
   fetchFn
 }: BuildAppOptions) {
@@ -277,7 +282,8 @@ export function buildApp({
     app,
     config,
     resolvedCaseProofAccountStore,
-    resolvedCaseProofExternalExchangeDraftStore
+    resolvedCaseProofExternalExchangeDraftStore,
+    caseProofExternalExchangeDraftSourceRetriever
   );
 
   const exportStore: ExportStore = {

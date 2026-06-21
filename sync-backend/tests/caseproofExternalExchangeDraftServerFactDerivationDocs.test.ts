@@ -17,7 +17,7 @@ function readRepoFile(relativePath: string): string {
 }
 
 describe("CaseProof external exchange draft server fact-derivation docs", () => {
-  it("documents the pure source-derivation proof without route adoption", () => {
+  it("documents the pure source-derivation proof with sanitized route adoption", () => {
     expect(existsSync(pathFor(docPath))).toBe(true);
     expect(existsSync(pathFor(contractPath))).toBe(true);
 
@@ -25,12 +25,13 @@ describe("CaseProof external exchange draft server fact-derivation docs", () => 
 
     expect(doc).toContain("pure metadata-only server-owned source-derivation proof");
     expect(doc).toMatch(/after the Slice 128\s+source-planning contract/u);
-    expect(doc).toContain("route-unconsumed");
+    expect(doc).toContain("single route consumer");
+    expect(doc).toContain("sanitized `draftServerFactDerivation`");
     expect(doc).toContain("does not call `evaluateCaseProofExternalExchangeDraftServerFactsContract`");
     expect(doc).toMatch(/does not call[\s\S]*`createPreparedDraftIfAbsent`/u);
-    expect(doc).toContain("no route, no writes, no UI");
+    expect(doc).toContain("no new route, no writes, no UI");
     expect(doc).toMatch(/no POST route\s+draft persistence/u);
-    expect(doc).toContain("no route");
+    expect(doc).toContain("no new route");
     expect(doc).toContain("no writes");
     expect(doc).toContain("UI");
     expect(doc).toContain("PHI behavior");
@@ -71,6 +72,6 @@ describe("CaseProof external exchange draft server fact-derivation docs", () => 
     expect(doc).toContain("target lab-directory");
     expect(doc).toContain("linked CaseProof account");
     expect(doc).toContain("server draft context");
-    expect(doc).toContain("Future route adoption must separately prove backend-only source retrieval");
+    expect(doc).toContain("Future route adoption must separately prove server-facts assembler adoption");
   });
 });

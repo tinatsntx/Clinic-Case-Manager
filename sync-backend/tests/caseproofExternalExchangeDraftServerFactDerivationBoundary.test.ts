@@ -85,7 +85,7 @@ function runtimeFiles(): string[] {
 }
 
 describe("CaseProof external exchange draft server fact-derivation boundary", () => {
-  it("keeps the derivation contract pure and route-unconsumed", () => {
+  it("keeps the derivation contract pure and consumed only by the external-exchange route", () => {
     expect(existsSync(pathFor(contractPath))).toBe(true);
 
     expect(
@@ -93,13 +93,13 @@ describe("CaseProof external exchange draft server fact-derivation boundary", ()
         runtimeFiles(),
         /caseProofExternalExchangeDraftServerFactDerivationContract|evaluateCaseProofExternalExchangeDraftServerFactDerivationContract/u
       )
-    ).toEqual([]);
+    ).toEqual([routePath]);
     expect(
       matchingFiles(
         runtimeFiles(),
         /draftServerFactDerivation|serverFactDerivationAllowed|serverFactsInputReady|server_fact_sources_derived|serverFactDerivationGateEnabled|CASEPROOF_[A-Z0-9_]*FACT_DERIVATION/u
       )
-    ).toEqual([]);
+    ).toEqual([routePath]);
     expect(
       sourceFilesUnder("sync-backend/src/db/migrations", [".sql"]).filter((file) =>
         /server[_-]?fact|fact[_-]?derivation|draft[_-]?server[_-]?fact/iu.test(file)
@@ -127,11 +127,11 @@ describe("CaseProof external exchange draft server fact-derivation boundary", ()
     expect(contract).toMatch(/\breviewCasePacketWithTemplate\s*\(/u);
     expect(contract).toMatch(/\bmapCaseProofLabDirectoryRow\s*\(/u);
     expect(contract).toMatch(/\bassertLabDirectoryRowTrustedIdentityRules\s*\(/u);
-    expect(route).not.toMatch(
+    expect(route).toMatch(
       /caseProofExternalExchangeDraftServerFactDerivationContract|evaluateCaseProofExternalExchangeDraftServerFactDerivationContract/u
     );
     expect(route).not.toMatch(
-      /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|assertLabDirectoryRowTrustedIdentityRules)\s*\(/u
+      /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|assertLabDirectoryRowTrustedIdentityRules|getLabDirectoryEntryById|listLabDirectoryEntriesForAccount|listSelectableLabDirectoryEntriesForAccount)\s*\(/u
     );
     expect(route).not.toMatch(
       /caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u

@@ -1,14 +1,20 @@
 # CaseProof External Exchange Draft Server Fact-Source Derivation Plan
 
-Status: pure metadata-only source-derivation planning contract. This slice adds
-`caseProofExternalExchangeDraftServerFactSourcesContract` to pin the backend-owned source
-families required before the create-draft route may consume the pure server-facts assembler.
+Status: route-level metadata-only source-plan adoption. This slice now lets the
+create-draft parser-proof response consume `caseProofExternalExchangeDraftServerFactSourcesContract`
+as a minimized `draftServerFactSources` marker that pins the backend-owned source families
+required before the create-draft route may consume the pure server-facts assembler. A later
+slice now also wires the pure source-derivation contract into the same route as sanitized
+`draftServerFactDerivation` metadata after injected backend source retrieval.
 
-The contract is route-unconsumed. It is exported only for pure platform discoverability and tests.
-It does not call `decideCaseProofRouting`, `reviewCasePacketWithTemplate`, the approved read-only
-lab-directory store, `evaluateCaseProofExternalExchangeDraftServerFactsContract`, the pure
-draft-preparation contract, prepared-draft preflight, `createPreparedDraftIfAbsent`, or any route
-write path.
+The source-plan contract is consumed only by `sync-backend/src/routes/caseProofExternalExchange.ts`
+for valid create-draft parser-proof responses. It still does not call `decideCaseProofRouting`,
+`reviewCasePacketWithTemplate`, the approved read-only lab-directory store,
+`evaluateCaseProofExternalExchangeDraftServerFactsContract`, the pure draft-preparation contract,
+prepared-draft preflight, `createPreparedDraftIfAbsent`, or any route write path. The newer
+source-derivation route proof delegates actual derivation to the pure derivation contract and
+sanitizes the response; the route itself still does not call those source helper functions or
+store lookups directly.
 
 ## Source Families
 
@@ -51,17 +57,22 @@ payloads, public-link values, attachment data, AI prompts, or model outputs.
 
 ## Boundary
 
-This is not route adoption of server fact derivation. The create-draft route still reports the
-source facts unavailable through `draftServerFactsReadiness`, and still passes `null` for
-`exchangeSendContractResult` and `serverDraftContext` into draft assembly.
+This is route-level source-plan adoption plus a separate sanitized source-derivation route proof.
+The create-draft route may report `draftServerFactDerivation.serverFactsInputReady: true` when an
+injected backend source retriever supplies trusted synthetic source objects, but it still passes
+`null` for `exchangeSendContractResult` and `serverDraftContext` into draft assembly and does not
+consume the server-facts assembler.
 
-This slice adds no route import, route output, live lookup, lab onboarding, draft ID generation,
-idempotency digest generation, timestamp creation, pure server-facts route call, pure preparation route call, prepared-draft preflight route call, store write call, dispatch, lab exchange,
-status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production
-flag enablement, no POST route draft persistence, or PHI behavior.
+This slice adds no direct route source-helper calls, no live lookup, lab onboarding, draft ID
+generation, idempotency digest generation, timestamp creation, pure server-facts route call, pure
+preparation route call, prepared-draft preflight route call, store write call, dispatch, lab
+exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime,
+production flag enablement, POST route draft persistence, or PHI behavior.
 
-Future route adoption must separately prove all source facts are derived server-side, cross-checked
-against active account scope and the strict draft request body, and then still stop before pure
-preparation, prepared-draft preflight, store writes, dispatch, lab exchange, public links,
-attachments, AI, production flag enablement, and PHI behavior unless those gates are separately
-tracked and verified.
+Equivalently, there is no draft ID generation, no idempotency digest generation, no timestamp
+creation, no pure preparation route call, and no POST route draft persistence in this route proof.
+
+Future route adoption must separately prove server-facts assembler consumption from those derived
+source facts, and then still stop before pure preparation, prepared-draft preflight, store writes,
+dispatch, lab exchange, public links, attachments, AI, production flag enablement, and PHI behavior
+unless those gates are separately tracked and verified.

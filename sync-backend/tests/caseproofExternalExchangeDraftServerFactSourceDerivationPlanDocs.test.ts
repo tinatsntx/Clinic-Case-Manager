@@ -56,8 +56,8 @@ describe("CaseProof external exchange draft server fact-source derivation plan",
 
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("pure metadata-only source-derivation planning contract");
-    expect(plan).toContain("route-unconsumed");
+    expect(plan).toContain("route-level metadata-only source-plan adoption");
+    expect(plan).toContain("draftServerFactSources");
     expect(plan).toContain("server_routing_decision");
     expect(plan).toContain("packet_review");
     expect(plan).toContain("verified_lab_lookup");
@@ -89,12 +89,11 @@ describe("CaseProof external exchange draft server fact-source derivation plan",
     }
   });
 
-  it("keeps actual source derivation and route adoption out of scope", () => {
+  it("keeps actual source derivation and operational behavior out of scope", () => {
     const plan = readRepoFile(planDoc);
 
     for (const forbiddenScope of [
-      "route import",
-      "route output",
+      "direct route source-helper calls",
       "live lookup",
       "lab onboarding",
       "draft ID generation",
@@ -110,14 +109,16 @@ describe("CaseProof external exchange draft server fact-source derivation plan",
       "attachment storage",
       "AI runtime",
       "production flag enablement",
-      "no POST route draft persistence",
+      "POST route draft persistence",
       "PHI behavior"
     ]) {
       expect(plan).toContain(forbiddenScope);
     }
+    expect(plan).toContain("draftServerFactDerivation");
+    expect(plan).toContain("serverFactsInputReady: true");
   });
 
-  it("keeps runtime files free of source-derivation contract adoption", () => {
+  it("keeps source-plan adoption limited to the external-exchange route", () => {
     const runtimeFiles = [
       "sync-backend/src/app.ts",
       "sync-backend/src/server.ts",
@@ -135,7 +136,7 @@ describe("CaseProof external exchange draft server fact-source derivation plan",
         runtimeFiles,
         /caseProofExternalExchangeDraftServerFactSourcesContract|evaluateCaseProofExternalExchangeDraftServerFactSourcesContract/u
       )
-    ).toEqual([]);
+    ).toEqual([routePath]);
     const route = readRepoFile(routePath);
     expect(route).not.toMatch(/evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
     expect(route).not.toMatch(/createPreparedDraftIfAbsent/u);

@@ -85,7 +85,7 @@ function runtimeFiles(): string[] {
 }
 
 describe("CaseProof external exchange draft server fact-source boundary", () => {
-  it("keeps the source-derivation contract pure and route-unconsumed", () => {
+  it("keeps the source-derivation contract pure and consumed only by the external-exchange route", () => {
     expect(existsSync(pathFor(contractPath))).toBe(true);
 
     expect(
@@ -93,10 +93,10 @@ describe("CaseProof external exchange draft server fact-source boundary", () => 
         runtimeFiles(),
         /caseProofExternalExchangeDraftServerFactSourcesContract|evaluateCaseProofExternalExchangeDraftServerFactSourcesContract/u
       )
-    ).toEqual([]);
+    ).toEqual([routePath]);
   });
 
-  it("does not route-consume server facts, preparation, preflight, store writes, or derivation sources", () => {
+  it("does not route-consume server facts, preparation, preflight, store writes, or derivation helpers", () => {
     const contract = readRepoFile(contractPath);
     const route = readRepoFile(routePath);
 
@@ -109,8 +109,9 @@ describe("CaseProof external exchange draft server fact-source boundary", () => 
     expect(contract).not.toMatch(
       /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|createPreparedDraftIfAbsent)\s*\(/u
     );
+    expect(route).toMatch(/evaluateCaseProofExternalExchangeDraftServerFactSourcesContract/u);
     expect(route).not.toMatch(
-      /caseProofExternalExchangeDraftServerFactSourcesContract|evaluateCaseProofExternalExchangeDraftServerFactSourcesContract/u
+      /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|assertLabDirectoryRowTrustedIdentityRules|getLabDirectoryEntryById|listLabDirectoryEntriesForAccount|listSelectableLabDirectoryEntriesForAccount)\s*\(/u
     );
     expect(route).not.toMatch(
       /caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u
@@ -130,7 +131,7 @@ describe("CaseProof external exchange draft server fact-source boundary", () => 
     expect(plan).toContain("reviewCasePacketWithTemplate");
     expect(plan).toContain("approved read-only lab-directory store");
     expect(plan).toContain("server-generated draft context");
-    expect(plan).toContain("route-unconsumed");
+    expect(plan).toContain("route-level source-plan adoption");
     expect(plan).toContain("no POST route draft persistence");
   });
 });

@@ -221,7 +221,9 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
       )
     );
     const labDirectoryRuntimeRoutes = appAndRouteFiles.filter((file) =>
-      /lab-directory|labDirectory|caseproof\/labs|caseproof\/lab-directory/iu.test(readRepoFile(file))
+      /caseProofLabDirectoryStore|registerCaseProofLabDirectoryRoutes|caseproof\/lab-directory|caseProofPostgresLabDirectoryStore|PostgresCaseProofLabDirectoryStore/iu.test(
+        readRepoFile(file)
+      )
     );
     const platformIndex = readRepoFile("sync-backend/src/platform/index.ts");
 

@@ -163,7 +163,7 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
     expect(ownerReview).toContain("The standing approval is not treated as evidence that real sends, exchange, production PHI, or production flag enablement are operationally ready.");
   });
 
-  it("keeps future external-exchange route names out of runtime files", () => {
+  it("keeps external-exchange route names limited to the disabled route proof", () => {
     const runtimeFiles = [
       "render.yaml",
       "docker-compose.web-sync.yml",
@@ -197,7 +197,7 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
         runtimeFiles,
         /\/v1\/caseproof\/external-exchange|caseproof\/external-exchange|registerCaseProofExternalExchange|caseProofExternalExchange(?:Routes|Draft|RouteManifest|RoutePolicy)|CaseProofExternalExchange(?:Routes|Draft|RouteManifest|RoutePolicy)|externalExchange(?:Draft|Confirm|Cancel|Dispatch)|caseproof_external_exchange_(?:draft|route|delivery)|caseproof_exchange_drafts|caseproof_send_drafts|sendDispatchAllowed|externalExchangeDispatchAllowed|missingInfoSendAllowed|labAcceptanceWriteAllowed/u
       )
-    ).toEqual([]);
+    ).toEqual(["sync-backend/src/app.ts", "sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
   it("keeps the route-manifest slice from adding write, delivery, public-link, attachment, AI, or PHI surfaces", () => {
@@ -224,7 +224,7 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
     expect(
       matchingFiles(
         runtimeFiles,
-        /caseproof_exchange_drafts|caseproof_external_exchange_drafts|caseproof_send_drafts|caseproof_delivery_jobs|caseproof_status_event_writes|caseproof_lab_acceptance_writes|caseProofExternalExchangeRoutePolicy|caseProofExternalExchangeDraftStore|caseProofExternalExchangeDelivery|caseProofExternalExchangeDispatcher|externalExchangeDispatchAllowed|externalExchangeDeliveryAllowed|externalExchangeStatusWriteAllowed|routeEnablementAllowed/u
+        /caseproof_exchange_drafts|caseproof_external_exchange_drafts|caseproof_send_drafts|caseproof_delivery_jobs|caseproof_status_event_writes|caseproof_lab_acceptance_writes|caseProofExternalExchangeDraftStore|caseProofExternalExchangeDelivery|caseProofExternalExchangeDispatcher|externalExchangeDispatchAllowed|externalExchangeDeliveryAllowed|externalExchangeStatusWriteAllowed|routeEnablementAllowed/u
       )
     ).toEqual([]);
   });

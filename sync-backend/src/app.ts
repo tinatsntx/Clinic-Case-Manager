@@ -20,6 +20,7 @@ import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
 import { registerAIExtractRoutes, type FetchFn } from "./routes/aiExtract";
 import { registerCaseProofAccountScopeRoutes } from "./routes/caseProofAccountScopes";
+import { registerCaseProofExternalExchangeRoutes } from "./routes/caseProofExternalExchange";
 import { registerCaseProofLabDirectoryRoutes } from "./routes/caseProofLabDirectory";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
@@ -242,6 +243,7 @@ export function buildApp({
   registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
   registerCaseProofAccountScopeRoutes(app, config, resolvedCaseProofAccountStore);
   registerCaseProofLabDirectoryRoutes(app, config, resolvedCaseProofAccountStore, resolvedCaseProofLabDirectoryStore);
+  registerCaseProofExternalExchangeRoutes(app, config);
 
   const exportStore: ExportStore = {
     listCases: (includeDeleted) => caseStore.listCases(includeDeleted),

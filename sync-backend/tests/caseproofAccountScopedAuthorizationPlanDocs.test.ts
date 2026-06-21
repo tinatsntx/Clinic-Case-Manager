@@ -272,7 +272,7 @@ describe("CaseProof account-scoped authorization planning docs", () => {
       /authorize|authorization|accountScoped|case(?:Id|s)|cdlCases|lab(?:Directory|Exchange|Routing|Data)|packet|patient|PHI/iu
     );
     expect(appSource).toContain("registerCaseProofAccountScopeRoutes");
-    expect(appSource.replace(/registerCaseProofLabDirectoryRoutes/gu, "")).not.toMatch(
+    expect(appSource.replace(/registerCaseProof(?:LabDirectory|ExternalExchange)Routes/gu, "")).not.toMatch(
       /registerCaseProof(?!AccountScopeRoutes)|accountScopedAuthorization|requireCaseProofAccount/iu
     );
     expect(webClientSource).toContain("/v1/caseproof/account-scopes");

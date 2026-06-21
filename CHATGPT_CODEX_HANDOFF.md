@@ -7,13 +7,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 93 pure external exchange/send route-policy contract; the final slice report records the pushed SHA.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 94 disabled external exchange/send route implementation proof, prepared for implementation commit `feat: add CaseProof exchange disabled routes`.
 - Most recent audited coordination marker before this status update: `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`; a direct GitHub run lookup for that marker also returned no workflow runs.
-- Latest CI-verified CaseProof slice: Slice 92 at `af77ca6ff4e8cdeaae6201bcdbca50174f52ca00`, with Web Sync CI run `27895247443` passed.
+- Latest CI-verified CaseProof slice: Slice 93 at `a951383bf0895790b81e5438030f69599ac060c8`, with Web Sync CI run `27895581134` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 93. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, and the pure external exchange/send route-policy contract are complete. The next implementation gate is the standing-approved disabled external exchange/send route implementation proof slice.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 94. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, and the disabled external exchange/send route implementation proof are complete. The next implementation gate is the standing-approved enabled synthetic metadata-only route policy adoption slice.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -139,7 +139,18 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Every result keeps send dispatch, lab exchange, status-event writes, lab acceptance writes, data writes, route enablement, feature-flag enablement, public links, attachment storage, AI runtime, and production PHI entry false.
 - This slice adds no backend route, route registration, route consumer, request-body parser, API client method, UI, iOS runtime behavior, account switching, auth change, migration, draft table, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior.
 - Local verification passed: focused external-exchange route-policy/docs guard suite 5 files / 32 tests, backend full suite 112 files / 1122 tests, backend build, diff check, and external-exchange route-policy runtime scan.
-- The next implementation gate is the standing-approved disabled external exchange/send route implementation proof slice.
+- Hosted proof: Web Sync CI run `27895581134` passed for `a951383bf0895790b81e5438030f69599ac060c8`.
+- Slice 94 later implemented the standing-approved disabled external exchange/send route implementation proof slice.
+
+## 2026-06-20 CaseProof Slice 94 External Exchange/Send Disabled Route Proof
+
+- Disabled external exchange/send route implementation proof is complete in `sync-backend/src/routes/caseProofExternalExchange.ts`, with docs in `docs/caseproof-external-exchange-disabled-route-proof.md`.
+- The backend now registers only the four draft route manifest candidates: create draft, read draft, confirm draft, and cancel draft. While `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`, each route returns `404 not_found` from `onRequest` before auth and before body parsing.
+- HTTP tests prove no-auth, dev-auth, token-auth-shaped, malformed JSON, oversized JSON, urlencoded, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, and raw delivery-shaped requests all receive disabled `404`; fake account/lab stores and a throwing fetch function are not touched.
+- Synthetic enabled requests return `501 external_exchange_route_not_implemented`, not an enabled exchange/send behavior.
+- This slice adds no auth integration, account-store lookup, lab-directory lookup, request-body parsing behavior, API client method, UI, iOS runtime behavior, account switching, migration, draft table, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior.
+- Local verification passed: focused external-exchange route proof suite 5 files / 30 tests, focused Slice 94 plus stale boundary guard suite 10 files / 65 tests, backend full suite 113 files / 1128 tests, backend build, diff check with CRLF notices only, and external-exchange runtime scans limited to expected flag, policy, disabled route, docs, and tests.
+- The next implementation gate is the standing-approved enabled synthetic metadata-only route policy adoption slice.
 
 ## 2026-06-09 Claude Loop Continuation
 

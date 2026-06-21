@@ -116,7 +116,7 @@ describe("CaseProof limited pilot gate boundary", () => {
     expect(gate).not.toMatch(/patient|caseNote|ocrText|imageBase64|base64|fileBytes|storageRef|credentialedUrl|publicUrl|signedUrl|rawPrompt|rawResponse|providerPayload/u);
   });
 
-  it("keeps approved CaseProof routes GET-only and does not add pilot route surfaces", () => {
+  it("keeps approved CaseProof routes scoped and does not add pilot route surfaces", () => {
     const routeRuntimeFiles = [
       "sync-backend/src/app.ts",
       "web/src/api/client.ts",
@@ -126,12 +126,16 @@ describe("CaseProof limited pilot gate boundary", () => {
 
     expect(matchingFiles(routeRuntimeFiles, /\/v1\/caseproof/u)).toEqual([
       "sync-backend/src/routes/caseProofAccountScopes.ts",
+      "sync-backend/src/routes/caseProofExternalExchange.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts",
       "web/src/api/client.ts"
     ]);
+    const nonExternalExchangeRouteRuntimeFiles = routeRuntimeFiles.filter(
+      (relativePath) => relativePath !== "sync-backend/src/routes/caseProofExternalExchange.ts"
+    );
     expect(
       matchingFiles(
-        routeRuntimeFiles,
+        nonExternalExchangeRouteRuntimeFiles,
         /(?:post|put|patch|delete)\s*\(\s*["']\/v1\/caseproof|\/v1\/caseproof\/[^"']*pilot/u
       )
     ).toEqual([]);

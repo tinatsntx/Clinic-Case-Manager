@@ -203,6 +203,7 @@ describe("CaseProof Postgres account store planning docs", () => {
     const approvedRuntimeFiles = [
       "sync-backend/src/app.ts",
       "sync-backend/src/routes/caseProofAccountScopes.ts",
+      "sync-backend/src/routes/caseProofExternalExchange.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts"
     ];
     const targetedFiles = [...implementationBoundaryFiles, ...routeFiles()].filter(

@@ -50,7 +50,7 @@ function matchingFiles(files: readonly string[], pattern: RegExp): string[] {
 }
 
 describe("CaseProof external exchange route-policy boundary", () => {
-  it("keeps the route policy pure and runtime-unwired", () => {
+  it("keeps the route policy pure and consumed only by the disabled route proof", () => {
     const runtimeFiles = [
       "render.yaml",
       "docker-compose.web-sync.yml",
@@ -86,10 +86,10 @@ describe("CaseProof external exchange route-policy boundary", () => {
         runtimeFiles,
         /caseProofExternalExchangeRoutePolicy|CaseProofExternalExchangeRoutePolicy|\/v1\/caseproof\/external-exchange|caseproof\/external-exchange|caseproof_exchange_drafts|caseproof_send_drafts|externalExchangeDraft|externalExchangeConfirm|externalExchangeDispatcher|sendDispatchAllowed|externalExchangeDispatchAllowed|missingInfoSendAllowed|labAcceptanceWriteAllowed/u
       )
-    ).toEqual([]);
+    ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
-  it("does not implement routes, stores, writes, delivery, public links, attachments, AI, or PHI", () => {
+  it("does not implement stores, writes, delivery, public links, attachments, AI, or PHI", () => {
     const policy = readRepoFile(policyFile);
     const runtimeAndConfigFiles = [
       "render.yaml",
@@ -115,7 +115,8 @@ describe("CaseProof external exchange route-policy boundary", () => {
       "scripts/web-sync-phi-production-gate.mjs",
       "scripts/web-sync-production-preflight.mjs",
       "sync-backend/.env.example",
-      "sync-backend/src/config.ts"
+      "sync-backend/src/config.ts",
+      "sync-backend/src/routes/caseProofExternalExchange.ts"
     ]);
     expect(policy).not.toMatch(/fetch\(|Fastify|express|router|app\.|DATABASE_URL|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|localStorage|sessionStorage|window|document/u);
     expect(policy).not.toMatch(/mailto|twilio|sendgrid|smtp|webhook|EDI|portal|publicUrl|signedUrl|upload|download|fileBytes|base64|OpenAI|AI_PROXY|AIProxy|model|prompt|ocr|patient|caseNote|credentialedUrl|rawPrompt|rawResponse|providerPayload/u);

@@ -46,6 +46,10 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/routes/caseProofAccountScopes.ts"
   },
   {
+    modulePath: "../platform/caseProofExternalExchangeRoutePolicy",
+    relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts"
+  },
+  {
     modulePath: "../platform/accountIsolation",
     relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
   },

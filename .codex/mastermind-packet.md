@@ -12,12 +12,53 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 93: pure external exchange/send route-policy contract.
+Slice 94: disabled external exchange/send route implementation proof.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 93 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 94 implementation commit; the implementation SHA is reported after the guarded push.
+```
+
+Commit message:
+
+```text
+feat: add CaseProof exchange disabled routes
+```
+
+Observed results:
+
+- Slice 93 GitHub check: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully for `a951383bf0895790b81e5438030f69599ac060c8`.
+- Added `sync-backend/src/routes/caseProofExternalExchange.ts` as a disabled-only CaseProof external exchange/send route implementation proof.
+- Added `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` to prove the four draft manifest routes return disabled `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
+- Added `docs/caseproof-external-exchange-disabled-route-proof.md` and updated coordination/runtime docs so restarts treat the disabled route proof as complete.
+- Disabled HTTP tests cover no-auth/dev-auth/token-auth-shaped requests plus malformed JSON, oversized JSON, urlencoded, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, and raw delivery-shaped POST payloads. Fake account stores, fake lab-directory stores, and a throwing fetch function are not touched.
+- Synthetic enabled requests return `501 external_exchange_route_not_implemented`, not an enabled exchange or send behavior.
+- No auth integration, account-store lookup, lab-directory lookup, API client method, UI, iOS runtime behavior, account switching, migration, exchange table, draft table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior is added.
+- Focused external-exchange route proof suite passed: 5 files, 30 tests.
+- Focused Slice 94 plus stale boundary guard suite passed: 10 files, 65 tests.
+- Backend full suite passed: 113 files, 1128 tests.
+- Backend build passed.
+- `git diff --check` passed with CRLF notices only; external-exchange runtime scans were limited to the expected flag, policy, disabled route, docs, and tests.
+
+## Most Recent Audited Coordination Marker
+
+The most recent audited coordination marker before this status update is:
+
+```text
+81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
+```
+
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 94 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 93 at `a951383bf0895790b81e5438030f69599ac060c8`.
+
+## Latest CI-Verified CaseProof Slice
+
+Slice 93: pure external exchange/send route-policy contract.
+
+Commit pushed to `origin/main`:
+
+```text
+a951383bf0895790b81e5438030f69599ac060c8
 ```
 
 Commit message:
@@ -28,52 +69,12 @@ feat: add CaseProof exchange route policy
 
 Observed results:
 
-- Slice 92 GitHub check: after the three-minute wait, `gh run list --commit af77ca6f` returned Web Sync CI run `27895247443` completed successfully for `af77ca6ff4e8cdeaae6201bcdbca50174f52ca00`.
-- Added `sync-backend/src/platform/caseProofExternalExchangeRoutePolicy.ts` as a pure CaseProof external exchange/send route-policy contract.
-- Added `sync-backend/tests/platformCaseProofExternalExchangeRoutePolicy.test.ts` and `sync-backend/tests/caseproofExternalExchangeRoutePolicyBoundary.test.ts` to guard the contract, platform export, docs index, and runtime boundary.
-- Added `docs/caseproof-external-exchange-route-policy-contract.md` and updated coordination/runtime docs so restarts treat the route-policy contract as complete.
-- The contract evaluates only normalized route metadata for future draft create/read/confirm/cancel labels, preserves disabled `404` before auth and body parsing, requires authenticated server-derived active account scope and operator-or-stricter role posture when enabled, rejects client boundary fields, and keeps all operational switches false.
-- No route, route registration, route consumer, request-body parser, API client method, UI, iOS runtime behavior, account switching, auth change, migration, exchange table, draft table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior is added.
-- Focused external-exchange route-policy/docs guard suite passed: 5 files, 32 tests.
-- Backend full suite passed: 112 files, 1122 tests.
+- Direct GitHub run proof: Web Sync CI run `27895581134` passed for `a951383bf0895790b81e5438030f69599ac060c8`.
+- Focused external-exchange route-policy/docs guard suite: 5 files, 32 tests passed.
+- Backend full suite: 112 files, 1122 tests passed.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- External-exchange route-policy runtime scan passed with no matches in runtime/config/deploy/workflow/script/project files.
-
-## Most Recent Audited Coordination Marker
-
-The most recent audited coordination marker before this status update is:
-
-```text
-81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
-```
-
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 93 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 92 at `af77ca6ff4e8cdeaae6201bcdbca50174f52ca00`.
-
-## Latest CI-Verified CaseProof Slice
-
-Slice 92: external exchange/send route-manifest and disabled-route planning.
-
-Commit pushed to `origin/main`:
-
-```text
-af77ca6ff4e8cdeaae6201bcdbca50174f52ca00
-```
-
-Commit message:
-
-```text
-docs: plan CaseProof exchange send route manifest
-```
-
-Observed results:
-
-- Direct GitHub run proof: Web Sync CI run `27895247443` passed for `af77ca6ff4e8cdeaae6201bcdbca50174f52ca00`.
-- Focused external-exchange route-manifest/docs guard suite: 8 files, 116 tests passed.
-- Backend full suite: 110 files, 1111 tests passed.
-- Backend build passed.
-- `git diff --check` passed with CRLF notices only.
-- External-exchange route-token runtime scan passed with no matches.
+- External-exchange route-policy runtime scan passed with no matches.
 
 ## Previous Local-Verified Slice
 
@@ -129,6 +130,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: disabled external exchange/send route implementation proof.
+Next active candidate: enabled synthetic metadata-only route policy adoption.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

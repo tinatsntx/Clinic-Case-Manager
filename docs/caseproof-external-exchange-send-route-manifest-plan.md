@@ -145,4 +145,4 @@ This planning slice must not add:
 
 ## Next Gate
 
-The pure external exchange/send route-policy contract is now the next guard after this docs/static route-manifest slice. It remains unwired, route-free, raw-body-parse-free, write-free, dispatch-free, production-disabled, and PHI-free.
+The pure external exchange/send route-policy contract and disabled HTTP route proof are now the next guards after this docs/static route-manifest slice. The disabled route proof registers only the documented draft candidates and keeps disabled `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`; it remains write-free, dispatch-free, production-disabled, and PHI-free.

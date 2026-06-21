@@ -1,0 +1,67 @@
+# CaseProof External Exchange Prepared Draft Preflight Contract
+
+Generated: 2026-06-21
+
+Status: Pure prepared-draft preflight/idempotency contract. This contract defines the last deterministic decision before a later prepared-draft row could be written, but it does not create, insert, update, persist, confirm, cancel, dispatch, or exchange a draft.
+
+## Purpose
+
+Slice 118 can produce a synthetic metadata-only prepared-draft candidate. Slice 120 defined the future first-write boundary. This contract adds the missing idempotency decision in between those two points.
+
+The preflight answers one narrow question:
+
+```text
+Given an eligible prepared-draft candidate and a server-side idempotency digest lookup summary, is this a new candidate, an idempotent retry, or a fail-closed conflict?
+```
+
+## Inputs
+
+The evaluator accepts only already-derived metadata:
+
+- active source account scope from backend auth and membership resolution;
+- the pure prepared-draft candidate result from `evaluateCaseProofExternalExchangeDraftPreparationContract`;
+- an idempotency digest lookup summary that distinguishes `no_active_match`, `one_active_match`, and `ambiguous_active_match`;
+- at most one existing metadata-only prepared draft record when the lookup summary is `one_active_match`.
+
+The lookup summary is intentional. A future runtime write path must not treat a collapsed `null` from a read helper as proof that no active digest row exists, because missing and ambiguous matches have different safety meanings.
+
+## Outcomes
+
+The contract returns:
+
+- `eligible_new_prepared_draft_candidate` when the digest lookup has no active match and the candidate is eligible;
+- `idempotent_existing_prepared_draft` when exactly one active prepared row has the same digest and stable metadata;
+- `blocked` for mismatches, foreign rows, deleted rows, terminal rows, invalid lookup summaries, ambiguous active matches, or unsafe boundary fields;
+- `disabled_not_available` when the preflight gate is disabled.
+
+Idempotent comparison ignores newly generated candidate `draftId`, `createdAt`, and `updatedAt`, then returns the existing metadata-only prepared draft reference. It still compares source account, created-by account, target lab, lab-directory entry, linked CaseProof account, reviewed packet, routing decision and version, packet review version, action class, delivery channel, draft state, idempotency digest, synthetic marker, and terminal/deleted state.
+
+An identical retry returns the existing metadata-only prepared draft; it does not generate a second active prepared draft.
+
+## Runtime Non-Behavior
+
+This contract keeps every operational switch false:
+
+- `draftWritePersistenceAllowed: false`
+- `sendDispatchAllowed: false`
+- `labExchangeAllowed: false`
+- `statusEventWriteAllowed: false`
+- `labAcceptanceWriteAllowed: false`
+- `writesAllowed: false`
+- `routeEnablementAllowed: false`
+- `featureFlagEnablementAllowed: false`
+- `publicLinkAllowed: false`
+- `attachmentStorageAllowed: false`
+- `aiRuntimeAllowed: false`
+- `productionPhiEntryAllowed: false`
+
+It adds no route, store method, SQL migration, app startup wiring, service wiring, web API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
+
+## Future Write Gate Requirements
+
+Before any later prepared-draft write method exists, the implementation must prove one of these concurrency strategies:
+
+- a unique partial index for one active prepared draft per `(source_account_id, idempotency_key_digest)`; or
+- a transaction/lock strategy that proves identical retries return the existing metadata-only draft and mismatches or multiple matches return a safe conflict.
+
+Standing move-forward approval keeps implementation from idling, but it is not first-write approval by itself. A future first-write slice still needs a concrete operational scope, fail-closed tests, concurrency proof, and no PHI/production flag expansion.

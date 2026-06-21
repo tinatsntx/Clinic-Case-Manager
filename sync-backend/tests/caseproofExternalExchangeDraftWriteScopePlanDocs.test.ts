@@ -87,8 +87,10 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     const plan = readRepoFile(planDoc);
 
     expect(plan).toContain("creating one metadata-only `prepared` row in `caseproof_external_exchange_drafts`");
-    expect(plan).toContain("backend-authenticated actor identity");
+    expect(plan).toContain("backend-authenticated request context and server-derived source account identity");
     expect(plan).toContain("exactly one active, non-deleted account membership with operator-or-stricter role");
+    expect(plan).toContain("backend-derived actor/user/role metadata from that membership when audit provenance is needed");
+    expect(plan).toContain("`created_by_account_id` is account provenance and must equal `source_account_id`");
     expect(plan).toContain("route-local parser proof result for `caseproof.externalExchangeDraftRequest.v1`");
     expect(plan).toContain("eligible pure external exchange/send non-dispatch result");
     expect(plan).toContain("pure prepared-draft candidate result from `evaluateCaseProofExternalExchangeDraftPreparationContract`");
@@ -137,6 +139,10 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
       "action class, delivery channel, lab-directory entry, linked CaseProof account, routing decision, packet review, or source account values disagree",
       "idempotency-key digest matches more than one active prepared draft",
       "existing matching active prepared draft disagrees with the new candidate metadata",
+      "idempotency digest lookup cannot distinguish no active match, exactly one active match, and ambiguous active matches",
+      "client-supplied account, actor, user, role, membership, or audit fields are present",
+      "Identical idempotent retries must return the existing metadata-only prepared draft or a documented no-op response",
+      "same-digest request with different stable metadata must return a safe blocked/conflict result",
       "raw idempotency keys, raw request bodies, raw payloads, notes, OCR text, patient identifiers, URLs, tokens, files, attachment names, AI prompt/response fields, delivery payloads, lab responses, public-link fields, or free-form PHI"
     ]) {
       expect(plan).toContain(required);
@@ -170,6 +176,9 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(ownerReview).toContain("Confirm the current runtime remains no-write for POST draft candidates");
     expect(ownerReview).toContain("Confirm the future write scope is limited to `caseproof_external_exchange_drafts`");
     expect(ownerReview).toContain("Confirm the future write may create only `prepared` rows at the first implementation gate");
+    expect(ownerReview).toContain("Confirm identical idempotent retries return the existing metadata-only prepared draft");
+    expect(ownerReview).toContain("Confirm same-digest metadata mismatches return a safe conflict");
+    expect(ownerReview).toContain("unique partial index or transaction/lock concurrency strategy");
     expect(ownerReview).toContain("This review does not approve");
   });
 
@@ -186,6 +195,8 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
       "explicit column list",
       "reuses the pure mapper",
       "Duplicate or ambiguous active prepared drafts fail closed",
+      "unique partial index for one active prepared draft per `(source_account_id, idempotency_key_digest)` or a transaction/lock proof",
+      "Identical retries return the existing metadata-only prepared draft",
       "No route, service, API client, UI, config, production gate, deployment file, or script gains dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior"
     ]) {
       expect(plan).toContain(required);

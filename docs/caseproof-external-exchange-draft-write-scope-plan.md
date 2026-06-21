@@ -36,8 +36,9 @@ A later prepared-draft write slice may be scoped only to creating one metadata-o
 
 The future write must be derived from:
 
-- backend-authenticated actor identity;
+- backend-authenticated request context and server-derived source account identity;
 - exactly one active, non-deleted account membership with operator-or-stricter role;
+- backend-derived actor/user/role metadata from that membership when audit provenance is needed, never client-supplied actor/account/role fields;
 - server-derived active source account scope;
 - route-policy result for the documented `POST /v1/caseproof/external-exchange/drafts` candidate;
 - route-local parser proof result for `caseproof.externalExchangeDraftRequest.v1`;
@@ -46,6 +47,8 @@ The future write must be derived from:
 - server-created draft ID;
 - server-derived idempotency-key digest, never the raw idempotency key;
 - server timestamps.
+
+The existing row field `created_by_account_id` is account provenance and must equal `source_account_id`. It is not user-level actor provenance. A later implementation that claims user actor provenance must add a metadata-safe audit path or explicit actor field in a separately scoped slice.
 
 The write may persist only the existing metadata row fields from the schema-only table:
 
@@ -88,9 +91,11 @@ Any future prepared-draft write must fail closed when:
 - action class, delivery channel, lab-directory entry, linked CaseProof account, routing decision, packet review, or source account values disagree across the server-derived facts;
 - an idempotency-key digest matches more than one active prepared draft;
 - an existing matching active prepared draft disagrees with the new candidate metadata;
+- an idempotency digest lookup cannot distinguish no active match, exactly one active match, and ambiguous active matches;
+- client-supplied account, actor, user, role, membership, or audit fields are present;
 - the candidate attempts to store raw idempotency keys, raw request bodies, raw payloads, notes, OCR text, patient identifiers, URLs, tokens, files, attachment names, AI prompt/response fields, delivery payloads, lab responses, public-link fields, or free-form PHI.
 
-Duplicate or ambiguous active prepared drafts must not be resolved by guessing. A later implementation may return a safe blocked/conflict reason, but it must not dispatch, exchange, update terminal rows, or silently pick one row.
+Identical idempotent retries must return the existing metadata-only prepared draft or a documented no-op response. A same-digest request with different stable metadata must return a safe blocked/conflict result. Duplicate or ambiguous active prepared drafts must not be resolved by guessing. A later implementation may return a safe blocked/conflict reason, but it must not dispatch, exchange, update terminal rows, or silently pick one row.
 
 ## Explicit Non-Scope
 
@@ -130,7 +135,9 @@ Before any later slice implements prepared-draft writes, it must prove:
 7. The write method uses an explicit column list and returns minimized metadata only.
 8. The write method reuses the pure mapper and validates the mapped row before returning.
 9. Duplicate or ambiguous active prepared drafts fail closed.
-10. No route, service, API client, UI, config, production gate, deployment file, or script gains dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior.
+10. The write method uses either a unique partial index for one active prepared draft per `(source_account_id, idempotency_key_digest)` or a transaction/lock proof that prevents duplicate active prepared rows under concurrency.
+11. Identical retries return the existing metadata-only prepared draft, while same-digest metadata mismatches return a safe conflict without writing, dispatching, or updating terminal rows.
+12. No route, service, API client, UI, config, production gate, deployment file, or script gains dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior.
 
 ## Static Guard
 

@@ -16,7 +16,9 @@ const requiredDocs = [
   "docs/caseproof-verified-lab-onboarding-live-lookup-owner-review.md",
   "docs/caseproof-external-exchange-send-gate-plan.md",
   "docs/caseproof-external-exchange-send-gate-owner-review.md",
-  "docs/caseproof-external-exchange-send-contract.md"
+  "docs/caseproof-external-exchange-send-contract.md",
+  "docs/caseproof-external-exchange-send-route-manifest-plan.md",
+  "docs/caseproof-external-exchange-send-route-manifest-owner-review.md"
 ];
 
 const implementedFlags = [
@@ -130,10 +132,10 @@ describe("CaseProof runtime gate planning docs", () => {
   it("keeps the supporting gate docs anchored to stable policy tokens", () => {
     const runtimePlan = readRepoFile("docs/caseproof-runtime-gate-plan.md");
     expect(runtimePlan).toContain(
-      "Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, one approved read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs-only verified-lab onboarding/live-lookup planning, docs-only external exchange/send planning, pure external exchange/send non-dispatch contract, disabled external exchange/send runtime flag scaffold, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design."
+      "Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, one approved read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs-only verified-lab onboarding/live-lookup planning, docs-only external exchange/send planning, pure external exchange/send non-dispatch contract, disabled external exchange/send runtime flag scaffold, docs-only external exchange/send route-manifest and disabled-route planning, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design."
     );
     expect(runtimePlan).toContain(
-      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs-only verified-lab onboarding/live-lookup planning, docs-only external exchange/send planning, pure external exchange/send non-dispatch contract, disabled external exchange/send runtime flag scaffold, docs/static-only authorization, future schema migration, and production migration execution design."
+      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs-only verified-lab onboarding/live-lookup planning, docs-only external exchange/send planning, pure external exchange/send non-dispatch contract, disabled external exchange/send runtime flag scaffold, docs-only external exchange/send route-manifest and disabled-route planning, docs/static-only authorization, future schema migration, and production migration execution design."
     );
     expect(runtimePlan).toContain("Route manifest and disabled-route proof");
     expect(runtimePlan).toContain("External exchange and send gate");
@@ -163,7 +165,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("docs/static external exchange/send gate plan");
     expect(masterGoalPrompt).toContain("pure external exchange/send non-dispatch contract");
     expect(masterGoalPrompt).toContain("disabled `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` config/preflight/PHI gates");
-    expect(masterGoalPrompt).toContain("External exchange/send route-manifest and disabled-route planning as the next standing-approved non-PHI slice.");
+    expect(masterGoalPrompt).toContain("docs/static external exchange/send route-manifest and disabled-route planning");
+    expect(masterGoalPrompt).toContain("Pure external exchange/send route-policy contract as the next standing-approved non-PHI slice.");
     expect(masterGoalPrompt).not.toContain("absent lab-directory web surfaces");
     expect(masterGoalPrompt).not.toContain("web lab-directory client/display, additional SQL migrations");
     expect(masterGoalPrompt).not.toContain("Read-only web CaseProof lab-directory display/client, but only after the exact owner approval phrase.");
@@ -225,8 +228,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Verified-lab onboarding/live-lookup planning is complete");
     expect(handoff).toContain("External exchange/send planning is complete");
     expect(handoff).toContain("Pure external exchange/send non-dispatch contract is complete");
-    expect(handoff).toContain("disabled external exchange/send runtime flag scaffold are complete");
-    expect(handoff).toContain("The next implementation gate is the standing-approved external exchange/send route-manifest and disabled-route planning slice");
+    expect(handoff).toContain("the disabled external exchange/send runtime flag scaffold");
+    expect(handoff).toContain("External exchange/send route-manifest and disabled-route planning is complete");
+    expect(handoff).toContain("The next implementation gate is the standing-approved pure external exchange/send route-policy contract slice");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");

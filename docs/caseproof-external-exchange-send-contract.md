@@ -156,4 +156,4 @@ This slice adds only disabled `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` config
 
 ## Next Gate
 
-Any later runtime implementation must keep `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` in production/PHI gates until a separate reviewed slice proves route manifest behavior, account-scoped authorization, no-autosend, metadata-only audit, idempotency, retry safety, rollback, and owner review before any real exchange or send exists.
+Slice 92 documents route-manifest and disabled-route expectations as docs/static guard only. Any later runtime implementation must keep `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` in production/PHI gates until a separate reviewed slice proves route implementation behavior, account-scoped authorization, no-autosend, metadata-only audit, idempotency, retry safety, rollback, and owner review before any real exchange or send exists.

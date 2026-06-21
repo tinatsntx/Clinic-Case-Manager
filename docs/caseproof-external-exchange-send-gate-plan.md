@@ -143,4 +143,4 @@ This plan and the later disabled flag scaffold do not add:
 
 ## Next Gate
 
-Slice 90 implements the pure external exchange/send non-dispatch contract. Slice 91 implements the disabled `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` config/preflight/PHI-gate scaffold. The next safe implementation candidate is external exchange/send route-manifest and disabled-route planning; that future slice must still keep every dispatch, write, route registration, send, exchange, lab acceptance, public access, attachment, AI, production flag enablement, pilot, and PHI switch false.
+Slice 90 implements the pure external exchange/send non-dispatch contract. Slice 91 implements the disabled `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` config/preflight/PHI-gate scaffold. Slice 92 documents the external exchange/send route-manifest and disabled-route plan as docs/static guard only; it keeps every dispatch, write, route registration, send, exchange, lab acceptance, public access, attachment, AI, production flag enablement, pilot, and PHI switch false.

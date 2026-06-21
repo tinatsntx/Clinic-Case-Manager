@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 86 pure limited pilot gate; the final slice report records the pushed SHA.
-- Latest GitHub CI-verified CaseProof slice commit: `be174f907b4714e2705ef27f86c22255f5cea8d3`
-- Latest GitHub CI evidence: Web Sync CI run `27893269991` passed for `be174f907b4714e2705ef27f86c22255f5cea8d3`
+- Latest local-verified slice in this working tree: Slice 87 hosted CI evidence refresh for Slice 86; the final slice report records the pushed SHA.
+- Latest GitHub CI-verified CaseProof slice commit: `19bb96cdb7820661839f62840cd357e01710217c`
+- Latest GitHub CI evidence: Web Sync CI run `27893694073` passed for `19bb96cdb7820661839f62840cd357e01710217c`
+- GitHub check for Slice 86: after the three-minute wait, `gh run list --commit 19bb96c` returned Web Sync CI run `27893694073` completed successfully.
 - GitHub check for Slice 84: after the three-minute wait, `gh run list --commit be174f9` returned Web Sync CI run `27893269991` completed successfully.
 - GitHub check for Slice 83: after the three-minute wait, `gh run list --commit 6bfc08e` returned Web Sync CI run `27892819994` completed successfully.
 - GitHub check for Slice 82: after the three-minute wait, `gh run list --commit 85719f2` returned Web Sync CI run `27890517451` completed successfully.
@@ -334,6 +335,7 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - CaseProof limited-pilot runtime wiring scan passed with no matches.
 - CaseProof pilot/future flag runtime scan passed with no matches.
 - Gate-source denylist scan passed with no runtime/provider/storage/PHI tokens.
+- Hosted proof: Web Sync CI run `27893694073` passed for `19bb96cdb7820661839f62840cd357e01710217c` after the three-minute wait and single GitHub check.
 
 ## Next Action
 

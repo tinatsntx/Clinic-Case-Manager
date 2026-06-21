@@ -12,23 +12,26 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 86: pure CaseProof limited pilot gate.
+Slice 87: hosted CI evidence refresh for Slice 86.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 86 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 87 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof limited pilot gate
+docs: record CaseProof Slice 86 CI evidence
 ```
 
 Observed results:
 
-- `sync-backend/src/platform/caseProofLimitedPilotGate.ts` implements a pure non-start limited pilot eligibility and safety-posture gate.
+- Web Sync CI run `27893694073` passed for Slice 86 commit `19bb96cdb7820661839f62840cd357e01710217c`.
+- This coordination refresh records hosted proof only.
+- No runtime source, tests, routes, stores, web behavior, config, migration, production flag, write path, lab exchange, public/no-login link, upload/storage path, AI/model call, pilot start, send path, or PHI behavior changes.
+- Slice 86 implemented `sync-backend/src/platform/caseProofLimitedPilotGate.ts` as a pure non-start limited pilot eligibility and safety-posture gate.
 - The gate can return `eligible_draft` only for one doctor-office account, one verified active CaseProof lab, one route type, one-case cap, owner GO metadata, operational owner/evidence booleans, and complete kill criteria.
 - Every result keeps pilot start, PHI entry, writes, route enablement, feature flag enablement, lab exchange, public links, attachment storage, AI runtime, and sends false.
 - No backend route, web client, iOS runtime behavior, UI, auth integration, config flag, migration, pilot start, PHI entry, runtime owner-GO persistence, role/MFA enforcement, backup job, log scanning job, case write, lab exchange, send path, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, or PHI behavior is added.
@@ -76,32 +79,32 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 86 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 84 at `be174f907b4714e2705ef27f86c22255f5cea8d3`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 87 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 84: pure CaseProof AI runtime gate.
+Slice 86: pure CaseProof limited pilot gate.
 
 Commit pushed to `origin/main`:
 
 ```text
-be174f907b4714e2705ef27f86c22255f5cea8d3
+19bb96cdb7820661839f62840cd357e01710217c
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof AI runtime gate
+feat: add CaseProof limited pilot gate
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27893269991` passed for `be174f907b4714e2705ef27f86c22255f5cea8d3`.
-- Focused AI runtime/docs guard suite: 8 files, 43 tests passed.
-- Backend full suite: 103 files, 1058 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27893694073` passed for `19bb96cdb7820661839f62840cd357e01710217c`.
+- Focused limited-pilot/docs guard suite: 4 files, 23 tests passed.
+- Backend full suite: 105 files, 1070 tests passed.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- CaseProof AI runtime wiring scan, flag/table scan, and gate-source denylist scan passed with no matches.
+- CaseProof limited-pilot runtime wiring scan, pilot/future flag runtime scan, and gate-source denylist scan passed with no matches.
 
 ## Previous Local-Verified Slice
 

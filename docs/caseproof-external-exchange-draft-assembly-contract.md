@@ -6,7 +6,7 @@ Status: route-level draft assembly proof only. Valid create-draft parser-proof r
 
 ## Boundary
 
-`caseProofExternalExchangeDraftAssemblyContract` validates the last metadata-only handoff boundary before a future preparation slice. It can recognize when an eligible external exchange/send contract result and server-derived draft context are present, but the current create-draft route passes both as unavailable and returns `server_assembly_required`.
+`caseProofExternalExchangeDraftAssemblyContract` validates the last metadata-only handoff boundary before a future preparation slice. It can recognize when an eligible external exchange/send contract result and server-derived draft context are present. Slice 126 adds a pure route-unconsumed server-facts contract that can assemble those facts from already-derived server inputs, but the current create-draft route still passes both as unavailable and returns `server_assembly_required`.
 
 The current route response:
 
@@ -22,4 +22,4 @@ The current route response:
 
 This proof adds no POST route draft persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, production flag enablement, or PHI behavior.
 
-Future work may assemble real server-derived exchange/send result and draft context facts in a separately verified slice. That later slice must still prove no raw idempotency keys, client account fields, request bodies, payloads, notes, OCR text, files, public URLs, AI prompts/responses, delivery payloads, lab responses, or PHI-shaped fields enter route responses, logs, docs, tests, or persisted draft rows.
+Future route adoption may consume real server-derived exchange/send result and draft context facts in a separately verified slice. That later slice must still prove no raw idempotency keys, client account fields, request bodies, payloads, notes, OCR text, files, public URLs, AI prompts/responses, delivery payloads, lab responses, or PHI-shaped fields enter route responses, logs, docs, tests, or persisted draft rows.

@@ -24,6 +24,7 @@ export * from "./caseProofExternalExchangePreparedDraftPreflightContract";
 export * from "./caseProofExternalExchangeDraftWriteReadinessContract";
 export * from "./caseProofExternalExchangeDraftPreparationHandoffContract";
 export * from "./caseProofExternalExchangeDraftAssemblyContract";
+export * from "./caseProofExternalExchangeDraftServerFactsContract";
 export * from "./accountPersistenceContract";
 export * from "./caseProofAccountStoreContract";
 export * from "./accountScopeSelection";

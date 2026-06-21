@@ -223,6 +223,8 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("`caseProofExternalExchangeDraftWriteReadinessContract` satisfies only the route-level server-derived draft-write context/readiness step");
     expect(plan).toContain("`caseProofExternalExchangeDraftPreparationHandoffContract` satisfies only the route-level draft-preparation handoff proof");
     expect(plan).toContain("`caseProofExternalExchangeDraftAssemblyContract` satisfies only the route-level draft assembly proof");
+    expect(plan).toContain("draft server-facts contract");
+    expect(plan).toContain("The contract remains route-unconsumed and does not create POST route draft persistence");
     expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
     expect(plan).toContain("POST route adoption remains not started");
   });

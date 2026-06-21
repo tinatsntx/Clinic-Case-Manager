@@ -88,7 +88,7 @@ It does not add runtime write methods, POST route adoption, auth integration cha
 
 `sync-backend/tests/caseproofExternalExchangeDraftMigration.test.ts` proves the schema-only migration creates only `caseproof_external_exchange_drafts`, pins metadata-only columns, constraints, references, and indexes, and excludes PHI-heavy, payload, public-link, attachment, AI, status-event, acceptance, queue, route, flag, and runtime fields.
 
-`sync-backend/tests/platformPostgresExternalExchangeDraftStore.test.ts` proves the read-only Postgres draft store uses explicit columns, source-account predicates, prepared/deleted filters, pure mapper reuse, duplicate/ambiguous fail-closed behavior, frozen outputs, no denied fields, no write SQL, and no runtime wiring.
+`sync-backend/tests/platformPostgresExternalExchangeDraftStore.test.ts` proves the read-only Postgres draft store uses explicit columns, source-account predicates, prepared/deleted filters, pure mapper reuse, duplicate/ambiguous fail-closed behavior, frozen outputs, no denied fields, no write SQL, and no runtime wiring beyond the approved app-startup/internal read-only GET draft route seam.
 
 `sync-backend/tests/caseproofPostgresExternalExchangeDraftStoreBoundary.test.ts` proves the read-only store is wired only to app startup and the internal GET route seam, stays out of services, web runtime, config, platform barrel exports, production gates, and write or exchange behavior.
 

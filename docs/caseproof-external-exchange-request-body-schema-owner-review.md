@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Review checklist only for docs/static request-body schema planning. Tina's standing approval keeps the engineering loop moving; this document is not an idle owner-wait gate and does not approve runtime body parsing, draft persistence, send dispatch, lab exchange, status events, lab acceptance, UI, production flag enablement, or PHI behavior.
+Status: Review checklist only for docs/static request-body schema planning. Tina's standing approval keeps the engineering loop moving; this document is not an idle owner-wait gate and does not approve runtime behavior beyond the current route-local parser proof, POST draft writes, send dispatch, lab exchange, status events, lab acceptance, UI, production flag enablement, or PHI behavior.
 
 ## Reviewed Scope
 
@@ -13,7 +13,7 @@ This package records future metadata-only body schema labels for:
 - cancellation metadata;
 - no-body draft reads.
 
-The current runtime still rejects POST bodies before parsing. No route, parser, API client, UI, database table, queue, store, delivery integration, production flag enablement, or PHI behavior is added by this planning slice.
+The current runtime permits only route-local parser proof for enabled synthetic POST bodies after auth, role, no-query, exactly-one-active-membership, and route-policy gates. No API client, UI, draft-write table behavior, queue, write store, delivery integration, production flag enablement, or PHI behavior is added by this planning slice.
 
 ## Checklist
 
@@ -24,19 +24,19 @@ The current runtime still rejects POST bodies before parsing. No route, parser, 
 - Confirm cancellation records only controlled cancellation metadata and never writes lab acceptance or status events.
 - Confirm no patient identifiers, notes, OCR text, images, files, attachments, URLs, tokens, prompts, model responses, delivery payloads, lab responses, or free-form PHI are accepted.
 - Confirm disabled `404` before body parsing remains mandatory while the external-exchange flag is false.
-- Confirm a later pure contract is required before any runtime parser or route-body behavior is implemented.
+- Confirm later behavior beyond the route-local parser proof requires a separately scoped slice.
 
 ## Non-Approval
 
 This review does not approve:
 
 - TypeScript schema implementation;
-- route body parsing;
+- route body behavior beyond the current parser proof;
 - route consumers;
 - API client methods;
 - web UI;
 - iOS runtime behavior;
-- draft persistence;
+- draft write persistence;
 - exchange persistence;
 - status-event persistence;
 - audit-row writes;

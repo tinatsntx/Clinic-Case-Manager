@@ -107,4 +107,4 @@ This slice does not add:
 
 ## Next Gate
 
-Request-body schema planning now lives in `docs/caseproof-external-exchange-request-body-schema-plan.md` as docs/static guard only. A later slice may add a pure/unwired metadata-only request-body schema contract, but it must preserve no-parse route behavior until a separate runtime slice, continue to reject account/user/role/lab boundary fields, avoid draft stores and writes, and keep dispatch, lab exchange, status events, lab acceptance, public links, attachment storage, AI runtime, production flag enablement, and PHI behavior disabled.
+Later slices added the pure metadata-only request-body schema contract, route-local POST parser proof, read-only draft store, pure draft read contract, and internal no-body GET draft route. POST draft writes, dispatch, lab exchange, status events, lab acceptance, public links, attachment storage, AI runtime, production flag enablement, and PHI behavior remain disabled.

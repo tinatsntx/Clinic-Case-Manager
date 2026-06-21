@@ -16,10 +16,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 116 hosted CI evidence refresh for Slice 115 complete locally; commit identity will be recorded after push.
+- Latest local-verified slice in this working tree: Slice 117 external-exchange status wording cleanup complete locally; commit identity will be recorded after push.
 - Latest GitHub CI-verified CaseProof slice commit: `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`
 - Latest GitHub CI evidence: Web Sync CI run `27907667338` passed for `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`
 - GitHub check for Slice 115: direct `gh run list --commit 498900dd4d0c50886dbc8bb7ee335e78c4a13a19 --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned Web Sync CI run `27907667338` completed successfully.
+- GitHub check for Slice 116: direct `gh run list --commit 047b56b15ce9a2fdb61c8c9fb54a4b965988286a --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 114: direct `gh run list --commit 2cf9bf51a8a0d698b526314fe7fad2ff0be851b6 --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned Web Sync CI run `27907074724` completed successfully.
 - GitHub check for Slice 113: direct `gh run list --commit 4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614 --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,workflowName,createdAt,updatedAt,url` returned Web Sync CI run `27906658667` completed successfully.
 - GitHub check for Slice 112: direct `gh run list --repo tinatsntx/Clinic-Case-Manager --commit d200ac42b3710cde39e9e781cfa6afc6d69613f3 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27906102322` completed successfully.
@@ -630,10 +631,10 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Slice 113 Verification Summary
 
-- Added `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` as a read-only, unwired Postgres adapter for prepared external exchange draft rows.
+- Added `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` as a read-only Postgres adapter for prepared external exchange draft rows; at the Slice 113 checkpoint it was still unwired.
 - Added `sync-backend/tests/platformPostgresExternalExchangeDraftStore.test.ts` and `sync-backend/tests/caseproofPostgresExternalExchangeDraftStoreBoundary.test.ts`.
 - The store exposes only prepared-draft lookup/list methods, reads explicit metadata columns from `caseproof_external_exchange_drafts`, filters by `source_account_id`, `draft_state = 'prepared'`, and `deleted_at IS NULL`, reuses the pure mapper, returns frozen defensive copies, and fails closed on missing, invalid, foreign, terminal, deleted, or ambiguous rows.
-- Boundary docs/tests now describe that the store exists but remains outside app, routes, services, web runtime, config, platform barrel exports, production gates, writes, dispatch, lab exchange, status events, public links, attachments, AI, production flag enablement, and PHI behavior.
+- Boundary docs/tests now describe that Slice 115 later allowed this store only through app startup and the internal read-only GET draft route seam; it remains outside services, web runtime, config, platform barrel exports, production gates, writes, dispatch, lab exchange, status events, public links, attachments, AI, production flag enablement, and PHI behavior.
 - Local verification passed: focused store/boundary/parser-doc suite 7 files / 45 tests, backend full suite 124 files / 1204 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 338 tracked files, generated-artifact guard, helper-agent store boundary review, helper-agent docs consistency review, and helper focused store/boundary suite 3 files / 17 tests.
 - Hosted proof: Web Sync CI run `27906658667` passed for `4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614`.
 
@@ -663,6 +664,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Recorded hosted CI proof for Slice 115 after the no-sleep direct GitHub poll.
 - Web Sync CI run `27907667338` passed for `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`.
 - This is a docs/status evidence refresh only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
+- Direct GitHub poll for `047b56b15ce9a2fdb61c8c9fb54a4b965988286a` returned no workflow runs.
+
+## Slice 117 Verification Summary
+
+- Refreshed stale external-exchange docs/static wording after the read-only GET draft route adoption.
+- Current-state docs now distinguish the allowed read-only app-startup/internal GET draft route seam from still-forbidden POST draft writes, dispatch, lab exchange, status events, public links, attachments, AI, production enablement, and PHI behavior.
+- Historical Slice 113 notes now say the draft store was unwired at that checkpoint and was later adopted only by Slice 115's read-only GET route.
+- This slice adds no runtime source, routes, stores, API client, UI, config, migration, write path, request-body parsing beyond the existing parser proof, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
+- Local verification passed: focused docs/static guard suite 4 files / 26 tests, stale wording scan, `git diff --check` with CRLF notices only, and two helper-agent read-only scans.
 
 ## Slice 101 Verification Summary
 

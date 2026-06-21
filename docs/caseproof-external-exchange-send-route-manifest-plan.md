@@ -95,7 +95,7 @@ A future enabled response may contain only metadata-safe fields:
 
 It must not contain patient identifiers, case notes, OCR text, images, files, attachment names, credentialed URLs, public URLs, public-link tokens, prompt text, model responses, raw delivery payloads, raw lab responses, account IDs intended for display, linked CaseProof account IDs, or free-form PHI.
 
-The later pure GET draft read contract narrows the read-draft response further: it excludes source account IDs, created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, and PHI, and remains route-unwired.
+The later pure GET draft read contract narrows the read-draft response further: it excludes source account IDs, created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, and PHI, and is adopted only by the no-body internal GET draft route.
 
 Every future response must keep these operational switches false until separate route slices prove otherwise:
 

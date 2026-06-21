@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Request-body schema planning, pure metadata-only request-body schema contract, historical runtime non-adoption proof, parser-readiness guard, and route-local parser proof now exist. This document, the pure contract, and the parser proof do not add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
+Status: Request-body schema planning, pure metadata-only request-body schema contract, historical runtime non-adoption proof, parser-readiness guard, and route-local parser proof now exist. This document, the pure contract, and the parser proof do not add API clients, create UI, write data, create or write draft rows, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ This answers only one static planning question:
 If a later slice defines metadata-only request-body schemas for draft preparation, what fields are allowed and what fields must fail closed?
 ```
 
-It is not permission to create drafts, store drafts, dispatch sends, exchange cases with labs, write status events, accept lab cases, send missing-info requests, enable flags, or process PHI. Slice 104 separately permits only the sanitized parser proof in `sync-backend/src/routes/caseProofExternalExchange.ts`.
+It is not permission to create drafts, write draft rows, dispatch sends, exchange cases with labs, write status events, accept lab cases, send missing-info requests, enable flags, or process PHI. Slice 104 separately permits only the sanitized parser proof in `sync-backend/src/routes/caseProofExternalExchange.ts`.
 
 ## Current Runtime Boundary
 
@@ -39,7 +39,7 @@ The only future request-body schema candidates are:
 | `POST /v1/caseproof/external-exchange/drafts/:draftId/cancel` | `caseproof.externalExchangeDraftCancellation.v1` | Record cancellation intent metadata for an existing draft without sending or writing lab acceptance. |
 | `GET /v1/caseproof/external-exchange/drafts/:draftId` | none | No request body. Any body must fail closed. |
 
-These labels are exported only by the pure/unwired contract. They are not route parser functions, database table names, queue topics, route handlers, API client methods, UI actions, or production approvals.
+These labels are implemented by the pure contract and consumed only by the route-local parser proof. They are not database table names, queue topics, API client methods, UI actions, write approvals, send approvals, or production approvals.
 
 ## Shared Metadata Rules
 
@@ -141,7 +141,7 @@ The pure contract uses a recursive forbidden-key scan. Runtime code still does n
 
 ## Required Later Proof
 
-Before any future route parses these bodies, a later parser slice must prove:
+Before any future behavior beyond the current route-local parser proof parses or persists from these bodies, a later slice must prove:
 
 - disabled `404` still happens before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`;
 - the completed runtime non-adoption proof remains covered or is deliberately superseded;
@@ -151,8 +151,8 @@ Before any future route parses these bodies, a later parser slice must prove:
 - account, actor, role, lab, linked account, and permission facts are server-derived;
 - exactly one active membership is required before any draft posture is evaluated;
 - all non-dispatch contract operational switches remain false;
-- no parser/runtime adoption of the read-only draft store exists, and no exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists.
+- POST parser proof does not adopt the read-only draft store; the read-only draft store is used only by the no-body internal GET draft route. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists.
 
 ## Next Gate
 
-The pure/unwired metadata-only request-body schema contract is implemented in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`, and disabled/no-parse request-body schema runtime non-adoption proof is documented in `docs/caseproof-external-exchange-request-body-runtime-non-adoption.md`. A later explicitly scoped parser slice remains separate; until then the contract remains route-free, parser-runtime-free, write-free, UI-free, production-disabled, and PHI-free.
+The pure metadata-only request-body schema contract is implemented in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`, and disabled/no-parse request-body schema runtime non-adoption proof is documented in `docs/caseproof-external-exchange-request-body-runtime-non-adoption.md`. Route-local parser proof is now limited to sanitized POST parser summaries; later draft-write behavior remains separate, write-free, UI-free, production-disabled, and PHI-free until an explicitly scoped slice changes it.

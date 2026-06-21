@@ -68,11 +68,11 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
       "pure metadata-only request-body schema contract, historical runtime non-adoption proof, parser-readiness guard, and route-local parser proof now exist"
     );
     expect(plan).toContain(
-      "do not add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
+      "do not add API clients, create UI, write data, create or write draft rows, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
     );
     expect(plan).toContain("route-local parser proof now exist");
     expect(plan).toContain("Slice 104 separately permits only the sanitized parser proof");
-    expect(plan).toContain("not permission to create drafts, store drafts, dispatch sends, exchange cases with labs");
+    expect(plan).toContain("not permission to create drafts, write draft rows, dispatch sends, exchange cases with labs");
   });
 
   it("pins current runtime behavior to sanitized parser proof only", () => {
@@ -95,8 +95,8 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(plan).toContain("caseproof.externalExchangeDraftCancellation.v1");
     expect(plan).toContain("GET /v1/caseproof/external-exchange/drafts/:draftId` | none");
     expect(plan).toContain("No request body. Any body must fail closed.");
-    expect(plan).toContain("exported only by the pure/unwired contract");
-    expect(plan).toContain("not route parser functions, database table names, queue topics, route handlers, API client methods, UI actions, or production approvals");
+    expect(plan).toContain("implemented by the pure contract and consumed only by the route-local parser proof");
+    expect(plan).toContain("not database table names, queue topics, API client methods, UI actions, write approvals, send approvals, or production approvals");
   });
 
   it("requires strict allowlists and server-derived boundaries", () => {
@@ -164,7 +164,7 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
   it("requires later proof before any runtime parser exists", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("Before any future route parses these bodies, a later parser slice must prove");
+    expect(plan).toContain("Before any future behavior beyond the current route-local parser proof parses or persists from these bodies, a later slice must prove");
     expect(plan).toContain("disabled `404` still happens before auth and body parsing");
     expect(plan).toContain("the completed runtime non-adoption proof remains covered or is deliberately superseded");
     expect(plan).toContain("current synthetic enabled no-body behavior remains covered until the parser slice explicitly changes it");
@@ -172,7 +172,7 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(plan).toContain("malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, and PHI-shaped bodies fail closed");
     expect(plan).toContain("exactly one active membership is required");
     expect(plan).toContain("all non-dispatch contract operational switches remain false");
-    expect(plan).toContain("no parser/runtime adoption of the read-only draft store exists, and no exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists");
+    expect(plan).toContain("POST parser proof does not adopt the read-only draft store; the read-only draft store is used only by the no-body internal GET draft route. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists");
   });
 
   it("keeps owner-review focused on checklist and non-approval", () => {
@@ -180,8 +180,8 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
 
     expect(ownerReview).toContain("Review checklist only for docs/static request-body schema planning");
     expect(ownerReview).toContain("not an idle owner-wait gate");
-    expect(ownerReview).toContain("does not approve runtime body parsing, draft persistence, send dispatch, lab exchange, status events, lab acceptance, UI, production flag enablement, or PHI behavior");
-    expect(ownerReview).toContain("No route, parser, API client, UI, database table, queue, store, delivery integration, production flag enablement, or PHI behavior is added");
+    expect(ownerReview).toContain("does not approve runtime behavior beyond the current route-local parser proof, POST draft writes, send dispatch, lab exchange, status events, lab acceptance, UI, production flag enablement, or PHI behavior");
+    expect(ownerReview).toContain("No API client, UI, draft-write table behavior, queue, write store, delivery integration, production flag enablement, or PHI behavior is added");
     expect(ownerReview).toContain("Confirm disabled `404` before body parsing remains mandatory");
     expect(ownerReview).toContain("This review does not approve");
   });

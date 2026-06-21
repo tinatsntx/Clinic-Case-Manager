@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 116: hosted CI evidence refresh for Slice 115.
+Slice 117: external-exchange status wording cleanup.
 
 Commit identity:
 
@@ -23,15 +23,18 @@ will be recorded after push
 Commit message:
 
 ```text
-docs: record CaseProof draft route CI proof
+docs: refresh CaseProof draft route status wording
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 115 after the no-sleep direct GitHub poll.
-- Web Sync CI run `27907667338` passed for `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`.
-- This is a docs/status evidence refresh only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
-- Slice 115 local verification passed: focused implementation/docs bundle 6 files / 46 tests, focused runtime-doc/platform bundle 5 files / 24 tests, stale boundary focused rerun 3 files / 22 tests, backend full suite 126 files / 1217 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, read-route/store write-SQL scan with only a CORS method false positive, runtime enablement-token scan with only test assertion strings, stale coordination/roadmap scan corrected, final docs/static guard rerun 8 files / 46 tests, and two helper-agent reviews.
+- Refreshed stale external-exchange docs/static wording after the read-only GET draft route adoption.
+- Current-state docs now distinguish the allowed read-only app-startup/internal GET draft route seam from still-forbidden POST draft writes, dispatch, lab exchange, status events, public links, attachments, AI, production enablement, and PHI behavior.
+- Historical Slice 113 notes now say the draft store was unwired at that checkpoint and was later adopted only by Slice 115's read-only GET route.
+- This is a docs/static cleanup only and adds no runtime source, routes, stores, API client, UI, config, migration, write path, request-body parsing beyond the existing parser proof, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
+- Local verification passed: focused docs/static guard suite 4 files / 26 tests, stale wording scan, `git diff --check` with CRLF notices only, and two helper-agent read-only scans.
+- Slice 116 direct GitHub poll for `047b56b15ce9a2fdb61c8c9fb54a4b965988286a` returned no workflow runs.
+- Slice 115 hosted proof: Web Sync CI run `27907667338` passed for `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`.
 - Slice 93 GitHub check: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully for `a951383bf0895790b81e5438030f69599ac060c8`.
 - Slice 94 GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - Slice 95 GitHub check: after the three-minute wait, Web Sync CI run `27896397976` failed only in `security-scan` because a new synthetic bearer header in `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` was not covered by the existing test-token allowlist.
@@ -120,22 +123,22 @@ The most recent audited coordination marker before this status update is:
 4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27906658667` passed. Slice 113 is the latest CI-verified CaseProof slice in this packet update.
+Historical direct GitHub run lookup for that marker returned Web Sync CI run `27906658667` passed. Slice 115 is now the latest CI-verified CaseProof feature slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 113: read-only unwired Postgres external exchange draft store.
+Slice 115: read-only internal external exchange draft GET route.
 
 Commit pushed to `origin/main`:
 
 ```text
-4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614
+498900dd4d0c50886dbc8bb7ee335e78c4a13a19
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof exchange draft store
+feat: add CaseProof exchange draft read route
 ```
 
 Observed results:

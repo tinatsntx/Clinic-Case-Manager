@@ -486,6 +486,37 @@ const exactDraftPreparationHandoffResponseKeys = [
   "reasonCodes"
 ] as const;
 
+const exactDraftAssemblyResponseKeys = [
+  "status",
+  "requiredRole",
+  "draftAssemblyAllowed",
+  "serverDerivedActiveAccountScopeAvailable",
+  "draftRequestBodyAccepted",
+  "exchangeSendContractResultAvailable",
+  "serverDraftContextAvailable",
+  "preparationInputReady",
+  "purePreparationContractCallAllowed",
+  "preparedDraftPreflightAvailable",
+  "preparedDraftStoreCallAllowed",
+  "metadataOnlyAssembly",
+  "rawIdempotencyKeyIncluded",
+  "draftWritePersistenceAllowed",
+  "draftPersistenceAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "requiredControls",
+  "reasonCodes"
+] as const;
+
 function expectExactObjectKeys(value: Record<string, unknown>, expectedKeys: readonly string[]): void {
   expect(Object.keys(value).sort()).toEqual([...expectedKeys].sort());
 }
@@ -1122,11 +1153,12 @@ describe("CaseProof external exchange disabled routes", () => {
           requestBodySchema: Record<string, unknown>;
           draftWriteReadiness?: Record<string, unknown>;
           draftPreparationHandoff?: Record<string, unknown>;
+          draftAssembly?: Record<string, unknown>;
         };
         expectExactObjectKeys(
           body,
           candidate.operation === "create_draft"
-            ? ["draftPreparationHandoff", "draftWriteReadiness", "policy", "requestBodySchema"]
+            ? ["draftAssembly", "draftPreparationHandoff", "draftWriteReadiness", "policy", "requestBodySchema"]
             : ["policy", "requestBodySchema"]
         );
         expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
@@ -1248,9 +1280,51 @@ describe("CaseProof external exchange disabled routes", () => {
             "prepared_draft_preflight_not_available"
           );
           expect(body.draftPreparationHandoff?.reasonCodes).toContain("draft_write_forbidden");
+          expect(body.draftAssembly).toBeDefined();
+          expectExactObjectKeys(body.draftAssembly ?? {}, exactDraftAssemblyResponseKeys);
+          expect(body.draftAssembly).toMatchObject({
+            status: "server_assembly_required",
+            requiredRole: "operator_or_stricter",
+            draftAssemblyAllowed: true,
+            serverDerivedActiveAccountScopeAvailable: true,
+            draftRequestBodyAccepted: true,
+            exchangeSendContractResultAvailable: false,
+            serverDraftContextAvailable: false,
+            preparationInputReady: false,
+            purePreparationContractCallAllowed: false,
+            preparedDraftPreflightAvailable: false,
+            preparedDraftStoreCallAllowed: false,
+            metadataOnlyAssembly: true,
+            rawIdempotencyKeyIncluded: false,
+            draftWritePersistenceAllowed: false,
+            draftPersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          });
+          expect(body.draftAssembly?.requiredControls).toContain(
+            "external_exchange_send_contract_result_required"
+          );
+          expect(body.draftAssembly?.requiredControls).toContain("server_draft_context_required");
+          expect(body.draftAssembly?.requiredControls).toContain("pure_preparation_contract_not_called_by_route");
+          expect(body.draftAssembly?.requiredControls).toContain("store_write_not_called_by_route");
+          expect(body.draftAssembly?.reasonCodes).toContain("exchange_send_contract_result_required");
+          expect(body.draftAssembly?.reasonCodes).toContain("server_draft_context_required");
+          expect(body.draftAssembly?.reasonCodes).toContain("preparation_input_not_ready");
+          expect(body.draftAssembly?.reasonCodes).toContain("pure_preparation_contract_not_called");
+          expect(body.draftAssembly?.reasonCodes).toContain("draft_write_forbidden");
         } else {
           expect(body).not.toHaveProperty("draftWriteReadiness");
           expect(body).not.toHaveProperty("draftPreparationHandoff");
+          expect(body).not.toHaveProperty("draftAssembly");
         }
         expect(body.requestBodySchema.requiredControls).toContain("route_body_parser_separate");
         expect(body.requestBodySchema.reasonCodes).toContain("metadata_only_schema_allowed");
@@ -1798,6 +1872,7 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeRequestBodySchema");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftReadContract");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftPreparationHandoffContract");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftAssemblyContract");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftWriteReadinessContract");
     expect(routeSource).toContain("requestBodyParserProofHandler");
     expect(routeSource).toContain("requestBodyPolicyByRequest");

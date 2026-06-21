@@ -70,6 +70,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("Draft-write scope planning plus isolated store-level create proof");
     expect(plan).toContain("route-level server-derived draft-write context/readiness only");
     expect(plan).toContain("route-level draft-preparation handoff proof");
+    expect(plan).toContain("route-level draft assembly proof");
     expect(plan).toContain("implements `createPreparedDraftIfAbsent`");
     expect(plan).toContain("does not implement POST route adoption");
     expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
@@ -83,13 +84,14 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("disabled external-exchange routes return `404` before auth and body parsing");
     expect(plan).toContain("enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries");
     expect(plan).toContain("metadata-only readiness; no route write behavior");
-    expect(plan).toContain("metadata-only readiness and route-level draft-preparation handoff proof");
+    expect(plan).toContain("metadata-only readiness, route-level draft-preparation handoff proof, and route-level draft assembly proof");
     expect(plan).toContain("enabled synthetic GET draft reads are internal read-only");
     expect(plan).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
     expect(plan).toContain("the Postgres draft store exposes prepared-draft lookup/list methods and the isolated `createPreparedDraftIfAbsent` method");
     expect(plan).toContain("the pure prepared-draft candidate contract is not imported by routes");
     expect(plan).toContain("the pure draft-write readiness contract is imported only by the external-exchange route");
     expect(plan).toContain("the pure draft-preparation handoff contract is imported only by the external-exchange route");
+    expect(plan).toContain("the pure draft assembly contract is imported only by the external-exchange route");
     expect(plan).toContain("the pure draft preparation and prepared-draft preflight contracts are not imported by routes");
     expect(plan).toContain("no POST route persists a draft row");
     expect(plan).toContain("no POST route draft persistence exists");
@@ -189,6 +191,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(ownerReview).toContain("Confirm the current runtime remains no-write for POST draft candidates");
     expect(ownerReview).toContain("Confirm no POST route calls `createPreparedDraftIfAbsent`");
     expect(ownerReview).toContain("Confirm route-level draft-write readiness is metadata-only");
+    expect(ownerReview).toContain("Confirm route-level draft assembly proof is metadata-only");
     expect(ownerReview).toContain("Confirm the store write scope is limited to `caseproof_external_exchange_drafts`");
     expect(ownerReview).toContain("Confirm the store write may create only `prepared` rows at the first implementation gate");
     expect(ownerReview).toContain("Confirm identical idempotent retries return the existing metadata-only prepared draft");
@@ -219,6 +222,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("`createPreparedDraftIfAbsent` satisfies the store-level portion");
     expect(plan).toContain("`caseProofExternalExchangeDraftWriteReadinessContract` satisfies only the route-level server-derived draft-write context/readiness step");
     expect(plan).toContain("`caseProofExternalExchangeDraftPreparationHandoffContract` satisfies only the route-level draft-preparation handoff proof");
+    expect(plan).toContain("`caseProofExternalExchangeDraftAssemblyContract` satisfies only the route-level draft assembly proof");
     expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
     expect(plan).toContain("POST route adoption remains not started");
   });

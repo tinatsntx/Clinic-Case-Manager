@@ -15,6 +15,10 @@ import {
   type CaseProofExternalExchangeDraftPreparationHandoffResult
 } from "../platform/caseProofExternalExchangeDraftPreparationHandoffContract";
 import {
+  evaluateCaseProofExternalExchangeDraftAssemblyContract,
+  type CaseProofExternalExchangeDraftAssemblyResult
+} from "../platform/caseProofExternalExchangeDraftAssemblyContract";
+import {
   evaluateCaseProofExternalExchangeDraftWriteReadinessContract,
   type CaseProofExternalExchangeDraftWriteReadinessResult
 } from "../platform/caseProofExternalExchangeDraftWriteReadinessContract";
@@ -179,6 +183,13 @@ function shouldIncludeDraftPreparationHandoff(
   return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
 }
 
+function shouldIncludeDraftAssembly(
+  policy: CaseProofExternalExchangeRoutePolicyResult,
+  requestBodySchema: SanitizedRequestBodySchemaResult
+): boolean {
+  return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
+}
+
 type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
 
 function sanitizeRequestBodySchemaResult(
@@ -232,6 +243,7 @@ async function requestBodyParserProofHandler(request: FastifyRequest, reply: Fas
     requestBodySchema: SanitizedRequestBodySchemaResult;
     draftWriteReadiness?: CaseProofExternalExchangeDraftWriteReadinessResult;
     draftPreparationHandoff?: CaseProofExternalExchangeDraftPreparationHandoffResult;
+    draftAssembly?: CaseProofExternalExchangeDraftAssemblyResult;
   } = {
     policy: routePolicy,
     requestBodySchema
@@ -250,6 +262,17 @@ async function requestBodyParserProofHandler(request: FastifyRequest, reply: Fas
       activeAccountScope: context.activeAccountScope,
       requestBodySchemaResult: rawRequestBodySchema,
       draftRequestBody: rawRequestBody
+    });
+  }
+
+  if (context && shouldIncludeDraftAssembly(routePolicy, requestBodySchema)) {
+    response.draftAssembly = evaluateCaseProofExternalExchangeDraftAssemblyContract({
+      routePolicy,
+      activeAccountScope: context.activeAccountScope,
+      requestBodySchemaResult: rawRequestBodySchema,
+      draftRequestBody: rawRequestBody,
+      exchangeSendContractResult: null,
+      serverDraftContext: null
     });
   }
 

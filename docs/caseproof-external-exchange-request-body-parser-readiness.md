@@ -1,31 +1,19 @@
 # CaseProof External Exchange Request Body Parser Readiness
 
 Generated: 2026-06-21
+Updated: 2026-06-21
 
-Status: Parser readiness guard only. This document does not approve or implement request-body parsing, route parser hooks, draft persistence, dispatch, lab exchange, status-event writes, lab acceptance, API clients, UI, production flag enablement, public links, attachments, AI, writes, or PHI behavior.
+Status: Parser readiness guard only. Slice 104 parser proof has now satisfied this readiness guard separately. This document does not approve draft persistence, dispatch, lab exchange, status-event writes, lab acceptance, API clients, UI, production flag enablement, public links, attachments, AI, writes, or PHI behavior.
 
 ## Purpose
 
-The current external exchange draft routes intentionally do not parse request bodies. Slice 99 proved runtime non-adoption: valid contract-shaped draft request, confirmation, and cancellation bodies are still rejected before account lookup and without echoing body identifiers.
+Slice 101 defined the evidence required before any external exchange draft route could read a request body. Slice 104 implements that evidence as a narrow parser proof in `docs/caseproof-external-exchange-request-body-parser-proof.md`.
 
-This readiness guard defines the minimum evidence a later parser slice must preserve before any route may adopt the pure request-body schema contract. Until that separate slice lands, the runtime route must keep treating POST bodies as a disallowed body-present signal.
-
-## Current Non-Parser Boundary
-
-Current runtime behavior remains:
-
-- disabled routes return `404 not_found` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`;
-- synthetically enabled POST bodies return generic `400 invalid_request` before account lookup;
-- valid contract-shaped POST bodies are not parsed, not evaluated, and not echoed;
-- the route does not import `caseProofExternalExchangeRequestBodyContract`;
-- the route does not call `evaluateCaseProofExternalExchangeRequestBodySchema`;
-- the route does not read `request.body`;
-- the route does not define body schemas;
-- the route does not add `preValidation`, `preHandler`, content-type parsers, or `JSON.parse`.
+The readiness guard remains as the checklist that future parser or exchange slices must keep passing.
 
 ## Parser Readiness Conditions
 
-A later parser slice must prove all of these before it may read a request body:
+Any parser or exchange expansion must keep proving all of these:
 
 1. Disabled `404` still occurs before auth and before body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
 2. Parser adoption is limited to the three POST draft route candidates and their documented schema labels.
@@ -36,20 +24,12 @@ A later parser slice must prove all of these before it may read a request body:
 7. Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed.
 8. Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content.
 9. All parser results keep route enablement, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, writes, and production PHI entry false unless a later tracked gate separately changes one of those scopes.
-10. No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists in the same parser slice.
+10. No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
 
-## Required Tests For A Later Parser Slice
+## Slice 104 Satisfaction
 
-A later parser slice must include:
-
-- disabled-route tests using valid contract-shaped, malformed, oversized, multipart, binary, and risky bodies;
-- synthetically enabled parser tests for only the three POST schema labels;
-- fail-closed tests for recursive boundary-field pollution;
-- no-echo tests for body identifiers and raw body content;
-- account-scope tests proving exactly one active membership remains required;
-- static route-shape tests covering parser hooks and forbidding draft persistence, dispatch, public-link, attachment, AI, write, and PHI runtime tokens;
-- production preflight and PHI gate checks proving `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED` remains required-false.
+The parser proof is complete only for enabled synthetic POST bodies on the three draft candidates. It returns a sanitized parser summary after auth, role, query, exactly-one-active-membership, and route-policy checks. It does not echo schema versions, packet/review/routing/draft identifiers, idempotency-key values, lab-directory entry IDs, or raw body content.
 
 ## Explicit Non-Enablement
 
-This readiness guard is not a parser implementation. It adds no backend runtime behavior, no new route, no route consumer, no API client, no web or iOS UI, no account switching, no auth integration change, no SQL migration, no draft table, no exchange table, no status-event table, no queue job, no write/upsert/seed/audit row, no delivery integration, no public/no-login link, no file storage, no AI/model call, no production flag enablement, no pilot start, and no PHI behavior.
+This readiness guard is not a send, exchange, persistence, public-link, attachment, AI, production, pilot, or PHI approval. It adds no API client, UI, SQL migration, draft table, exchange table, status-event table, queue job, delivery integration, public/no-login link, upload/storage path, AI/model call, production flag enablement, or PHI behavior.

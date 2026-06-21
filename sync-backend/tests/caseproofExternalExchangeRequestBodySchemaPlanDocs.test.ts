@@ -57,29 +57,29 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(existsSync(pathFor(ownerReviewDoc))).toBe(true);
   });
 
-  it("defines docs/static request-body schema planning without approving runtime parsing", () => {
+  it("defines request-body schema planning without approving persistence or dispatch", () => {
     const plan = readRepoFile(planDoc);
 
     expect(plan).toContain(
-      "pure/unwired metadata-only request-body schema contract and runtime non-adoption proof now exist"
+      "pure metadata-only request-body schema contract, historical runtime non-adoption proof, parser-readiness guard, and route-local parser proof now exist"
     );
     expect(plan).toContain(
-      "do not register routes, parse route request bodies, add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
+      "do not add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
     );
-    expect(plan).toContain("current runtime still rejects every POST body before parsing");
-    expect(plan).toContain("It is not permission to parse bodies in `sync-backend/src/routes/caseProofExternalExchange.ts`");
+    expect(plan).toContain("route-local parser proof now exist");
+    expect(plan).toContain("Slice 104 separately permits only the sanitized parser proof");
     expect(plan).toContain("not permission to create drafts, store drafts, dispatch sends, exchange cases with labs");
   });
 
-  it("pins current runtime behavior to no body parsing", () => {
+  it("pins current runtime behavior to sanitized parser proof only", () => {
     const plan = readRepoFile(planDoc);
 
     expect(plan).toContain("disabled `404` before auth and before body parsing");
-    expect(plan).toContain("synthetic enabled POST requests with any body are rejected by header before account lookup");
-    expect(plan).toContain("valid contract-shaped POST bodies are rejected before account lookup");
+    expect(plan).toContain("synthetic enabled POST requests are evaluated by parser proof only after auth");
+    expect(plan).toContain("valid contract-shaped POST bodies return sanitized parser summaries");
     expect(plan).toContain("without echoing body identifiers");
     expect(plan).toContain("any query string is rejected before account lookup without passing client query keys into policy evaluation");
-    expect(plan).toContain("does not read `request.body`, does not define body schemas, and does not write data");
+    expect(plan).toContain("reads `request.body` only in the route-local parser-proof handler, does not define body schemas, and does not write data");
     expect(plan).toContain("must preserve disabled `404` before body parsing while the flag is false");
   });
 
@@ -183,8 +183,11 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
   });
 
   it("keeps this planning and pure-contract slice from adding body parsing, stores, UI, writes, or PHI runtime surfaces", () => {
-    expect(readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts")).not.toMatch(
-      /request\.body|bodySchema|schemaVersion.*externalExchangeDraft|caseProofExternalExchange(?:DraftRequest|DraftConfirmation|DraftCancellation|RequestBody|BodySchema|DraftRecord)|externalExchangeDraft(?:Request|Confirmation|Cancellation)Schema/u
+    const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
+
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeRequestBodySchema");
+    expect(routeSource).not.toMatch(
+      /bodySchema|schemaVersion.*externalExchangeDraft|caseProofExternalExchange(?:DraftRequest|DraftConfirmation|DraftCancellation|BodySchema|DraftRecord)|externalExchangeDraft(?:Request|Confirmation|Cancellation)Schema/u
     );
 
     const runtimeFiles = [
@@ -212,7 +215,7 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(
       matchingFiles(
         runtimeFiles,
-        /caseProofExternalExchangeDraftStore|caseProofExchangeDraftStore|caseproof_external_exchange_drafts|caseproof_exchange_drafts|caseproof_send_drafts|draftPersistenceAllowed|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|productionPhiEntryAllowed:\s*true|publicLinkToken|signedUrl|storageRef|storageUri|attachmentBytes|rawAiResponse|modelOutput|providerPayload/u
+        /caseProofExternalExchangeDraftStore|caseProofExchangeDraftStore|caseproof_external_exchange_drafts|caseproof_exchange_drafts|caseproof_send_drafts|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|productionPhiEntryAllowed:\s*true|publicLinkToken|signedUrl|storageRef|storageUri|attachmentBytes|rawAiResponse|modelOutput|providerPayload/u
       )
     ).toEqual([]);
   });

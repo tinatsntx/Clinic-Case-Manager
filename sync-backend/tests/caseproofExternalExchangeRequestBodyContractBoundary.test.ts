@@ -50,7 +50,7 @@ function matchingFiles(files: readonly string[], pattern: RegExp): string[] {
 }
 
 describe("CaseProof external exchange request-body contract boundary", () => {
-  it("keeps the pure request-body contract out of runtime routes and consumers", () => {
+  it("keeps the route-local parser proof as the only runtime request-body contract consumer", () => {
     const runtimeFiles = [
       "render.yaml",
       "docker-compose.web-sync.yml",
@@ -77,9 +77,14 @@ describe("CaseProof external exchange request-body contract boundary", () => {
       ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"])
     ];
 
-    expect(matchingFiles(runtimeFiles, /caseProofExternalExchangeRequestBodyContract/u)).toEqual([]);
-    expect(readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts")).not.toMatch(
-      /request\.body|bodySchema|caseProofExternalExchangeRequestBody|externalExchangeDraft(?:Request|Confirmation|Cancellation)Schema|JSON\.parse/u
+    expect(matchingFiles(runtimeFiles, /caseProofExternalExchangeRequestBodyContract/u)).toEqual([
+      "sync-backend/src/routes/caseProofExternalExchange.ts"
+    ]);
+    const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeRequestBodySchema");
+    expect(routeSource.match(/\brequest\.body\b/gu)?.length).toBe(1);
+    expect(routeSource).not.toMatch(
+      /bodySchema|externalExchangeDraft(?:Request|Confirmation|Cancellation)Schema|preValidation|preHandler|addContentTypeParser|JSON\.parse/u
     );
   });
 
@@ -103,27 +108,27 @@ describe("CaseProof external exchange request-body contract boundary", () => {
     expect(
       matchingFiles(
         runtimeAndConfigFiles,
-        /caseProofExternalExchangeRequestBodyContract|caseProofExternalExchangeRequestBodySchema|caseproof_external_exchange_drafts|caseproof_exchange_drafts|caseproof_send_drafts|requestBodySchemaAllowed:\s*true|draftPersistenceAllowed:\s*true|routeBodyParsingAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|publicLinkToken|signedUrl|storageRef|storageUri|attachmentBytes|rawAiResponse|modelOutput/u
+        /caseProofExternalExchangeRequestBodySchema|caseproof_external_exchange_drafts|caseproof_exchange_drafts|caseproof_send_drafts|requestBodySchemaAllowed:\s*true|draftPersistenceAllowed:\s*true|routeBodyParsingAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|publicLinkToken|signedUrl|storageRef|storageUri|attachmentBytes|rawAiResponse|modelOutput/u
       )
     ).toEqual([]);
     expect(contract).not.toMatch(/fetch\(|Fastify|express|router|app\.|DATABASE_URL|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|localStorage|sessionStorage|window|document/u);
     expect(contract).not.toMatch(/mailto|twilio|sendgrid|smtp|webhook|EDI|portal|OpenAI|AI_PROXY|AIProxy|rawPrompt/u);
   });
 
-  it("documents the pure contract as unwired and separate from runtime parsing", () => {
+  it("documents the pure contract as limited to a single route-local parser proof", () => {
     const doc = readRepoFile("docs/caseproof-external-exchange-request-body-contract.md");
     const plan = readRepoFile("docs/caseproof-external-exchange-request-body-schema-plan.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(doc).toContain("Pure request-body schema contract only");
+    expect(doc).toContain("Pure request-body schema contract with one route-local parser-proof consumer");
     expect(doc).toContain("not a backend route parser");
     expect(doc).toContain("routeBodyParsingAllowed: false");
     expect(doc).toContain("draftPersistenceAllowed: false");
     expect(doc).toContain("client-supplied boundary fields fail closed");
     expect(plan).toContain(
-      "pure/unwired metadata-only request-body schema contract and runtime non-adoption proof now exist"
+      "pure metadata-only request-body schema contract, historical runtime non-adoption proof, parser-readiness guard, and route-local parser proof now exist"
     );
     expect(index).toContain("external exchange request-body schema contract");
-    expect(index).toContain("runtime non-adoption proof shows valid contract-shaped POST bodies are rejected before account lookup");
+    expect(index).toContain("the external-exchange route is the only runtime consumer");
   });
 });

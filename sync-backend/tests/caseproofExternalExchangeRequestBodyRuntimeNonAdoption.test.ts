@@ -48,8 +48,8 @@ function matchingFiles(files: readonly string[], pattern: RegExp): string[] {
   return files.filter((file) => pattern.test(readRepoFile(file))).sort();
 }
 
-describe("CaseProof external exchange request-body runtime non-adoption", () => {
-  it("keeps runtime files free of the pure request-body contract evaluator", () => {
+describe("CaseProof external exchange request-body parser-proof boundary", () => {
+  it("keeps the route-local parser proof as the only runtime request-body contract evaluator consumer", () => {
     const runtimeFiles = [
       "render.yaml",
       "docker-compose.web-sync.yml",
@@ -80,36 +80,42 @@ describe("CaseProof external exchange request-body runtime non-adoption", () => 
         runtimeFiles,
         /caseProofExternalExchangeRequestBodyContract|evaluateCaseProofExternalExchangeRequestBodySchema|caseProofExternalExchangeRequestBodySchema|caseProofExternalExchangeDraftRequestBodySchema|caseProofExternalExchangeDraftConfirmationBodySchema|caseProofExternalExchangeDraftCancellationBodySchema|CaseProofExternalExchangeRequestBody/u
       )
-    ).toEqual([]);
+    ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
-  it("keeps the external exchange route as an onRequest header gate with no parser hook", () => {
+  it("keeps the external exchange parser proof behind the onRequest gate with no parser hook", () => {
     const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
 
     expect(routeSource.match(/onRequest: routePolicyGate/gu)?.length).toBe(4);
+    expect(routeSource.match(/requestBodyParserProofHandler/gu)?.length).toBe(4);
+    expect(routeSource.match(/\brequest\.body\b/gu)?.length).toBe(1);
+    expect(routeSource).toContain("requestBodyPolicyByRequest");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeRequestBodySchema");
     expect(routeSource).not.toMatch(
-      /\brequest\.body\b|\breq\.body\b|bodySchema|schema:\s*\{|preValidation|preHandler|addContentTypeParser|JSON\.parse|caseProofExternalExchangeRequestBody|externalExchangeDraft(?:Request|Confirmation|Cancellation)Schema/u
+      /\breq\.body\b|bodySchema|schema:\s*\{|preValidation|preHandler|addContentTypeParser|JSON\.parse|externalExchangeDraft(?:Request|Confirmation|Cancellation)Schema/u
     );
   });
 
-  it("documents runtime non-adoption as proof only, not parser permission", () => {
+  it("documents the former non-adoption guard as superseded by the narrow parser proof", () => {
     const doc = readRepoFile("docs/caseproof-external-exchange-request-body-runtime-non-adoption.md");
     const contractDoc = readRepoFile("docs/caseproof-external-exchange-request-body-contract.md");
     const schemaPlan = readRepoFile("docs/caseproof-external-exchange-request-body-schema-plan.md");
+    const parserProof = readRepoFile("docs/caseproof-external-exchange-request-body-parser-proof.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(doc).toContain("runtime non-adoption proof only");
+    expect(doc).toContain("Historical runtime non-adoption proof");
+    expect(doc).toContain("Slice 104 supersedes this no-parser posture");
     expect(doc).toContain("valid contract-shaped POST bodies");
-    expect(doc).toContain("rejected before account lookup");
     expect(doc).toContain("without echoing body identifiers");
-    expect(doc).toContain("does not import");
-    expect(doc).toContain("does not read `request.body`");
-    expect(doc).toContain("does not define body schemas");
+    expect(doc).toContain("single route-local parser-proof consumer");
     expect(doc).toContain("does not persist drafts");
     expect(doc).toContain("does not dispatch sends");
     expect(doc).toContain("does not create PHI behavior");
+    expect(parserProof).toContain("single route-local parser proof");
+    expect(parserProof).toContain("valid contract-shaped POST bodies are parsed only after auth, operator-or-stricter role, no query metadata, exactly one active membership, and an allowed route policy");
+    expect(parserProof).toContain("sanitized parser summary");
     expect(contractDoc).toContain("runtime non-adoption proof is complete");
-    expect(schemaPlan).toContain("valid contract-shaped POST bodies are rejected before account lookup");
-    expect(index).toContain("Disabled/no-parse request-body schema runtime non-adoption guard: complete");
+    expect(schemaPlan).toContain("valid contract-shaped POST bodies return sanitized parser summaries");
+    expect(index).toContain("Request-body parser proof: complete for the three enabled synthetic POST candidates");
   });
 });

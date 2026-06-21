@@ -13,6 +13,11 @@ import {
   type CaseProofExternalExchangeRouteOperation,
   type CaseProofExternalExchangeRoutePolicyResult
 } from "../platform/caseProofExternalExchangeRoutePolicy";
+import {
+  evaluateCaseProofExternalExchangeRequestBodySchema,
+  type CaseProofExternalExchangeRequestBodyReasonCode,
+  type CaseProofExternalExchangeRequestBodyResult
+} from "../platform/caseProofExternalExchangeRequestBodyContract";
 import { roleRank } from "../types";
 
 export type CaseProofExternalExchangeAccountScopeStore = Pick<CaseProofAccountStore, "listMembershipsForUser">;
@@ -20,6 +25,8 @@ export type CaseProofExternalExchangeAccountScopeStore = Pick<CaseProofAccountSt
 type DraftParams = {
   draftId?: string;
 };
+
+const requestBodyPolicyByRequest = new WeakMap<FastifyRequest, CaseProofExternalExchangeRoutePolicyResult>();
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -119,6 +126,59 @@ function sendPolicy(reply: FastifyReply, policy: CaseProofExternalExchangeRouteP
   return reply.code(policy.httpStatus).send({ policy });
 }
 
+type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
+
+function sanitizeRequestBodySchemaResult(
+  result: CaseProofExternalExchangeRequestBodyResult,
+  routePolicy: CaseProofExternalExchangeRoutePolicyResult
+): SanitizedRequestBodySchemaResult {
+  const bodyClassMatches = result.bodyClass === routePolicy.bodyClass;
+  const requestBodySchemaAllowed = result.requestBodySchemaAllowed && bodyClassMatches;
+  const reasonCodes: readonly CaseProofExternalExchangeRequestBodyReasonCode[] = requestBodySchemaAllowed
+    ? result.reasonCodes
+    : Array.from(new Set(["invalid_request" as const, ...result.reasonCodes]));
+
+  return {
+    status: requestBodySchemaAllowed ? result.status : "schema_rejected",
+    bodyClass: result.bodyClass,
+    requestBodySchemaAllowed,
+    routeBodyParsingAllowed: result.routeBodyParsingAllowed,
+    draftPersistenceAllowed: result.draftPersistenceAllowed,
+    sendDispatchAllowed: result.sendDispatchAllowed,
+    labExchangeAllowed: result.labExchangeAllowed,
+    statusEventWriteAllowed: result.statusEventWriteAllowed,
+    labAcceptanceWriteAllowed: result.labAcceptanceWriteAllowed,
+    writesAllowed: result.writesAllowed,
+    routeEnablementAllowed: result.routeEnablementAllowed,
+    featureFlagEnablementAllowed: result.featureFlagEnablementAllowed,
+    publicLinkAllowed: result.publicLinkAllowed,
+    attachmentStorageAllowed: result.attachmentStorageAllowed,
+    aiRuntimeAllowed: result.aiRuntimeAllowed,
+    productionPhiEntryAllowed: result.productionPhiEntryAllowed,
+    requiredControls: result.requiredControls,
+    reasonCodes
+  };
+}
+
+async function requestBodyParserProofHandler(request: FastifyRequest, reply: FastifyReply) {
+  const routePolicy = requestBodyPolicyByRequest.get(request);
+  requestBodyPolicyByRequest.delete(request);
+  if (!routePolicy) {
+    return notImplemented(request, reply);
+  }
+
+  const requestBodySchema = sanitizeRequestBodySchemaResult(
+    evaluateCaseProofExternalExchangeRequestBodySchema(request.body),
+    routePolicy
+  );
+  const httpStatus = requestBodySchema.requestBodySchemaAllowed ? 200 : 400;
+
+  return reply.code(httpStatus).send({
+    policy: routePolicy,
+    requestBodySchema
+  });
+}
+
 function routePolicyGate(
   config: AppConfig,
   accountStore: CaseProofExternalExchangeAccountScopeStore | undefined,
@@ -141,15 +201,6 @@ function routePolicyGate(
       return reply.code(403).send({ error: "insufficient_role" });
     }
 
-    if (requestHasBody(request)) {
-      return sendPolicy(
-        reply,
-        evaluateRoutePolicy(config, true, null, operation, method, bodyClass, requestedDraftId, {
-          requestBody: "present"
-        })
-      );
-    }
-
     const queryMetadata = queryMetadataFromUrl(request.url);
     if (Object.keys(queryMetadata).length > 0) {
       return sendPolicy(
@@ -170,6 +221,24 @@ function routePolicyGate(
       bodyClass,
       requestedDraftId
     );
+    if (!policy.routePolicyAllowed) {
+      return sendPolicy(reply, policy);
+    }
+
+    if (requestHasBody(request)) {
+      if (method === "POST") {
+        requestBodyPolicyByRequest.set(request, policy);
+        return;
+      }
+
+      return sendPolicy(
+        reply,
+        evaluateRoutePolicy(config, true, activeAccountScope, operation, method, bodyClass, requestedDraftId, {
+          requestBody: "present"
+        })
+      );
+    }
+
     return sendPolicy(reply, policy);
   };
 }
@@ -184,7 +253,7 @@ export function registerCaseProofExternalExchangeRoutes(
     {
       onRequest: routePolicyGate(config, accountStore, "create_draft", "POST", "metadata_only_draft_request")
     },
-    notImplemented
+    requestBodyParserProofHandler
   );
 
   app.get(
@@ -200,7 +269,7 @@ export function registerCaseProofExternalExchangeRoutes(
     {
       onRequest: routePolicyGate(config, accountStore, "confirm_draft", "POST", "metadata_only_staff_confirmation")
     },
-    notImplemented
+    requestBodyParserProofHandler
   );
 
   app.post(
@@ -208,6 +277,6 @@ export function registerCaseProofExternalExchangeRoutes(
     {
       onRequest: routePolicyGate(config, accountStore, "cancel_draft", "POST", "metadata_only_cancellation")
     },
-    notImplemented
+    requestBodyParserProofHandler
   );
 }

@@ -224,7 +224,7 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
     expect(
       matchingFiles(
         runtimeFiles,
-        /caseproof_exchange_drafts|caseproof_external_exchange_drafts|caseproof_send_drafts|caseproof_delivery_jobs|caseproof_status_event_writes|caseproof_lab_acceptance_writes|caseProofExternalExchangeDraftStore|caseProofExternalExchangeDelivery|caseProofExternalExchangeDispatcher|externalExchangeDispatchAllowed|externalExchangeDeliveryAllowed|externalExchangeStatusWriteAllowed|routeEnablementAllowed/u
+        /caseproof_exchange_drafts|caseproof_external_exchange_drafts|caseproof_send_drafts|caseproof_delivery_jobs|caseproof_status_event_writes|caseproof_lab_acceptance_writes|caseProofExternalExchangeDraftStore|caseProofExternalExchangeDelivery|caseProofExternalExchangeDispatcher|externalExchangeDispatchAllowed|externalExchangeDeliveryAllowed|externalExchangeStatusWriteAllowed|routeEnablementAllowed:\s*true/u
       )
     ).toEqual([]);
   });

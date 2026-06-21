@@ -1,0 +1,44 @@
+# CaseProof External Exchange Request Body Parser Proof
+
+Generated: 2026-06-21
+
+Status: Parser proof only. Slice 104 implements a single route-local parser proof for the three enabled synthetic POST draft candidates. It does not implement draft persistence, dispatch, lab exchange, status-event writes, lab acceptance, API clients, UI, production flag enablement, public links, attachments, AI, writes, or PHI behavior.
+
+## Purpose
+
+This slice satisfies the earlier parser-readiness guard without turning external exchange into an operational send or exchange feature.
+
+The external exchange route may evaluate valid metadata-only request bodies only after the existing enabled synthetic route gate has already accepted the request. In this proof, valid contract-shaped POST bodies are parsed only after auth, operator-or-stricter role, no query metadata, exactly one active membership, and an allowed route policy.
+
+## Parser Boundary
+
+The parser proof is intentionally route-local:
+
+- Disabled `404` still occurs before auth and before body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
+- Parser adoption is limited to the three POST draft route candidates and their documented schema labels.
+- `GET /v1/caseproof/external-exchange/drafts/:draftId` remains no-body; any body fails closed.
+- Server-derived actor, role, account scope, verified lab facts, packet-review facts, and routing facts remain authoritative.
+- Exactly one active, non-deleted account membership is still required before draft posture is evaluated.
+- Client-provided account, actor, role, membership, lab, linked account, route-permission, patient, PHI, delivery, public-link, attachment, AI, dispatch, lab-acceptance, and status-write fields still fail closed.
+- Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed.
+- Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content.
+- All parser results keep route enablement, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, writes, and production PHI entry false.
+- No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
+
+## Runtime Shape
+
+The implementation keeps the disabled and authorization work in the existing `onRequest` route gate. For enabled synthetic POST requests only, that gate stores the already-approved route policy in a route-local request map and lets Fastify parse the body before the route-local proof handler evaluates the pure request-body schema contract.
+
+The response is a sanitized parser summary:
+
+- route policy metadata from the existing route-policy proof;
+- schema status and expected body class;
+- whether the strict metadata-only request-body schema was allowed;
+- false operational switches for draft persistence, dispatch, lab exchange, status writes, lab acceptance, public links, attachments, AI, writes, production flag enablement, and production PHI entry;
+- safe reason codes and required controls.
+
+The sanitized parser summary intentionally omits `schemaVersion`, packet/review/routing/draft identifiers, idempotency-key values, lab-directory entry IDs, and raw body content.
+
+## Explicit Non-Enablement
+
+This parser proof adds no new route, route consumer, API client, web UI, iOS runtime behavior, account switching, auth integration change, migration, draft table, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior.

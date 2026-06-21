@@ -1,32 +1,23 @@
 # CaseProof External Exchange Request Body Runtime Non-Adoption
 
 Generated: 2026-06-21
+Updated: 2026-06-21
 
-Status: Slice 99 runtime non-adoption proof only. The pure request-body schema contract exists, but backend routes still do not adopt it as a route parser.
+Status: Historical runtime non-adoption proof. Slice 99 proved the route did not parse request bodies at that time. Slice 104 supersedes this no-parser posture with a single route-local parser-proof consumer for enabled synthetic POST bodies only.
 
 ## Purpose
 
-This slice proves that the current external exchange route runtime treats request bodies only as a disallowed "body present" signal. It does not parse, validate, transform, persist, or route based on request-body schema content.
+This historical guard records the pre-parser boundary: valid contract-shaped POST bodies were rejected before account lookup and without echoing body identifiers. That evidence remains useful because the Slice 104 parser proof preserves the same disabled-before-parse, no-echo, no-write, no-send, and no-PHI guarantees while allowing one route-local parser proof.
 
-The proof explicitly covers valid contract-shaped POST bodies for:
+## Current Boundary After Slice 104
 
-- `caseproof.externalExchangeDraftRequest.v1`;
-- `caseproof.externalExchangeDraftConfirmation.v1`;
-- `caseproof.externalExchangeDraftCancellation.v1`.
+The runtime route now:
 
-Those valid contract-shaped POST bodies are rejected before account lookup and without echoing body identifiers such as schema versions, reviewed packet IDs, routing decision IDs, draft versions, idempotency keys, or lab-directory entry IDs.
-
-## Runtime Boundary
-
-The runtime route:
-
-- returns disabled `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`;
-- rejects synthetically enabled POST bodies by header before account lookup;
-- does not import `caseProofExternalExchangeRequestBodyContract`;
-- does not call `evaluateCaseProofExternalExchangeRequestBodySchema`;
-- does not read `request.body`;
-- does not define body schemas;
-- does not add `preValidation`, `preHandler`, content-type parsers, or `JSON.parse`;
+- still returns disabled `404 not_found` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`;
+- has a single route-local parser-proof consumer in `sync-backend/src/routes/caseProofExternalExchange.ts`;
+- evaluates valid contract-shaped POST bodies only after auth, operator-or-stricter role, no query metadata, exactly one active membership, and allowed route policy;
+- returns only a sanitized parser summary without echoing body identifiers;
+- does not define route body schemas, content-type parser hooks, `preValidation`, `preHandler`, or `JSON.parse`;
 - does not persist drafts;
 - does not dispatch sends;
 - does not exchange cases with labs;
@@ -38,10 +29,6 @@ The runtime route:
 - does not enable production flags;
 - does not create PHI behavior.
 
-## What This Slice Does Not Implement
+## What This Guard Still Forbids
 
-This slice adds no route parser, no route consumer, no API client, no UI, no account switching, no auth integration change, no migration, no draft table, no exchange table, no status-event table, no queue job, no write/upsert/seed/audit row, no delivery integration, no public/no-login link, no file storage, no AI/model call, no production flag enablement, no pilot start, and no PHI behavior.
-
-## Next Gate
-
-A later parser slice remains separate. It must explicitly scope parser behavior, keep disabled `404` before body parsing, prove malformed and risky bodies fail closed without echoing content, preserve server-derived account scope and exactly-one-active-membership requirements, and keep every non-dispatch, write, public-link, attachment, AI, production-flag, and PHI switch false unless a later tracked gate changes that scope.
+The parser proof adds no route consumer, API client, UI, account switching, auth integration change, migration, draft table, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, public/no-login link, file storage, AI/model call, production flag enablement, pilot start, or PHI behavior.

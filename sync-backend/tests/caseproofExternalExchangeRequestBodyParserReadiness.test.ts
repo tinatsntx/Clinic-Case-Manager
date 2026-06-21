@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const readinessDoc = "docs/caseproof-external-exchange-request-body-parser-readiness.md";
 const ownerReviewDoc = "docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md";
+const parserProofDoc = "docs/caseproof-external-exchange-request-body-parser-proof.md";
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -54,21 +55,25 @@ describe("CaseProof external exchange request-body parser readiness", () => {
   it("keeps parser-readiness documents present as non-approval guardrails", () => {
     expect(existsSync(pathFor(readinessDoc))).toBe(true);
     expect(existsSync(pathFor(ownerReviewDoc))).toBe(true);
+    expect(existsSync(pathFor(parserProofDoc))).toBe(true);
 
     const readiness = readRepoFile(readinessDoc);
     const ownerReview = readRepoFile(ownerReviewDoc);
+    const parserProof = readRepoFile(parserProofDoc);
 
     expect(readiness).toContain("Parser readiness guard only");
-    expect(readiness).toContain("does not approve or implement request-body parsing");
-    expect(readiness).toContain("valid contract-shaped draft request, confirmation, and cancellation bodies are still rejected before account lookup");
-    expect(readiness).toContain("the runtime route must keep treating POST bodies as a disallowed body-present signal");
+    expect(readiness).toContain("Slice 104 parser proof has now satisfied this readiness guard separately");
+    expect(readiness).toContain("does not approve draft persistence, dispatch, lab exchange, status-event writes, lab acceptance, API clients, UI, production flag enablement, public links, attachments, AI, writes, or PHI behavior");
     expect(ownerReview).toContain("Review checklist only");
     expect(ownerReview).toContain("does not approve parser runtime adoption");
     expect(ownerReview).toContain("reading `request.body`");
+    expect(parserProof).toContain("Parser proof only");
+    expect(parserProof).toContain("single route-local parser proof");
   });
 
-  it("requires parser transition evidence without changing the current no-parser posture", () => {
+  it("preserves the required parser transition evidence in the completed parser proof", () => {
     const readiness = readRepoFile(readinessDoc);
+    const parserProof = readRepoFile(parserProofDoc);
 
     for (const required of [
       "Disabled `404` still occurs before auth and before body parsing",
@@ -82,6 +87,7 @@ describe("CaseProof external exchange request-body parser readiness", () => {
       "No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists"
     ]) {
       expect(readiness).toContain(required);
+      expect(parserProof).toContain(required);
     }
   });
 
@@ -92,27 +98,31 @@ describe("CaseProof external exchange request-body parser readiness", () => {
     const routePolicy = readRepoFile("docs/caseproof-external-exchange-route-policy-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(nonAdoption).toContain("does not read `request.body`");
-    expect(nonAdoption).toContain("does not define body schemas");
-    expect(schemaPlan).toContain("valid contract-shaped POST bodies are rejected before account lookup");
+    expect(nonAdoption).toContain("Slice 104 supersedes this no-parser posture");
+    expect(nonAdoption).toContain("single route-local parser-proof consumer");
+    expect(schemaPlan).toContain("valid contract-shaped POST bodies return sanitized parser summaries");
     expect(contractDoc).toContain("not a backend route parser");
     expect(routePolicy).toContain("disabled 404 before auth and body parsing");
-    expect(index).toContain("runtime non-adoption proof shows valid contract-shaped POST bodies are rejected before account lookup");
+    expect(index).toContain("Request-body parser proof: complete for the three enabled synthetic POST candidates");
   });
 
-  it("keeps the external exchange route free of parser hooks and evaluator adoption", () => {
+  it("keeps the external exchange route parser proof local and hook-free", () => {
     const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
 
     expect(routeSource).toContain("requestHasBody(request)");
     expect(routeSource).toContain("activeMemberships.length !== 1");
     expect(routeSource).toContain("activeMembershipToScope(activeMemberships[0])");
     expect(routeSource.match(/onRequest: routePolicyGate/gu)?.length).toBe(4);
+    expect(routeSource.match(/requestBodyParserProofHandler/gu)?.length).toBe(4);
+    expect(routeSource.match(/\brequest\.body\b/gu)?.length).toBe(1);
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeRequestBodySchema");
+    expect(routeSource).toContain("requestBodyPolicyByRequest");
     expect(routeSource).not.toMatch(
-      /request\.body|req\.body|preValidation|preHandler|addContentTypeParser|JSON\.parse|bodySchema|caseProofExternalExchangeRequestBody|evaluateCaseProofExternalExchangeRequestBodySchema/u
+      /req\.body|preValidation|preHandler|addContentTypeParser|JSON\.parse|bodySchema/u
     );
   });
 
-  it("keeps runtime files free of parser adoption, persistence, dispatch, public-link, attachment, AI, write, and PHI switches", () => {
+  it("keeps parser adoption to the route only and runtime files free of persistence, dispatch, public-link, attachment, AI, write, and PHI switches", () => {
     const runtimeFiles = [
       "render.yaml",
       "docker-compose.web-sync.yml",
@@ -139,7 +149,13 @@ describe("CaseProof external exchange request-body parser readiness", () => {
     expect(
       matchingFiles(
         runtimeFiles,
-        /evaluateCaseProofExternalExchangeRequestBodySchema|caseProofExternalExchangeRequestBodySchema|requestBodyParserAllowed:\s*true|routeBodyParsingAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|publicLinkAllowed:\s*true|attachmentStorageAllowed:\s*true|aiRuntimeAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true|caseproof_external_exchange_drafts|caseproof_exchange_drafts|caseproof_send_drafts/u
+        /evaluateCaseProofExternalExchangeRequestBodySchema/u
+      )
+    ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
+    expect(
+      matchingFiles(
+        runtimeFiles,
+        /caseProofExternalExchangeRequestBodySchema|requestBodyParserAllowed:\s*true|routeBodyParsingAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|publicLinkAllowed:\s*true|attachmentStorageAllowed:\s*true|aiRuntimeAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true|caseproof_external_exchange_drafts|caseproof_exchange_drafts|caseproof_send_drafts/u
       )
     ).toEqual([]);
   });

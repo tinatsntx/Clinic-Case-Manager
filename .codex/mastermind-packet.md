@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 103: record hosted CI evidence for Slice 102.
+Slice 104: route-local request-body parser proof.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 103 coordination commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 104 implementation commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 102 CI evidence
+feat: add CaseProof exchange body parser proof
 ```
 
 Observed results:
@@ -66,42 +66,49 @@ Observed results:
 - Slice 102 records that hosted CI evidence only; no runtime route, parser, store, API client, UI, config, migration, write, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior is added.
 - Slice 102 hosted proof: after the three-minute wait and single GitHub check, Web Sync CI run `27902575239` passed for `2613cc82779d86eb3bb1d8f269732135282c99af`.
 - Slice 103 records that hosted CI evidence only; no runtime route, parser, store, API client, UI, config, migration, write, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior is added.
+- Slice 103 hosted proof: after the three-minute wait and single GitHub check, Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`.
+- Slice 104 implements route-local request-body parser proof for only the three enabled synthetic POST external-exchange draft candidates.
+- Disabled routes still return `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
+- Enabled valid POST bodies are evaluated only after auth, operator-or-stricter role, no query metadata, exactly one active membership, and allowed route policy.
+- Parser responses return only sanitized policy/parser metadata and omit schema versions, packet/review/routing/draft identifiers, idempotency-key values, lab-directory entry IDs, and raw body content.
+- Malformed, oversized, unsupported, and risky bodies fail closed without lab-directory lookup, fetch/send behavior, writes, public links, attachments, AI, production flag enablement, or PHI behavior.
+- Slice 104 local verification passed: focused parser-proof/docs suite 7 files / 42 tests, high-risk external-exchange/production gate suite 8 files / 109 tests, focused schema/status rerun 6 files / 39 tests, backend full suite 118 files / 1163 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## Most Recent Audited Coordination Marker
 
 The most recent audited coordination marker before this status update is:
 
 ```text
-2613cc82779d86eb3bb1d8f269732135282c99af
+698b0e6d8799d87d47ea21cc92c5d87b40fab3b1
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27902575239` passed. Slice 102 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27902709983` passed. Slice 103 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 102: record hosted CI evidence for Slice 101.
+Slice 103: record hosted CI evidence for Slice 102.
 
 Commit pushed to `origin/main`:
 
 ```text
-2613cc82779d86eb3bb1d8f269732135282c99af
+698b0e6d8799d87d47ea21cc92c5d87b40fab3b1
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 101 CI evidence
+docs: record CaseProof Slice 102 CI evidence
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27902575239` passed for `2613cc82779d86eb3bb1d8f269732135282c99af`.
+- Direct GitHub run proof: Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`.
 - Focused coordination guard: 1 file, 7 tests passed.
 - Backend full suite: 118 files, 1161 tests passed.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
 - Exact Web Sync CI security scan passed across 332 tracked files.
-- Slice 103 local verification passed: focused coordination guard 1 file, 7 tests; `git diff --check` with CRLF notices only; backend full suite; backend build; and exact Web Sync CI security scan.
+- Slice 104 local verification passed: focused parser-proof/docs suite 7 files / 42 tests, high-risk external-exchange/production gate suite 8 files / 109 tests, focused schema/status rerun 6 files / 39 tests, backend full suite 118 files / 1163 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## Previous Local-Verified Slice
 
@@ -157,6 +164,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: separate request-body parser proof or the next external-exchange guard; request-body parsing is not started.
+Next active candidate: later external-exchange behavior beyond sanitized parser proof; draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

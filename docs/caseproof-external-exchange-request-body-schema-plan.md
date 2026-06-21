@@ -2,11 +2,11 @@
 
 Generated: 2026-06-21
 
-Status: Request-body schema planning plus pure/unwired metadata-only request-body schema contract and runtime non-adoption proof now exist. This document, the pure contract, and the runtime non-adoption proof do not register routes, parse route request bodies, add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
+Status: Request-body schema planning, pure metadata-only request-body schema contract, historical runtime non-adoption proof, parser-readiness guard, and route-local parser proof now exist. This document, the pure contract, and the parser proof do not add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
 
 ## Purpose
 
-The disabled-route proof and enabled metadata-only policy proof now exist for the four external exchange/send draft route candidates. The current runtime still rejects every POST body before parsing. This slice records the body schema contract that the pure/unwired implementation in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts` satisfies before any route may parse a body.
+The disabled-route proof, enabled metadata-only policy proof, pure request-body schema contract, parser-readiness guard, and route-local parser proof now exist for the external exchange/send draft route candidates. This plan records the body schema contract that `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts` satisfies before any future exchange behavior may persist or dispatch from a body.
 
 This answers only one static planning question:
 
@@ -14,19 +14,19 @@ This answers only one static planning question:
 If a later slice defines metadata-only request-body schemas for draft preparation, what fields are allowed and what fields must fail closed?
 ```
 
-It is not permission to parse bodies in `sync-backend/src/routes/caseProofExternalExchange.ts`. It is not permission to create drafts, store drafts, dispatch sends, exchange cases with labs, write status events, accept lab cases, send missing-info requests, enable flags, or process PHI.
+It is not permission to create drafts, store drafts, dispatch sends, exchange cases with labs, write status events, accept lab cases, send missing-info requests, enable flags, or process PHI. Slice 104 separately permits only the sanitized parser proof in `sync-backend/src/routes/caseProofExternalExchange.ts`.
 
 ## Current Runtime Boundary
 
-The current route posture remains:
+The current route posture is:
 
 - `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` returns disabled `404` before auth and before body parsing;
-- synthetic enabled POST requests with any body are rejected by header before account lookup;
-- valid contract-shaped POST bodies are rejected before account lookup and without echoing body identifiers;
+- synthetic enabled POST requests are evaluated by parser proof only after auth, operator role, no query metadata, exactly one active membership, and allowed route policy;
+- valid contract-shaped POST bodies return sanitized parser summaries without echoing body identifiers;
 - any query string is rejected before account lookup without passing client query keys into policy evaluation;
-- the route does not read `request.body`, does not define body schemas, and does not write data.
+- the route reads `request.body` only in the route-local parser-proof handler, does not define body schemas, and does not write data.
 
-Any later schema implementation must preserve disabled `404` before body parsing while the flag is false.
+Any later exchange implementation must preserve disabled `404` before body parsing while the flag is false.
 
 ## Future Body Schema Candidates
 

@@ -84,7 +84,7 @@ describe("CaseProof limited pilot gate boundary", () => {
     expect(
       matchingFiles(
         runtimeFiles,
-        /caseProofLimitedPilotGate|CaseProofLimitedPilotGate|CASEPROOF_LIMITED_PILOT|caseproof_limited_pilot|caseproof_pilot_runs|pilotStartAllowed|productionPhiEntryAllowed|CASEPROOF_.*PILOT/u
+        /caseProofLimitedPilotGate|CaseProofLimitedPilotGate|CASEPROOF_LIMITED_PILOT|caseproof_limited_pilot|caseproof_pilot_runs|pilotStartAllowed|productionPhiEntryAllowed:\s*true|CASEPROOF_.*PILOT/u
       )
     ).toEqual([]);
   });

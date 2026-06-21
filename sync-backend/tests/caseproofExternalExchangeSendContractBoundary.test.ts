@@ -90,7 +90,8 @@ describe("CaseProof external exchange/send contract boundary", () => {
       "scripts/web-sync-phi-production-gate.mjs",
       "scripts/web-sync-production-preflight.mjs",
       "sync-backend/.env.example",
-      "sync-backend/src/config.ts"
+      "sync-backend/src/config.ts",
+      "sync-backend/src/routes/caseProofExternalExchange.ts"
     ]);
   });
 

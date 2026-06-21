@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Pure request-body schema contract only. Runtime non-adoption proof is complete separately in `docs/caseproof-external-exchange-request-body-runtime-non-adoption.md`. This contract is not a backend route parser, does not register routes, read raw request bodies, create API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
+Status: Pure request-body schema contract with one route-local parser-proof consumer. Runtime non-adoption proof is complete separately in `docs/caseproof-external-exchange-request-body-runtime-non-adoption.md`, and Slice 104 adopts the evaluator only inside `sync-backend/src/routes/caseProofExternalExchange.ts` for sanitized parser proof. This contract is not a backend route parser by itself, does not register routes, create API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
 
 ## Purpose
 
@@ -99,7 +99,7 @@ This slice does not add:
 
 ## Runtime Non-Adoption Proof
 
-The disabled/no-parse runtime non-adoption proof is complete. Valid contract-shaped POST bodies are still rejected before account lookup, the route still does not import this contract, and responses do not echo body identifiers.
+The disabled/no-parse runtime non-adoption proof is complete as historical evidence. Slice 104 now allows a single route-local parser proof after auth, operator role, no query metadata, exactly one active membership, and allowed route policy. Responses still do not echo body identifiers, and the parser proof still adds no draft persistence, dispatch, writes, public links, attachments, AI, or PHI behavior.
 
 ## Next Gate
 

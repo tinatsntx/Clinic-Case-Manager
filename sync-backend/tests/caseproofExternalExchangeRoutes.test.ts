@@ -206,6 +206,24 @@ function expectNoLabDirectoryLookups(store: FakeCaseProofLabDirectoryStore): voi
   expect(store.calls).toEqual([]);
 }
 
+function expectNoRequestBodyIdentifierEcho(responseBody: string): void {
+  for (const forbidden of [
+    "schemaVersion",
+    "reviewedPacketId",
+    "routingDecisionId",
+    "packetReviewVersion",
+    "draftVersion",
+    "idempotency:",
+    "targetLabDirectoryEntryId",
+    "synthetic-packet",
+    "synthetic-lab-directory-entry",
+    "draft-v1",
+    "display-v1"
+  ]) {
+    expect(responseBody).not.toContain(forbidden);
+  }
+}
+
 describe("CaseProof external exchange disabled routes", () => {
   it("returns disabled 404 before auth for every route manifest candidate", async () => {
     for (const candidate of candidateRoutes) {
@@ -500,33 +518,23 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
-  it("rejects enabled POST bodies and spoofed query metadata before parsing or account lookup", async () => {
+  it("returns sanitized enabled parser-proof results for valid POST bodies after auth and account scope", async () => {
     const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by CaseProof external exchange parser proof");
+    };
     accountStore.membershipsByUser.set(actorUserId, [membership()]);
     const app = buildApp({
-      config: testConfig({ caseProofExternalExchangeEnabled: true, requestBodyLimitBytes: 32 }),
-      caseProofAccountStore: accountStore
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      fetchFn
     });
 
     try {
-      const malformedBodyResponse = await app.inject({
-        method: "POST",
-        url: "/v1/caseproof/external-exchange/drafts",
-        headers: { ...operatorHeaders, "content-type": "application/json" },
-        payload: "{"
-      });
-      expect(malformedBodyResponse.statusCode).toBe(400);
-      expect(malformedBodyResponse.json()).toMatchObject({
-        policy: {
-          status: "invalid_request",
-          httpStatus: 400,
-          routePolicyAllowed: false,
-          reasonCodes: ["invalid_request", "send_dispatch_forbidden"]
-        }
-      });
-      expect(malformedBodyResponse.body).not.toContain("Unexpected");
-      expect(malformedBodyResponse.body).not.toContain("FST_ERR");
-
       for (const candidate of postCandidateRoutes) {
         const response = await app.inject({
           method: candidate.method,
@@ -535,22 +543,148 @@ describe("CaseProof external exchange disabled routes", () => {
           payload: JSON.stringify(validRequestBodyForOperation(candidate.operation))
         });
 
-        expect(response.statusCode, candidate.url).toBe(400);
-        expect(response.json()).toMatchObject({
+        expect(response.statusCode, candidate.url).toBe(200);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+          requestBodySchema: Record<string, unknown>;
+        };
+        expect(body).toMatchObject({
           policy: {
-            status: "invalid_request",
-            httpStatus: 400,
-            routePolicyAllowed: false,
-            reasonCodes: ["invalid_request", "send_dispatch_forbidden"]
+            status: "allowed_metadata_only",
+            httpStatus: 200,
+            operation: candidate.operation,
+            method: candidate.method,
+            routeTemplate: candidate.routeTemplate,
+            bodyClass: candidate.bodyClass,
+            routePolicyAllowed: true,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          },
+          requestBodySchema: {
+            status: "schema_allowed_metadata_only",
+            bodyClass: candidate.bodyClass,
+            requestBodySchemaAllowed: true,
+            routeBodyParsingAllowed: false,
+            draftPersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
           }
         });
-        expect(response.body).not.toContain("schema_allowed_metadata_only");
-        expect(response.body).not.toContain("metadata_only_schema_allowed");
-        expect(response.body).not.toContain("reviewedPacketId");
-        expect(response.body).not.toContain("idempotency");
-        expect(response.body).not.toContain("synthetic-lab-directory-entry");
+        expect(body.requestBodySchema.requiredControls).toContain("route_body_parser_separate");
+        expect(body.requestBodySchema.reasonCodes).toContain("metadata_only_schema_allowed");
+        expect(response.body).not.toContain("acct-synthetic-doctor-office");
+        expect(response.body).not.toContain(actorUserId);
+        expectNoRequestBodyIdentifierEcho(response.body);
       }
 
+      expectOnlyListMembershipLookups(accountStore, postCandidateRoutes.map(() => actorUserId));
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expect(fetchCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("fails closed on enabled malformed, oversized, unsupported, and risky POST bodies without echoing content", async () => {
+    const bodyCases = [
+      {
+        label: "malformed-json",
+        config: { requestBodyLimitBytes: 512 },
+        headers: { "content-type": "application/json" },
+        payload: "{"
+      },
+      {
+        label: "oversized-json",
+        config: { requestBodyLimitBytes: 32 },
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify({ rawDeliveryPayload: "x".repeat(2048) })
+      },
+      {
+        label: "multipart",
+        config: { requestBodyLimitBytes: 512 },
+        headers: { "content-type": "multipart/form-data; boundary=caseproof" },
+        payload: "--caseproof\r\nContent-Disposition: form-data; name=\"file\"; filename=\"case.jpg\"\r\n\r\nbytes\r\n--caseproof--"
+      },
+      {
+        label: "binary",
+        config: { requestBodyLimitBytes: 512 },
+        headers: { "content-type": "application/octet-stream" },
+        payload: Buffer.from([0, 1, 2, 3, 4])
+      },
+      {
+        label: "phi-shaped",
+        config: { requestBodyLimitBytes: 512 },
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify({
+          schemaVersion: "caseproof.externalExchangeDraftRequest.v1",
+          patientName: "SYNTHETIC ONLY",
+          publicUrl: "https://example.invalid/case",
+          prompt: "synthetic",
+          providerPayload: { channel: "sms" }
+        })
+      }
+    ] as const;
+
+    for (const bodyCase of bodyCases) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      accountStore.membershipsByUser.set(actorUserId, [membership()]);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true, ...bodyCase.config }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore
+      });
+
+      try {
+        const response = await app.inject({
+          method: "POST",
+          url: "/v1/caseproof/external-exchange/drafts",
+          headers: { ...operatorHeaders, ...bodyCase.headers },
+          payload: bodyCase.payload
+        });
+
+        expect([400, 413, 415], bodyCase.label).toContain(response.statusCode);
+        expect(response.body).not.toContain("Unexpected");
+        expect(response.body).not.toContain("FST_ERR");
+        expect(response.body).not.toContain("SYNTHETIC ONLY");
+        expect(response.body).not.toContain("https://example.invalid/case");
+        expect(response.body).not.toContain("providerPayload");
+        expectNoRequestBodyIdentifierEcho(response.body);
+        expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
+  it("rejects enabled spoofed query metadata before account lookup", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore
+    });
+
+    try {
       const queryResponse = await app.inject({
         method: "GET",
         url: "/v1/caseproof/external-exchange/drafts/draft:synthetic?accountId=acct-attacker&userId=attacker&role=admin&sendApproved=true",
@@ -667,7 +801,7 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
-  it("keeps the disabled route implementation static shape narrow", () => {
+  it("keeps the route-local parser proof static shape narrow", () => {
     const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
     const appSource = readRepoFile("sync-backend/src/app.ts");
 
@@ -678,10 +812,15 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain('"/v1/caseproof/external-exchange/drafts/:draftId/cancel"');
     expect(routeSource).toContain("onRequest: routePolicyGate");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeRoutePolicy");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeRequestBodySchema");
+    expect(routeSource).toContain("requestBodyParserProofHandler");
+    expect(routeSource).toContain("requestBodyPolicyByRequest");
+    expect(routeSource.match(/\brequest\.body\b/gu)?.length).toBe(1);
     expect(routeSource).toContain("config.caseProofExternalExchangeEnabled");
     expect(routeSource).toContain("listMembershipsForUser(userId)");
-    expect(routeSource).not.toMatch(/\brequireRole\b|\brequest\.(?:body|query)\b|\brequest\.actor\b/u);
-    expect(routeSource).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
+    expect(routeSource).not.toMatch(/\brequireRole\b|\brequest\.query\b|\brequest\.actor\b/u);
+    expect(routeSource).not.toMatch(/\bpreValidation\b|\bpreHandler\b|\baddContentTypeParser\b|\bJSON\.parse\b|bodySchema|schema:\s*\{/u);
+    expect(routeSource).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
     expect(routeSource).not.toMatch(/\b(?:fetch|mailto|twilio|sendgrid|smtp|webhook|EDI|portal|publicUrl|signedUrl|upload|download|fileBytes|base64|OpenAI|AI_PROXY|AIProxy|model|prompt|ocr|patient|caseNote|credentialedUrl|rawPrompt|rawResponse|providerPayload)\b/u);
     expect(appSource.match(/registerCaseProofExternalExchangeRoutes\(app, config, resolvedCaseProofAccountStore\)/gu)?.length).toBe(1);
   });

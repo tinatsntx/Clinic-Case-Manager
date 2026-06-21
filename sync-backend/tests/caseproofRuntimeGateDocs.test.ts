@@ -170,6 +170,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(readRepoFile("session-status.md")).toContain(
       `Latest GitHub CI evidence: Web Sync CI run \`${latestCiParts?.run}\` passed for \`${latestCiParts?.sha}\``
     );
+    expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain(
+      `Web Sync CI run \`${latestCiParts?.run}\` passed for \`${latestCiParts?.sha}\``
+    );
     const packet = readRepoFile(".codex/mastermind-packet.md");
     expect(packet).toContain(`Slice ${latestCiParts?.slice}`);
     expect(packet).toContain(latestCiParts?.sha);

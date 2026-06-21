@@ -240,6 +240,18 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     ]);
   });
 
+  it("documents the approved web display/client while blocking further web expansion", () => {
+    const source = readRepoFile(planDocPath);
+
+    expect(source).toContain("approved no-argument web client method");
+    expect(source).toContain("Settings-only read-only display exist");
+    expect(source).toContain("additional web lab-directory client method beyond the approved no-argument read-only method");
+    expect(source).toContain("additional web lab-directory display beyond the approved Settings-only read-only display");
+    expect(source).toContain("approved Settings-only web display/client path");
+    expect(source).not.toContain("web lab-directory client method;\n- web lab-directory display");
+    expect(source).not.toContain("wired only through `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofLabDirectory.ts`");
+  });
+
   it("keeps this acceptance smoke guard static and side-effect-free", () => {
     const source = readRepoFile("sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts");
 

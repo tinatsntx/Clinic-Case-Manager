@@ -133,6 +133,8 @@ Slice 73 status addendum: Slice 72 coordination status is recorded. The docs-onl
 
 Slice 74 status addendum: hosted proof for Slice 73 is recorded. Web Sync CI run `27887892249` passed for `ae9b4e243e14536c19a4233e98a4a2ed90a02116`, confirming the docs/static lab-directory coordination refresh on GitHub. The next implementation gate remains synthetic lab-directory acceptance smoke checks and still requires the exact smoke-check approval phrase.
 
+Slice 75 status addendum: hosted proof for Slice 74 is recorded. Web Sync CI run `27888127100` passed for `f86a99899ce44b5af464bf6746d46ecb0e3461ce`, confirming the docs/static lab-directory CI-evidence refresh on GitHub. The next implementation gate remains synthetic lab-directory acceptance smoke checks and still requires the exact smoke-check approval phrase.
+
 ## Vision Goal Backlog
 
 | Priority | Goal | Status | Blocker | Next smallest safe slice | Tests needed | Web parity | iOS parity | Phone-browser parity |

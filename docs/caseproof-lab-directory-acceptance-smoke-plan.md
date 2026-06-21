@@ -220,15 +220,15 @@ That phrase approves only synthetic test/smoke checks. It does not approve produ
 
 ## Current Boundary Proof
 
-At this checkpoint, the schema, restore-drill count layer, disabled flag scaffold, approved read-only Postgres store, and internal read-only backend API routes exist. The repo should still have no:
+At this checkpoint, the schema, restore-drill count layer, disabled flag scaffold, approved read-only Postgres store, internal read-only backend API routes, approved no-argument web client method, and Settings-only read-only display exist. The repo should still have no:
 
-- web lab-directory client method;
-- web lab-directory display.
+- additional web lab-directory client method beyond the approved no-argument read-only method;
+- additional web lab-directory display beyond the approved Settings-only read-only display.
 
-The store is wired only through `sync-backend/src/app.ts` and `sync-backend/src/routes/caseProofLabDirectory.ts` behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`. It remains unwired from other routes, services, web code, seeds, production enablement, writes, lab exchange, public/no-login links, and PHI behavior.
+The store is wired only through `sync-backend/src/app.ts`, `sync-backend/src/routes/caseProofLabDirectory.ts`, and the approved Settings-only web display/client path behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`. It remains unwired from other routes, services, web code, seeds, production enablement, writes, lab exchange, public/no-login links, and PHI behavior.
 
 ## Static Guard
 
 `sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains boundary-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the exact future smoke-check approval phrase is present, and targeted runtime paths allow only the approved read-only store, backend route, and Settings-only web display/client while still blocking writes, production enablement, lab exchange, public links, and PHI behavior.
 
-`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately proves the approved store remains read-only, account-bound, one-table-only, explicit-column, wired only through the approved disabled backend route, web-free, production-disabled, and PHI-free.
+`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately proves the approved store remains read-only, account-bound, one-table-only, explicit-column, wired only through the approved disabled backend route and approved Settings-only web display/client path, production-disabled, and PHI-free.

@@ -438,8 +438,9 @@ Runtime gate ladder status:
 46. Pure metadata-only draft server-facts proof for already-derived send-result and server draft-context facts.
 47. Route-level metadata-only draft server-facts readiness proof for create-draft parser-proof responses.
 48. Pure metadata-only draft server fact-source planning for backend-owned source derivation families.
+49. Pure metadata-only draft server fact-derivation proof for backend-owned source facts.
 
-Current next slice: pure draft server fact-source planning is complete. Next safe work is a later, separate server-owned source-derivation proof before the create-draft route consumes server facts or calls the pure preparation contract, prepared-draft preflight, or store write method. None of this enables POST route draft persistence, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, or PHI behavior.
+Current next slice: pure draft server fact-source planning and pure draft server fact-derivation proof are complete. Next safe work is a later, separate route-level source-retrieval/derivation adoption proof before the create-draft route consumes the server-facts assembler or calls the pure preparation contract, prepared-draft preflight, or store write method. None of this enables POST route draft persistence, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

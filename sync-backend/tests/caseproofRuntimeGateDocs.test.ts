@@ -168,6 +168,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(runtimePlan).toContain("route-level draft assembly proof");
     expect(runtimePlan).toContain("route-level draft server-facts readiness proof");
     expect(runtimePlan).toContain("pure draft server fact-source planning");
+    expect(runtimePlan).toContain("draft server fact-derivation proof");
     expect(runtimePlan).toContain("draftServerFactsReadiness");
     expect(runtimePlan).toContain("server routing decision, packet review, verified-lab lookup, and server draft-context sources");
     expect(runtimePlan).toContain("the server-facts assembler uncalled");
@@ -210,6 +211,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("Slice 125 update");
     expect(masterGoalPrompt).toContain("Slice 127 update");
     expect(masterGoalPrompt).toContain("Slice 128 update");
+    expect(masterGoalPrompt).toContain("Slice 129 update");
     expect(masterGoalPrompt).toContain("docs/static external exchange draft-write scope planning");
     expect(masterGoalPrompt).not.toContain("absent lab-directory web surfaces");
     expect(masterGoalPrompt).not.toContain("web lab-directory client/display, additional SQL migrations");
@@ -288,7 +290,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Slice 126 adds a pure route-unconsumed draft server-facts proof");
     expect(handoff).toContain("Slice 127 adds route-level metadata-only draft server-facts readiness");
     expect(handoff).toContain(
-      "The next implementation gate is server-owned fact-source derivation planning/readiness before any create-draft route consumes server facts or calls the pure preparation contract, prepared-draft preflight, or store write method"
+      "The next implementation gate is route-level source-retrieval/derivation adoption proof before any create-draft route consumes the server-facts assembler or calls the pure preparation contract, prepared-draft preflight, or store write method"
     );
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");

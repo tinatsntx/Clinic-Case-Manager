@@ -10,6 +10,7 @@ export * from "./labDirectoryPersistenceContract";
 export * from "./labDirectoryApiDto";
 export * from "./labDirectoryApiPolicy";
 export * from "./caseProofRoutingDecision";
+export * from "./caseProofPublicLinkContract";
 export * from "./accountPersistenceContract";
 export * from "./caseProofAccountStoreContract";
 export * from "./accountScopeSelection";

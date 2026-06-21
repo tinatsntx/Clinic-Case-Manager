@@ -74,7 +74,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Recorded Slice 77's no-workflow GitHub check, refreshed `MASTER_GOAL_PROMPT.md` so restarts treat the Settings-only lab-directory display/client as complete, recorded Tina's standing move-forward approval, and added test-only synthetic lab-directory acceptance smoke checks.
 - Checked Slice 78 on GitHub after the required three-minute wait, found Web Sync CI backend failure caused by one coordination-packet enabled-flag token, and reworded the packet for Slice 79 without runtime changes.
 - Pushed Slice 79 coordination-token cleanup to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
-- Implemented Slice 80 as a Settings-only synthetic CaseProof human-review UI proof with local reviewer choices only, and updated the static guards/docs so the next CaseProof slice is the no-login/public-link contract.
+- Implemented Slice 80 as a Settings-only synthetic CaseProof human-review UI proof with local reviewer choices only, then Slice 82 added the pure no-login/public-link non-issuance contract and moved the next CaseProof slice to the attachment/photo contract.
 - Pushed Slice 80 to GitHub, waited three minutes, checked once, and observed Web Sync CI run `27889990903` completed successfully for `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
 - Refreshed coordination docs for Slice 81 so restarts treat Slice 80 as the latest hosted-CI-verified CaseProof slice.
 
@@ -275,10 +275,22 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Focused coordination guard passed: 1 file / 7 tests.
 - `git diff --check`: passed with CRLF notices only.
 
+## Slice 82 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofPublicLinkContract.ts` as a pure CaseProof public-link eligibility contract.
+- The contract can return `eligible_draft` only for tightly scoped unmanaged-lab manual-packet response cases, but it never issues, redeems, persists, renders, emails, texts, stores, or exposes a link, URL, token, public route, write, or PHI behavior.
+- Added focused contract tests, boundary tests, and docs/static guard updates.
+- Focused public-link/docs guard suite passed: 7 files / 41 tests.
+- `cd sync-backend && npm test`: passed, 99 files / 1038 tests.
+- `cd sync-backend && npm run build`: passed.
+- `git diff --check`: passed with CRLF notices only.
+- Public-link runtime/config scan passed with no matches in routes, services, auth, admin, db, web runtime, env examples, or compose config.
+- Helper audits found no unsafe runtime behavior in the pure contract; unrelated generated `.claude/` worktrees remain untracked and untouched.
+
 ## Current Boundary
 
-The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, and Settings-only synthetic local-state human-review proof exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
+The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, and pure no-login/public-link non-issuance contract exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved no-login/public-link contract.
+Continue only in verified slices. The next implementation candidate is the standing-approved attachment/photo contract.

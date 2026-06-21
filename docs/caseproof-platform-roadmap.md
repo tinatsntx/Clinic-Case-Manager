@@ -335,6 +335,7 @@ Completed pure modules and docs:
 - route-boundary hardening proving the lab-directory API remains read-only, internal, disabled-404-before-auth, actor-derived, active-account-bound, DTO-minimized, write-free, limited to the approved Settings-only display/client, production-disabled, and PHI-free;
 - test-only synthetic lab-directory acceptance smoke checks tying together schema, restore-drill count, disabled flag, read-only store, internal API routes, no-argument web client, Settings display, and hardening proof;
 - Settings-only synthetic CaseProof human-review UI proof with local reviewer choices and no backend call, route, persistence, send, exchange, upload, AI, or PHI behavior;
+- pure CaseProof no-login/public-link contract with short-lived, single-purpose, revocable, rate-limited, metadata-audited, no-index/no-cache, no-PHI public-surface controls while still issuing no URL, token, route, write, send, storage, UI, or public access;
 - conservative CaseProof routing decision integration.
 
 Checks:
@@ -347,8 +348,8 @@ Checks:
 
 Status:
 
-- Contract/docs/test plus the explicitly approved disabled read-only backend route, Settings-only read-only display/client, test-only synthetic acceptance smoke checks, and Settings-only synthetic human-review UI proof are complete; standing approval keeps the no-login/public-link contract slice moving without an owner-wait pause.
-- No additional web client/UI beyond the approved Settings-only read-only display/client and synthetic human-review proof, auth changes, public/no-login links, sending, uploads, storage, AI calls, live lab lookup, production flag enablement, or production PHI behavior are enabled. The only lab-directory runtime route is the approved disabled-by-default internal read-only backend API.
+- Contract/docs/test plus the explicitly approved disabled read-only backend route, Settings-only read-only display/client, test-only synthetic acceptance smoke checks, Settings-only synthetic human-review UI proof, and pure no-login/public-link contract are complete; standing approval keeps the attachment/photo contract slice moving without an owner-wait pause.
+- No additional web client/UI beyond the approved Settings-only read-only display/client and synthetic human-review proof, auth changes, public/no-login link issuance or redemption, sending, uploads, storage, AI calls, live lab lookup, production flag enablement, or production PHI behavior are enabled. The only lab-directory runtime route is the approved disabled-by-default internal read-only backend API.
 - Inventory: `docs/caseproof-platform-contract-index.md`.
 - Discoverability barrel: `sync-backend/src/platform/index.ts`.
 
@@ -369,7 +370,7 @@ Runtime gate ladder status:
 11. AI runtime gate.
 12. Limited pilot gate.
 
-Current next slice: no-login/public-link contract. The human-review UI proof is complete as a Settings-only synthetic local-state surface, not a route, persistence layer, production approval, send path, lab exchange, upload/storage, AI call, or PHI behavior.
+Current next slice: attachment/photo contract. The human-review UI proof is complete as a Settings-only synthetic local-state surface, and the no-login/public-link contract is complete as a pure advisory contract; neither is a route, persistence layer, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

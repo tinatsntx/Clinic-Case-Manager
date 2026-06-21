@@ -187,7 +187,7 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "The web display phrase has been used for the read-only web CaseProof lab-directory display/client.",
       "The synthetic lab-directory acceptance smoke checks are implemented as test-only proof",
       "The human-review UI proof is implemented as a Settings-only synthetic local-state surface.",
-      "The next ladder item is the no-login/public-link contract as a separate tracked slice.",
+      "The no-login/public-link contract is implemented separately as a pure non-issuance contract; the next ladder item is the attachment/photo contract.",
       "Codex should keep moving on small verified slices instead of waiting on owner/exact-phrase approval.",
       "The implemented route adopts `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read and derives account scope server-side.",
       "`labDirectoryApiPolicy` must stay out of service, web client, and UI runtime paths except for the approved internal route.",

@@ -193,7 +193,8 @@ describe("CaseProof lab-directory synthetic acceptance smoke", () => {
     expect(labDirectorySection).not.toMatch(/<button|<input|onClick|Create lab|Invite lab|Verify lab/iu);
     expect(boundary).toContain("The synthetic lab-directory acceptance smoke checks are implemented as test-only proof");
     expect(boundary).toContain("The Settings-only synthetic human-review UI proof is implemented separately");
-    expect(boundary).toContain("The next ladder item is the no-login/public-link contract");
+    expect(boundary).toContain("The no-login/public-link contract is implemented separately as a pure non-issuance contract");
+    expect(boundary).toContain("The next ladder item is the attachment/photo contract");
   });
 
   it("returns disabled 404 before auth, account scope, or lab store access", async () => {

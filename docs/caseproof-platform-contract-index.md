@@ -2,7 +2,7 @@
 
 Generated: 2026-06-18
 
-This inventory lists the CaseProof platform contracts now available under `sync-backend/src/platform`. Most remain discoverability and planning contracts only. The account-scope endpoint now consumes only the account-scope validator and read-only account store contract through a disabled-by-default backend route; the lab-directory backend routes consume only approved direct submodule imports for policy, DTO, row mapping, and read-only store behavior. The account-scope selection contract is pure and unwired. No platform module is wired into account switching UI, web lab-directory display, auth changes, public links, sending, uploads, AI execution, writes, production flag enablement, or production PHI behavior.
+This inventory lists the CaseProof platform contracts now available under `sync-backend/src/platform`. Most remain discoverability and planning contracts only. The account-scope endpoint now consumes only the account-scope validator and read-only account store contract through a disabled-by-default backend route; the lab-directory backend routes consume only approved direct submodule imports for policy, DTO, row mapping, and read-only store behavior. The account-scope selection contract and public-link contract are pure and unwired. No platform module is wired into account switching UI, web lab-directory display, auth changes, public link issuance or redemption, sending, uploads, AI execution, writes, production flag enablement, or production PHI behavior.
 
 | Module | Purpose | Runtime wired? | Main tests | Future use | Safety notes |
 |---|---|---|---|---|---|
@@ -18,6 +18,7 @@ This inventory lists the CaseProof platform contracts now available under `sync-
 | `labDirectoryApiDto` | Maps valid lab-directory entries into the minimized internal API DTO. | Approved lab-directory route only | `platformLabDirectoryApiDto.test.ts` | Approved Settings display guardrails. | Exactly eight fields; no account IDs, raw rows, case packets, routing decisions, attachments, OCR, AI output, or PHI behavior. |
 | `labDirectoryApiPolicy` | Defines the pure policy decision for approved read-only lab-directory list/detail API routes. | Approved lab-directory route only | `platformLabDirectoryApiPolicy.test.ts` | Route hardening and web display guardrails. | Preserves disabled 404 before auth, requires authenticated actor and active account scope when enabled, rejects client account/user spoofing fields, and does not authorize lab exchange, writes, public links, or PHI behavior. |
 | `caseProofRoutingDecision` | Combines account scope, lab directory, packet, and template review into a conservative routing decision. | No | `platformCaseProofRoutingDecision.test.ts` | Future runtime gate that explains why a packet is manual-only, draft-missing-info, internal, or exchange-candidate. | Always human-reviewed; autonomous send and production approval remain forbidden. |
+| `caseProofPublicLinkContract` | Defines the pure public-link contract for future unmanaged-lab no-login response flows. | No | `platformCaseProofPublicLinkContract.test.ts`; `caseproofPublicLinkContractBoundary.test.ts` | Future public-link runtime gate for short-lived, single-purpose, revocable, audited response links. | Pure public-link contract only; it never issues, redeems, persists, renders, emails, texts, stores, or exposes links, URLs, tokens, public routes, writes, or PHI behavior. |
 | `accountPersistenceContract` | Defines account, membership, lab directory, packet, requirement, draft, routing, audit, denylist, and migration-phase contracts. | No | `platformAccountPersistenceContract.test.ts` | Schema-only CaseProof persistence design and owner approval checkpoints. | Registry order is not migration order; Phase 1 SQL is accounts and memberships only. |
 | `caseProofAccountStoreContract` | Defines read-only account store interfaces and pure DB-row-to-contract mappers for Phase 1 account rows. | Account-scope endpoint only | `platformAccountStoreContract.test.ts`; `platformAccountStoreMemory.test.ts`; `platformPostgresAccountStore.test.ts`; `caseproofPostgresAccountStoreBoundary.test.ts`; `caseproofAccountScopesEndpointStaticBoundary.test.ts` | Future account repository and authorization design. | Memory proof is test-only under `tests/helpers`; the Postgres adapter is read-only; the only runtime consumer is the disabled account-scope endpoint; no auth integration changes, writes, UI, or production enablement. |
 | `accountScopeSelection` | Defines pure accountId-only selection of one available account scope for future active-account design. | No | `platformAccountScopeSelection.test.ts` | Future active-account selection gate before any web/runtime switcher. | Not account switching yet; no default account is auto-selected; display names are not identity; duplicate/invalid scope lists fail closed; selected scopes do not authorize case, lab, packet, routing, or PHI access. |
@@ -28,9 +29,11 @@ This inventory lists the CaseProof platform contracts now available under `sync-
 
 `sync-backend/tests/helpers/memoryCaseProofLabDirectoryStore.ts` is a Slice 38 test-only memory proof for the lab-directory mapper. It is intentionally not listed as a production platform module, not exported through `sync-backend/src/platform/index.ts`, and not imported by runtime source. `platformLabDirectoryMemory.test.ts` proves the helper accepts only synthetic fixture rows, preserves account boundaries, fails closed on duplicate/invalid/deleted rows, and remains separate from the approved `019_caseproof_lab_directory.sql` migration.
 
+`caseProofPublicLinkContract` is exported only for pure contract discoverability and tests. `caseproofPublicLinkContractBoundary.test.ts` proves it is not imported by backend routes, services, auth, admin, database code, web runtime, config, migrations, or public-link issuance surfaces.
+
 ## Future Runtime Gate Ladder
 
-The remaining ladder is not started except for the approved disabled account-scope endpoint and Settings display, plus the approved lab-directory schema, disabled flag, read-only store, disabled backend routes, and Settings-only lab-directory display/client. Future work should remain docs/TODO-contract first until reviewed:
+The remaining ladder is not started except for the approved disabled account-scope endpoint and Settings display, the approved lab-directory schema, disabled flag, read-only store, disabled backend routes, Settings-only lab-directory display/client, Settings-only synthetic human-review UI proof, and pure public-link contract. Future work should remain docs/TODO-contract first until reviewed:
 
 1. Account isolation persistence design.
 2. Schema-only migration plan.
@@ -38,8 +41,8 @@ The remaining ladder is not started except for the approved disabled account-sco
 4. Admin-only synthetic route proof.
 5. Read-only internal web proof: complete narrowly as Settings-only account-scope display and approved read-only lab-directory display; lab-directory smoke checks remain owner-gated.
 6. Active account selection runtime/web integration design.
-7. Human-review UI proof.
-8. No-login/public-link contract.
+7. Human-review UI proof: complete as Settings-only synthetic local-state proof.
+8. No-login/public-link contract: complete as pure non-issuance contract.
 9. Attachment/photo contract.
 10. AI runtime gate.
 11. Limited pilot gate.

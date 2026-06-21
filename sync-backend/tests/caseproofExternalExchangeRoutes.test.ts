@@ -185,7 +185,7 @@ describe("CaseProof external exchange disabled routes", () => {
       const app = buildApp({
         config: testConfig({
           devAuthEnabled: false,
-          syncApiToken: "synthetic-token-with-enough-length"
+          syncApiToken: "synthetic-token-value-000000"
         })
       });
 
@@ -194,7 +194,7 @@ describe("CaseProof external exchange disabled routes", () => {
           method: candidate.method,
           url: candidate.url,
           headers: {
-            authorization: "Bearer synthetic-token-with-enough-length"
+            authorization: "Bearer synthetic-token-value-000000"
           }
         });
 

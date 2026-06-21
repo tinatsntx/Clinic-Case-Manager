@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 96 allowlisted CaseProof auth fixture CI fix at `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
+- Latest local-verified slice in this working tree: Slice 97 metadata-only external exchange request-body schema planning, prepared for implementation commit.
 - Latest GitHub CI-verified CaseProof slice commit: `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`
 - Latest GitHub CI evidence: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`
 - GitHub check for Slice 94: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
@@ -468,6 +468,20 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Exact Web Sync CI security scan passed across 326 tracked files.
 - Hosted proof: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
 
+## Slice 97 Verification Summary
+
+- Added `docs/caseproof-external-exchange-request-body-schema-plan.md` as docs/static request-body schema planning only.
+- Added `docs/caseproof-external-exchange-request-body-schema-owner-review.md` as the owner-review checklist and non-approval record.
+- Added `sync-backend/tests/caseproofExternalExchangeRequestBodySchemaPlanDocs.test.ts` to guard allowed future body labels, minimized field sets, forbidden client boundary fields, no-parser runtime posture, and no draft-store/write/UI/PHI/runtime surfaces.
+- The plan names only future metadata-only schema labels for draft request, draft confirmation, draft cancellation, and no-body draft reads.
+- This slice adds no TypeScript schema implementation, route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, route consumer, API client method, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior.
+- Focused request-body schema planning/docs guard suite passed: 4 files / 35 tests.
+- Backend full suite passed: 114 files / 1140 tests.
+- Backend build passed.
+- `git diff --check` passed with CRLF notices only.
+- Exact Web Sync CI security scan passed across 326 tracked files.
+- Changed-doc sensitive-token scan passed with no matches.
+
 ## Slice 90 Verification Summary
 
 - Added `sync-backend/src/platform/caseProofExternalExchangeSendContract.ts` as a pure CaseProof external exchange/send non-dispatch contract.
@@ -483,4 +497,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved metadata-only external exchange request-body schema planning slice.
+Continue only in verified slices. The next implementation candidate is the standing-approved pure/unwired metadata-only external exchange request-body schema contract slice.

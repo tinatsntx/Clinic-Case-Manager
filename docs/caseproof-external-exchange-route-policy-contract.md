@@ -124,4 +124,4 @@ This slice does not add:
 
 ## Next Gate
 
-The disabled-route implementation proof and enabled synthetic metadata-only route policy adoption now consume this pure route-policy contract without adding draft persistence, request-body parsing, sends, exchange, writes, or PHI behavior. A later slice may document request-body schemas for future metadata-only draft preparation only after disabled HTTP tests, boundary tests, platform export tests, runtime token scans, account-scope fail-closed proof, and no-autosend proof remain covered.
+The disabled-route implementation proof and enabled synthetic metadata-only route policy adoption now consume this pure route-policy contract without adding draft persistence, request-body parsing, sends, exchange, writes, or PHI behavior. Request-body schema planning is documented in `docs/caseproof-external-exchange-request-body-schema-plan.md` as docs/static guard only. A later slice may add a pure/unwired metadata-only request-body schema contract only after disabled HTTP tests, boundary tests, platform export tests, runtime token scans, account-scope fail-closed proof, and no-autosend proof remain covered.

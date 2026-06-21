@@ -1,6 +1,6 @@
 # Mastermind Packet
 
-Updated: 2026-06-20
+Updated: 2026-06-21
 
 ## Coordination Mode
 
@@ -12,18 +12,18 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 96: allowlisted CaseProof auth fixture CI fix.
+Slice 97: metadata-only external exchange request-body schema planning.
 
 Commit identity:
 
 ```text
-f570590ee6e2e9d7919ed00aba1aef874cdfcbc4
+This packet update is intended as the Slice 97 implementation commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-test: use allowlisted CaseProof auth fixture
+docs: plan CaseProof exchange request body schemas
 ```
 
 Observed results:
@@ -46,6 +46,10 @@ Observed results:
 - Slice 96 changed only the external-exchange route test bearer fixture to the existing allowlisted synthetic token value.
 - Slice 96 local verification passed: focused external-exchange route suite 1 file, 8 tests; backend full suite 113 files, 1130 tests; backend build; exact Web Sync CI security scan across 326 tracked files.
 - Slice 96 hosted proof: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
+- Slice 97 adds docs/static request-body schema planning in `docs/caseproof-external-exchange-request-body-schema-plan.md` plus owner-review checklist and static guard tests.
+- The request-body plan names future metadata-only draft request, confirmation, cancellation, and no-body read schema labels only.
+- The plan keeps current route behavior no-parse, keeps disabled `404` before body parsing, and requires later proof before any parser or runtime body behavior.
+- No TypeScript schema implementation, route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior is added.
 
 ## Most Recent Audited Coordination Marker
 
@@ -136,6 +140,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: enabled synthetic metadata-only route policy adoption.
+Next active candidate: pure/unwired metadata-only external exchange request-body schema contract.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -7,14 +7,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 96 allowlisted CaseProof auth fixture CI fix at `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 97 metadata-only external exchange request-body schema planning, prepared for implementation commit.
 - Most recent audited coordination marker before this status update: `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`; a direct GitHub run lookup for that marker also returned no workflow runs.
 - Latest CI-verified CaseProof slice: Slice 96 at `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`, with Web Sync CI run `27896530664` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 96. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, and the allowlisted auth-fixture CI fix are complete. The next implementation gate is the standing-approved metadata-only external exchange request-body schema planning slice.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 97. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, and metadata-only external exchange request-body schema planning are complete. The next implementation gate is the standing-approved pure/unwired metadata-only external exchange request-body schema contract slice.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -172,7 +172,16 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - This is test-fixture-only; no runtime source, docs contract, route behavior, auth behavior, request parsing, writes, UI, production flag, or PHI behavior changed.
 - Local verification passed: focused external-exchange route suite 1 file / 8 tests; backend full suite 113 files / 1130 tests; backend build; `git diff --check` with CRLF notices only; and the exact Web Sync CI security scan over 326 tracked files.
 - Hosted proof: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
-- The next implementation gate is the standing-approved metadata-only external exchange request-body schema planning slice.
+- Slice 97 later implemented the standing-approved metadata-only external exchange request-body schema planning slice.
+
+## 2026-06-21 CaseProof Slice 97 External Exchange/Send Request-Body Schema Planning
+
+- Metadata-only external exchange request-body schema planning is complete in `docs/caseproof-external-exchange-request-body-schema-plan.md`, with owner-review checklist in `docs/caseproof-external-exchange-request-body-schema-owner-review.md`.
+- The plan names future docs/static schema labels only: draft request, draft confirmation, draft cancellation, and no-body draft read. It keeps the current route behavior no-parse: disabled routes still require `404` before body parsing, and synthetic enabled POST bodies still reject before parser/runtime behavior until a later runtime slice.
+- The plan allows only bounded metadata such as action class, delivery channel, reviewed packet/routing/packet-review/lab-entry identifiers, idempotency key, staff intent labels, confirmation controls, and controlled cancellation reasons.
+- It forbids client-supplied account/user/actor/role/membership/lab linkage fields, patient identifiers, notes, OCR, files, attachments, URLs, tokens, AI prompt/model text, raw delivery or lab payloads, dispatch flags, lab acceptance, status-event write fields, and PHI.
+- This slice adds no TypeScript schema implementation, route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior.
+- The next implementation gate is the standing-approved pure/unwired metadata-only external exchange request-body schema contract slice.
 
 ## 2026-06-09 Claude Loop Continuation
 

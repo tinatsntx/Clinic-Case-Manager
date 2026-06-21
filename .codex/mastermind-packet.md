@@ -12,64 +12,34 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 87: hosted CI evidence refresh for Slice 86.
+Slice 88: verified-lab onboarding/live-lookup planning.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 87 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 88 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 86 CI evidence
+docs: add CaseProof verified lab lookup plan
 ```
 
 Observed results:
 
-- Web Sync CI run `27893694073` passed for Slice 86 commit `19bb96cdb7820661839f62840cd357e01710217c`.
-- This coordination refresh records hosted proof only.
-- No runtime source, tests, routes, stores, web behavior, config, migration, production flag, write path, lab exchange, public/no-login link, upload/storage path, AI/model call, pilot start, send path, or PHI behavior changes.
-- Slice 86 implemented `sync-backend/src/platform/caseProofLimitedPilotGate.ts` as a pure non-start limited pilot eligibility and safety-posture gate.
-- The gate can return `eligible_draft` only for one doctor-office account, one verified active CaseProof lab, one route type, one-case cap, owner GO metadata, operational owner/evidence booleans, and complete kill criteria.
-- Every result keeps pilot start, PHI entry, writes, route enablement, feature flag enablement, lab exchange, public links, attachment storage, AI runtime, and sends false.
-- No backend route, web client, iOS runtime behavior, UI, auth integration, config flag, migration, pilot start, PHI entry, runtime owner-GO persistence, role/MFA enforcement, backup job, log scanning job, case write, lab exchange, send path, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, or PHI behavior is added.
-- Focused limited-pilot/docs guard suite passed: 4 files, 23 tests.
-- Backend full suite passed: 105 files, 1070 tests.
+- Slice 87 GitHub check: after the three-minute wait, `gh run list --commit 2e87bae1` returned no workflow runs.
+- `docs/caseproof-verified-lab-onboarding-live-lookup-plan.md` and `docs/caseproof-verified-lab-onboarding-live-lookup-owner-review.md` define docs/static verified-lab onboarding/live-lookup planning.
+- The plan requires server-derived active account scope, exactly one active actor membership, active verified linked CaseProof lab identity, active connection state, duplicate/ambiguity fail-closed behavior, display-name distrust, and metadata-safe reason codes before any future live lookup.
+- `sync-backend/tests/caseproofVerifiedLabOnboardingLiveLookupPlanDocs.test.ts` guards the plan and proves no verified-lab lookup/onboarding runtime tokens landed in routes, services, auth, admin, database, web runtime, iOS runtime, deploy/workflow/script, config, or project files.
+- No runtime lookup, onboarding workflow, verification workflow, backend route, API client method, web UI, account switching, auth change, migration, write/upsert/seed/audit row, production flag, lab exchange, lab acceptance, send path, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior is added.
+- Focused verified-lab/docs guard suite passed: 4 files, 22 tests.
+- Backend full suite passed: 106 files, 1076 tests.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- CaseProof limited-pilot runtime wiring scan passed with no matches.
-- CaseProof pilot/future flag runtime scan passed with no matches.
-- Gate-source denylist scan passed with no matches.
-- Focused AI runtime/docs guard suite passed: 8 files, 43 tests.
-- Backend full suite passed: 103 files, 1058 tests.
-- Backend build passed.
-- `git diff --check` passed with CRLF notices only.
-- CaseProof AI runtime wiring scan passed with no matches.
-- CaseProof AI runtime flag/table scan passed with no matches.
-- Gate-source denylist scan passed with no matches.
-- Backend full suite passed: 97 files, 1027 tests.
-- Backend build passed.
-- Web full suite passed: 19 files, 256 tests.
-- Web build passed.
-- Docker compose config passed.
-- `git diff --check` passed with CRLF notices only.
-- Enabled-token safety scan passed with no matches in tracked non-test, non-doc guard surfaces.
-- Slice 78 GitHub check: after the three-minute wait, Web Sync CI run `27889424220` completed with backend failure for `445fe09d0c64abf36157bc9e679de1882cf69cb7`.
-- Failure cause: the route-boundary test found a literal enabled camel-case lab-directory flag token in this packet, outside the excluded docs/test surfaces.
-- Slice 79 reworded that status note only; no runtime source, test source, route, store, web, config, migration, production flag, write path, or PHI behavior changed.
-- Direct GitHub run proof before Slice 78: Web Sync CI run `27888538412` passed for `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
-- Slice 77 GitHub check: after the three-minute wait, no workflow runs were listed for `d1c3a6e40dc3b02e22b079762d76fd89f8581c11`.
+- Verified-lab runtime-token scan passed with no matches in runtime/config/deploy/workflow/script/project files.
 - `VISION.md` was checked directly and still supports the current smallest-scope, protected CaseProof ladder.
-- Tina's standing approval to keep moving, including runtime behavior, is now recorded; do not idle on owner/exact-phrase gates.
-- `MASTER_GOAL_PROMPT.md` now treats the approved Settings-only lab-directory display/client, test-only synthetic smoke checks, Settings-only synthetic human-review proof, pure no-login/public-link contract, pure attachment/photo contract, pure AI runtime gate, and pure limited pilot gate as complete, and names verified-lab onboarding/live-lookup planning as the next non-PHI runtime gate.
-- Synthetic smoke test `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`: 1 file, 4 tests passed.
-- Focused smoke/static-guard suite: 9 files, 63 tests passed.
-- Slice 78 backend full suite: 96 files, 1024 tests passed.
-- Slice 78 web full suite: 18 files, 252 tests passed.
-- Slice 78 backend and web builds passed.
-- Helper audits confirmed Slice 86's limited pilot work should stay contract-first, not pilot-start/runtime/flag/route/write/UI/PHI behavior; the next active candidate is verified-lab onboarding/live-lookup planning.
+- Helper audits confirmed Slice 88 should stay planning-only, reuse the lab-directory/account-scope contracts, and avoid route/runtime/UI/write/PHI behavior; the next active candidate is external exchange and send gate planning.
 
 ## Most Recent Audited Coordination Marker
 
@@ -79,7 +49,7 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 87 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 88 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`.
 
 ## Latest CI-Verified CaseProof Slice
 
@@ -160,6 +130,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: verified-lab onboarding/live-lookup planning.
+Next active candidate: external exchange and send gate planning.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

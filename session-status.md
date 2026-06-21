@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 87 hosted CI evidence refresh for Slice 86; the final slice report records the pushed SHA.
+- Latest local-verified slice in this working tree: Slice 88 verified-lab onboarding/live-lookup planning; the final slice report records the pushed SHA.
 - Latest GitHub CI-verified CaseProof slice commit: `19bb96cdb7820661839f62840cd357e01710217c`
 - Latest GitHub CI evidence: Web Sync CI run `27893694073` passed for `19bb96cdb7820661839f62840cd357e01710217c`
+- GitHub check for Slice 87: after the three-minute wait, `gh run list --commit 2e87bae1` returned no workflow runs.
 - GitHub check for Slice 86: after the three-minute wait, `gh run list --commit 19bb96c` returned Web Sync CI run `27893694073` completed successfully.
 - GitHub check for Slice 84: after the three-minute wait, `gh run list --commit be174f9` returned Web Sync CI run `27893269991` completed successfully.
 - GitHub check for Slice 83: after the three-minute wait, `gh run list --commit 6bfc08e` returned Web Sync CI run `27892819994` completed successfully.
@@ -81,6 +82,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Implemented Slice 80 as a Settings-only synthetic CaseProof human-review UI proof with local reviewer choices only, Slice 82 added the pure no-login/public-link non-issuance contract, and Slice 83 added the pure attachment/photo non-storage contract.
 - Pushed Slice 80 to GitHub, waited three minutes, checked once, and observed Web Sync CI run `27889990903` completed successfully for `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
 - Refreshed coordination docs for Slice 81 so restarts treat Slice 80 as the latest hosted-CI-verified CaseProof slice.
+- Pushed Slice 87 docs-only hosted-CI evidence refresh, waited three minutes, checked once, and observed no workflow runs for `2e87bae1`.
 
 ## Slice 64 Verification Summary
 
@@ -321,7 +323,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 ## Current Boundary
 
-The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, pure no-login/public-link non-issuance contract, pure attachment/photo non-storage contract, pure AI runtime non-invocation gate, and pure limited pilot non-start gate exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, AI prompt/response/result storage, pilot start, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
+The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, pure no-login/public-link non-issuance contract, pure attachment/photo non-storage contract, pure AI runtime non-invocation gate, pure limited pilot non-start gate, and docs/static verified-lab onboarding/live-lookup planning exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, runtime live lookup, lab onboarding, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, AI prompt/response/result storage, pilot start, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
 
 ## Slice 86 Verification Summary
 
@@ -337,6 +339,26 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Gate-source denylist scan passed with no runtime/provider/storage/PHI tokens.
 - Hosted proof: Web Sync CI run `27893694073` passed for `19bb96cdb7820661839f62840cd357e01710217c` after the three-minute wait and single GitHub check.
 
+## Slice 87 Verification Summary
+
+- Recorded hosted CI evidence for Slice 86 in `.codex/mastermind-packet.md`, `session-status.md`, `CHATGPT_CODEX_HANDOFF.md`, and `docs/vision-goal-loop-status.md`.
+- This was coordination/docs only; no runtime source, tests, routes, stores, web behavior, config, migration, production flag, write path, lab exchange, public/no-login link, upload/storage path, AI/model call, pilot start, send path, or PHI behavior changed.
+- Focused coordination guard passed: 2 files / 11 tests.
+- `git diff --check`: passed with CRLF notices only.
+- GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `2e87bae1`.
+
+## Slice 88 Verification Summary
+
+- Added `docs/caseproof-verified-lab-onboarding-live-lookup-plan.md` and `docs/caseproof-verified-lab-onboarding-live-lookup-owner-review.md` as docs/static verified-lab onboarding/live-lookup planning.
+- Added `sync-backend/tests/caseproofVerifiedLabOnboardingLiveLookupPlanDocs.test.ts` to guard the plan and prove no verified-lab lookup/onboarding runtime tokens landed in route, service, auth, admin, database, web runtime, iOS runtime, deploy/workflow/script, config, or project files.
+- The plan requires server-derived active account scope, exactly one active actor membership, active verified linked CaseProof lab identity, active connection state, duplicate/ambiguity fail-closed behavior, display-name distrust, and metadata-safe reason codes before any future live lookup.
+- This slice adds no runtime lookup, onboarding workflow, verification workflow, backend route, API client method, web UI, account switching, auth change, migration, write/upsert/seed/audit row, production flag, lab exchange, lab acceptance, send path, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior.
+- Focused verified-lab/docs guard suite passed: 4 files / 22 tests.
+- `cd sync-backend && npm test`: passed, 106 files / 1076 tests.
+- `cd sync-backend && npm run build`: passed.
+- `git diff --check`: passed with CRLF notices only.
+- Verified-lab runtime-token scan passed with no matches in runtime/config/deploy/workflow/script/project files.
+
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved verified-lab onboarding/live-lookup planning slice.
+Continue only in verified slices. The next implementation candidate is the standing-approved external exchange and send gate planning slice.

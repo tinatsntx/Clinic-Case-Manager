@@ -107,4 +107,4 @@ This slice does not add:
 
 ## Next Gate
 
-After this pure gate, any real pilot remains blocked until the missing runtime gates are implemented separately and the PHI owner go/no-go package is signed. The next safe implementation slice should return to the remaining non-PHI CaseProof runtime gates, starting with verified-lab onboarding and live-lookup planning, without enabling pilot start or PHI behavior.
+After this pure gate, any real pilot remains blocked until the missing runtime gates are implemented separately and the PHI owner go/no-go package is signed. Slice 88 adds verified-lab onboarding and live-lookup planning as a docs/static-only gate, without enabling pilot start, real lookup, onboarding, send, exchange, or PHI behavior. The next safe implementation slice should continue with external exchange and send gate planning without enabling autosend or lab acceptance.

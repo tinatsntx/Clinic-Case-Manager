@@ -2,7 +2,7 @@
 
 Generated: 2026-06-18
 
-This inventory lists the CaseProof platform contracts now available under `sync-backend/src/platform`. Most remain discoverability and planning contracts only. The account-scope endpoint now consumes only the account-scope validator and read-only account store contract through a disabled-by-default backend route; the lab-directory backend routes consume only approved direct submodule imports for policy, DTO, row mapping, and read-only store behavior. The account-scope selection contract, public-link contract, attachment/photo contract, AI runtime gate, and limited pilot gate are pure and unwired. No platform module is wired into account switching UI, web lab-directory display, auth changes, public link issuance or redemption, sending, uploads, storage, AI execution, pilot start, writes, production flag enablement, or production PHI behavior.
+This inventory lists the CaseProof platform contracts now available under `sync-backend/src/platform`. Most remain discoverability and planning contracts only. The account-scope endpoint now consumes only the account-scope validator and read-only account store contract through a disabled-by-default backend route; the lab-directory backend routes consume only approved direct submodule imports for policy, DTO, row mapping, and read-only store behavior. The account-scope selection contract, public-link contract, attachment/photo contract, AI runtime gate, and limited pilot gate are pure and unwired. Verified-lab onboarding and live-lookup planning is docs/static only. No platform module is wired into account switching UI, web lab-directory display beyond the approved Settings-only display, auth changes, public link issuance or redemption, sending, uploads, storage, AI execution, live lookup, lab onboarding, pilot start, writes, production flag enablement, or production PHI behavior.
 
 | Module | Purpose | Runtime wired? | Main tests | Future use | Safety notes |
 |---|---|---|---|---|---|
@@ -42,7 +42,7 @@ This inventory lists the CaseProof platform contracts now available under `sync-
 
 ## Future Runtime Gate Ladder
 
-The remaining ladder is not started except for the approved disabled account-scope endpoint and Settings display, the approved lab-directory schema, disabled flag, read-only store, disabled backend routes, Settings-only lab-directory display/client, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, and pure limited pilot gate. Future work should remain docs/TODO-contract first until reviewed:
+The remaining ladder is not started except for the approved disabled account-scope endpoint and Settings display, the approved lab-directory schema, disabled flag, read-only store, disabled backend routes, Settings-only lab-directory display/client, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, and docs/static verified-lab onboarding/live-lookup plan. Future work should remain docs/TODO-contract first until reviewed:
 
 1. Account isolation persistence design.
 2. Schema-only migration plan.
@@ -55,6 +55,7 @@ The remaining ladder is not started except for the approved disabled account-sco
 9. Attachment/photo contract: complete as pure non-storage contract.
 10. AI runtime gate: complete as pure non-invocation gate.
 11. Limited pilot gate: complete as pure non-start contract.
-12. Verified-lab onboarding and live-lookup planning remains the next non-PHI CaseProof runtime gate to design.
+12. Verified-lab onboarding and live-lookup planning: complete as docs/static guard only.
+13. External exchange and send gate planning remains the next non-PHI CaseProof runtime gate to design.
 
 Do not use this index to bypass those gates. A module being exported here means it is importable for future planning and tests, not enabled for production behavior.

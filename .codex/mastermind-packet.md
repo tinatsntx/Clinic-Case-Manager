@@ -17,7 +17,7 @@ Slice 109: parser response/unsupported-route surface-minimization guard.
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 109 implementation commit; the implementation SHA is reported after the guarded push.
+2e7ee487da4ba048b1db5ce07e5dbf4510a7bca7
 ```
 
 Commit message:
@@ -94,6 +94,7 @@ Observed results:
 - Unsupported external-exchange paths and methods return sanitized `404` under disabled and enabled flag states, with no policy/parser summary, no account or lab lookup, and no fetch/send behavior.
 - App-level unknown-route `404` responses are sanitized so query metadata is not reflected.
 - Slice 109 local verification passed: focused parser-proof/docs suite 7 files / 53 tests, high-risk external-exchange/production gate suite 7 files / 125 tests, backend full suite 118 files / 1168 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+- Slice 109 direct GitHub check for `2e7ee487` returned no workflow runs.
 
 ## Most Recent Audited Coordination Marker
 

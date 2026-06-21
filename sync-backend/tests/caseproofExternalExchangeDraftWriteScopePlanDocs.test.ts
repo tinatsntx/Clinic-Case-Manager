@@ -16,6 +16,8 @@ const draftPreparationHandoffContractPath =
   "sync-backend/src/platform/caseProofExternalExchangeDraftPreparationHandoffContract.ts";
 const draftServerFactsReadinessContractPath =
   "sync-backend/src/platform/caseProofExternalExchangeDraftServerFactsReadinessContract.ts";
+const draftServerFactSourcesContractPath =
+  "sync-backend/src/platform/caseProofExternalExchangeDraftServerFactSourcesContract.ts";
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -289,7 +291,8 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
       (file) =>
         file !== draftStorePath &&
         file !== draftPreparationHandoffContractPath &&
-        file !== draftServerFactsReadinessContractPath
+        file !== draftServerFactsReadinessContractPath &&
+        file !== draftServerFactSourcesContractPath
     );
     expect(
       matchingFiles(

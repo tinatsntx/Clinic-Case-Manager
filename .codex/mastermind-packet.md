@@ -100,49 +100,49 @@ Observed results:
 - Added `docs/caseproof-external-exchange-draft-persistence-contract.md`, platform/boundary tests, platform barrel export, and coordination/runtime docs.
 - This slice adds no SQL migration, Postgres store, route, route consumer, API client, UI, dispatch, exchange, status event, lab acceptance, public link, attachment storage, AI call, production flag enablement, runtime write, or PHI behavior.
 - Slice 110 local verification passed: focused contract/runtime-doc suite 4 files / 20 tests, focused external-exchange draft/parser guard suite 10 files / 66 tests, high-risk external-exchange/production gate suite 8 files / 128 tests, backend full suite 120 files / 1177 tests, backend build, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and runtime no-go token scan.
-- Slice 110 direct GitHub check for `249ce3262275b8f5621d2676f82a601f31650882` returned Web Sync CI run `27905202526` queued.
+- Slice 110 direct GitHub check for `249ce3262275b8f5621d2676f82a601f31650882` returned Web Sync CI run `27905202526` completed successfully.
 - Slice 111 extends enabled hostile-body fail-closed coverage across all three synthetic POST draft candidates.
 - Malformed, oversized, unsupported content-type, risky, and PHI-shaped POST bodies fail closed with no body identifier echo, no lab-directory lookup, and no send or fetch behavior.
 - Parser-readiness and parser-proof docs record the all-POST-candidate hostile-body guard.
 - Slice 111 is test/docs only and adds no new route, parser expansion, persistence, dispatch, lab exchange, status event, lab acceptance, UI, write, production flag enablement, or PHI behavior.
 - Slice 111 local verification passed: focused parser route/readiness/runtime-doc suite 3 files / 28 tests, broader external-exchange guard suite 7 files / 46 tests, backend full suite 120 files / 1177 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 335 tracked files, and runtime no-go token scan.
-- Slice 111 direct GitHub check for `177b5e9ad9a3784d202d923bca9da443ea57de1d` returned Web Sync CI run `27905414486` queued.
+- Slice 111 direct GitHub check for `177b5e9ad9a3784d202d923bca9da443ea57de1d` returned Web Sync CI run `27905414486` completed successfully.
 
 ## Most Recent Audited Coordination Marker
 
 The most recent audited coordination marker before this status update is:
 
 ```text
-698b0e6d8799d87d47ea21cc92c5d87b40fab3b1
+177b5e9ad9a3784d202d923bca9da443ea57de1d
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27902709983` passed. Slice 103 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27905414486` passed. Slice 111 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 103: record hosted CI evidence for Slice 102.
+Slice 111: test-only hostile-body fail-closed coverage across all enabled synthetic POST draft candidates.
 
 Commit pushed to `origin/main`:
 
 ```text
-698b0e6d8799d87d47ea21cc92c5d87b40fab3b1
+177b5e9ad9a3784d202d923bca9da443ea57de1d
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 102 CI evidence
+test: guard CaseProof exchange hostile bodies
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`.
-- Focused coordination guard: 1 file, 7 tests passed.
-- Backend full suite: 118 files, 1161 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27905414486` passed for `177b5e9ad9a3784d202d923bca9da443ea57de1d`.
+- Focused parser route/readiness/runtime-doc suite: 3 files, 28 tests passed.
+- Broader external-exchange guard suite: 7 files, 46 tests passed.
+- Backend full suite: 120 files, 1177 tests passed.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- Exact Web Sync CI security scan passed across 332 tracked files.
-- Slice 104 local verification passed: focused parser-proof/docs suite 7 files / 42 tests, high-risk external-exchange/production gate suite 8 files / 109 tests, focused schema/status rerun 6 files / 39 tests, backend full suite 118 files / 1163 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+- Exact Web Sync CI security scan passed across 335 tracked files.
 
 ## Previous Local-Verified Slice
 

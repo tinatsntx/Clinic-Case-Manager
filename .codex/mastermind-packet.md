@@ -12,23 +12,23 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 76: record hosted CI evidence for Slice 75.
+Slice 77: record hosted CI evidence for Slice 76.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 76 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 77 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 75 CI evidence
+docs: record CaseProof Slice 76 CI evidence
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27888318133` passed for `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
+- Direct GitHub run proof: Web Sync CI run `27888538412` passed for `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
 - Focused coordination/static-guard suite passed before push.
 - Backend full suite passed before push.
 - Backend build passed before push.
@@ -43,9 +43,59 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 76 is the latest local-verified coordination slice in this packet update; the latest CI-verified CaseProof slice is Slice 75 at `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 77 is the latest local-verified coordination slice in this packet update; the latest CI-verified CaseProof slice is Slice 76 at `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
 
 ## Latest CI-Verified CaseProof Slice
+
+Slice 76: record hosted CI evidence for Slice 75.
+
+Commit pushed to `origin/main`:
+
+```text
+e5137b22f283e975adc35b6a1b49a3969c967bbd
+```
+
+Commit message:
+
+```text
+docs: record CaseProof Slice 75 CI evidence
+```
+
+Observed results:
+
+- Focused coordination/static-guard suite passed.
+- Backend full suite: 95 files, 1020 tests passed.
+- Backend build passed.
+- `git diff --check` passed.
+- Helper audits confirmed the slice stayed docs/static coordination-only.
+- After the three-minute wait, the single GitHub run check found Web Sync CI run `27888538412` completed successfully for `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
+
+## Previous Local-Verified Slice
+
+Slice 76: record hosted CI evidence for Slice 75.
+
+Commit pushed to `origin/main`:
+
+```text
+e5137b22f283e975adc35b6a1b49a3969c967bbd
+```
+
+Commit message:
+
+```text
+docs: record CaseProof Slice 75 CI evidence
+```
+
+Observed results:
+
+- Direct GitHub run proof: Web Sync CI run `27888318133` succeeded for `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
+- Focused coordination/static-guard suite passed.
+- Backend full suite: 95 files, 1020 tests passed.
+- Backend build passed.
+- `git diff --check` passed.
+- Helper audits confirmed the slice stayed docs/static coordination-only.
+
+## Previous CI-Verified CaseProof Slice
 
 Slice 75: record hosted CI evidence for Slice 74 and refresh acceptance-smoke boundary after the approved web display/client.
 
@@ -70,58 +120,6 @@ Observed results:
 - Acceptance-smoke docs and static guards now reflect the approved no-argument web client plus Settings-only read-only display while still blocking additional web surfaces.
 - Helper audits confirmed the slice stayed docs/static coordination-only.
 - After the three-minute wait, the single GitHub run check found Web Sync CI run `27888318133` completed successfully for `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
-
-## Previous Local-Verified Slice
-
-Slice 68: record hosted CI evidence for Slice 67.
-
-Commit pushed to `origin/main`:
-
-```text
-4a8c69e2fc0b75bf614faab848fbc7404b9bf9d2
-```
-
-Commit message:
-
-```text
-docs: record CaseProof Slice 67 CI evidence
-```
-
-Observed results:
-
-- Focused docs/static-guard suite: 1 file, 7 tests passed.
-- Backend full suite: 95 files, 1018 tests passed.
-- Backend build passed.
-- Diff check passed.
-- Direct GitHub run proof: Web Sync CI run `27885544037` passed for `618b55b03bbb7086ba2d8e66e404ebb325f1d817`.
-- CI-evidence consistency scan passed.
-- After the three-minute wait, the single GitHub run check returned no workflow runs for `4a8c69e2fc0b75bf614faab848fbc7404b9bf9d2`.
-
-## Previous CI-Verified CaseProof Slice
-
-Slice 67: record hosted CI evidence for Slice 66 and relax CI-evidence guard churn.
-
-Commit pushed to `origin/main`:
-
-```text
-618b55b03bbb7086ba2d8e66e404ebb325f1d817
-```
-
-Commit message:
-
-```text
-docs: record CaseProof Slice 66 CI evidence
-```
-
-Observed results:
-
-- Focused docs/static-guard suite: 1 file, 7 tests passed.
-- Backend full suite: 95 files, 1018 tests passed.
-- Backend build passed.
-- Diff check passed.
-- Stale Slice 65/latest-CI wording scan passed.
-- After the three-minute wait, the single GitHub run check returned no workflow runs for `618b55b03bbb7086ba2d8e66e404ebb325f1d817`.
-- A later GitHub run-list refresh showed Web Sync CI run `27885544037` completed successfully for `618b55b03bbb7086ba2d8e66e404ebb325f1d817`.
 
 ## Next Proposed Slice
 

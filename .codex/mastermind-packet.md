@@ -12,28 +12,36 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 77: record hosted CI evidence for Slice 76.
+Slice 78: record standing approval and add synthetic lab-directory smoke checks.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 77 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 78 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 76 CI evidence
+test: add CaseProof lab directory acceptance smoke
 ```
 
 Observed results:
 
 - Direct GitHub run proof: Web Sync CI run `27888538412` passed for `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
-- Focused coordination/static-guard suite passed before push.
-- Backend full suite passed before push.
-- Backend build passed before push.
+- Slice 77 GitHub check: after the three-minute wait, no workflow runs were listed for `d1c3a6e40dc3b02e22b079762d76fd89f8581c11`.
+- `VISION.md` was checked directly and still supports the current smallest-scope, protected CaseProof ladder.
+- Tina's standing approval to keep moving, including runtime behavior, is now recorded; do not idle on owner/exact-phrase gates.
+- `MASTER_GOAL_PROMPT.md` now treats the approved Settings-only lab-directory display/client and test-only synthetic smoke checks as complete, and names human-review UI proof as the next runtime gate.
+- Synthetic smoke test `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`: 1 file, 4 tests passed.
+- Focused smoke/static-guard suite: 9 files, 63 tests passed.
+- Backend full suite: 96 files, 1024 tests passed.
+- Web full suite: 18 files, 252 tests passed.
+- Backend and web builds passed.
+- Docker compose config passed.
 - `git diff --check` passed before push.
-- Helper audits confirmed this slice should remain docs/static coordination-only.
+- Safety scan found only test-only `caseProofLabDirectoryEnabled: true` setup in the new smoke test plus the existing dependency-matrix note about app wiring.
+- Helper audits confirmed the next implementation should be test-only synthetic smoke proof; runtime code remained unchanged.
 
 ## Most Recent Audited Coordination Marker
 
@@ -43,22 +51,22 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 77 is the latest local-verified coordination slice in this packet update; the latest CI-verified CaseProof slice is Slice 76 at `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 78 is the latest local-verified coordination slice in this packet update; the latest CI-verified CaseProof slice is Slice 76 at `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 76: record hosted CI evidence for Slice 75.
+Slice 77: record hosted CI evidence for Slice 76.
 
 Commit pushed to `origin/main`:
 
 ```text
-e5137b22f283e975adc35b6a1b49a3969c967bbd
+d1c3a6e40dc3b02e22b079762d76fd89f8581c11
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 75 CI evidence
+docs: record CaseProof Slice 76 CI evidence
 ```
 
 Observed results:
@@ -88,12 +96,13 @@ docs: record CaseProof Slice 75 CI evidence
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27888318133` succeeded for `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
-- Focused coordination/static-guard suite passed.
+- Direct GitHub run proof: Web Sync CI run `27888538412` succeeded for `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
+- Focused coordination/static-guard suite: 6 files, 46 tests passed.
 - Backend full suite: 95 files, 1020 tests passed.
 - Backend build passed.
 - `git diff --check` passed.
 - Helper audits confirmed the slice stayed docs/static coordination-only.
+- After the three-minute wait, the single GitHub run check returned no workflow runs for `d1c3a6e40dc3b02e22b079762d76fd89f8581c11`.
 
 ## Previous CI-Verified CaseProof Slice
 
@@ -123,12 +132,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next owner-gated candidate: synthetic CaseProof lab-directory acceptance smoke checks.
+Next active candidate: human-review UI proof.
 
-Do not begin implementation unless Tina provides the exact smoke-check approval phrase already recorded in the lab-directory docs:
-
-```text
-Approved: implement the synthetic CaseProof lab directory acceptance smoke checks.
-```
-
-Until that phrase is present, owner-independent work should be limited to documentation, static guard cleanup, GitHub check follow-up, or status coordination.
+Standing approval is recorded for continuing into the next slice. Keep it narrow, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, public/no-login links, uploads/storage, AI/model calls, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

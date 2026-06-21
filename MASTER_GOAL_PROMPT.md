@@ -19,9 +19,9 @@ CaseProof Platform direction:
 - CCM must support separate accounts/workspaces, including Tina's VA account isolated from other doctor-office and lab accounts.
 - AI-assisted case-packet review is a future upgrade: it may help identify missing or unclear case information from photos/files, but it must stay human-reviewed, non-diagnostic, and gated.
 
-CURRENT PRIORITY: the CaseProof account foundation is complete through Phase 1 accounts SQL, disabled production/PHI gates, pure read-only account store contracts, a read-only Postgres account store, static boundary hardening, the approved disabled-by-default read-only internal account-scope endpoint, the approved Settings-only read-only account-scope display, the Settings-only non-authorizing preview, planning docs/static guards for future real active-account selection, a pure/unwired in-memory web active-account state helper, docs/static guards for future account-scoped authorization, docs/static guards for future schema-only migrations, docs/static guards for future production migration execution, the schema-only lab-directory migration plus restore-drill count coverage, pure lab-directory persistence row mappers, a test-only lab-directory memory proof, the approved platform-local read-only Postgres lab-directory store, Postgres lab-directory store boundary hardening, implemented disabled-by-default read-only internal lab-directory API routes, route-boundary hardening, a pure/unwired minimized lab-directory API DTO contract consumed only by that route, a pure lab-directory API policy contract consumed only by that route, docs/static guards for a future read-only web lab-directory display, the approved disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, lab-directory schema-boundary hardening, docs/static guards for the lab-directory implementation dependency matrix and gate order, docs/static guards for the future lab-directory synthetic acceptance smoke path, test-only synthetic lab-directory fixture builders adopted by existing pure lab-directory, DTO, and routing-decision tests, static import-boundary hardening around those fixtures, pure lab-directory mappers, platform barrel usage, absent lab-directory web surfaces, the consolidated lab-directory implementation handoff/static guard, and the lab-directory approval-phrase drift guard. Do not add account switching UI, App-level active-account runtime state, account-scoped authorization runtime enforcement, account-scoped case filtering, account-scoped backend requests, runtime sharing, public lab links, AI packet review, attachment sync, additional migrations, production migration runs, additional CaseProof routes beyond the approved disabled lab-directory read routes, auth integration changes, writes, production flag enablement, or production PHI exchange until each exact runtime slice is documented, reviewed, and explicitly approved.
+CURRENT PRIORITY: the CaseProof account foundation is complete through Phase 1 accounts SQL, disabled production/PHI gates, pure read-only account store contracts, a read-only Postgres account store, static boundary hardening, the approved disabled-by-default read-only internal account-scope endpoint, the approved Settings-only read-only account-scope display, the Settings-only non-authorizing preview, planning docs/static guards for future real active-account selection, a pure/unwired in-memory web active-account state helper, docs/static guards for future account-scoped authorization, docs/static guards for future schema-only migrations, docs/static guards for future production migration execution, the schema-only lab-directory migration plus restore-drill count coverage, pure lab-directory persistence row mappers, a test-only lab-directory memory proof, the approved platform-local read-only Postgres lab-directory store, Postgres lab-directory store boundary hardening, implemented disabled-by-default read-only internal lab-directory API routes, route-boundary hardening, a pure/unwired minimized lab-directory API DTO contract consumed only by that route, a pure lab-directory API policy contract consumed only by that route, the approved Settings-only read-only lab-directory web display/client, the approved disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, lab-directory schema-boundary hardening, docs/static guards for the lab-directory implementation dependency matrix and gate order, implemented test-only lab-directory synthetic acceptance smoke checks, test-only synthetic lab-directory fixture builders adopted by existing pure lab-directory, DTO, and routing-decision tests, static import-boundary hardening around those fixtures, pure lab-directory mappers, platform barrel usage, approved read-only route/display surfaces, remaining protected expansion surfaces, the consolidated lab-directory implementation handoff/static guard, and the lab-directory approval-phrase drift guard. Tina has given standing approval to keep moving, including runtime slices; continue in small documented, reviewed, verified slices, and do not bundle account switching UI, App-level active-account runtime state, account-scoped authorization runtime enforcement, account-scoped case filtering, account-scoped backend requests, runtime sharing, public lab links, AI packet review, attachment sync, additional migrations, production migration runs, additional CaseProof routes beyond the approved disabled lab-directory read routes, auth integration changes, writes, production flag enablement, or production PHI exchange into a slice unless that slice records the operational scope and passes the relevant gates.
 
-Loop: read VISION.md -> read docs/caseproof-platform-roadmap.md -> read docs/vision-goal-loop-status.md -> choose the highest-value unmet safe slice -> implement -> test -> commit -> guarded push to origin/main -> update roadmap/status and CHATGPT_CODEX_HANDOFF.md -> continue. Never stop after one slice unless every remaining slice is owner-gated or hard-blocked.
+Loop: read VISION.md -> read docs/caseproof-platform-roadmap.md -> read docs/vision-goal-loop-status.md -> choose the highest-value unmet safe slice -> implement -> test -> commit -> guarded push to origin/main -> update roadmap/status and CHATGPT_CODEX_HANDOFF.md -> continue. Tina has given standing approval to keep moving, including runtime slices, so do not idle on owner/exact-phrase gates; if a risky surface lacks operational facts, keep advancing the next small disabled/default-false, synthetic, tested slice instead of waiting.
 ```
 
 ## Required Reading Before Work (in order)
@@ -39,14 +39,14 @@ Loop: read VISION.md -> read docs/caseproof-platform-roadmap.md -> read docs/vis
 - Tina wants CCM to remain valuable for her own clinic work and eventually support a separate VA account plus separately created doctor-office accounts.
 - Tina also wants doctor offices to send to any lab, with seamless automatic exchange when the lab uses CaseProof Dental.
 - The highest-value differentiator is AI-assisted case-packet review: before shipping or receiving, the app can help verify whether required items appear present, readable, and matched to the case.
-- This must be built carefully: no diagnostic AI claims, no unreviewed auto-decisions, no mixed-account data, and no real PHI/attachment/AI payload expansion without explicit owner gates.
+- This must be built carefully: no diagnostic AI claims, no unreviewed auto-decisions, no mixed-account data, and no real PHI/attachment/AI payload expansion without a concrete tracked slice, documented PHI posture, and passing gates.
 
 ## Loop Mechanics
 
 Each cycle:
 
 1. Read the current roadmap/status.
-2. Pick the highest-value unmet owner-independent slice.
+2. Pick the highest-value standing-approved verified slice.
 3. Keep the slice small and safe.
 4. Add or update tests/docs/gates.
 5. Run local checks.
@@ -85,11 +85,15 @@ A passing slice is not completion. Keep looping.
 - New public/no-login links must be contract-first, short-lived, scoped, auditable, and disabled until approved.
 - New AI review behavior must be human-reviewed, non-diagnostic, and disabled until approved.
 - Do not enable automatic email sending; mailto/draft flows that the user confirms are acceptable only where already approved.
-- Do not expand attachment/photo/AI-payload storage without explicit owner approval and documented PHI posture.
+- Do not expand attachment/photo/AI-payload storage without a tracked slice, documented PHI posture, and passing gates.
 
-## Owner Gates
+## Standing Approval And Protected Boundaries
 
-Require Tina's explicit approval before:
+Tina has given standing approval to keep moving, including runtime behavior. Do not stop overnight waiting for owner approval or an exact phrase. Continue through the roadmap in small reviewed slices, with evidence recorded after each push.
+
+Standing approval does not remove implementation discipline. Each slice still must stay narrow, preserve disabled/default-false behavior until deliberately changed, use synthetic data in commits/tests/docs, fail closed on ambiguous account scope, and record verification. If a step needs unavailable credentials, device access, vendor state, production environment details, or real PHI source material, record that specific operational blocker and keep working on another safe slice rather than idling.
+
+Protected boundaries for each slice:
 
 - Enabling any production feature flag.
 - Deploying backend changes to production.
@@ -104,17 +108,15 @@ Require Tina's explicit approval before:
 
 ## Ordered Work Queue
 
-Status as of 2026-06-20: the pure CaseProof contract ladder is complete through account isolation, lab routing, neutral case packets, CDL adapter, requirement templates, packet review, missing-info drafts, inert AI review contracts, lab directory, lab-directory persistence row mappers, test-only lab-directory memory proof, the approved read-only Postgres lab-directory store, Postgres lab-directory store boundary hardening, docs/static lab-directory API planning, the pure lab-directory API DTO contract, the pure lab-directory API policy contract, docs/static lab-directory web display planning, disabled lab-directory feature-flag scaffolding, docs/static lab-directory dependency matrix/gate-order planning, docs/static lab-directory acceptance smoke planning, test-only synthetic lab-directory fixture builders adopted by existing pure lab-directory, DTO, and routing-decision tests, lab-directory import-boundary hardening, schema-boundary hardening, the consolidated lab-directory implementation handoff, the lab-directory approval-phrase drift guard, and routing decision integration. The account runtime-gate ladder has advanced through the Phase 1 accounts-only SQL migration, disabled `CASEPROOF_ACCOUNTS_ENABLED` production/PHI gate, pure read-only account store contracts, test-only memory proof, read-only Postgres adapter, static adapter boundary guard, the approved disabled backend account-scope endpoint, the approved Settings-only read-only account-scope display, the Settings-only preview, a pure/unwired in-memory web active-account helper, docs/static account-scoped authorization design, docs/static future schema migration design, docs/static production migration execution design, the schema-only lab-directory migration with restore-drill count proof, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` production/PHI gates, the platform-local read-only lab-directory Postgres adapter, and the approved disabled internal read-only lab-directory API routes with route-boundary hardening. Account switching UI, App-level active-account runtime state, account-scoped authorization runtime enforcement, account-scoped case filtering, web lab-directory client/display, additional SQL migrations, production migration runs, public links, sending, uploads, storage, AI calls, writes, production flag enablement, lab exchange, and PHI behavior are not started.
+Status as of 2026-06-20: the pure CaseProof contract ladder is complete through account isolation, lab routing, neutral case packets, CDL adapter, requirement templates, packet review, missing-info drafts, inert AI review contracts, lab directory, lab-directory persistence row mappers, test-only lab-directory memory proof, the approved read-only Postgres lab-directory store, Postgres lab-directory store boundary hardening, docs/static lab-directory API planning, the pure lab-directory API DTO contract, the pure lab-directory API policy contract, docs/static lab-directory web display planning, the approved Settings-only read-only lab-directory web display/client, disabled lab-directory feature-flag scaffolding, docs/static lab-directory dependency matrix/gate-order planning, implemented test-only lab-directory synthetic acceptance smoke checks, test-only synthetic lab-directory fixture builders adopted by existing pure lab-directory, DTO, and routing-decision tests, lab-directory import-boundary hardening, schema-boundary hardening, the consolidated lab-directory implementation handoff, the lab-directory approval-phrase drift guard, and routing decision integration. The account runtime-gate ladder has advanced through the Phase 1 accounts-only SQL migration, disabled `CASEPROOF_ACCOUNTS_ENABLED` production/PHI gate, pure read-only account store contracts, test-only memory proof, read-only Postgres adapter, static adapter boundary guard, the approved disabled backend account-scope endpoint, the approved Settings-only read-only account-scope display, the Settings-only preview, a pure/unwired in-memory web active-account helper, docs/static account-scoped authorization design, docs/static future schema migration design, docs/static production migration execution design, the schema-only lab-directory migration with restore-drill count proof, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` production/PHI gates, the platform-local read-only lab-directory Postgres adapter, the approved disabled internal read-only lab-directory API routes with route-boundary hardening, the approved Settings-only read-only lab-directory display/client, and the test-only synthetic acceptance smoke proof. Account switching UI, App-level active-account runtime state, account-scoped authorization runtime enforcement, account-scoped case filtering, additional web lab-directory UI beyond the approved Settings-only display/client, additional SQL migrations, production migration runs, public links, sending, uploads, storage, AI calls, writes, production flag enablement, lab exchange, and PHI behavior are not started.
 
 ### Remaining Runtime Gate Ladder
 
-1. Read-only web CaseProof lab-directory display/client, but only after the exact owner approval phrase.
-2. Synthetic route/display smoke checks, but only after the exact owner approval phrase.
-3. Human-review UI proof.
-4. No-login/public-link contract.
-5. Attachment/photo contract.
-6. AI runtime gate.
-7. Limited pilot gate.
+1. Human-review UI proof as the next standing-approved slice.
+2. No-login/public-link contract.
+3. Attachment/photo contract.
+4. AI runtime gate.
+5. Limited pilot gate.
 
 ### Phase 0 — Documentation and compass update
 
@@ -130,7 +132,7 @@ Status as of 2026-06-20: the pure CaseProof contract ladder is complete through 
 1. Contract-first organization/account model.
 2. Backend validation types for organization scope.
 3. Tests proving no unscoped access.
-4. Read-only Settings account-scope display and non-authorizing preview are complete; real active-account selection remains owner-gated.
+4. Read-only Settings account-scope display and non-authorizing preview are complete; real active-account selection must proceed as a separate fail-closed tracked slice.
 5. No external lab sharing yet.
 
 ### Phase 2 — Universal lab directory and routing contract
@@ -163,7 +165,7 @@ Status as of 2026-06-20: the pure CaseProof contract ladder is complete through 
 2. Evidence/observation/result data contracts.
 3. Human override contract.
 4. Web prototype for review result display.
-5. No real photos/PHI until owner gate.
+5. No real photos/PHI in commits, tests, docs, logs, or screenshots; production PHI work needs a concrete PHI posture and passing gates.
 
 ### Phase 6 — Receive/rework/remake loop
 

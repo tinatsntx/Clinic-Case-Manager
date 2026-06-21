@@ -122,14 +122,14 @@ describe("CaseProof runtime gate planning docs", () => {
   it("keeps the supporting gate docs anchored to stable policy tokens", () => {
     const runtimePlan = readRepoFile("docs/caseproof-runtime-gate-plan.md");
     expect(runtimePlan).toContain(
-      "Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, one approved read-only Settings lab-directory display, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design."
+      "Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, one approved read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design."
     );
     expect(runtimePlan).toContain(
-      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, read-only Settings lab-directory display, docs/static-only authorization, future schema migration, and production migration execution design."
+      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, docs/static-only authorization, future schema migration, and production migration execution design."
     );
     expect(runtimePlan).toContain("Route manifest and disabled-route proof");
     expect(runtimePlan).toContain("External exchange and send gate");
-    expect(runtimePlan).toContain("lab-directory synthetic smoke checks remain owner-gated");
+    expect(runtimePlan).toContain("CaseProof lab-directory synthetic smoke checks are implemented as test-only proof");
     expect(runtimePlan).toContain("404-before-parse");
     expect(runtimePlan).toContain("seamless_exchange_candidate");
     expect(runtimePlan).toContain("Explicit Non-Enablement");
@@ -141,6 +141,15 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(roadmap).not.toContain("web-unwired");
     expect(roadmap).not.toContain("web-free");
     expect(roadmap).not.toContain("No web client, UI");
+
+    const masterGoalPrompt = readRepoFile("MASTER_GOAL_PROMPT.md");
+    expect(masterGoalPrompt).toContain("the approved Settings-only read-only lab-directory web display/client");
+    expect(masterGoalPrompt).toContain("additional web lab-directory UI beyond the approved Settings-only display/client");
+    expect(masterGoalPrompt).toContain("implemented test-only lab-directory synthetic acceptance smoke checks");
+    expect(masterGoalPrompt).toContain("Human-review UI proof as the next standing-approved slice.");
+    expect(masterGoalPrompt).not.toContain("absent lab-directory web surfaces");
+    expect(masterGoalPrompt).not.toContain("web lab-directory client/display, additional SQL migrations");
+    expect(masterGoalPrompt).not.toContain("Read-only web CaseProof lab-directory display/client, but only after the exact owner approval phrase.");
 
     const schemaPlan = readRepoFile("docs/caseproof-schema-migration-plan.md");
     expect(schemaPlan).toContain("Route gates still 404");
@@ -190,7 +199,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(currentNote).toContain(`Current action: continue the CaseProof lab-directory gate ladder after Slice ${expectedActionSlice}`);
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
-    expect(handoff).toContain("The next implementation gate is synthetic CaseProof lab-directory acceptance smoke checks only if Tina provides the exact approval phrase");
+    expect(handoff).toContain("test-only synthetic lab-directory acceptance smoke checks are complete");
+    expect(handoff).toContain("The next implementation gate is standing-approved human-review UI proof");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");

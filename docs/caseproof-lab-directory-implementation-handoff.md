@@ -12,7 +12,7 @@ This is the single-source handoff for the CaseProof lab-directory track. Future 
 The deliverable answers:
 
 ```text
-What is complete, what is blocked, what exact approval phrases unlock each blocked layer, and what is the next correct implementation order?
+What is complete, what remains protected, which historical approval phrases anchor completed layers, and what is the next correct implementation order?
 ```
 
 ## Completed Owner-Independent Assets
@@ -58,7 +58,7 @@ At this checkpoint, these still do not exist:
 
 ## Approval Phrase Matrix
 
-Each blocked layer requires the exact phrase in its row. Approval by reference, broad continuation approval, or approval for one row does not unlock another row.
+The exact phrases below are historical audit anchors for the order of completed layers. Tina's standing approval now unlocks continued movement without waiting on another exact phrase, while each layer still lands separately with its own scope, tests, and boundary proof.
 
 Every executable `Approved:` phrase in lab-directory docs must match the six canonical phrases exactly. `docs/caseproof-lab-directory-approval-phrase-drift-guard.md` exists only to prevent phrase drift; it does not approve SQL, flags, stores, routes, web display, smoke checks, or runtime behavior.
 
@@ -100,8 +100,9 @@ Make these order rules explicit in any future slice:
 - The store phrase has been used for the read-only Postgres lab-directory store, and the adapter is wired only through the approved disabled-by-default internal API route.
 - The API route phrase has been used for the read-only internal lab-directory API routes.
 - The web display phrase has been used for the read-only web CaseProof lab-directory display/client.
-- The next owner-gated implementation slice is the synthetic lab-directory acceptance smoke checks only if Tina provides the smoke-check approval phrase.
-- Without the smoke-check approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.
+- The synthetic lab-directory acceptance smoke checks are implemented as test-only proof in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`.
+- The next ladder item is human-review UI proof as a separate tracked slice.
+- Codex should keep moving on small verified slices instead of waiting on owner/exact-phrase approval.
 - The implemented route adopts `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read and derives account scope server-side.
 - `labDirectoryApiPolicy` must stay out of service, web client, and UI runtime paths except for the approved internal route.
 - Do not choose unrelated Slice 26 work.
@@ -120,7 +121,7 @@ Make these order rules explicit in any future slice:
 | Lab directory Postgres store | implemented read-only route-wired | `sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts`; `docs/caseproof-postgres-lab-directory-store-plan.md` | disabled by lab-directory flag gates | none for existing store |
 | Lab directory API | implemented backend-only | `sync-backend/src/routes/caseProofLabDirectory.ts`; `docs/caseproof-lab-directory-api-plan.md` | yes, disabled by lab-directory flag gates | none for existing route |
 | Lab directory web display | implemented Settings-only | `web/src/pages/SettingsPage.tsx`; `docs/caseproof-lab-directory-web-display-plan.md` | disabled/unavailable when backend route is disabled | none for existing display |
-| Lab directory synthetic smoke checks | not implemented | `docs/caseproof-lab-directory-acceptance-smoke-plan.md` | no | smoke-check approval phrase |
+| Lab directory synthetic smoke checks | implemented test-only | `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`; `docs/caseproof-lab-directory-acceptance-smoke-plan.md` | yes, synthetic checks only | none for existing smoke proof |
 | Lab exchange | not implemented | future high-risk plan only | no | separate future high-risk plan |
 
 ## Static Guard

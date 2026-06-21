@@ -6,7 +6,7 @@ Status: pure row contract, mapper helpers, and tests, now reused by the approved
 
 ## Purpose
 
-This contract prepared the `caseproof_lab_directory_entries` row shape before the schema slice existed. It gave the schema and later store work a tested mapper target while preserving the gate ladder: the schema, disabled flag, read-only store, disabled backend routes, and read-only Settings web display were approved separately, while synthetic smoke, production enablement, and exchange still require separate approval phrases documented in the lab-directory handoff package.
+This contract prepared the `caseproof_lab_directory_entries` row shape before the schema slice existed. It gave the schema and later store work a tested mapper target while preserving the gate ladder: the schema, disabled flag, read-only store, disabled backend routes, and read-only Settings web display were approved separately. Tina's standing approval now moves synthetic smoke checks forward, while production enablement, writes, lab exchange, public/no-login links, uploads/storage, AI/model calls, and PHI behavior still require separate tracked slices with passing gates.
 
 The implementation lives in:
 
@@ -131,7 +131,7 @@ This mapper contract does not approve or create:
 - AI/model calls
 - PHI behavior
 
-The schema, disabled flag, read-only store, disabled backend route, and read-only web display approvals were recorded separately. Future synthetic smoke checks remain blocked until Tina provides:
+The schema, disabled flag, read-only store, disabled backend route, and read-only web display approvals were recorded separately. Tina's standing approval now moves synthetic smoke checks forward, with this phrase preserved as an audit anchor:
 
 ```text
 Approved: implement the synthetic CaseProof lab directory acceptance smoke checks.

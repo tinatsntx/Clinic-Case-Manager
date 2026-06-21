@@ -84,7 +84,7 @@ describe("CaseProof lab directory dependency matrix docs", () => {
 
     expect(source).toContain("Steps are not interchangeable. Later steps depend on earlier ones.");
     expect(source).toContain(
-      "Owner-gated implementation steps must use the exact approval phrases listed below, and ordered substeps must be explicitly verified in their adjacent approved slice."
+      "Historical implementation steps used the exact approval phrases listed below, and ordered substeps must be explicitly verified in their adjacent slice."
     );
     for (const step of orderedSteps) {
       const index = source.indexOf(step);
@@ -99,12 +99,12 @@ describe("CaseProof lab directory dependency matrix docs", () => {
     for (const phrase of approvalPhrases) {
       expect(combined.includes(phrase), phrase).toBe(true);
     }
-    expect(combined).toContain("Only the five owner-gated implementation phrases below are approved phrase boundaries");
+    expect(combined).toContain("The five phrases below are historical phrase boundaries from completed implementation layers");
     expect(combined).toContain(
       "Restore-drill count updates and read-only web API client work are ordered dependency steps"
     );
-    expect(combined).toContain("Approval by reference to this document");
-    expect(combined).toContain("approval for one phrase does not approve any other phrase");
+    expect(combined).toContain("Standing approval keeps future layers moving");
+    expect(combined).toContain("each layer still needs its own scope, tests, and boundary proof");
   });
 
   it("documents the gate-order rules and non-approval boundaries", () => {

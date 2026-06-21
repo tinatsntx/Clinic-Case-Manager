@@ -161,7 +161,7 @@ describe("CaseProof lab directory implementation handoff docs", () => {
     for (const phrase of exactApprovalPhrases) {
       expect(source.includes(phrase), phrase).toBe(true);
     }
-    expect(source).toContain("Approval by reference, broad continuation approval, or approval for one row does not unlock another row.");
+    expect(source).toContain("Tina's standing approval now unlocks continued movement without waiting on another exact phrase");
   });
 
   it("lists the implementation order and next-action rules", () => {
@@ -185,8 +185,9 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "The store phrase has been used for the read-only Postgres lab-directory store, and the adapter is wired only through the approved disabled-by-default internal API route.",
       "The API route phrase has been used for the read-only internal lab-directory API routes.",
       "The web display phrase has been used for the read-only web CaseProof lab-directory display/client.",
-      "The next owner-gated implementation slice is the synthetic lab-directory acceptance smoke checks only if Tina provides the smoke-check approval phrase.",
-      "Without the smoke-check approval phrase, Codex should work only on owner-independent documentation/static guard cleanup.",
+      "The synthetic lab-directory acceptance smoke checks are implemented as test-only proof",
+      "The next ladder item is human-review UI proof as a separate tracked slice.",
+      "Codex should keep moving on small verified slices instead of waiting on owner/exact-phrase approval.",
       "The implemented route adopts `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read and derives account scope server-side.",
       "`labDirectoryApiPolicy` must stay out of service, web client, and UI runtime paths except for the approved internal route.",
       "Do not choose unrelated Slice 26 work.",
@@ -208,7 +209,7 @@ describe("CaseProof lab directory implementation handoff docs", () => {
       "Lab directory Postgres store | implemented read-only route-wired",
       "Lab directory API | implemented backend-only",
       "Lab directory web display | implemented Settings-only",
-      "Lab directory synthetic smoke checks | not implemented",
+      "Lab directory synthetic smoke checks | implemented test-only",
       "Lab exchange | not implemented"
     ];
 

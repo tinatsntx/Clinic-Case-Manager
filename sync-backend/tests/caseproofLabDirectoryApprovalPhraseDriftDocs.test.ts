@@ -191,15 +191,15 @@ describe("CaseProof lab directory approval phrase drift docs", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("documents that broad approval and checklist prompts do not unlock implementation", () => {
+  it("documents standing approval while preserving canonical phrase anchors", () => {
     const combined = `${readRepoFile(driftGuardDocPath)}\n${readRepoFile(handoffDocPath)}`;
 
     for (const phrase of [
-      "Approval by reference",
-      "broad continuation approval",
-      "approval for one row does not unlock another row",
+      "Tina's standing approval now unlocks continued movement without waiting on new exact phrases",
+      "canonical phrases remain audit anchors",
+      "do not invent near-miss historical approval text",
       "Do not treat checklist prompts that start with `Approve` as implementation approval.",
-      "Do not infer runtime approval from docs/static guard slices."
+      "Do not infer production enablement, writes, lab exchange"
     ]) {
       expect(combined.includes(phrase), phrase).toBe(true);
     }

@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: owner-review checkpoint only. No approval is recorded in this document. This document records the future approval boundaries and required order for lab-directory implementation work.
+Status: historical owner-review checkpoint plus standing approval note. Tina has since given standing approval to keep moving, so this document records the historical approval boundaries and required order for lab-directory implementation work without creating a wait gate.
 
 ## Gate Order Under Review
 
-Future lab-directory implementation must proceed in this order:
+Lab-directory implementation must proceed in this order:
 
 1. Schema-only migration.
 2. Restore drill count update.
@@ -17,11 +17,11 @@ Future lab-directory implementation must proceed in this order:
 7. Read-only web display.
 8. Hardening after each runtime slice.
 
-Later steps do not approve earlier steps. Earlier approvals do not automatically approve later steps. Restore-drill count updates and read-only web API client work are ordered dependencies that must be included and verified in their adjacent approved slices unless a later owner-review document adds a separate exact approval phrase for them.
+Later steps do not replace the evidence required by earlier steps. Restore-drill count updates and read-only web API client work are ordered dependencies that must be included and verified in their adjacent slices.
 
 ## Required Approval Phrases
 
-Only the five owner-gated implementation phrases below are approved phrase boundaries in this review package. Approval by reference to this document, broad approval to continue, or approval for one phrase does not approve any other phrase.
+The five phrases below are historical phrase boundaries from completed implementation layers. Standing approval keeps future layers moving, while each layer still needs its own scope, tests, and boundary proof.
 
 SQL migration:
 
@@ -53,7 +53,7 @@ Web display:
 Approved: implement the read-only web CaseProof lab directory display.
 ```
 
-The restore-drill count update and read-only web API client dependency steps remain non-optional even though this checkpoint does not define separate exact approval phrases for them.
+The restore-drill count update and read-only web API client dependency steps remain non-optional even though this checkpoint did not define separate exact approval phrases for them.
 
 ## Owner Checklist
 

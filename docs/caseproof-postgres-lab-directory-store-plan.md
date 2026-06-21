@@ -13,7 +13,7 @@ Slice 57 hardens that store boundary in `docs/caseproof-postgres-lab-directory-s
 
 The SQL migration approval phrase has been used for the schema-only migration in `docs/caseproof-lab-directory-migration-readiness.md`. Tina approved the exact Postgres store implementation phrase in Codex on 2026-06-20.
 
-The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding. The internal API route phrase and web-display phrase have since been used; the next owner-gated layer is synthetic lab-directory acceptance smoke checks only.
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding. The internal API route phrase, web-display phrase, and synthetic smoke-check phrase have since been used; the test-only smoke proof now moves the next layer to human-review UI proof.
 
 ## Implemented Read-Only Store Methods
 
@@ -132,4 +132,4 @@ This store implementation does not approve:
 
 Slice 40 added `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static checkpoint for future internal read-only lab-directory API routes. The exact API route approval phrase was later used, and the backend routes now exist behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`.
 
-The exact web-display approval phrase was later used, and the read-only Settings web display/client now exists as a minimized, no-argument API client plus unavailable/empty/read-only display states. The next owner-gated runtime-adjacent layer is synthetic lab-directory acceptance smoke checks only, and it remains blocked unless Tina provides the exact smoke-check approval phrase recorded in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`.
+The exact web-display approval phrase was later used, and the read-only Settings web display/client now exists as a minimized, no-argument API client plus unavailable/empty/read-only display states. The synthetic acceptance smoke checks are now implemented as test-only proof in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`, preserving the smoke-check approval phrase in `docs/caseproof-lab-directory-acceptance-smoke-plan.md` as an audit anchor rather than a wait gate.

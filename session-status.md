@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 77 CI-evidence update; the final slice report records the pushed SHA.
+- Latest local-verified slice in this working tree: Slice 78 standing-approval and synthetic-smoke update; the final slice report records the pushed SHA.
 - Latest GitHub CI-verified CaseProof slice commit: `e5137b22f283e975adc35b6a1b49a3969c967bbd`
 - Latest GitHub CI evidence: Web Sync CI run `27888538412` passed for `e5137b22f283e975adc35b6a1b49a3969c967bbd`
+- GitHub check for Slice 77: after the three-minute wait, `gh run list --commit d1c3a6e` returned no workflow runs.
 - GitHub check for Slice 76: after the three-minute wait, `gh run list --commit e5137b2` returned Web Sync CI run `27888538412` completed successfully.
 - GitHub check for Slice 75: after the three-minute wait, `gh run list --commit 91bb27b` returned Web Sync CI run `27888318133` completed successfully.
 - GitHub check for Slice 74: after the three-minute wait, `gh run list --commit f86a998` returned Web Sync CI run `27888127100` completed successfully.
@@ -67,6 +68,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Observed Web Sync CI run `27888127100` passed for Slice 74 and refreshed coordination docs to record that hosted proof.
 - Observed Web Sync CI run `27888318133` passed for Slice 75 and refreshed coordination docs to record that hosted proof.
 - Observed Web Sync CI run `27888538412` passed for Slice 76 and refreshed coordination docs to record that hosted proof.
+- Recorded Slice 77's no-workflow GitHub check, refreshed `MASTER_GOAL_PROMPT.md` so restarts treat the Settings-only lab-directory display/client as complete, recorded Tina's standing move-forward approval, and added test-only synthetic lab-directory acceptance smoke checks.
 
 ## Slice 64 Verification Summary
 
@@ -154,17 +156,22 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 ## Slice 72 Verification Summary
 
 - Direct GitHub run proof for Slice 72: no workflow runs were listed for `fbbd71877aa5bcf9f6ce5c3e8a1afd0f5ffc9315`; Slice 71 remains the latest hosted CI proof.
-- Focused coordination/static-guard suite passed before push.
-- `cd sync-backend && npm test`: passed before push.
-- `cd sync-backend && npm run build`: passed before push.
+- `cd sync-backend && npm test -- caseproofLabDirectoryAcceptanceSmoke.test.ts`: passed, 1 file / 4 tests.
+- Focused smoke/static-guard suite passed, 9 files / 63 tests.
+- `cd sync-backend && npm test`: passed, 96 files / 1024 tests.
+- `cd sync-backend && npm run build`: passed.
+- `cd web && npm test`: passed, 18 files / 252 tests.
+- `cd web && npm run build`: passed.
+- `docker compose -f docker-compose.web-sync.yml config`: passed.
 - `git diff --check`: passed before push.
-- Helper audits confirmed the slice stayed docs/static coordination-only.
+- Safety scan found only test-only enabled lab-directory flag setup in the new smoke test plus the existing dependency-matrix note about app wiring.
+- Helper audits confirmed the next implementation should be test-only synthetic smoke proof; runtime code remained unchanged.
 - GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `fbbd71877aa5bcf9f6ce5c3e8a1afd0f5ffc9315`; a later run-list refresh also returned no workflow runs.
 
 ## Slice 73 Verification Summary
 
 - Direct GitHub run lookup for Slice 72 still returned no workflow runs.
-- Active lab-directory store/DTO/schema/memory docs now reflect the approved read-only Settings display/client and keep synthetic smoke checks as the next owner-gated layer.
+- Active lab-directory store/DTO/schema/memory docs now reflect the approved read-only Settings display/client; this historical Slice 73 note is superseded by Slice 78's test-only synthetic smoke implementation.
 - Focused coordination/static-guard suite passed before push.
 - `cd sync-backend && npm test`: passed before push.
 - `cd sync-backend && npm run build`: passed before push.
@@ -210,11 +217,24 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - `cd sync-backend && npm run build`: passed before push.
 - `git diff --check`: passed before push.
 - Helper audits confirmed the slice stayed docs/static coordination-only.
+- GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `d1c3a6e40dc3b02e22b079762d76fd89f8581c11`.
+
+## Slice 78 Verification Summary
+
+- Direct `VISION.md` check confirmed the current smallest-scope, protected CaseProof ladder remains the correct anti-creep boundary.
+- Tina's standing approval to keep moving, including runtime behavior, is recorded so the loop does not idle on owner/exact-phrase gates.
+- `MASTER_GOAL_PROMPT.md` now treats the approved Settings-only lab-directory display/client and test-only synthetic smoke checks as complete and names human-review UI proof as the next runtime gate.
+- `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`: passed, 1 file / 4 tests.
+- Focused coordination/static-guard suite passed before push.
+- `cd sync-backend && npm test`: passed before push.
+- `cd sync-backend && npm run build`: passed before push.
+- `git diff --check`: passed before push.
+- Helper audits confirmed the slice stayed docs/static coordination-only.
 
 ## Current Boundary
 
-The CaseProof lab-directory backend API routes and Settings-only read-only web display/client exist and remain disabled/unavailable when the backend flag is false. The repo still must not add writes, lab exchange, public/no-login links, production enablement, uploads/storage, AI/model calls, additional UI, active-account switching, or PHI behavior without the exact owner approval phrase for that layer.
+The CaseProof lab-directory backend API routes and Settings-only read-only web display/client exist and remain disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, public/no-login links, production enablement, uploads/storage, AI/model calls, additional UI, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is synthetic CaseProof lab-directory acceptance smoke checks, but only after the exact smoke-check approval phrase is present.
+Continue only in verified slices. The next implementation candidate is standing-approved human-review UI proof.

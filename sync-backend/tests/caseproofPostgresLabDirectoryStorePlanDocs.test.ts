@@ -190,15 +190,15 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     }
   });
 
-  it("records that the approved web display now exists and only smoke checks remain owner-gated", () => {
+  it("records that the approved web display and smoke checks now exist", () => {
     const plan = readRepoFile(planDocPath);
 
     for (const phrase of [
       "The exact web-display approval phrase was later used",
       "read-only Settings web display/client now exists",
       "minimized, no-argument API client",
-      "The next owner-gated runtime-adjacent layer is synthetic lab-directory acceptance smoke checks only",
-      "exact smoke-check approval phrase"
+      "The synthetic acceptance smoke checks are now implemented as test-only proof",
+      "smoke-check approval phrase"
     ]) {
       expect(plan.includes(phrase), phrase).toBe(true);
     }

@@ -8,7 +8,7 @@ Status: docs/static guard only. This slice does not add SQL migrations, database
 
 This guard prevents future agents from creating near-miss CaseProof lab-directory approval phrases. The implementation handoff remains the source of truth, and every executable `Approved:` phrase in lab-directory docs must match one of the canonical phrases below exactly.
 
-Approval by reference, broad continuation approval, approval of adjacent prose, or approval for one row does not unlock another row.
+Tina's standing approval now unlocks continued movement without waiting on new exact phrases. These canonical phrases remain audit anchors so future agents do not invent near-miss historical approval text or blur the boundaries of already-landed slices.
 
 ## Canonical Approval Phrases
 
@@ -40,9 +40,9 @@ Approved: implement the synthetic CaseProof lab directory acceptance smoke check
 
 - Do not restate a phrase with missing words, changed order, renamed resources, singular/plural changes, or different punctuation.
 - Do not treat checklist prompts that start with `Approve` as implementation approval.
-- Do not infer SQL approval from flag, store, API, web display, smoke-check, broad continuation, or "approved to continue" language.
-- Do not infer runtime approval from docs/static guard slices.
-- If the future SQL migration filename or table name changes, update every canonical SQL phrase in one owner-approved docs/static cleanup before implementation.
+- Do not rewrite historical approval phrases with missing words, changed punctuation, or near-miss variants.
+- Do not infer production enablement, writes, lab exchange, public/no-login links, uploads/storage, AI/model calls, or PHI behavior from synthetic smoke-check approval or docs/static guard slices.
+- If a future SQL migration filename or table name changes, update every canonical SQL phrase in one documented cleanup before implementation.
 
 ## Static Guard
 

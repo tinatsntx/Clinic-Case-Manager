@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const planDocPath = "docs/caseproof-lab-directory-acceptance-smoke-plan.md";
 const ownerReviewDocPath = "docs/caseproof-lab-directory-acceptance-smoke-owner-review.md";
+const smokeTestPath = "sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts";
 const approvedStorePath = "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts";
 const smokeApprovalPhrase = "Approved: implement the synthetic CaseProof lab directory acceptance smoke checks.";
 
@@ -77,6 +78,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
   it("keeps the acceptance smoke plan and owner-review docs present", () => {
     expect(existsSync(pathFor(planDocPath))).toBe(true);
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
+    expect(existsSync(pathFor(smokeTestPath))).toBe(true);
   });
 
   it("lists all eight acceptance stages in order", () => {
@@ -156,16 +158,17 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     }
   });
 
-  it("references existing implementation approval phrases and the exact smoke-check phrase", () => {
+  it("references existing implementation approval phrases and records standing smoke-check approval", () => {
     const combined = `${readRepoFile(planDocPath)}\n${readRepoFile(ownerReviewDocPath)}`;
 
     for (const phrase of approvalPhrases) {
       expect(combined.includes(phrase), phrase).toBe(true);
     }
     expect(combined).toContain(smokeApprovalPhrase);
-    expect(combined).toContain("This smoke plan does not approve implementation by itself");
-    expect(combined).toContain("That phrase approves only synthetic test/smoke checks");
-    expect(combined).toContain("does not approve production enablement or runtime feature expansion");
+    expect(combined).toContain(smokeTestPath);
+    expect(combined).toContain("standing approval supersedes exact-phrase waiting");
+    expect(combined).toContain("This approval covers only synthetic test/smoke checks");
+    expect(combined).toContain("does not approve production enablement, writes, lab exchange");
   });
 
   it("proves current runtime paths allow only the approved store, API route, and web display artifacts", () => {
@@ -244,7 +247,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
     const source = readRepoFile(planDocPath);
 
     expect(source).toContain("approved no-argument web client method");
-    expect(source).toContain("Settings-only read-only display exist");
+    expect(source).toContain("Settings-only read-only display");
     expect(source).toContain("additional web lab-directory client method beyond the approved no-argument read-only method");
     expect(source).toContain("additional web lab-directory display beyond the approved Settings-only read-only display");
     expect(source).toContain("approved Settings-only web display/client path");

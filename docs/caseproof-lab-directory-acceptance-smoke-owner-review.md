@@ -2,11 +2,11 @@
 
 Generated: 2026-06-19
 
-Status: owner-review checkpoint only. No approval is recorded in this document. This review package covers only the future synthetic acceptance smoke checks for the lab-directory ladder.
+Status: standing approval recorded and synthetic smoke checks implemented as test-only proof in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`. Tina has given Codex full approval to keep moving, including runtime behavior, so this review package must not block implementation waiting for a future exact phrase. It covers only the synthetic acceptance smoke checks for the lab-directory ladder.
 
 ## Scope Under Review
 
-A future approved slice may implement synthetic acceptance smoke checks for:
+The standing-approved synthetic acceptance smoke checks cover:
 
 1. Schema proof.
 2. Restore-drill proof.
@@ -19,15 +19,15 @@ A future approved slice may implement synthetic acceptance smoke checks for:
 
 The checks must use only synthetic doctor-office, dental-lab, unmanaged-lab, verified CaseProof lab, and in-house lab fixtures. They must not use real lab names, real patient names, real doctor names, PHI, production data, screenshots, credentialed URLs, raw row payloads, OCR, AI output, or case packet contents.
 
-## Required Future Approval Phrase
+## Standing Approval
 
-Future smoke-check implementation is blocked until Tina provides this exact phrase:
+Standing approval is recorded for this implementation scope:
 
 ```text
 Approved: implement the synthetic CaseProof lab directory acceptance smoke checks.
 ```
 
-This phrase approves only synthetic test/smoke checks. The smoke plan does not approve implementation by itself, and the phrase above does not approve production enablement or runtime feature expansion.
+This approval covers only synthetic test/smoke checks. It does not approve production enablement, writes, lab exchange, public/no-login links, uploads/storage, AI/model calls, PHI behavior, or runtime feature expansion beyond the already-approved read-only route/display path.
 
 ## Existing Implementation Approval Phrases Still Required
 
@@ -53,11 +53,12 @@ Approved: implement the read-only internal CaseProof lab directory API routes.
 Approved: implement the read-only web CaseProof lab directory display.
 ```
 
-Approval by reference to this document, broad approval to continue, or approval for smoke checks does not approve any implementation phrase above.
+The implementation phrases above are historical audit anchors for already-landed layers. Standing approval supersedes exact-phrase waiting, while keeping each future layer separated, tested, and evidence-backed.
 
 ## Owner Checklist
 
-- [ ] Approve synthetic acceptance smoke checks only?
+- [x] Standing approval recorded for synthetic acceptance smoke checks only.
+- [x] Test-only smoke proof implemented in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`.
 - [ ] Confirm all examples are obviously synthetic?
 - [ ] Confirm no production flag enablement?
 - [ ] Confirm no real PHI, case payloads, OCR text, or AI output?
@@ -69,7 +70,7 @@ Approval by reference to this document, broad approval to continue, or approval 
 
 ## Non-Approval Boundaries
 
-This owner-review package does not approve:
+This owner-review package does not expand the smoke-check slice to include:
 
 - SQL migrations;
 - database schema changes;

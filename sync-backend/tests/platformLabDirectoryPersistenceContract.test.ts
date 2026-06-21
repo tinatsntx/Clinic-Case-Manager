@@ -310,8 +310,9 @@ describe("CaseProof lab directory persistence row contract", () => {
     expect(doc).toContain("Soft-deleted rows can still be mapped for review, but they are never active");
     expect(doc).toContain("approved read-only lab-directory store");
     expect(doc).toContain("read-only Settings web display were approved separately");
-    expect(doc).toContain("synthetic smoke, production enablement, and exchange still require separate approval phrases");
-    expect(doc).not.toContain("web display, smoke, production enablement, and exchange still require separate approval phrases");
+    expect(doc).toContain("Tina's standing approval now moves synthetic smoke checks forward");
+    expect(doc).toContain("production enablement, writes, lab exchange, public/no-login links, uploads/storage, AI/model calls, and PHI behavior still require separate tracked slices");
+    expect(doc).not.toContain("synthetic smoke, production enablement, and exchange still require separate approval phrases");
     expect(doc).toContain("runtime writes");
     expect(doc).toContain("PHI behavior");
   });

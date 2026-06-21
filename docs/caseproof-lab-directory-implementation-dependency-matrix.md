@@ -7,13 +7,13 @@ Status: dependency-order documentation and static guard. The schema-only SQL mig
 
 ## Purpose
 
-This matrix makes the required implementation order explicit before any lab-directory runtime behavior can exist.
+This matrix makes the required implementation order explicit for lab-directory runtime behavior.
 
-Before any lab-directory runtime behavior can exist, the earlier gates in this document must land first. Owner-gated implementation steps must use the exact approval phrases listed below, and ordered substeps must be explicitly verified in their adjacent approved slice. Steps are not interchangeable. Later steps depend on earlier ones.
+Earlier gates in this document must land before dependent runtime behavior. Historical implementation steps used the exact approval phrases listed below, and ordered substeps must be explicitly verified in their adjacent slice. Steps are not interchangeable. Later steps depend on earlier ones.
 
-The future synthetic end-to-end acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`. It proves this order with synthetic data and static/runtime checks after separate implementation approvals, but does not approve implementation by itself.
+The synthetic end-to-end acceptance smoke path is documented in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`. Tina's standing approval moves that smoke-check slice forward, and the smoke proof must remain synthetic-only with static/runtime checks.
 
-The current consolidated handoff is `docs/caseproof-lab-directory-implementation-handoff.md`. It records completed assets, blocked runtime surfaces, the do-not-duplicate Slice 26 note, exact approval phrases, and the next-action rule that synthetic smoke checks remain owner-gated. The post-migration schema boundary is hardened in `docs/caseproof-lab-directory-schema-boundary-hardening.md`, the approved store boundary is hardened in `docs/caseproof-postgres-lab-directory-store-boundary.md`, and the route-adopted pure API policy is documented in `docs/caseproof-lab-directory-api-policy-contract.md`.
+The current consolidated handoff is `docs/caseproof-lab-directory-implementation-handoff.md`. It records completed assets, protected expansion surfaces, the do-not-duplicate Slice 26 note, historical approval phrases, and the next-action rule that synthetic smoke checks are standing-approved. The post-migration schema boundary is hardened in `docs/caseproof-lab-directory-schema-boundary-hardening.md`, the approved store boundary is hardened in `docs/caseproof-postgres-lab-directory-store-boundary.md`, and the route-adopted pure API policy is documented in `docs/caseproof-lab-directory-api-policy-contract.md`.
 
 ## Required Dependency Order
 
@@ -49,7 +49,7 @@ The current consolidated handoff is `docs/caseproof-lab-directory-implementation
 
 ## Approval Phrase Matrix
 
-This matrix intentionally records only the five exact future approval phrases that unlock owner-gated implementation work. Restore-drill count updates and read-only web API client work are ordered dependency steps; they must be included and verified in their adjacent approved slices unless a later owner-review document adds a separate exact approval phrase for them.
+This matrix intentionally records the five exact historical approval phrases that unlocked completed implementation work. Restore-drill count updates and read-only web API client work are ordered dependency steps; they must be included and verified in their adjacent slices.
 
 ### SQL Migration Approval
 

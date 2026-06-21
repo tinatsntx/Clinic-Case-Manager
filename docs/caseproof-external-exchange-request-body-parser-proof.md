@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Parser proof only. Slice 104 implements a single route-local parser proof for the three enabled synthetic POST draft candidates. It does not implement draft persistence, dispatch, lab exchange, status-event writes, lab acceptance, API clients, UI, production flag enablement, public links, attachments, AI, writes, or PHI behavior.
+Status: Parser proof only plus create-draft readiness metadata. Slice 104 implements a single route-local parser proof for the three enabled synthetic POST draft candidates, and Slice 123 adds a minimized `draftWriteReadiness` object only to the create-draft POST response. It does not implement draft persistence, dispatch, lab exchange, status-event writes, lab acceptance, API clients, UI, production flag enablement, public links, attachments, AI, writes, or PHI behavior.
 
 ## Purpose
 
@@ -24,11 +24,11 @@ The parser proof is intentionally route-local:
 - Valid POST bodies still fail closed before parser proof when active account scope is missing, inactive, ambiguous, invalid, or below the operator role.
 - Client-provided account, actor, role, membership, lab, linked account, route-permission, patient, PHI, delivery, public-link, attachment, AI, dispatch, lab-acceptance, and status-write fields still fail closed.
 - Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed.
-- Successful parser responses expose only the exact top-level `{ policy, requestBodySchema }` shape, and the sanitized `requestBodySchema` object omits `schemaVersion`.
+- Successful parser responses expose only exact top-level metadata: `{ policy, requestBodySchema }` for confirm/cancel POST routes and `{ policy, requestBodySchema, draftWriteReadiness }` for the create-draft POST route. The sanitized `requestBodySchema` object omits `schemaVersion`, and `draftWriteReadiness` omits all body identifiers.
 - Unsupported external-exchange paths and unsupported methods return sanitized `404` with no policy/parser summary under both disabled and enabled flag states.
 - Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, query metadata, or raw body content.
 - All parser results keep route enablement, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, writes, and production PHI entry false.
-- POST parser proof does not call the draft store create method; the no-body internal GET draft route uses only the store read method. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
+- POST parser proof does not call the draft store create method; `draftWriteReadiness` is route-level server-derived draft-write context/readiness only, and the no-body internal GET draft route uses only the store read method. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
 
 ## Runtime Shape
 
@@ -46,7 +46,7 @@ The sanitized parser summary intentionally omits `schemaVersion`, packet/review/
 
 Slice 108 proves the parser summary is not returned when valid POST bodies reach the enabled route before a valid active account scope. Missing, inactive, ambiguous, invalid, or below-operator memberships return policy-only `403` responses with no `requestBodySchema`, no body identifier echo, no lab-directory lookup, and no fetch/send behavior.
 
-Slice 109 proves the successful parser response shape remains exact and minimized: only `policy` and `requestBodySchema` are present at the top level, `policy` exposes only the route-policy contract fields, and `requestBodySchema` exposes only the sanitized schema status, body class, false operational switches, required controls, and reason codes. It also proves unsupported external-exchange paths and methods remain absent under both flag states, and the app-level unknown-route handler returns sanitized `404` without reflecting query metadata.
+Slice 109 proved the successful parser response shape was exact and minimized before draft-write readiness. Slice 123 preserves exact minimized response shapes: confirm/cancel POST routes return only `policy` and `requestBodySchema`, while the create-draft POST route returns only `policy`, `requestBodySchema`, and `draftWriteReadiness`. `policy` exposes only the route-policy contract fields, `requestBodySchema` exposes only the sanitized schema status, body class, false operational switches, required controls, and reason codes, and `draftWriteReadiness` exposes only server-context-required readiness metadata with every write/dispatch/PHI switch false. Unsupported external-exchange paths and methods remain absent under both flag states, and the app-level unknown-route handler returns sanitized `404` without reflecting query metadata.
 
 Slice 111 proves malformed, oversized, unsupported content-type, risky, and PHI-shaped POST bodies fail closed across all three enabled synthetic POST draft candidates, with no body echo, no lab-directory lookup, and no send or fetch behavior.
 

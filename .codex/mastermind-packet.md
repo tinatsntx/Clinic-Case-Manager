@@ -12,27 +12,27 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 122: Postgres prepared-draft create proof.
+Slice 123: route-level draft-write readiness proof.
 
 Commit identity:
 
 ```text
-recorded by the Slice 122 Git commit metadata
+pending Slice 123 commit metadata
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof prepared draft store write proof
+feat: add CaseProof draft write readiness proof
 ```
 
 Observed results:
 
-- Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
-- Updated store behavior tests, boundary tests, and docs/static guards for the store-level proof.
-- The method validates metadata-only candidates through the pure mapper, locks `(source_account_id, idempotency_key_digest)` with `pg_advisory_xact_lock`, fails closed on duplicate active rows and same-digest metadata conflicts, inserts only one explicit-column synthetic `prepared` row into `caseproof_external_exchange_drafts`, maps the returned row through the pure mapper, and returns only `created`, `idempotent_existing`, or `blocked`.
-- This slice adds no POST route adoption, API client, UI, config, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
-- Local verification passed: focused store/write-scope/runtime-doc/request-body guard suite 8 files / 56 tests; backend full suite 131 files / 1255 tests; backend build; `git diff --check` with CRLF notices only; changed-file secret-pattern scan with no matches; and Codex state DB subagent cleanup verification with 0 unarchived spawned children in both state stores.
+- Added `sync-backend/src/platform/caseProofExternalExchangeDraftWriteReadinessContract.ts` as a pure metadata-only readiness contract for the create-draft POST parser proof.
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so valid metadata-only create-draft parser-proof responses include `draftWriteReadiness`; confirm/cancel parser-proof responses remain policy plus sanitized request-body schema only.
+- The readiness result is server-context-required, reports that preparation/preflight/store call are still unavailable, and deliberately excludes account IDs, user IDs, raw idempotency keys, packet/routing/lab identifiers, body echoes, drafts, and persistence data.
+- This slice calls no `createPreparedDraftIfAbsent` method from POST routes and adds no POST route draft persistence, API client, UI, config, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
+- Local verification passed: focused Slice 123 suite 8 files / 62 tests; focused guard rerun 2 files / 14 tests after allowlist alignment; backend full suite 133 files / 1263 tests; backend build; `git diff --check` with CRLF notices only; changed-file secret-pattern scan with no matches; POST route/service draft-store-write scan with no matches; and Codex state DB subagent cleanup verification with 0 unarchived spawned children in both state stores.
 - Slice 119 pushed commit `183377cff735dd4b96e3e338950e7cbcc5d3e20d`; direct GitHub poll for that commit returned no workflow runs.
 - Slice 118 hosted proof: Web Sync CI run `27908508550` passed for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - Slice 117 hosted proof: Web Sync CI run `27907995670` passed for `ee1505bc8981205598eb961844957701df7db31c`.
@@ -207,6 +207,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: route-level server-derived draft-write context/readiness beyond the read-only GET draft route, pure preparation candidate contract, docs/static draft-write scope planning, pure prepared-draft preflight/idempotency contract, and the Postgres prepared-draft create proof; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
+Next active candidate after Slice 123 verification: server-derived draft-preparation context plus pure preparation/preflight handoff proof before any POST route calls the store; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

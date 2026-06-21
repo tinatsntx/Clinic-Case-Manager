@@ -10,6 +10,10 @@ import {
   evaluateCaseProofExternalExchangeDraftReadContract,
   type CaseProofExternalExchangeDraftReadResult
 } from "../platform/caseProofExternalExchangeDraftReadContract";
+import {
+  evaluateCaseProofExternalExchangeDraftWriteReadinessContract,
+  type CaseProofExternalExchangeDraftWriteReadinessResult
+} from "../platform/caseProofExternalExchangeDraftWriteReadinessContract";
 import type { CaseProofExternalExchangeDraftReadStore } from "../platform/caseProofPostgresExternalExchangeDraftStore";
 import {
   evaluateCaseProofExternalExchangeRoutePolicy,
@@ -146,6 +150,18 @@ function sendDraftRead(
   return reply.code(draftRead.httpStatus).send({ policy, draftRead });
 }
 
+function shouldIncludeDraftWriteReadiness(
+  policy: CaseProofExternalExchangeRoutePolicyResult,
+  requestBodySchema: SanitizedRequestBodySchemaResult
+): boolean {
+  return (
+    policy.operation === "create_draft" &&
+    policy.method === "POST" &&
+    policy.bodyClass === "metadata_only_draft_request" &&
+    requestBodySchema.requestBodySchemaAllowed === true
+  );
+}
+
 type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
 
 function sanitizeRequestBodySchemaResult(
@@ -187,16 +203,26 @@ async function requestBodyParserProofHandler(request: FastifyRequest, reply: Fas
     return notImplemented(request, reply);
   }
 
-  const requestBodySchema = sanitizeRequestBodySchemaResult(
-    evaluateCaseProofExternalExchangeRequestBodySchema(request.body),
-    routePolicy
-  );
+  const rawRequestBodySchema = evaluateCaseProofExternalExchangeRequestBodySchema(request.body);
+  const requestBodySchema = sanitizeRequestBodySchemaResult(rawRequestBodySchema, routePolicy);
   const httpStatus = requestBodySchema.requestBodySchemaAllowed ? 200 : 400;
-
-  return reply.code(httpStatus).send({
+  const response: {
+    policy: CaseProofExternalExchangeRoutePolicyResult;
+    requestBodySchema: SanitizedRequestBodySchemaResult;
+    draftWriteReadiness?: CaseProofExternalExchangeDraftWriteReadinessResult;
+  } = {
     policy: routePolicy,
     requestBodySchema
-  });
+  };
+
+  if (shouldIncludeDraftWriteReadiness(routePolicy, requestBodySchema)) {
+    response.draftWriteReadiness = evaluateCaseProofExternalExchangeDraftWriteReadinessContract({
+      routePolicy,
+      requestBodySchemaResult: rawRequestBodySchema
+    });
+  }
+
+  return reply.code(httpStatus).send(response);
 }
 
 function routePolicyGate(

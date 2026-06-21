@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 122 Postgres prepared-draft create proof complete locally; awaiting guarded push and GitHub poll.
+- Latest local-verified slice in this working tree: Slice 123 route-level draft-write readiness proof complete locally; awaiting guarded push and GitHub poll.
 - Latest GitHub CI-verified CaseProof slice commit: `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`
 - Latest GitHub CI evidence: Web Sync CI run `27909104586` passed for `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
@@ -713,6 +713,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no route, app wiring, store method, SQL migration, API client, UI, config, production flag enablement, draft write persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
 - Local verification passed: focused preflight/docs/runtime/index suite 5 files / 33 tests, adjacent draft ladder suite 14 files / 98 tests, backend full suite 131 files / 1252 tests, backend build, `git diff --check` with CRLF notices only, prepared-draft write-adoption scan with no matches, runtime preflight-adoption scan with no matches, and tighter credential-shaped scan with no matches.
 
+## Slice 123 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofExternalExchangeDraftWriteReadinessContract.ts` as a pure metadata-only readiness contract for create-draft parser-proof responses.
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so only valid metadata-only create-draft POST parser-proof responses include `draftWriteReadiness`; confirm/cancel responses remain `policy` plus sanitized `requestBodySchema`.
+- The readiness result is server-context-required and keeps preparation candidate, prepared-draft preflight, store call, draft persistence, dispatch, lab exchange, status event, lab acceptance, public link, attachment, AI, production flag, and PHI behavior unavailable.
+- The route response does not echo account IDs, user IDs, raw idempotency keys, packet/routing/lab identifiers, request body IDs, drafts, or persistence data, and no POST route calls `createPreparedDraftIfAbsent`.
+- Local verification passed: focused Slice 123 suite 8 files / 62 tests; focused guard rerun 2 files / 14 tests after allowlist alignment; backend full suite 133 files / 1263 tests; backend build; `git diff --check` with CRLF notices only; changed-file secret-pattern scan with no matches; POST route/service draft-store-write scan with no matches; and Codex state DB subagent cleanup verification with 0 unarchived spawned children in both state stores.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -744,4 +752,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is route-level server-derived draft-write context/readiness beyond the read-only GET draft route, pure preparation candidate contract, Slice 120 docs/static draft-write scope planning, Slice 121 pure prepared-draft preflight/idempotency contract, and Slice 122 Postgres prepared-draft create proof; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate after Slice 123 verification is server-derived draft-preparation context plus pure preparation/preflight handoff proof before any POST route calls the store; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.

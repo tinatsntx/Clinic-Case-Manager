@@ -66,8 +66,10 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     const plan = readRepoFile(planDoc);
 
     expect(plan).toContain("Draft-write scope planning plus isolated store-level create proof");
+    expect(plan).toContain("route-level server-derived draft-write context/readiness only");
     expect(plan).toContain("implements `createPreparedDraftIfAbsent`");
     expect(plan).toContain("does not implement POST route adoption");
+    expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
     expect(plan).toContain("permission only for the isolated store method");
     expect(plan).toContain("not permission for POST routes to persist drafts");
   });
@@ -77,11 +79,14 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
 
     expect(plan).toContain("disabled external-exchange routes return `404` before auth and body parsing");
     expect(plan).toContain("enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries");
+    expect(plan).toContain("metadata-only readiness; no route write behavior");
     expect(plan).toContain("enabled synthetic GET draft reads are internal read-only");
     expect(plan).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
     expect(plan).toContain("the Postgres draft store exposes prepared-draft lookup/list methods and the isolated `createPreparedDraftIfAbsent` method");
     expect(plan).toContain("the pure prepared-draft candidate contract is not imported by routes");
+    expect(plan).toContain("the pure draft-write readiness contract is imported only by the external-exchange route");
     expect(plan).toContain("no POST route persists a draft row");
+    expect(plan).toContain("no POST route draft persistence exists");
     expect(plan).toContain("no route, service, API client, UI, production gate, deployment file, or script calls the store write method");
   });
 
@@ -176,6 +181,8 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
 
     expect(ownerReview).toContain("does not approve POST route adoption");
     expect(ownerReview).toContain("Confirm the current runtime remains no-write for POST draft candidates");
+    expect(ownerReview).toContain("Confirm no POST route calls `createPreparedDraftIfAbsent`");
+    expect(ownerReview).toContain("Confirm route-level draft-write readiness is metadata-only");
     expect(ownerReview).toContain("Confirm the store write scope is limited to `caseproof_external_exchange_drafts`");
     expect(ownerReview).toContain("Confirm the store write may create only `prepared` rows at the first implementation gate");
     expect(ownerReview).toContain("Confirm identical idempotent retries return the existing metadata-only prepared draft");
@@ -204,6 +211,8 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
       expect(plan).toContain(required);
     }
     expect(plan).toContain("`createPreparedDraftIfAbsent` satisfies the store-level portion");
+    expect(plan).toContain("`caseProofExternalExchangeDraftWriteReadinessContract` satisfies only the route-level server-derived draft-write context/readiness step");
+    expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
     expect(plan).toContain("POST route adoption remains not started");
   });
 
@@ -259,7 +268,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(
       matchingFiles(
         nonStoreRuntimeFiles,
-        /createPreparedDraft|insertPreparedDraft|persistPreparedDraft|writePreparedDraft|draftWriteScope|caseProofExternalExchangeDraftWrite|INSERT\s+INTO\s+caseproof_external_exchange_drafts|UPDATE\s+caseproof_external_exchange_drafts|DELETE\s+FROM\s+caseproof_external_exchange_drafts|draftWritePersistenceAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
+        /createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore|INSERT\s+INTO\s+caseproof_external_exchange_drafts|UPDATE\s+caseproof_external_exchange_drafts|DELETE\s+FROM\s+caseproof_external_exchange_drafts|draftWritePersistenceAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
       )
     ).toEqual([]);
   });

@@ -92,10 +92,13 @@ describe("CaseProof external exchange request-body parser readiness", () => {
       "Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed",
       "malformed, oversized, unsupported content-type, risky, and PHI-shaped POST bodies fail closed across all three enabled synthetic POST draft candidates",
       "Successful parser responses",
-      "exact top-level",
+      "exact top-level metadata",
+      "draftWriteReadiness",
       "Unsupported external-exchange paths and unsupported methods return sanitized `404`",
       "do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, query metadata, or raw body content",
-      "POST parser proof does not call the draft store create method; the no-body internal GET draft route uses only the store read method. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists"
+      "POST parser proof does not call the draft store create method",
+      "route-level server-derived draft-write context/readiness only",
+      "No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists"
     ]) {
       expect(readiness).toContain(required);
       expect(parserProof).toContain(required);

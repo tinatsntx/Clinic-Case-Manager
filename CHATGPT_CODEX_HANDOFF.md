@@ -7,14 +7,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 95 enabled synthetic metadata-only route policy adoption, prepared for implementation commit `feat: adopt CaseProof exchange route policy`.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 96 allowlisted CaseProof auth fixture CI fix at `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
 - Most recent audited coordination marker before this status update: `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`; a direct GitHub run lookup for that marker also returned no workflow runs.
-- Latest CI-verified CaseProof slice: Slice 93 at `a951383bf0895790b81e5438030f69599ac060c8`, with Web Sync CI run `27895581134` passed.
+- Latest CI-verified CaseProof slice: Slice 96 at `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`, with Web Sync CI run `27896530664` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 95. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, and enabled synthetic metadata-only route policy adoption are complete. The next implementation gate is the standing-approved metadata-only external exchange request-body schema planning slice.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 96. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, and the allowlisted auth-fixture CI fix are complete. The next implementation gate is the standing-approved metadata-only external exchange request-body schema planning slice.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -162,6 +162,16 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Enabled POST bodies are rejected before body parsing or account lookup, and any query string is rejected generically before account lookup without passing client query keys into policy evaluation.
 - This slice adds no request-body parsing, draft persistence, exchange persistence, status-event persistence, lab-directory lookup, verified-lab live lookup, route consumer, API client method, UI, iOS runtime behavior, account switching, migration, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior.
 - Local verification passed: focused external-exchange route suite 1 file / 8 tests; focused external-exchange boundary/import/docs suite 10 files / 64 tests; backend full suite 113 files / 1130 tests; backend build; `git diff --check` with CRLF notices only; and route-source/body-query/secret scans with no matches.
+- Scheduled check: after the three-minute wait, Web Sync CI run `27896397976` failed only in `security-scan` because `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` used a synthetic bearer header not covered by the existing token-fixture allowlist. Backend, web, artifact guard, and compose-config jobs all passed.
+- Slice 96 later fixed the auth fixture literal and hosted CI passed.
+- The next implementation gate is the standing-approved metadata-only external exchange request-body schema planning slice.
+
+## 2026-06-21 CaseProof Slice 96 Auth Fixture CI Fix
+
+- The CI-fix slice changed only `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts`, replacing the new token-shaped disabled-route fixture with the existing allowlisted synthetic token fixture.
+- This is test-fixture-only; no runtime source, docs contract, route behavior, auth behavior, request parsing, writes, UI, production flag, or PHI behavior changed.
+- Local verification passed: focused external-exchange route suite 1 file / 8 tests; backend full suite 113 files / 1130 tests; backend build; `git diff --check` with CRLF notices only; and the exact Web Sync CI security scan over 326 tracked files.
+- Hosted proof: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
 - The next implementation gate is the standing-approved metadata-only external exchange request-body schema planning slice.
 
 ## 2026-06-09 Claude Loop Continuation

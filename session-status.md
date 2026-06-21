@@ -16,9 +16,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 95 enabled synthetic metadata-only route policy adoption, prepared for implementation commit `feat: adopt CaseProof exchange route policy`.
-- Latest GitHub CI-verified CaseProof slice commit: `a951383bf0895790b81e5438030f69599ac060c8`
-- Latest GitHub CI evidence: Web Sync CI run `27895581134` passed for `a951383bf0895790b81e5438030f69599ac060c8`
+- Latest local-verified slice in this working tree: Slice 96 allowlisted CaseProof auth fixture CI fix at `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
+- Latest GitHub CI-verified CaseProof slice commit: `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`
+- Latest GitHub CI evidence: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`
 - GitHub check for Slice 94: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - GitHub check for Slice 93: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully.
 - GitHub check for Slice 92: after the three-minute wait, `gh run list --commit af77ca6f` returned Web Sync CI run `27895247443` completed successfully.
@@ -455,6 +455,18 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
 - Route-source/body-query/secret scans passed with no matches.
+
+## Slice 96 Verification Summary
+
+- Scheduled Slice 95 check found Web Sync CI run `27896397976` failed only in `security-scan`; backend, web, artifact guard, and compose-config jobs passed.
+- The security scan flagged a new synthetic bearer header in `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts`.
+- Replaced that fixture with the existing allowlisted synthetic token fixture already used by other web-sync tests.
+- This slice changed only the test fixture literal and adds no runtime source, route behavior, auth behavior, request parsing, writes, UI, production flag, or PHI behavior.
+- Focused external-exchange route suite passed: 1 file / 8 tests.
+- Backend full suite passed: 113 files / 1130 tests.
+- Backend build passed.
+- Exact Web Sync CI security scan passed across 326 tracked files.
+- Hosted proof: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
 
 ## Slice 90 Verification Summary
 

@@ -12,24 +12,25 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 95: enabled synthetic metadata-only route policy adoption.
+Slice 96: allowlisted CaseProof auth fixture CI fix.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 95 implementation commit; the implementation SHA is reported after the guarded push.
+f570590ee6e2e9d7919ed00aba1aef874cdfcbc4
 ```
 
 Commit message:
 
 ```text
-feat: adopt CaseProof exchange route policy
+test: use allowlisted CaseProof auth fixture
 ```
 
 Observed results:
 
 - Slice 93 GitHub check: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully for `a951383bf0895790b81e5438030f69599ac060c8`.
 - Slice 94 GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
+- Slice 95 GitHub check: after the three-minute wait, Web Sync CI run `27896397976` failed only in `security-scan` because a new synthetic bearer header in `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` was not covered by the existing test-token allowlist.
 - Updated the four external exchange/send draft route candidates so synthetic enabled requests return pure route-policy verdict metadata instead of `501`.
 - Preserved disabled `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
 - Enabled route policy adoption uses existing backend auth, `operator`-or-stricter actor role, and exactly one active non-deleted account membership from the read-only account store.
@@ -42,41 +43,44 @@ Observed results:
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
 - Route-source/body-query/secret scans passed with no matches.
+- Slice 96 changed only the external-exchange route test bearer fixture to the existing allowlisted synthetic token value.
+- Slice 96 local verification passed: focused external-exchange route suite 1 file, 8 tests; backend full suite 113 files, 1130 tests; backend build; exact Web Sync CI security scan across 326 tracked files.
+- Slice 96 hosted proof: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
 
 ## Most Recent Audited Coordination Marker
 
 The most recent audited coordination marker before this status update is:
 
 ```text
-81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
+f570590ee6e2e9d7919ed00aba1aef874cdfcbc4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 95 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 93 at `a951383bf0895790b81e5438030f69599ac060c8`.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27896530664` passed. Slice 96 is the latest local-verified and CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 93: pure external exchange/send route-policy contract.
+Slice 96: allowlisted CaseProof auth fixture CI fix.
 
 Commit pushed to `origin/main`:
 
 ```text
-a951383bf0895790b81e5438030f69599ac060c8
+f570590ee6e2e9d7919ed00aba1aef874cdfcbc4
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof exchange route policy
+test: use allowlisted CaseProof auth fixture
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27895581134` passed for `a951383bf0895790b81e5438030f69599ac060c8`.
-- Focused external-exchange route-policy/docs guard suite: 5 files, 32 tests passed.
-- Backend full suite: 112 files, 1122 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
+- Focused external-exchange route suite: 1 file, 8 tests passed.
+- Backend full suite: 113 files, 1130 tests passed.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- External-exchange route-policy runtime scan passed with no matches.
+- Exact Web Sync CI security scan passed across 326 tracked files.
 
 ## Previous Local-Verified Slice
 

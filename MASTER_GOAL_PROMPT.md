@@ -112,6 +112,8 @@ Status as of 2026-06-20: the pure CaseProof contract ladder is complete through 
 
 Slice 95 update: enabled synthetic metadata-only route policy adoption is complete as no-parse policy verdict proof only. The four draft route manifest candidates still return disabled `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`; when synthetically enabled, they return only the pure route-policy verdict after backend auth and exactly-one-active-membership resolution. POST bodies are rejected before parsing or account lookup, and any query string is rejected generically before account lookup without passing client query keys into policy evaluation. The next standing-approved slice is metadata-only external exchange request-body schema planning.
 
+Slice 96 update: the Slice 95 scheduled check found Web Sync CI failed only in the security-scan job because a new synthetic bearer fixture was not on the existing allowlist. `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` now uses the existing allowlisted synthetic bearer fixture; local backend tests/build and the exact security scan passed, and Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`. The next standing-approved slice remains metadata-only external exchange request-body schema planning.
+
 ### Remaining Runtime Gate Ladder
 
 1. Metadata-only external exchange request-body schema planning as the next standing-approved non-PHI slice.

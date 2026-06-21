@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const contractPath = "sync-backend/src/platform/caseProofExternalExchangePreparedDraftPreflightContract.ts";
+const routePath = "sync-backend/src/routes/caseProofExternalExchange.ts";
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -86,7 +87,7 @@ function runtimeFiles(): string[] {
 }
 
 describe("CaseProof external exchange prepared draft preflight contract boundary", () => {
-  it("keeps the prepared-draft preflight contract pure and runtime-unwired", () => {
+  it("keeps the prepared-draft preflight contract pure and consumed only by the external-exchange route", () => {
     expect(existsSync(pathFor(contractPath))).toBe(true);
 
     expect(
@@ -94,7 +95,7 @@ describe("CaseProof external exchange prepared draft preflight contract boundary
         runtimeFiles(),
         /caseProofExternalExchangePreparedDraftPreflightContract|CaseProofExternalExchangeDraftPreflight|evaluateCaseProofExternalExchangeDraftPreflightContract/u
       )
-    ).toEqual([]);
+    ).toEqual([routePath]);
   });
 
   it("does not implement routes, stores, writes, delivery, public links, attachments, AI, or PHI", () => {
@@ -107,11 +108,11 @@ describe("CaseProof external exchange prepared draft preflight contract boundary
     expect(contract).not.toMatch(/\/v1\/|CASEPROOF_|mailto|twilio|sendgrid|smtp|webhook|EDI|portal|OpenAI|AI_PROXY|AIProxy/u);
   });
 
-  it("keeps runtime surfaces free of preflight adoption and true operational switches", () => {
+  it("keeps runtime surfaces free of write adoption and true operational switches", () => {
     expect(
       matchingFiles(
         runtimeFiles(),
-        /preparedDraftPreflightAllowed:\s*true|newPreparedDraftCandidateAllowed:\s*true|idempotentExistingDraftAllowed:\s*true|draftWritePersistenceAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|writesAllowed:\s*true|routeEnablementAllowed:\s*true|featureFlagEnablementAllowed:\s*true|publicLinkAllowed:\s*true|attachmentStorageAllowed:\s*true|aiRuntimeAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
+        /draftWritePersistenceAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|writesAllowed:\s*true|routeEnablementAllowed:\s*true|featureFlagEnablementAllowed:\s*true|publicLinkAllowed:\s*true|attachmentStorageAllowed:\s*true|aiRuntimeAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
       )
     ).toEqual([]);
   });

@@ -115,7 +115,7 @@ describe("CaseProof external exchange draft server fact-source boundary", () => 
     expect(route).not.toMatch(
       /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|assertLabDirectoryRowTrustedIdentityRules|getLabDirectoryEntryById|listLabDirectoryEntriesForAccount|listSelectableLabDirectoryEntriesForAccount)\s*\(/u
     );
-    expect(route).not.toMatch(
+    expect(route).toMatch(
       /caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
     );
     expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);

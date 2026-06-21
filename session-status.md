@@ -16,13 +16,14 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 133 route-level sanitized draft-preparation proof.
-- Latest GitHub CI-verified CaseProof slice commit: `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
-- Latest GitHub CI evidence: Web Sync CI run `27913965547` passed for `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
+- Latest local-verified slice in this working tree: Slice 134 route-level sanitized prepared-draft preflight proof.
+- Latest GitHub CI-verified CaseProof slice commit: `9d07d9c8991df43d80ec8fcf9fec561e4fd71a7b`
+- Latest GitHub CI evidence: Web Sync CI run `27920856574` passed for `9d07d9c8991df43d80ec8fcf9fec561e4fd71a7b`
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - GitHub check for Slice 120: direct `gh run view 27909104586 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27909104586` completed successfully for `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`.
 - GitHub check for Slice 123: direct `gh run list --commit b3a81851e0845a18461eb6c907dd532878af6b22 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27913427440` completed successfully.
 - GitHub check for Slice 124: direct `gh run list --commit 841bfd11f2b03b5518ce9552ba20b3354560eeb4 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27913965547` completed successfully.
+- GitHub check for Slice 133: direct `gh run view 27920856574 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27920856574` completed successfully for `9d07d9c8991df43d80ec8fcf9fec561e4fd71a7b`.
 - GitHub check for Slice 119: direct `gh run list --commit 183377cff735dd4b96e3e338950e7cbcc5d3e20d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 115: direct `gh run list --commit 498900dd4d0c50886dbc8bb7ee335e78c4a13a19 --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned Web Sync CI run `27907667338` completed successfully.
 - GitHub check for Slice 117: direct `gh run list --commit ee1505bc8981205598eb961844957701df7db31c --limit 10 --json databaseId,displayTitle,workflowName,status,conclusion,headSha,url,createdAt,updatedAt` returned Web Sync CI run `27907995670` completed successfully.
@@ -68,8 +69,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - GitHub check for Slice 71: after the three-minute wait, `gh run list --commit 9686255` returned Web Sync CI run `27887422799` completed successfully.
 - GitHub check for Slice 72: after the three-minute wait, `gh run list --commit fbbd718` returned no workflow runs; a later run-list refresh also returned no workflow runs.
 - GitHub check for Slice 70: after the three-minute wait, `gh run list --commit c6feb66` returned no workflow runs.
-- Most recent audited coordination marker before this status update: `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
-- GitHub check for the audited coordination marker: direct `gh run list --commit 841bfd11f2b03b5518ce9552ba20b3354560eeb4 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27913965547` completed successfully, so Slice 124 is the latest CI-verified CaseProof feature slice.
+- Most recent audited coordination marker before this status update: `9d07d9c8991df43d80ec8fcf9fec561e4fd71a7b`
+- GitHub check for the audited coordination marker: direct `gh run view 27920856574 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27920856574` completed successfully for `9d07d9c8991df43d80ec8fcf9fec561e4fd71a7b`, so Slice 133 is the latest CI-verified CaseProof feature slice.
 - GitHub check for Slice 69: after the three-minute wait, `gh run list --commit 5c3175a` returned no workflow runs.
 - GitHub check for Slice 68: after the three-minute wait, `gh run list --commit 4a8c69e` returned no workflow runs.
 - GitHub check for Slice 67: after the three-minute wait, `gh run list --commit 618b55b` returned no workflow runs.
@@ -817,6 +818,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no new route, API client, UI, auth change, config, migration, Postgres query, POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, or PHI behavior.
 - Local verification passed: focused route/preparation bundle 3 files / 31 tests; adjacent route/boundary/import bundle 9 files / 49 tests; docs/static guard bundle 4 files / 25 tests; focused runtime-gate rerun 1 file / 7 tests; backend full suite 147 files / 1325 tests; backend build; `git diff --check` with CRLF notices only; and route no-go scan for prepared-draft preflight, store writes, source-helper/lab-directory lookup calls, SQL, fetch/send, public links, attachments, AI/model, and PHI tokens with no matches.
 
+## Slice 134 Verification Summary
+
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so valid create-draft parser-proof responses can internally consume the pure prepared-draft preflight/idempotency contract after sanitized draft preparation.
+- The route derives a read-side active prepared-draft digest lookup through `listPreparedDraftsForSourceAccount(activeAccountScope.accountId)`, filters by the server-derived digest, and fails closed on duplicate or ambiguous active prepared drafts.
+- The route returns only minimized `draftPreflight` metadata and omits the new prepared-draft candidate, existing prepared draft, idempotency digest, raw idempotency key, account IDs, user IDs, routing IDs, packet IDs, lab IDs, and PHI-shaped fields.
+- Updated route, boundary, runtime-gate, write-scope, parser-proof, platform-index, and coordination docs so preflight is route-consumed only as sanitized metadata while `createPreparedDraftIfAbsent`, source helpers, lab-directory store lookups, SQL, fetch/send, public links, attachments, AI/model calls, production enablement, and PHI behavior remain absent.
+- This slice adds no new route, API client, UI, auth change, config, migration, Postgres query, POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, or PHI behavior.
+- Local verification passed: focused route/preflight/adjacent/docs bundle 13 files / 79 tests; backend full suite 147 files / 1326 tests; backend build; `git diff --check` with CRLF notices only; route/app no-go scan for store writes, source-helper/lab-directory lookup calls, SQL, fetch/send, public links, attachments, AI/model, and PHI tokens with no matches; and code/test sensitive-pattern added-line scan with no matches.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -848,4 +858,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate after Slice 132 verification is pure preparation contract route-adoption proof before the create-draft route calls prepared-draft preflight or a store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate after Slice 134 verification is POST route prepared-draft store-write adoption proof before any dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, or PHI behavior.

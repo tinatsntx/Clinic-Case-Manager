@@ -2,9 +2,9 @@
 
 Status: pure metadata-only draft server-facts proof. This slice adds `caseProofExternalExchangeDraftServerFactsContract` as a pure contract for assembling server-derived external exchange/send contract-result facts and metadata-only server draft-context facts for a future create-draft preparation slice.
 
-This contract is not imported by the external-exchange route in this slice. The create-draft POST parser proof still stops before any pure preparation route call, prepared-draft preflight route call, `createPreparedDraftIfAbsent` call, POST route draft persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior.
+This contract is imported only by the external-exchange route for sanitized metadata assembly. The create-draft POST parser proof may now feed internal server facts to sanitized draft preparation and sanitized prepared-draft preflight, but it still stops before any `createPreparedDraftIfAbsent` call, POST route draft persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior.
 
-Operational boundary: no POST route draft persistence, no pure preparation route call, no prepared-draft preflight route call, and no store write call are introduced by this contract.
+Operational boundary: no POST route draft persistence, no prepared-draft preflight write path, and no store write call are introduced by this contract.
 
 ## Inputs
 
@@ -45,6 +45,6 @@ The contract blocks when any of these facts are missing or inconsistent:
 
 ## Runtime Boundary
 
-`caseproofExternalExchangeDraftServerFactsBoundary.test.ts` proves this contract remains pure and route-unconsumed. It is exported through the platform barrel for discoverability, but the external-exchange route still does not import it and still does not call the pure preparation contract, prepared-draft preflight, or store write method.
+`caseproofExternalExchangeDraftServerFactsBoundary.test.ts` proves this contract remains pure and consumed only by the external-exchange route for sanitized metadata. It is exported through the platform barrel for discoverability, and the external-exchange route still does not call the store write method.
 
 Future route adoption must be a separate tracked slice with real server routing, packet-review, verified-lab lookup, and draft-context facts. That future slice must keep the route response minimized and must not expose account IDs, raw idempotency keys, packet/routing/lab identifiers, drafts, persistence data, PHI, or operational delivery details.

@@ -94,7 +94,7 @@ describe("CaseProof external exchange draft preparation handoff boundary", () =>
     ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
-  it("allows only pure preparation route consumption, not preflight contracts", () => {
+  it("allows pure preparation and prepared-draft preflight route consumption", () => {
     expect(
       matchingFiles(
         runtimeFiles(),
@@ -106,7 +106,7 @@ describe("CaseProof external exchange draft preparation handoff boundary", () =>
         runtimeFiles(),
         /caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
       )
-    ).toEqual([]);
+    ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
   it("does not add store writes, SQL, delivery, public links, attachments, AI, or PHI surfaces", () => {

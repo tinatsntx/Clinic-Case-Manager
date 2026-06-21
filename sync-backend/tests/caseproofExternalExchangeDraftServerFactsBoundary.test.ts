@@ -95,7 +95,7 @@ describe("CaseProof external exchange draft server-facts boundary", () => {
     ).toEqual([routePath]);
   });
 
-  it("allows only route-level pure preparation consumption, not preflight, store writes, SQL, delivery, public links, attachments, AI, or PHI", () => {
+  it("allows route-level preparation and preflight consumption, not store writes, SQL, delivery, public links, attachments, AI, or PHI", () => {
     const contract = readRepoFile(contractPath);
     const route = readRepoFile(routePath);
 
@@ -106,8 +106,8 @@ describe("CaseProof external exchange draft server-facts boundary", () => {
     expect(contract).not.toMatch(/caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract|createPreparedDraftIfAbsent/u);
     expect(route).toMatch(/caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
     expect(route).toMatch(/caseProofExternalExchangeDraftPreparationContract\b|evaluateCaseProofExternalExchangeDraftPreparationContract/u);
+    expect(route).toMatch(/caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u);
     expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
-    expect(route).not.toMatch(/caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u);
     expect(route).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
   });
 
@@ -121,7 +121,7 @@ describe("CaseProof external exchange draft server-facts boundary", () => {
     expect(plan).toContain("draft server-facts contract");
     expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
     expect(contractDoc).toContain("no POST route draft persistence");
-    expect(contractDoc).toContain("no pure preparation route call");
-    expect(contractDoc).toContain("no prepared-draft preflight route call");
+    expect(contractDoc).toContain("feed internal server facts to sanitized draft preparation");
+    expect(contractDoc).toContain("no prepared-draft preflight write path");
   });
 });

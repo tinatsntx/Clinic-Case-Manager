@@ -139,7 +139,7 @@ describe("CaseProof external exchange draft server fact-derivation boundary", ()
     expect(route).toMatch(
       /caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract/u
     );
-    expect(route).not.toMatch(
+    expect(route).toMatch(
       /caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
     );
     expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);

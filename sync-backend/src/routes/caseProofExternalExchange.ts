@@ -19,6 +19,11 @@ import {
   type CaseProofExternalExchangeDraftPreparationResult
 } from "../platform/caseProofExternalExchangeDraftPreparationContract";
 import {
+  evaluateCaseProofExternalExchangeDraftPreflightContract,
+  type CaseProofExternalExchangeDraftPreflightResult,
+  type CaseProofExternalExchangePreparedDraftIdempotencyDigestLookup
+} from "../platform/caseProofExternalExchangePreparedDraftPreflightContract";
+import {
   evaluateCaseProofExternalExchangeDraftAssemblyContract,
   type CaseProofExternalExchangeDraftAssemblyResult
 } from "../platform/caseProofExternalExchangeDraftAssemblyContract";
@@ -268,6 +273,13 @@ function shouldIncludeDraftPreparation(
   return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
 }
 
+function shouldIncludeDraftPreflight(
+  policy: CaseProofExternalExchangeRoutePolicyResult,
+  requestBodySchema: SanitizedRequestBodySchemaResult
+): boolean {
+  return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
+}
+
 type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
 
 type SanitizedDraftServerFactDerivationResult = Readonly<{
@@ -319,6 +331,11 @@ type SanitizedDraftServerFactsResult = Omit<
 >;
 
 type SanitizedDraftPreparationResult = Omit<CaseProofExternalExchangeDraftPreparationResult, "candidate">;
+
+type SanitizedDraftPreflightResult = Omit<
+  CaseProofExternalExchangeDraftPreflightResult,
+  "newDraftCandidate" | "existingPreparedDraft"
+>;
 
 type RouteDraftServerFactDerivationEvaluation = Readonly<{
   result: CaseProofExternalExchangeDraftServerFactDerivationResult;
@@ -473,6 +490,68 @@ function sanitizeDraftPreparationResult(
   });
 }
 
+function sanitizeDraftPreflightResult(
+  result: CaseProofExternalExchangeDraftPreflightResult
+): SanitizedDraftPreflightResult {
+  return Object.freeze({
+    status: result.status,
+    requiredRole: result.requiredRole,
+    preparedDraftPreflightAllowed: result.preparedDraftPreflightAllowed,
+    newPreparedDraftCandidateAllowed: result.newPreparedDraftCandidateAllowed,
+    idempotentExistingDraftAllowed: result.idempotentExistingDraftAllowed,
+    metadataOnlyPreflight: result.metadataOnlyPreflight,
+    rawIdempotencyKeyIncluded: result.rawIdempotencyKeyIncluded,
+    draftWritePersistenceAllowed: result.draftWritePersistenceAllowed,
+    sendDispatchAllowed: result.sendDispatchAllowed,
+    labExchangeAllowed: result.labExchangeAllowed,
+    statusEventWriteAllowed: result.statusEventWriteAllowed,
+    labAcceptanceWriteAllowed: result.labAcceptanceWriteAllowed,
+    writesAllowed: result.writesAllowed,
+    routeEnablementAllowed: result.routeEnablementAllowed,
+    featureFlagEnablementAllowed: result.featureFlagEnablementAllowed,
+    publicLinkAllowed: result.publicLinkAllowed,
+    attachmentStorageAllowed: result.attachmentStorageAllowed,
+    aiRuntimeAllowed: result.aiRuntimeAllowed,
+    productionPhiEntryAllowed: result.productionPhiEntryAllowed,
+    requiredControls: result.requiredControls,
+    reasonCodes: result.reasonCodes
+  });
+}
+
+async function lookupPreparedDraftIdempotencyDigest(
+  draftReadStore: CaseProofExternalExchangeDraftReadStore | undefined,
+  sourceAccountId: string,
+  idempotencyKeyDigest: string
+): Promise<CaseProofExternalExchangePreparedDraftIdempotencyDigestLookup | null> {
+  if (!draftReadStore) {
+    return null;
+  }
+
+  try {
+    const preparedDrafts = await draftReadStore.listPreparedDraftsForSourceAccount(sourceAccountId);
+    const matches = preparedDrafts.filter(
+      (draft) =>
+        draft.idempotencyKeyDigest === idempotencyKeyDigest &&
+        draft.draftState === "prepared" &&
+        draft.active &&
+        !draft.deleted &&
+        draft.deletedAt === null
+    );
+
+    if (matches.length === 0) {
+      return Object.freeze({ status: "no_active_match", existingPreparedDraft: null });
+    }
+
+    if (matches.length === 1) {
+      return Object.freeze({ status: "one_active_match", existingPreparedDraft: matches[0] });
+    }
+
+    return Object.freeze({ status: "ambiguous_active_match", existingPreparedDraft: null });
+  } catch {
+    return null;
+  }
+}
+
 async function evaluateRouteDraftServerFactDerivation(
   sourceRetriever: CaseProofExternalExchangeDraftSourceRetriever | undefined,
   input: CaseProofExternalExchangeDraftSourceRetrievalInput
@@ -539,7 +618,8 @@ async function evaluateRouteDraftServerFactDerivation(
 }
 
 function requestBodyParserProofHandler(
-  sourceRetriever?: CaseProofExternalExchangeDraftSourceRetriever
+  sourceRetriever?: CaseProofExternalExchangeDraftSourceRetriever,
+  draftReadStore?: CaseProofExternalExchangeDraftReadStore
 ) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const legacyRoutePolicy = requestBodyPolicyByRequest.get(request);
@@ -566,12 +646,14 @@ function requestBodyParserProofHandler(
       draftServerFactDerivation?: SanitizedDraftServerFactDerivationResult;
       draftServerFacts?: SanitizedDraftServerFactsResult;
       draftPreparation?: SanitizedDraftPreparationResult;
+      draftPreflight?: SanitizedDraftPreflightResult;
     } = {
       policy: routePolicy,
       requestBodySchema
     };
     let draftServerFactDerivationResult: RouteDraftServerFactDerivationEvaluation | null = null;
     let draftServerFactsResult: CaseProofExternalExchangeDraftServerFactsResult | null = null;
+    let draftPreparationResult: CaseProofExternalExchangeDraftPreparationResult | null = null;
 
     if (shouldIncludeDraftWriteReadiness(routePolicy, requestBodySchema)) {
       response.draftWriteReadiness = evaluateCaseProofExternalExchangeDraftWriteReadinessContract({
@@ -649,7 +731,7 @@ function requestBodyParserProofHandler(
       draftServerFactsResult &&
       shouldIncludeDraftPreparation(routePolicy, requestBodySchema)
     ) {
-      const draftPreparation = evaluateCaseProofExternalExchangeDraftPreparationContract({
+      draftPreparationResult = evaluateCaseProofExternalExchangeDraftPreparationContract({
         draftPreparationGateEnabled: true,
         activeAccountScope: context.activeAccountScope,
         requestBodySchemaResult: rawRequestBodySchema,
@@ -657,7 +739,29 @@ function requestBodyParserProofHandler(
         exchangeSendContractResult: draftServerFactsResult.exchangeSendContractResult,
         serverDraftContext: draftServerFactsResult.serverDraftContext
       });
-      response.draftPreparation = sanitizeDraftPreparationResult(draftPreparation);
+      response.draftPreparation = sanitizeDraftPreparationResult(draftPreparationResult);
+    }
+
+    if (
+      context &&
+      draftPreparationResult &&
+      shouldIncludeDraftPreflight(routePolicy, requestBodySchema)
+    ) {
+      const idempotencyDigest = draftPreparationResult.candidate?.idempotencyKeyDigest;
+      const idempotencyDigestLookup = idempotencyDigest
+        ? await lookupPreparedDraftIdempotencyDigest(
+            draftReadStore,
+            context.activeAccountScope.accountId,
+            idempotencyDigest
+          )
+        : null;
+      const draftPreflight = evaluateCaseProofExternalExchangeDraftPreflightContract({
+        draftPreflightGateEnabled: true,
+        activeAccountScope: context.activeAccountScope,
+        preparationResult: draftPreparationResult,
+        idempotencyDigestLookup
+      });
+      response.draftPreflight = sanitizeDraftPreflightResult(draftPreflight);
     }
 
     if (context && shouldIncludeDraftAssembly(routePolicy, requestBodySchema)) {
@@ -798,7 +902,7 @@ export function registerCaseProofExternalExchangeRoutes(
     {
       onRequest: routePolicyGate(config, accountStore, "create_draft", "POST", "metadata_only_draft_request")
     },
-    requestBodyParserProofHandler(draftSourceRetriever)
+    requestBodyParserProofHandler(draftSourceRetriever, draftReadStore)
   );
 
   app.get(
@@ -816,7 +920,7 @@ export function registerCaseProofExternalExchangeRoutes(
     {
       onRequest: routePolicyGate(config, accountStore, "confirm_draft", "POST", "metadata_only_staff_confirmation")
     },
-    requestBodyParserProofHandler(draftSourceRetriever)
+    requestBodyParserProofHandler(draftSourceRetriever, draftReadStore)
   );
 
   app.post(
@@ -824,6 +928,6 @@ export function registerCaseProofExternalExchangeRoutes(
     {
       onRequest: routePolicyGate(config, accountStore, "cancel_draft", "POST", "metadata_only_cancellation")
     },
-    requestBodyParserProofHandler(draftSourceRetriever)
+    requestBodyParserProofHandler(draftSourceRetriever, draftReadStore)
   );
 }

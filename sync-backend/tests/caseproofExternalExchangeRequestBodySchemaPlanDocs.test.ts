@@ -175,7 +175,7 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(plan).toContain("POST parser proof does not call the draft store create method");
     expect(plan).toContain("route-level server-derived draft-write context/readiness only");
     expect(plan).toContain("route-level draft-preparation handoff proof only");
-    expect(plan).toContain("No POST draft persistence, pure preparation/preflight route call, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists");
+    expect(plan).toContain("No POST draft persistence, store write call, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists");
   });
 
   it("keeps owner-review focused on checklist and non-approval", () => {

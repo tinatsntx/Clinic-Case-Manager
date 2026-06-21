@@ -100,7 +100,7 @@ describe("CaseProof external exchange request-body parser readiness", () => {
       "POST parser proof does not call the draft store create method",
       "route-level server-derived draft-write context/readiness only",
       "route-level draft-preparation handoff proof only",
-      "No POST draft persistence, pure preparation/preflight route call, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists"
+      "No POST draft persistence, store write call, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists"
     ]) {
       expect(readiness).toContain(required);
       expect(parserProof).toContain(required);

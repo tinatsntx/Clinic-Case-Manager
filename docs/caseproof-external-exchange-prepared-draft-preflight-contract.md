@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Pure prepared-draft preflight/idempotency contract. This contract defines the last deterministic decision before a prepared-draft row can be written, but it does not create, insert, update, persist, confirm, cancel, dispatch, or exchange a draft.
+Status: Pure prepared-draft preflight/idempotency contract with route-level sanitized metadata adoption. This contract defines the last deterministic decision before a prepared-draft row can be written, and the create-draft route may now consume it only after sanitized draft preparation to return `draftPreflight` flags and reason codes. It does not create, insert, update, persist, confirm, cancel, dispatch, or exchange a draft.
 
 ## Purpose
 
@@ -38,6 +38,12 @@ Idempotent comparison ignores newly generated candidate `draftId`, `createdAt`, 
 
 An identical retry returns the existing metadata-only prepared draft; it does not generate a second active prepared draft.
 
+## Route-Level Sanitized Proof
+
+The external-exchange create-draft route may call this contract only after internal server facts are ready and the pure draft-preparation result is eligible. The route derives a read-side idempotency digest lookup by listing active prepared drafts for the server-derived source account and comparing the server-derived digest. Missing lookup access, lookup failure, duplicate active matches, ambiguous active matches, mismatched metadata, deleted rows, terminal rows, foreign rows, and unsafe fields fail closed.
+
+The route response is intentionally minimized. `draftPreflight` exposes only status, boolean guard flags, required controls, and reason codes. It omits `newDraftCandidate`, `existingPreparedDraft`, raw idempotency keys, account IDs, user IDs, request body identifiers, packet/routing/lab identifiers, persistence records, PHI-shaped fields, and operational delivery details.
+
 ## Runtime Non-Behavior
 
 This contract keeps every operational switch false:
@@ -55,7 +61,7 @@ This contract keeps every operational switch false:
 - `aiRuntimeAllowed: false`
 - `productionPhiEntryAllowed: false`
 
-It adds no route, app startup wiring, service wiring, web API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior. The later Postgres store method consumes equivalent tri-state/idempotency semantics, but this pure contract remains runtime-unwired.
+It adds no app startup wiring, service wiring, web API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior. The route-level adoption is metadata-only and sanitized; the later Postgres store method consumes equivalent tri-state/idempotency semantics, but no POST route write path calls that store method.
 
 ## Future Write Gate Requirements
 
@@ -64,4 +70,4 @@ Before any route adopts prepared-draft writes, the implementation must prove one
 - a unique partial index for one active prepared draft per `(source_account_id, idempotency_key_digest)`; or
 - a transaction/lock strategy that proves identical retries return the existing metadata-only draft and mismatches or multiple matches return a safe conflict.
 
-The store-level `createPreparedDraftIfAbsent` method uses the transaction/lock strategy. Route adoption still needs a concrete operational scope, fail-closed route tests, concurrency/idempotency proof at the call boundary, and no PHI/production flag expansion.
+The store-level `createPreparedDraftIfAbsent` method uses the transaction/lock strategy. Route write adoption still needs a concrete operational scope, fail-closed route tests at the write boundary, concurrency/idempotency proof at the call boundary, and no PHI/production flag expansion.

@@ -68,6 +68,6 @@ GET /v1/caseproof/lab-directory
 GET /v1/caseproof/lab-directory/:entryId
 ```
 
-They use `CASEPROOF_LAB_DIRECTORY_ENABLED`, require authenticated actor and active account scope when enabled, call only this read-only store, return minimized DTOs, and add no web client, UI, writes, production enablement, lab exchange, public/no-login links, or PHI behavior.
+They use `CASEPROOF_LAB_DIRECTORY_ENABLED`, require authenticated actor and active account scope when enabled, call only this read-only store, return minimized DTOs, and add no writes, production enablement, lab exchange, public/no-login links, or PHI behavior.
 
-The next owner-gated layer is a read-only web CaseProof lab-directory display. It must add no account/user request arguments, no query/body account scope, no writes, no lab exchange, no production enablement, and no PHI behavior.
+The approved read-only Settings web display/client now reaches those routes only through the minimized, no-argument API client. The next owner-gated layer is synthetic lab-directory acceptance smoke checks, and it remains blocked unless Tina provides the exact smoke-check approval phrase.

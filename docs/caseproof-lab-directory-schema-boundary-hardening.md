@@ -46,10 +46,10 @@ GET /v1/caseproof/lab-directory/:entryId
 ```
 
 These remain absent:
-- web lab-directory API client methods;
-- Settings lab-directory UI;
+- lab-directory web API client methods beyond the approved no-argument read-only client;
+- Settings lab-directory UI beyond the approved read-only display;
 - lab exchange behavior;
-- runtime reads or writes;
+- runtime writes;
 - seed data;
 - production flag enablement;
 - PHI behavior.
@@ -66,7 +66,7 @@ The internal API route approval phrase has also been used for the disabled-by-de
 Approved: implement the read-only internal CaseProof lab directory API routes.
 ```
 
-The next owner-gated implementation remains blocked until Tina gives the exact web-display phrase recorded in `docs/caseproof-lab-directory-implementation-handoff.md`.
+The web-display approval phrase recorded in `docs/caseproof-lab-directory-implementation-handoff.md` has been used for the approved read-only Settings display/client. The next owner-gated implementation remains blocked until Tina gives the exact synthetic smoke-check phrase recorded in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`.
 
 ## Guard Test
 

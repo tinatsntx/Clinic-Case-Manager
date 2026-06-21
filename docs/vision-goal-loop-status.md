@@ -129,6 +129,8 @@ Slice 71 status addendum: `web/src/api/client.ts`, `web/src/App.tsx`, `web/src/p
 
 Slice 72 status addendum: hosted proof for Slice 71 is recorded. Web Sync CI run `27887422799` passed for `968625537ef913aa6fc508bfaa9f4b7b5b94178f`, confirming the read-only Settings lab-directory display/client slice on GitHub. The next implementation gate remains synthetic lab-directory acceptance smoke checks and still requires the exact smoke-check approval phrase.
 
+Slice 73 status addendum: Slice 72 coordination status is recorded. The docs-only Slice 72 commit `fbbd71877aa5bcf9f6ce5c3e8a1afd0f5ffc9315` was pushed to `origin/main`; the required three-minute GitHub check and a later run-list refresh both returned no workflow runs for that commit. Active lab-directory store/DTO/schema/memory docs now reflect the approved read-only Settings display/client instead of treating it as future work. The latest hosted proof remains Slice 71 / Web Sync CI run `27887422799`, and the next implementation gate remains the exact synthetic smoke-check approval phrase.
+
 ## Vision Goal Backlog
 
 | Priority | Goal | Status | Blocker | Next smallest safe slice | Tests needed | Web parity | iOS parity | Phone-browser parity |

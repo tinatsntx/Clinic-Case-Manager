@@ -60,7 +60,7 @@ function section(source: string, heading: string, nextHeadingPattern: RegExp): s
 }
 
 describe("CaseProof lab directory web display planning docs", () => {
-  it("keeps the future web display plan and owner-review docs present", () => {
+  it("keeps the approved web display plan and owner-review docs present", () => {
     expect(existsSync(pathFor(planDocPath))).toBe(true);
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });

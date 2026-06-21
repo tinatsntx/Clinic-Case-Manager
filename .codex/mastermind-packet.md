@@ -12,23 +12,26 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 72: record hosted CI evidence for Slice 71.
+Slice 73: record Slice 72 coordination status.
 
-Commit pushed to `origin/main`:
+Commit identity:
 
 ```text
-This packet update is the Slice 72 coordination commit; the final slice report records its pushed SHA.
+This packet update is intended as the Slice 73 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 71 CI evidence
+docs: record CaseProof Slice 72 coordination status
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27887422799` passed for `968625537ef913aa6fc508bfaa9f4b7b5b94178f`.
+- Slice 72 commit `fbbd71877aa5bcf9f6ce5c3e8a1afd0f5ffc9315` was pushed to `origin/main`.
+- After the required three-minute wait, the single GitHub run check for Slice 72 returned no workflow runs.
+- A later GitHub run-list refresh for `fbbd71877aa5bcf9f6ce5c3e8a1afd0f5ffc9315` also returned no workflow runs.
+- Active lab-directory docs were refreshed so the approved Settings display/client is current and the only next owner-gated layer is synthetic acceptance smoke checks.
 - Focused coordination/static-guard suite passed before push.
 - Backend full suite passed before push.
 - Backend build passed before push.
@@ -43,7 +46,7 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 72 is the latest local-verified coordination slice in this packet update; the latest CI-verified CaseProof slice is Slice 71 at `968625537ef913aa6fc508bfaa9f4b7b5b94178f`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 73 is the latest local-verified coordination slice in this packet update; the latest CI-verified CaseProof slice is Slice 71 at `968625537ef913aa6fc508bfaa9f4b7b5b94178f`.
 
 ## Latest CI-Verified CaseProof Slice
 
@@ -129,7 +132,7 @@ Observed results:
 
 ## Next Proposed Slice
 
-Slice 73 candidate: synthetic CaseProof lab-directory acceptance smoke checks.
+Next owner-gated candidate: synthetic CaseProof lab-directory acceptance smoke checks.
 
 Do not begin implementation unless Tina provides the exact smoke-check approval phrase already recorded in the lab-directory docs:
 

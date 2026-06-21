@@ -157,7 +157,7 @@ describe("CaseProof runtime gate planning docs", () => {
     const currentNoteStart = handoff.indexOf("## 2026-06-20 Current Continuation Note");
     const nextNoteStart = handoff.indexOf("## 2026-06-09 Claude Loop Continuation");
     const currentNote = handoff.slice(currentNoteStart, nextNoteStart);
-    const latestLocalMatch = currentNote.match(/Latest local-verified CaseProof slice .*: Slice (?<slice>\d+) at/u);
+    const latestLocalMatch = currentNote.match(/Latest local-verified CaseProof slice .*: Slice (?<slice>\d+)\b/u);
     const latestCiMatch = currentNote.match(
       /Latest CI-verified CaseProof slice: Slice \d+ at `[0-9a-f]{40}`, with Web Sync CI run `\d+` passed\./u
     );

@@ -261,7 +261,7 @@ describe("CaseProof lab directory API DTO contract", () => {
     expect(readFileSync(`${srcRoot}${sep}config.ts`, "utf8")).not.toMatch(/labDirectoryApiDto|\/v1\/caseproof\/lab-directory/u);
   });
 
-  it("documents the DTO contract without approving web display or exchange implementation", () => {
+  it("documents the DTO contract without approving display expansion or exchange implementation", () => {
     const doc = readFileSync(dtoDoc, "utf8");
 
     expect(doc).toContain("CaseProofLabDirectoryApiDto");
@@ -273,7 +273,9 @@ describe("CaseProof lab directory API DTO contract", () => {
     expect(doc).toContain("does not approve lab exchange");
     expect(doc).toContain("approved disabled internal backend routes");
     expect(doc).toContain("does not implement or approve");
-    expect(doc).toContain("Future web display implementation remains separately blocked");
+    expect(doc).toContain("approved read-only Settings display/client");
+    expect(doc).toContain("Expansion beyond that approved display remains separately blocked.");
+    expect(doc).not.toContain("Future web display implementation remains separately blocked");
     expect(doc).toContain("PHI behavior");
   });
 });

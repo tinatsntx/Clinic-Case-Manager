@@ -8,7 +8,7 @@ Status: pure DTO contract, mapper, tests, and documentation plus approved disabl
 
 `CaseProofLabDirectoryApiDto` defines the minimized response shape used by the approved disabled internal lab-directory API routes after the SQL migration and read-only store were separately approved and implemented.
 
-The contract exists so the route response stays reviewed while it is wired only through disabled backend routes. It maps from the existing pure `LabDirectoryEntry` semantics and does not create a web display or exchange path.
+The contract exists so the route response stays reviewed while it is wired through the approved disabled backend routes and the approved read-only Settings display/client. It maps from the existing pure `LabDirectoryEntry` semantics and does not create exchange behavior or additional UI surfaces.
 
 Slice 48 adopts the shared synthetic lab-directory fixture builders in `sync-backend/tests/platformLabDirectoryApiDto.test.ts`. The tests derive DTO-ready `LabDirectoryEntry` inputs by mapping synthetic persistence rows through the existing pure row mapper, so the DTO coverage stays aligned with the fixture source without importing fixtures into runtime code.
 
@@ -98,4 +98,4 @@ The approved disabled internal backend routes consume the DTO shape but remain b
 
 The internal backend route approval phrase documented in `docs/caseproof-lab-directory-api-plan.md` has been recorded for the current disabled read-only list/detail endpoints. Any route expansion beyond those endpoints requires another owner-approved slice.
 
-Future web display implementation remains separately blocked. It is planned in `docs/caseproof-lab-directory-web-display-plan.md`; it may consume only the minimized DTO shape, must not display account IDs or raw rows, and must remain read-only and non-exchange until separately owner-approved.
+The web-display approval phrase was later used for the approved read-only Settings display/client documented in `docs/caseproof-lab-directory-web-display-plan.md`. That display may consume only the minimized DTO shape, must not display account IDs or raw rows, and must remain read-only and non-exchange. Expansion beyond that approved display remains separately blocked.

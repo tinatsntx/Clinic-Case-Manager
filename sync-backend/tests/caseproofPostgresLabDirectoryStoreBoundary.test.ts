@@ -258,6 +258,10 @@ describe("CaseProof Postgres lab directory store boundary", () => {
     expect(source).toContain("wired only through");
     expect(source).toContain("approved disabled-by-default internal read-only backend route");
     expect(source).toContain("approved web display reaches it only through");
+    expect(source).toContain("approved read-only settings web display/client");
+    expect(source).toContain("minimized, no-argument api client");
+    expect(source).toContain("synthetic lab-directory acceptance smoke checks");
+    expect(source).toContain("exact smoke-check approval phrase");
     expect(source).toContain("created_by_account_id");
     expect(source).toContain("display name is not identity");
     expect(source).toContain("no writes exist");
@@ -265,6 +269,8 @@ describe("CaseProof Postgres lab directory store boundary", () => {
     expect(source).toContain("no production enablement exists");
     expect(source).toContain("internal read-only api routes");
     expect(source).toContain("route-gated");
+    expect(source).not.toContain("next owner-gated layer is a read-only web caseproof lab-directory display");
+    expect(source).not.toContain("still blocked until tina provides the exact web-display approval phrase");
   });
 
   it("reports negative static guard matches as only file paths and matched tokens", () => {

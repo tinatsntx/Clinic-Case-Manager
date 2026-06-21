@@ -13,7 +13,7 @@ Slice 57 hardens that store boundary in `docs/caseproof-postgres-lab-directory-s
 
 The SQL migration approval phrase has been used for the schema-only migration in `docs/caseproof-lab-directory-migration-readiness.md`. Tina approved the exact Postgres store implementation phrase in Codex on 2026-06-20.
 
-The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding. The internal API route phrase has since been used; web display remains owner-gated.
+The lab-directory dependency order is summarized in `docs/caseproof-lab-directory-implementation-dependency-matrix.md`. The read-only Postgres store comes after schema, restore-drill, and disabled flag scaffolding. The internal API route phrase and web-display phrase have since been used; the next owner-gated layer is synthetic lab-directory acceptance smoke checks only.
 
 ## Implemented Read-Only Store Methods
 
@@ -132,4 +132,4 @@ This store implementation does not approve:
 
 Slice 40 added `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static checkpoint for future internal read-only lab-directory API routes. The exact API route approval phrase was later used, and the backend routes now exist behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`.
 
-The next runtime implementation layer remains the read-only web CaseProof lab-directory display/client, and it is still blocked until Tina provides the exact web-display approval phrase recorded in `docs/caseproof-lab-directory-implementation-handoff.md`.
+The exact web-display approval phrase was later used, and the read-only Settings web display/client now exists as a minimized, no-argument API client plus unavailable/empty/read-only display states. The next owner-gated runtime-adjacent layer is synthetic lab-directory acceptance smoke checks only, and it remains blocked unless Tina provides the exact smoke-check approval phrase recorded in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`.

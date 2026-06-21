@@ -286,10 +286,14 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
       "019_caseproof_lab_directory.sql",
       "caseproof_lab_directory_entries",
       storeApprovalPhrase,
+      "web-display approval phrase recorded in `docs/caseproof-lab-directory-implementation-handoff.md` has been used",
+      "approved read-only Settings display/client",
+      "exact synthetic smoke-check phrase recorded in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`",
       "No additional runtime route, web client, UI, write path, seed path, production flag enablement, or PHI behavior is approved by this hardening."
     ]) {
       expect(doc.includes(phrase), phrase).toBe(true);
     }
+    expect(doc).not.toContain("The next owner-gated implementation remains blocked until Tina gives the exact web-display phrase");
     expect(handoff).toContain(boundaryDocPath);
     expect(importBoundary).toContain(boundaryDocPath);
     expect(matrix).toContain(boundaryDocPath);

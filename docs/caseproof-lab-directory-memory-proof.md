@@ -106,7 +106,7 @@ The schema-only SQL phrase has been used for `019_caseproof_lab_directory.sql`, 
 
 Slice 39 added `docs/caseproof-postgres-lab-directory-store-plan.md`, `docs/caseproof-postgres-lab-directory-store-owner-review.md`, and `sync-backend/tests/caseproofPostgresLabDirectoryStorePlanDocs.test.ts` as a docs/static owner-review package for a future read-only Postgres lab directory store. Slice 56 later implemented that store after exact owner approval.
 
-Slice 40 added `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static owner-review package for future internal read-only lab-directory API routes. Slice 60 later implemented those disabled-by-default backend routes after exact owner approval. No web API client methods or web display exist yet.
+Slice 40 added `docs/caseproof-lab-directory-api-plan.md`, `docs/caseproof-lab-directory-api-owner-review.md`, and `sync-backend/tests/caseproofLabDirectoryApiPlanDocs.test.ts` as a docs/static owner-review package for future internal read-only lab-directory API routes. Slice 60 later implemented those disabled-by-default backend routes after exact owner approval, and the approved read-only Settings web display/client now exists in a later slice.
 
 The Postgres lab-directory implementation documents and tests:
 
@@ -120,4 +120,4 @@ The Postgres lab-directory implementation documents and tests:
 - display-name collision behavior;
 - no raw-row echoes;
 - no PHI, credentials, tokens, OCR, file, image, note, payload, or free-text fields;
-- no web client, UI, writes, production flag enablement, or PHI behavior.
+- no writes, production flag enablement, lab exchange, additional UI, or PHI behavior.

@@ -190,6 +190,23 @@ describe("CaseProof Postgres lab directory store planning docs", () => {
     }
   });
 
+  it("records that the approved web display now exists and only smoke checks remain owner-gated", () => {
+    const plan = readRepoFile(planDocPath);
+
+    for (const phrase of [
+      "The exact web-display approval phrase was later used",
+      "read-only Settings web display/client now exists",
+      "minimized, no-argument API client",
+      "The next owner-gated runtime-adjacent layer is synthetic lab-directory acceptance smoke checks only",
+      "exact smoke-check approval phrase"
+    ]) {
+      expect(plan.includes(phrase), phrase).toBe(true);
+    }
+    expect(plan).not.toContain("The next runtime implementation layer remains the read-only web CaseProof lab-directory display/client");
+    expect(plan).not.toContain("still blocked until Tina provides the exact web-display approval phrase");
+    expect(plan).not.toContain("web display remains owner-gated");
+  });
+
   it("proves the approved store implementation exists with only the approved app and route wiring", () => {
     const migrations = readdirSync(pathFor("sync-backend/src/db/migrations")).filter((entry) => entry.endsWith(".sql"));
     const sourceFiles = sourceFilesUnder("sync-backend/src");

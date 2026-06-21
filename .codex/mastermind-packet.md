@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 100: record hosted CI evidence for Slice 99.
+Slice 101: request-body parser-readiness guard.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 100 evidence-refresh commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 101 implementation commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 99 CI evidence
+docs: add CaseProof exchange parser readiness guard
 ```
 
 Observed results:
@@ -57,7 +57,11 @@ Observed results:
 - Static guards prove the route does not import or call the pure request-body contract evaluator, does not read `request.body`, and does not define body schemas or parser hooks.
 - Local verification passed: focused request-body runtime non-adoption/docs/route guard suite 6 files, 36 tests; backend full suite 117 files, 1156 tests; backend build; `git diff --check` with CRLF notices only; route no-parser scan; runtime request-body contract non-import scan; and exact Web Sync CI security scan across 330 tracked files.
 - Slice 99 hosted proof: Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
+- Slice 100 scheduled GitHub check: after the three-minute wait, `gh run list --commit 3b4016b5` returned no workflow runs.
+- Slice 101 adds request-body parser-readiness docs and a static guard test that formalizes the evidence required before any later parser slice may read request bodies.
+- Parser readiness is docs/static only; request-body parsing remains not started.
 - No route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior is added.
+- Slice 101 local verification passed: focused parser-readiness/runtime-doc/platform suite 3 files, 16 tests; focused external-exchange request-body guard suite 7 files, 41 tests; backend full suite 118 files, 1161 tests; backend build; and `git diff --check` with CRLF notices only.
 
 ## Most Recent Audited Coordination Marker
 

@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 100 CI evidence refresh for Slice 99; implementation SHA will be recorded after the guarded push.
+- Latest local-verified slice in this working tree: Slice 101 request-body parser-readiness guard; implementation SHA will be recorded after the guarded push.
 - Latest GitHub CI-verified CaseProof slice commit: `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`
 - Latest GitHub CI evidence: Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`
 - GitHub check for Slice 99: after the three-minute wait, Web Sync CI run `27897735495` completed successfully for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
@@ -527,6 +527,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Backend full suite passed: 117 files / 1156 tests.
 - `git diff --check` passed with CRLF notices only.
 - Exact Web Sync CI security scan passed across 331 tracked files.
+
+## Slice 101 Verification Summary
+
+- Added request-body parser-readiness guard docs in `docs/caseproof-external-exchange-request-body-parser-readiness.md` and `docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md`.
+- Added `sync-backend/tests/caseproofExternalExchangeRequestBodyParserReadiness.test.ts` to prove parser readiness remains docs/static only, current routes stay no-parser, and runtime files stay free of parser adoption, draft persistence, dispatch, public-link, attachment, AI, write, and PHI switches.
+- Updated roadmap/runtime/index/risk/status docs so request-body parser readiness is complete without starting request-body parsing.
+- This slice adds no parser, draft persistence, exchange persistence, status-event persistence, route consumer, API client method, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior.
+- Local verification passed: focused parser-readiness/runtime-doc/platform suite 3 files / 16 tests, focused external-exchange request-body guard suite 7 files / 41 tests, backend full suite 118 files / 1161 tests, backend build, and `git diff --check` with CRLF notices only.
 
 ## Slice 90 Verification Summary
 

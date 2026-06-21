@@ -1,0 +1,146 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const readinessDoc = "docs/caseproof-external-exchange-request-body-parser-readiness.md";
+const ownerReviewDoc = "docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md";
+
+function pathFor(relativePath: string): string {
+  return resolve(repoRoot, relativePath);
+}
+
+function readRepoFile(relativePath: string): string {
+  return readFileSync(pathFor(relativePath), "utf8");
+}
+
+function relativeRepoPath(absolutePath: string): string {
+  return relative(repoRoot, absolutePath).split(sep).join("/");
+}
+
+function sourceFilesUnder(
+  relativeDir: string,
+  extensions = [".ts", ".tsx", ".mjs", ".js", ".json", ".md", ".yml", ".yaml", ".swift"]
+): string[] {
+  const root = pathFor(relativeDir);
+  const files: string[] = [];
+
+  function visit(dir: string): void {
+    for (const entry of readdirSync(dir).sort()) {
+      const fullPath = join(dir, entry);
+      const stat = statSync(fullPath);
+
+      if (stat.isDirectory()) {
+        visit(fullPath);
+      } else if (extensions.some((extension) => entry.endsWith(extension))) {
+        files.push(relativeRepoPath(fullPath));
+      }
+    }
+  }
+
+  if (existsSync(root)) {
+    visit(root);
+  }
+
+  return files;
+}
+
+function matchingFiles(files: readonly string[], pattern: RegExp): string[] {
+  return files.filter((file) => pattern.test(readRepoFile(file))).sort();
+}
+
+describe("CaseProof external exchange request-body parser readiness", () => {
+  it("keeps parser-readiness documents present as non-approval guardrails", () => {
+    expect(existsSync(pathFor(readinessDoc))).toBe(true);
+    expect(existsSync(pathFor(ownerReviewDoc))).toBe(true);
+
+    const readiness = readRepoFile(readinessDoc);
+    const ownerReview = readRepoFile(ownerReviewDoc);
+
+    expect(readiness).toContain("Parser readiness guard only");
+    expect(readiness).toContain("does not approve or implement request-body parsing");
+    expect(readiness).toContain("valid contract-shaped draft request, confirmation, and cancellation bodies are still rejected before account lookup");
+    expect(readiness).toContain("the runtime route must keep treating POST bodies as a disallowed body-present signal");
+    expect(ownerReview).toContain("Review checklist only");
+    expect(ownerReview).toContain("does not approve parser runtime adoption");
+    expect(ownerReview).toContain("reading `request.body`");
+  });
+
+  it("requires parser transition evidence without changing the current no-parser posture", () => {
+    const readiness = readRepoFile(readinessDoc);
+
+    for (const required of [
+      "Disabled `404` still occurs before auth and before body parsing",
+      "limited to the three POST draft route candidates",
+      "GET /v1/caseproof/external-exchange/drafts/:draftId` remains no-body",
+      "Server-derived actor, role, account scope, verified lab facts, packet-review facts, and routing facts remain authoritative",
+      "Exactly one active, non-deleted account membership is still required",
+      "Client-provided account, actor, role, membership, lab, linked account",
+      "Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed",
+      "do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content",
+      "No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists"
+    ]) {
+      expect(readiness).toContain(required);
+    }
+  });
+
+  it("ties readiness to existing non-adoption and route-policy proof docs", () => {
+    const nonAdoption = readRepoFile("docs/caseproof-external-exchange-request-body-runtime-non-adoption.md");
+    const schemaPlan = readRepoFile("docs/caseproof-external-exchange-request-body-schema-plan.md");
+    const contractDoc = readRepoFile("docs/caseproof-external-exchange-request-body-contract.md");
+    const routePolicy = readRepoFile("docs/caseproof-external-exchange-route-policy-contract.md");
+    const index = readRepoFile("docs/caseproof-platform-contract-index.md");
+
+    expect(nonAdoption).toContain("does not read `request.body`");
+    expect(nonAdoption).toContain("does not define body schemas");
+    expect(schemaPlan).toContain("valid contract-shaped POST bodies are rejected before account lookup");
+    expect(contractDoc).toContain("not a backend route parser");
+    expect(routePolicy).toContain("disabled 404 before auth and body parsing");
+    expect(index).toContain("runtime non-adoption proof shows valid contract-shaped POST bodies are rejected before account lookup");
+  });
+
+  it("keeps the external exchange route free of parser hooks and evaluator adoption", () => {
+    const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
+
+    expect(routeSource).toContain("requestHasBody(request)");
+    expect(routeSource).toContain("activeMemberships.length !== 1");
+    expect(routeSource).toContain("activeMembershipToScope(activeMemberships[0])");
+    expect(routeSource.match(/onRequest: routePolicyGate/gu)?.length).toBe(4);
+    expect(routeSource).not.toMatch(
+      /request\.body|req\.body|preValidation|preHandler|addContentTypeParser|JSON\.parse|bodySchema|caseProofExternalExchangeRequestBody|evaluateCaseProofExternalExchangeRequestBodySchema/u
+    );
+  });
+
+  it("keeps runtime files free of parser adoption, persistence, dispatch, public-link, attachment, AI, write, and PHI switches", () => {
+    const runtimeFiles = [
+      "render.yaml",
+      "docker-compose.web-sync.yml",
+      "sync-backend/src/app.ts",
+      "sync-backend/src/server.ts",
+      "sync-backend/src/config.ts",
+      "sync-backend/.env.example",
+      "web/src/api/client.ts",
+      "web/src/routes/routes.ts",
+      ...sourceFilesUnder("sync-backend/src/routes"),
+      ...sourceFilesUnder("sync-backend/src/services"),
+      ...sourceFilesUnder("sync-backend/src/auth"),
+      ...sourceFilesUnder("sync-backend/src/admin"),
+      ...sourceFilesUnder("sync-backend/src/db"),
+      ...sourceFilesUnder("ai-proxy"),
+      ...sourceFilesUnder("web/src").filter((file) => !file.startsWith("web/src/test/")),
+      ...sourceFilesUnder("Sources", [".swift"]),
+      ...sourceFilesUnder("Supporting", [".plist", ".entitlements", ".swift"]),
+      ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"]),
+      ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"]),
+      ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"])
+    ];
+
+    expect(
+      matchingFiles(
+        runtimeFiles,
+        /evaluateCaseProofExternalExchangeRequestBodySchema|caseProofExternalExchangeRequestBodySchema|requestBodyParserAllowed:\s*true|routeBodyParsingAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|publicLinkAllowed:\s*true|attachmentStorageAllowed:\s*true|aiRuntimeAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true|caseproof_external_exchange_drafts|caseproof_exchange_drafts|caseproof_send_drafts/u
+      )
+    ).toEqual([]);
+  });
+});

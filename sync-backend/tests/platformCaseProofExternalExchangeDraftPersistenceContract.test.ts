@@ -72,7 +72,7 @@ function omitKey(input: Record<string, unknown>, key: string): Record<string, un
 }
 
 describe("CaseProof external exchange draft persistence contract", () => {
-  it("defines the exact future metadata-only row shape without SQL or runtime hooks", () => {
+  it("defines the exact future metadata-only row shape without runtime hooks", () => {
     expect(caseProofExternalExchangeDraftActionClassSchema.options).toEqual([
       "caseproof_packet_submission",
       "caseproof_missing_info_request",
@@ -97,7 +97,7 @@ describe("CaseProof external exchange draft persistence contract", () => {
 
     const sqlFiles = readdirSync(migrationsDir).filter((entry) => entry.endsWith(".sql"));
     expect(sqlFiles.filter((entry) => /caseproof_external_exchange|caseproof_exchange|caseproof_send/i.test(entry)))
-      .toEqual([]);
+      .toEqual(["020_caseproof_external_exchange_drafts.sql"]);
 
     const source = readFileSync(
       `${platformSourceDir}${sep}caseProofExternalExchangeDraftPersistenceContract.ts`,

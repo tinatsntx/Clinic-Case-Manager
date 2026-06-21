@@ -232,7 +232,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     );
     const migrationMatches = migrationFiles.filter((relativePath) =>
       /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu.test(relativePath) ||
-      /caseproof_lab_directory_entries/iu.test(readRepoFile(relativePath))
+      /CREATE TABLE IF NOT EXISTS caseproof_lab_directory_entries/iu.test(readRepoFile(relativePath))
     );
 
     expect(webDisplayMatches).toEqual([

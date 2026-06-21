@@ -2,17 +2,21 @@
 
 Generated: 2026-06-19
 
-Status: design safety record only. No owner approval is recorded here for additional SQL migrations, tables, columns, indexes, constraints, restore-drill code, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
+Status: design safety record only. No owner approval is recorded here for additional SQL migrations beyond the approved `018_caseproof_accounts.sql`, `019_caseproof_lab_directory.sql`, and `020_caseproof_external_exchange_drafts.sql` schema-only files, or for additional tables, columns, indexes, constraints, restore-drill code, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
 
 ## Design Scope
 
-Slice 34 documents the owner gate for future CaseProof schema-only migrations after Phase 1 accounts.
+Slice 34 documents the owner gate for future CaseProof schema-only migrations beyond the current approved schema-only migration set.
 
 The current approved SQL boundary remains:
 
 - `018_caseproof_accounts.sql`
+- `019_caseproof_lab_directory.sql`
+- `020_caseproof_external_exchange_drafts.sql`
 - `caseproof_accounts`
 - `caseproof_account_memberships`
+- `caseproof_lab_directory_entries`
+- `caseproof_external_exchange_drafts`
 
 Every later CaseProof schema phase requires a separate exact approval before SQL is added.
 

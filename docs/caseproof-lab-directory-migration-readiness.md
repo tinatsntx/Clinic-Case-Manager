@@ -22,14 +22,16 @@ The CaseProof SQL migrations currently present are:
 
 - `018_caseproof_accounts.sql`
 - `019_caseproof_lab_directory.sql`
+- `020_caseproof_external_exchange_drafts.sql`
 
 The CaseProof tables currently approved are:
 
 - `caseproof_accounts`
 - `caseproof_account_memberships`
 - `caseproof_lab_directory_entries`
+- `caseproof_external_exchange_drafts`
 
-No CaseProof case-packet, missing-info, routing-decision, attachment, AI-review, public-link, lab-exchange, write-path, seed, route, UI, or production enablement schema is approved by this migration.
+No CaseProof case-packet, separate missing-info draft, routing-decision, attachment, AI-review, public-link, lab-exchange, write-path, seed, route, UI, or production enablement schema is approved by this migration.
 
 ## Migration Identity
 
@@ -113,7 +115,7 @@ The SQL implementation slice includes migration tests proving:
 - soft-delete row allowed;
 - display names are not globally unique;
 - no case packet, missing-info, routing, attachment, AI, OCR, or file-byte columns;
-- Phase 3+ tables still absent.
+- unrelated later-phase tables still absent.
 
 This SQL slice also updates restore-drill table-count expectations before any enablement path exists. The restore proof remains count-only and metadata-only.
 
@@ -157,4 +159,4 @@ It implements only the approved SQL migration and metadata-only restore-drill co
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryMigrationReadinessDocs.test.ts` proves the readiness and owner-review docs exist, the migration filename and table are concrete, the exact approval phrase is documented, the column/constraint/test checklist is present, the slice says no runtime behavior is added, and the migration folder contains only the approved CaseProof SQL files `018_caseproof_accounts.sql` and `019_caseproof_lab_directory.sql`.
+`sync-backend/tests/caseproofLabDirectoryMigrationReadinessDocs.test.ts` proves the readiness and owner-review docs exist, the migration filename and table are concrete, the exact approval phrase is documented, the column/constraint/test checklist is present, the slice says no runtime behavior is added, and the migration folder contains only the approved CaseProof SQL files `018_caseproof_accounts.sql`, `019_caseproof_lab_directory.sql`, and `020_caseproof_external_exchange_drafts.sql`.

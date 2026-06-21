@@ -2,13 +2,13 @@
 
 Generated: 2026-06-21
 
-Status: Pure draft persistence contract only. This document and `sync-backend/src/platform/caseProofExternalExchangeDraftPersistenceContract.ts` define a future metadata-only external-exchange draft row and mapper. They add no SQL migration, no Postgres store, no runtime route behavior, no API client, no UI, no write path, no dispatch, no lab exchange, no status-event write, no lab-acceptance write, no public/no-login link, no upload/storage path, no AI/model call, no production flag enablement, and no PHI behavior.
+Status: Pure draft persistence contract with schema-only SQL migration. This document and `sync-backend/src/platform/caseProofExternalExchangeDraftPersistenceContract.ts` define a future metadata-only external-exchange draft row and mapper. The table boundary now exists in `020_caseproof_external_exchange_drafts.sql`, but there is no Postgres store, no runtime route behavior, no API client, no UI, no write path, no dispatch, no lab exchange, no status-event write, no lab-acceptance write, no public/no-login link, no upload/storage path, no AI/model call, no production flag enablement, and no PHI behavior.
 
 ## Purpose
 
-The route-local parser proof can now validate metadata-only draft request, confirmation, and cancellation bodies. The next safe platform step is to define the future draft persistence shape before any store, migration, route consumer, or write behavior exists.
+The route-local parser proof can now validate metadata-only draft request, confirmation, and cancellation bodies. The platform now has the future draft persistence shape and a schema-only table boundary before any store, route consumer, or write behavior exists.
 
-This contract is intentionally pure and runtime-unwired. It is a row-shape and mapping guard for a later persistence slice, not permission to create a table, write a draft, confirm a draft, cancel a draft, dispatch a send, exchange with a lab, or record a status event.
+This contract is intentionally pure and runtime-unwired. It is a row-shape and mapping guard for later store/runtime slices, not permission to write a draft, confirm a draft, cancel a draft, dispatch a send, exchange with a lab, or record a status event.
 
 ## Row Shape
 
@@ -64,7 +64,7 @@ The contract returns mapped records with:
 - `aiRuntimeAllowed: false`
 - `productionPhiEntryAllowed: false`
 
-No runtime source imports this contract. No migration creates `caseproof_external_exchange_drafts`. No route, API client, store, service, production preflight, PHI gate, or UI consumes it.
+No runtime source imports this contract. The schema-only migration creates `caseproof_external_exchange_drafts`, but no route, API client, store, service, production preflight, PHI gate, or UI consumes it.
 
 ## Verification
 
@@ -72,8 +72,10 @@ No runtime source imports this contract. No migration creates `caseproof_externa
 
 `sync-backend/tests/caseproofExternalExchangeDraftPersistenceContractBoundary.test.ts` proves the contract remains runtime-unwired and that docs describe it as pure metadata-only persistence planning.
 
+`sync-backend/tests/caseproofExternalExchangeDraftMigration.test.ts` proves the schema-only migration creates only `caseproof_external_exchange_drafts`, pins metadata-only columns, constraints, references, and indexes, and excludes PHI-heavy, payload, public-link, attachment, AI, status-event, acceptance, queue, route, flag, and runtime fields.
+
 ## Explicit Non-Enablement
 
-This slice does not add a migration, store, route, API client, UI, auth integration change, runtime read, runtime write, draft persistence, send dispatch, lab exchange, lab acceptance, status event, queue job, delivery integration, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, pilot start, or PHI behavior.
+This slice does not add a store, route, API client, UI, auth integration change, runtime read, runtime write, draft persistence, send dispatch, lab exchange, lab acceptance, status event, queue job, delivery integration, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, production migration execution, pilot start, or PHI behavior.
 
 The runtime posture remains no dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior.

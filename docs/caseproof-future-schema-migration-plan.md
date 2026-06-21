@@ -2,7 +2,7 @@
 
 Generated: 2026-06-19
 
-Status: docs and static guards only. Phase 1 accounts SQL exists as `018_caseproof_accounts.sql`; the Phase 2 lab directory schema-only SQL exists as `019_caseproof_lab_directory.sql` with restore-drill count coverage. This plan does not create additional SQL migrations beyond those approved files, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
+Status: docs and static guards only. Phase 1 accounts SQL exists as `018_caseproof_accounts.sql`; the Phase 2 lab directory schema-only SQL exists as `019_caseproof_lab_directory.sql` with restore-drill count coverage; and the schema-only external exchange draft SQL exists as `020_caseproof_external_exchange_drafts.sql` with restore-drill count coverage. This plan does not create additional SQL migrations beyond those approved files, runtime stores, routes, UI, auth behavior, config changes, feature flags, writes, seeds, production migration runs, production flag enablement, or PHI behavior.
 
 ## Purpose
 
@@ -16,14 +16,16 @@ The CaseProof SQL migrations currently approved are:
 
 - `018_caseproof_accounts.sql`
 - `019_caseproof_lab_directory.sql`
+- `020_caseproof_external_exchange_drafts.sql`
 
 The CaseProof tables currently approved are:
 
 - `caseproof_accounts`
 - `caseproof_account_memberships`
 - `caseproof_lab_directory_entries`
+- `caseproof_external_exchange_drafts`
 
-No later CaseProof migration is approved by this plan.
+No additional CaseProof migration beyond these approved schema-only files is approved by this plan.
 
 ## Lab Directory Readiness Package
 
@@ -40,6 +42,14 @@ Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory
 
 Later schema approvals must use the actual next migration filename everywhere.
 
+## External Exchange Draft Schema Boundary
+
+The schema-only external exchange draft migration is documented in:
+
+- `docs/caseproof-external-exchange-draft-migration-readiness.md`
+
+That package names the migration as `020_caseproof_external_exchange_drafts.sql` and the table as `caseproof_external_exchange_drafts`. It adds only metadata-only schema and restore-drill count coverage. Runtime draft persistence, routes, dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachments, AI behavior, production migration execution, and PHI behavior remain separately gated.
+
 ## Future Schema Phase Gates
 
 Every future CaseProof schema phase requires a separate exact owner-approved migration slice before SQL is added.
@@ -48,6 +58,7 @@ Every future CaseProof schema phase requires a separate exact owner-approved mig
 |---|---|---|---|
 | Lab directory | `caseproof_lab_directory_entries` only; any connection-state table requires a separate exact owner-approved migration | schema-only `019_caseproof_lab_directory.sql` and restore-drill count coverage complete | no lab lookup, onboarding, exchange, send, or public directory |
 | Case packet | `caseproof_case_packets`, packet item tables | PHI minimization, account/case join, packet projection source, retention, restore counts | no packet generation route, storage upload, send, or public link |
+| External exchange draft | `caseproof_external_exchange_drafts` only | schema-only `020_caseproof_external_exchange_drafts.sql` and restore-drill count coverage complete | no Postgres store, runtime read/write, route consumer, dispatch, lab exchange, status event, or public link |
 | Requirements and drafts | `caseproof_case_packet_requirements`, `caseproof_missing_info_drafts` | human-review boundary, draft status vocabulary, no autosend, metadata-only audit | no automatic draft send, lab response route, or external exchange |
 | Routing decisions | `caseproof_routing_decisions` | deterministic inputs, account/lab boundaries, human-review requirements | no send permission, lab acceptance, or production approval |
 | Attachments/photos | `caseproof_attachments` or equivalent | BAA posture, malware/EXIF/size rules, retention, download auth, no service-worker cache | no upload/download route, storage write, or PHI file handling |

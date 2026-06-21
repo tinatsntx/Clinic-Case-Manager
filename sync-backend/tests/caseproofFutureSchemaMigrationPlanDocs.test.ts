@@ -33,17 +33,19 @@ describe("CaseProof future schema migration planning docs", () => {
     expect(existsSync(resolve(repoRoot, ownerReviewDocPath))).toBe(true);
   });
 
-  it("pins the current SQL boundary to approved Phase 1 and Phase 2 tables", () => {
+  it("pins the current SQL boundary to approved schema-only tables", () => {
     const source = readRepoFile(planDocPath);
     const boundarySection = section(source, "## Current SQL Boundary", /\n## /u);
 
     expect(source).toContain("Status: docs and static guards only.");
     expect(boundarySection).toContain("`018_caseproof_accounts.sql`");
     expect(boundarySection).toContain("`019_caseproof_lab_directory.sql`");
+    expect(boundarySection).toContain("`020_caseproof_external_exchange_drafts.sql`");
     expect(boundarySection).toContain("`caseproof_accounts`");
     expect(boundarySection).toContain("`caseproof_account_memberships`");
     expect(boundarySection).toContain("`caseproof_lab_directory_entries`");
-    expect(boundarySection).toContain("No later CaseProof migration is approved by this plan.");
+    expect(boundarySection).toContain("`caseproof_external_exchange_drafts`");
+    expect(boundarySection).toContain("No additional CaseProof migration beyond these approved schema-only files is approved by this plan.");
   });
 
   it("documents future schema phase gates without approving SQL", () => {
@@ -52,6 +54,7 @@ describe("CaseProof future schema migration planning docs", () => {
     const requiredPhrases = [
       "Every future CaseProof schema phase requires a separate exact owner-approved migration slice before SQL is added.",
       "`caseproof_lab_directory_entries`",
+      "`caseproof_external_exchange_drafts`",
       "`caseproof_case_packets`",
       "`caseproof_case_packet_requirements`",
       "`caseproof_missing_info_drafts`",
@@ -60,6 +63,7 @@ describe("CaseProof future schema migration planning docs", () => {
       "`caseproof_ai_reviews`",
       "`caseproof_public_links`",
       "no lab lookup, onboarding, exchange, send, or public directory",
+      "no Postgres store, runtime read/write, route consumer, dispatch, lab exchange, status event, or public link",
       "no packet generation route, storage upload, send, or public link",
       "no model call, prompt/response storage, or diagnostic claim"
     ];
@@ -125,6 +129,10 @@ describe("CaseProof future schema migration planning docs", () => {
   it("confirms only approved CaseProof SQL migrations exist", () => {
     const caseProofMigrations = migrationFiles().filter((entry) => /caseproof/i.test(entry));
 
-    expect(caseProofMigrations).toEqual(["018_caseproof_accounts.sql", "019_caseproof_lab_directory.sql"]);
+    expect(caseProofMigrations).toEqual([
+      "018_caseproof_accounts.sql",
+      "019_caseproof_lab_directory.sql",
+      "020_caseproof_external_exchange_drafts.sql"
+    ]);
   });
 });

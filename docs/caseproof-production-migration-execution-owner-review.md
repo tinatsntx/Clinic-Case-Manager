@@ -11,8 +11,12 @@ Slice 35 documents the owner gate for a future one-off CaseProof production migr
 The current approved SQL boundary remains:
 
 - `018_caseproof_accounts.sql`
+- `019_caseproof_lab_directory.sql`
+- `020_caseproof_external_exchange_drafts.sql`
 - `caseproof_accounts`
 - `caseproof_account_memberships`
+- `caseproof_lab_directory_entries`
+- `caseproof_external_exchange_drafts`
 
 Every production migration run requires a separate exact approval before execution.
 

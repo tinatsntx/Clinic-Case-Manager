@@ -67,14 +67,16 @@ describe("CaseProof external exchange draft persistence contract boundary", () =
       ...sourceFilesUnder("sync-backend/src/services"),
       ...sourceFilesUnder("sync-backend/src/auth"),
       ...sourceFilesUnder("sync-backend/src/admin"),
-      ...sourceFilesUnder("sync-backend/src/db"),
+      ...sourceFilesUnder("sync-backend/src/db").filter((file) => !file.startsWith("sync-backend/src/db/migrations/")),
       ...sourceFilesUnder("ai-proxy"),
       ...sourceFilesUnder("web/src").filter((file) => !file.startsWith("web/src/test/")),
       ...sourceFilesUnder("Sources", [".swift"]),
       ...sourceFilesUnder("Supporting", [".plist", ".entitlements", ".swift"]),
       ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"]),
       ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"]),
-      ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"])
+      ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"]).filter(
+        (file) => file !== "scripts/web-sync-db-restore-drill.mjs"
+      )
     ];
 
     expect(
@@ -85,7 +87,7 @@ describe("CaseProof external exchange draft persistence contract boundary", () =
     ).toEqual([]);
   });
 
-  it("does not implement migrations, stores, writes, delivery, public links, attachments, AI, or PHI", () => {
+  it("does not implement stores, writes, delivery, public links, attachments, AI, or PHI", () => {
     const contract = readRepoFile(contractFile);
     const runtimeAndConfigFiles = [
       "render.yaml",
@@ -97,7 +99,6 @@ describe("CaseProof external exchange draft persistence contract boundary", () =
       "web/src/api/client.ts",
       "web/src/routes/routes.ts",
       ...sourceFilesUnder("sync-backend/src/routes"),
-      ...sourceFilesUnder("sync-backend/src/db/migrations"),
       ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"]),
       ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"])
     ];
@@ -116,8 +117,8 @@ describe("CaseProof external exchange draft persistence contract boundary", () =
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-persistence-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(doc).toContain("Pure draft persistence contract only");
-    expect(doc).toContain("no SQL migration");
+    expect(doc).toContain("Pure draft persistence contract with schema-only SQL migration");
+    expect(doc).toContain("schema-only SQL migration");
     expect(doc).toContain("no Postgres store");
     expect(doc).toContain("draftPersistenceAllowed: false");
     expect(doc).toContain("no dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior");

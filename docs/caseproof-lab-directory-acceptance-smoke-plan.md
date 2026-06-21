@@ -44,7 +44,7 @@ Proof:
 - table exists after the migration;
 - only expected columns exist;
 - constraints reject invalid rows;
-- no Phase 3+ tables exist.
+- no unreviewed later-phase tables exist.
 
 ### Stage 2 - restore-drill proof
 
@@ -180,7 +180,7 @@ Abort the smoke or any later implementation if any of these appear:
 - any lab exchange action added;
 - any account ID or raw row exposed in a web DTO or UI;
 - any `SELECT *`;
-- any unreviewed Phase 3+ table added.
+- any unreviewed later-phase table added.
 
 ## Approval Phrase References
 

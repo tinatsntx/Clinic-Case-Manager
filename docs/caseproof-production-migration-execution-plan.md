@@ -16,12 +16,14 @@ The CaseProof SQL migrations currently present are:
 
 - `018_caseproof_accounts.sql`
 - `019_caseproof_lab_directory.sql`
+- `020_caseproof_external_exchange_drafts.sql`
 
 The CaseProof tables currently approved are:
 
 - `caseproof_accounts`
 - `caseproof_account_memberships`
 - `caseproof_lab_directory_entries`
+- `caseproof_external_exchange_drafts`
 
 This plan does not assert where that migration has run and does not approve running it or any later CaseProof migration in production.
 

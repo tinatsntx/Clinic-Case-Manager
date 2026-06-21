@@ -100,7 +100,6 @@ describe("CaseProof external exchange request-body contract boundary", () => {
       "web/src/api/client.ts",
       "web/src/routes/routes.ts",
       ...sourceFilesUnder("sync-backend/src/routes"),
-      ...sourceFilesUnder("sync-backend/src/db/migrations"),
       ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"]),
       ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"])
     ];

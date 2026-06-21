@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 111 test-only hostile-body fail-closed coverage across all enabled synthetic POST draft candidates at `177b5e9ad9a3784d202d923bca9da443ea57de1d`.
+- Latest local-verified slice in this working tree: Slice 112 schema-only external exchange draft migration with local verification complete; commit identity will be recorded after push.
 - Latest GitHub CI-verified CaseProof slice commit: `177b5e9ad9a3784d202d923bca9da443ea57de1d`
 - Latest GitHub CI evidence: Web Sync CI run `27905414486` passed for `177b5e9ad9a3784d202d923bca9da443ea57de1d`
 - GitHub check for Slice 111: direct `gh run list --commit 177b5e9ad9a3784d202d923bca9da443ea57de1d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27905414486` completed successfully.
@@ -616,6 +616,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice is test/docs only and adds no new route, parser expansion, persistence, dispatch, lab exchange, status event, lab acceptance, UI, write, production flag enablement, or PHI behavior.
 - Local verification passed: focused parser route/readiness/runtime-doc suite 3 files / 28 tests, broader external-exchange guard suite 7 files / 46 tests, backend full suite 120 files / 1177 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 335 tracked files, and runtime no-go token scan.
 
+## Slice 112 Verification Summary
+
+- Added schema-only `sync-backend/src/db/migrations/020_caseproof_external_exchange_drafts.sql` for `caseproof_external_exchange_drafts`.
+- The table is metadata-only, matches the pure Slice 110 row contract, references CaseProof accounts and lab-directory entries, and enforces account/channel/state constraints.
+- Restore-drill commands and docs now count `caseproof_external_exchange_drafts` on source and restored databases.
+- Boundary docs/tests now allow only this schema and count-only restore-drill coverage while continuing to block Postgres stores, route consumers, API clients, UI, runtime reads/writes, dispatch, lab exchange, status events, lab acceptance, public links, attachments, AI, production flag enablement, production migration execution, and PHI behavior.
+- Local verification passed: focused schema/static/restore boundary suite 10 files / 76 tests, stale boundary suite 8 files / 58 tests, coordination/schema suite 6 files / 52 tests, refreshed docs guard suite 6 files / 42 tests, backend full suite 122 files / 1190 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests on rerun after one isolated offline-outbox timeout, targeted offline-outbox rerun 1 file / 3 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 335 tracked files, and helper-agent schema scope audit.
+
 ## Slice 101 Verification Summary
 
 - Added request-body parser-readiness guard docs in `docs/caseproof-external-exchange-request-body-parser-readiness.md` and `docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md`.
@@ -639,4 +647,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the test-only hostile-body guard; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the schema-only draft table; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.

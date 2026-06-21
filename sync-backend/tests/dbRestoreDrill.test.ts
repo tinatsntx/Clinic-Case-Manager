@@ -33,6 +33,8 @@ function validVerificationCaptures(overrides: Record<string, string> = {}) {
     restoredCaseProofMembershipCount: "0",
     sourceCaseProofLabDirectoryCount: "0",
     restoredCaseProofLabDirectoryCount: "0",
+    sourceCaseProofExternalExchangeDraftCount: "0",
+    restoredCaseProofExternalExchangeDraftCount: "0",
     sourceSampleStableId: "11111111-1111-4111-8111-111111111111",
     restoredSampleStableId: "11111111-1111-4111-8111-111111111111",
     ...overrides
@@ -178,6 +180,7 @@ describe("web sync database restore drill", () => {
     expect(commandText).toContain("SELECT count(*) FROM caseproof_accounts;");
     expect(commandText).toContain("SELECT count(*) FROM caseproof_account_memberships;");
     expect(commandText).toContain("SELECT count(*) FROM caseproof_lab_directory_entries;");
+    expect(commandText).toContain("SELECT count(*) FROM caseproof_external_exchange_drafts;");
     expect(commandText).toContain("ORDER BY updated_at DESC, stable_id DESC LIMIT 1");
   });
 
@@ -192,12 +195,14 @@ describe("web sync database restore drill", () => {
       expect.objectContaining({ captureKey: "sourceCaseProofAccountCount" }),
       expect.objectContaining({ captureKey: "sourceCaseProofMembershipCount" }),
       expect.objectContaining({ captureKey: "sourceCaseProofLabDirectoryCount" }),
+      expect.objectContaining({ captureKey: "sourceCaseProofExternalExchangeDraftCount" }),
       expect.objectContaining({ captureKey: "sourceSampleStableId" }),
       expect.objectContaining({ captureKey: "restoredCaseCount" }),
       expect.objectContaining({ captureKey: "restoredLabWorkLogCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofAccountCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofMembershipCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofLabDirectoryCount" }),
+      expect.objectContaining({ captureKey: "restoredCaseProofExternalExchangeDraftCount" }),
       expect.objectContaining({ captureKey: "restoredSampleStableId" })
     ]));
   });
@@ -213,6 +218,8 @@ describe("web sync database restore drill", () => {
       restoredCaseProofMembershipCount: "2",
       sourceCaseProofLabDirectoryCount: "3",
       restoredCaseProofLabDirectoryCount: "3",
+      sourceCaseProofExternalExchangeDraftCount: "4",
+      restoredCaseProofExternalExchangeDraftCount: "4",
       sourceSampleStableId: stableId,
       restoredSampleStableId: stableId
     }));
@@ -286,6 +293,18 @@ describe("web sync database restore drill", () => {
     expect(result.failures.join(" ")).toContain("CaseProof lab directory counts differ");
   });
 
+  it("fails restore verification when CaseProof external exchange draft counts differ", async () => {
+    const { validateRestoreVerification } = await loadDrill();
+
+    const result = validateRestoreVerification(validVerificationCaptures({
+      sourceCaseProofExternalExchangeDraftCount: "2",
+      restoredCaseProofExternalExchangeDraftCount: "1"
+    }));
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("CaseProof external exchange draft counts differ");
+  });
+
   it("fails restore verification when sample stable IDs differ", async () => {
     const { validateRestoreVerification } = await loadDrill();
 
@@ -338,5 +357,6 @@ describe("web sync database restore drill", () => {
     expect(doc).toContain("SELECT count(*) FROM caseproof_accounts;");
     expect(doc).toContain("SELECT count(*) FROM caseproof_account_memberships;");
     expect(doc).toContain("SELECT count(*) FROM caseproof_lab_directory_entries;");
+    expect(doc).toContain("SELECT count(*) FROM caseproof_external_exchange_drafts;");
   });
 });

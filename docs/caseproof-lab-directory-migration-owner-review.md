@@ -26,9 +26,11 @@ The current approved SQL boundary is:
 
 - `018_caseproof_accounts.sql`
 - `019_caseproof_lab_directory.sql`
+- `020_caseproof_external_exchange_drafts.sql`
 - `caseproof_accounts`
 - `caseproof_account_memberships`
 - `caseproof_lab_directory_entries`
+- `caseproof_external_exchange_drafts`
 
 This owner-review record approves only creating the schema-only `019_caseproof_lab_directory.sql` file and adding restore-drill count coverage. It does not approve production migration execution or any runtime layer.
 

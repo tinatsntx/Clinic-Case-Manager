@@ -102,7 +102,7 @@ describe("CaseProof lab directory migration readiness docs", () => {
       "soft-delete row allowed",
       "display names are not globally unique",
       "no case packet, missing-info, routing, attachment, AI, OCR, or file-byte columns",
-      "Phase 3+ tables still absent"
+      "unrelated later-phase tables still absent"
     ];
 
     for (const phrase of requiredPhrases) {
@@ -138,10 +138,14 @@ describe("CaseProof lab directory migration readiness docs", () => {
     const caseProofMigrations = migrationFiles().filter((entry) => /caseproof/i.test(entry));
     const sources = migrationSources();
 
-    expect(caseProofMigrations).toEqual(["018_caseproof_accounts.sql", futureMigrationFilename]);
+    expect(caseProofMigrations).toEqual([
+      "018_caseproof_accounts.sql",
+      futureMigrationFilename,
+      "020_caseproof_external_exchange_drafts.sql"
+    ]);
     expect(sources).toContain(`CREATE TABLE IF NOT EXISTS ${futureTableName}`);
     expect(sources).not.toMatch(
-      /caseproof_(?:case_packets?|case_packet_requirements?|missing_info|routing_decisions?|attachments?|ai_reviews?|public_links?)/iu
+      /CREATE TABLE IF NOT EXISTS caseproof_(?:case_packets?|case_packet_requirements?|missing_info|routing_decisions?|attachments?|ai_reviews?|public_links?)/iu
     );
   });
 

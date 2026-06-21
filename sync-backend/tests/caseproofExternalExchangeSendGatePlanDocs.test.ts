@@ -183,10 +183,12 @@ describe("CaseProof external exchange and send gate planning docs", () => {
       ...sourceFilesUnder("sync-backend/src/services"),
       ...sourceFilesUnder("sync-backend/src/auth"),
       ...sourceFilesUnder("sync-backend/src/admin"),
-      ...sourceFilesUnder("sync-backend/src/db"),
+      ...sourceFilesUnder("sync-backend/src/db").filter((file) => !file.startsWith("sync-backend/src/db/migrations/")),
       ...sourceFilesUnder("web/src").filter((file) => !file.startsWith("web/src/test/")),
       ...sourceFilesUnder("ai-proxy"),
-      ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"]),
+      ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"]).filter(
+        (file) => file !== "scripts/web-sync-db-restore-drill.mjs"
+      ),
       ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"]),
       ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"])
     ];

@@ -150,7 +150,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       "any accountId/userId supplied by web client",
       "any accountId/userId query params",
       "any `SELECT *`",
-      "any unreviewed Phase 3+ table added"
+      "any unreviewed later-phase table added"
     ];
 
     for (const phrase of requiredPhrases) {
@@ -214,7 +214,7 @@ describe("CaseProof lab directory acceptance smoke planning docs", () => {
       .concat(sourceFilesUnder("web/src/utils"))
       .filter((relativePath) => !relativePath.startsWith("web/src/test/"));
 
-    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([
+    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|CREATE TABLE IF NOT EXISTS caseproof_lab_directory_entries/iu)).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
     ]);
     expect(filesContaining(configAndGateFiles, /CASEPROOF_LAB_DIRECTORY_ENABLED|caseProofLabDirectoryEnabled/u)).toEqual([

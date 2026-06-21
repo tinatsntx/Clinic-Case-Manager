@@ -195,7 +195,7 @@ describe("CaseProof lab directory feature-flag planning docs", () => {
       "sync-backend/src/app.ts",
       "sync-backend/src/routes/caseProofLabDirectory.ts"
     ]);
-    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|caseproof_lab_directory_entries/iu)).toEqual([
+    expect(filesContaining(migrationFiles, /019_caseproof_lab_directory|CREATE TABLE IF NOT EXISTS caseproof_lab_directory_entries/iu)).toEqual([
       "sync-backend/src/db/migrations/019_caseproof_lab_directory.sql"
     ]);
     expect(readRepoFile("sync-backend/src/config.ts")).toMatch(/caseProofLabDirectoryEnabled|CASEPROOF_LAB_DIRECTORY_ENABLED/u);

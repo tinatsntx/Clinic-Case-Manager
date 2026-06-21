@@ -287,6 +287,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     captureKey: "sourceCaseProofLabDirectoryCount"
   });
   commands.push({
+    label: "Record source CaseProof external exchange draft count",
+    command: "psql",
+    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_external_exchange_drafts;"],
+    captureKey: "sourceCaseProofExternalExchangeDraftCount"
+  });
+  commands.push({
     label: "Record a known synthetic case identifier",
     command: "psql",
     args: [sourceUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC, stable_id DESC LIMIT 1;"],
@@ -341,6 +347,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     command: "psql",
     args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_lab_directory_entries;"],
     captureKey: "restoredCaseProofLabDirectoryCount"
+  });
+  commands.push({
+    label: "Verify restored CaseProof external exchange draft count",
+    command: "psql",
+    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT count(*) FROM caseproof_external_exchange_drafts;"],
+    captureKey: "restoredCaseProofExternalExchangeDraftCount"
   });
   commands.push({
     label: "Verify restored synthetic sample exists",
@@ -410,6 +422,8 @@ export function validateRestoreVerification(captures) {
   const restoredCaseProofMembershipCount = trim(captures.restoredCaseProofMembershipCount);
   const sourceCaseProofLabDirectoryCount = trim(captures.sourceCaseProofLabDirectoryCount);
   const restoredCaseProofLabDirectoryCount = trim(captures.restoredCaseProofLabDirectoryCount);
+  const sourceCaseProofExternalExchangeDraftCount = trim(captures.sourceCaseProofExternalExchangeDraftCount);
+  const restoredCaseProofExternalExchangeDraftCount = trim(captures.restoredCaseProofExternalExchangeDraftCount);
   const sourceSampleStableId = trim(captures.sourceSampleStableId);
   const restoredSampleStableId = trim(captures.restoredSampleStableId);
   const failures = [];
@@ -444,6 +458,12 @@ export function validateRestoreVerification(captures) {
   if (!restoredCaseProofLabDirectoryCount) {
     failures.push("Restored CaseProof lab directory count was empty.");
   }
+  if (!sourceCaseProofExternalExchangeDraftCount) {
+    failures.push("Source CaseProof external exchange draft count was empty.");
+  }
+  if (!restoredCaseProofExternalExchangeDraftCount) {
+    failures.push("Restored CaseProof external exchange draft count was empty.");
+  }
   if (sourceCaseCount && !/^\d+$/.test(sourceCaseCount)) {
     failures.push("Source case count was not numeric.");
   }
@@ -473,6 +493,12 @@ export function validateRestoreVerification(captures) {
   }
   if (restoredCaseProofLabDirectoryCount && !/^\d+$/.test(restoredCaseProofLabDirectoryCount)) {
     failures.push("Restored CaseProof lab directory count was not numeric.");
+  }
+  if (sourceCaseProofExternalExchangeDraftCount && !/^\d+$/.test(sourceCaseProofExternalExchangeDraftCount)) {
+    failures.push("Source CaseProof external exchange draft count was not numeric.");
+  }
+  if (restoredCaseProofExternalExchangeDraftCount && !/^\d+$/.test(restoredCaseProofExternalExchangeDraftCount)) {
+    failures.push("Restored CaseProof external exchange draft count was not numeric.");
   }
   if (/^\d+$/.test(sourceCaseCount) && /^\d+$/.test(restoredCaseCount) && sourceCaseCount !== restoredCaseCount) {
     failures.push(`Source/restored case counts differ (${sourceCaseCount} vs ${restoredCaseCount}).`);
@@ -511,6 +537,15 @@ export function validateRestoreVerification(captures) {
       `Source/restored CaseProof lab directory counts differ (${sourceCaseProofLabDirectoryCount} vs ${restoredCaseProofLabDirectoryCount}).`
     );
   }
+  if (
+    /^\d+$/.test(sourceCaseProofExternalExchangeDraftCount) &&
+    /^\d+$/.test(restoredCaseProofExternalExchangeDraftCount) &&
+    sourceCaseProofExternalExchangeDraftCount !== restoredCaseProofExternalExchangeDraftCount
+  ) {
+    failures.push(
+      `Source/restored CaseProof external exchange draft counts differ (${sourceCaseProofExternalExchangeDraftCount} vs ${restoredCaseProofExternalExchangeDraftCount}).`
+    );
+  }
   if (!sourceSampleStableId) {
     failures.push("Source sample stable_id was empty.");
   }
@@ -534,6 +569,8 @@ export function validateRestoreVerification(captures) {
     restoredCaseProofMembershipCount,
     sourceCaseProofLabDirectoryCount,
     restoredCaseProofLabDirectoryCount,
+    sourceCaseProofExternalExchangeDraftCount,
+    restoredCaseProofExternalExchangeDraftCount,
     sourceSampleStableId,
     restoredSampleStableId
   };
@@ -541,7 +578,7 @@ export function validateRestoreVerification(captures) {
 
 export function formatRestoreVerificationResult(result) {
   if (result.ok) {
-    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, and sample stable_id.\n`;
+    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, CaseProof external exchange draft count ${result.sourceCaseProofExternalExchangeDraftCount}, and sample stable_id.\n`;
   }
 
   return [

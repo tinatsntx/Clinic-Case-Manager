@@ -12,22 +12,28 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 111: test-only hostile-body fail-closed coverage across all enabled synthetic POST draft candidates.
+Slice 112: schema-only external exchange draft migration.
 
 Commit identity:
 
 ```text
-177b5e9ad9a3784d202d923bca9da443ea57de1d
+pending current working tree commit
 ```
 
 Commit message:
 
 ```text
-test: guard CaseProof exchange hostile bodies
+feat: add CaseProof exchange draft schema
 ```
 
 Observed results:
 
+- Added schema-only `sync-backend/src/db/migrations/020_caseproof_external_exchange_drafts.sql` for `caseproof_external_exchange_drafts`.
+- Added static SQL guard coverage in `sync-backend/tests/caseproofExternalExchangeDraftMigration.test.ts`.
+- Updated restore-drill count coverage for `caseproof_external_exchange_drafts`.
+- Updated runtime/static boundary guards so this remains schema-only and restore-count-only.
+- No Postgres store, route consumer, API client, UI, runtime read/write, dispatch, lab exchange, status event, lab acceptance, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, production migration execution, pilot start, or PHI behavior is added.
+- Local verification passed: focused schema/static/restore boundary suite 10 files / 76 tests, stale boundary suite 8 files / 58 tests, coordination/schema suite 6 files / 52 tests, refreshed docs guard suite 6 files / 42 tests, backend full suite 122 files / 1190 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests on rerun after one isolated offline-outbox timeout, targeted offline-outbox rerun 1 file / 3 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 335 tracked files, and helper-agent schema scope audit.
 - Slice 93 GitHub check: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully for `a951383bf0895790b81e5438030f69599ac060c8`.
 - Slice 94 GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - Slice 95 GitHub check: after the three-minute wait, Web Sync CI run `27896397976` failed only in `security-scan` because a new synthetic bearer header in `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` was not covered by the existing test-token allowlist.
@@ -198,6 +204,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: later external-exchange behavior beyond the test-only hostile-body guard; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Next active candidate: later external-exchange behavior beyond the schema-only draft table; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

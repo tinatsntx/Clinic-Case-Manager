@@ -145,4 +145,4 @@ This slice does not add:
 
 ## Next Gate
 
-After this planning gate, the next safe implementation candidate is a pure external exchange/send non-dispatch contract. That future contract must keep every dispatch, write, route, send, exchange, lab acceptance, public access, attachment, AI, production flag, pilot, and PHI switch false.
+Slice 90 implements the pure external exchange/send non-dispatch contract. The next safe implementation candidate is disabled external exchange/send runtime flag planning. That future flag-planning slice must still keep every dispatch, write, route, send, exchange, lab acceptance, public access, attachment, AI, production flag enablement, pilot, and PHI switch false.

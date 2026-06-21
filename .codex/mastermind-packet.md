@@ -12,34 +12,36 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 89: external exchange/send gate planning.
+Slice 90: pure external exchange/send non-dispatch contract.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 89 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 90 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-docs: add CaseProof exchange send gate plan
+feat: add CaseProof exchange send non-dispatch contract
 ```
 
 Observed results:
 
-- Slice 88 GitHub check: after the three-minute wait, `gh run list --commit 5964f0bc` returned no workflow runs.
-- `docs/caseproof-external-exchange-send-gate-plan.md` and `docs/caseproof-external-exchange-send-gate-owner-review.md` define docs/static external exchange/send planning.
-- The plan requires verified-lab lookup prerequisites, current routing decision context, human-reviewed packet/draft state, explicit staff confirmation, delivery-channel allowlist, no-autosend rules, idempotency posture, public-link/attachment/AI gate separation, and metadata-safe audit before any future exchange or send.
-- `sync-backend/tests/caseproofExternalExchangeSendGatePlanDocs.test.ts` guards the plan and proves no external-exchange/send runtime tokens landed in routes, services, auth, admin, database, web runtime, iOS runtime, deploy/workflow/script, config, or project files.
-- No route, route registration, API client method, UI, iOS runtime behavior, account switching, auth change, migration, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag, pilot start, or PHI behavior is added.
-- Focused external-exchange/docs guard suite passed: 10 files, 81 tests.
-- Backend full suite passed: 107 files, 1084 tests.
+- Slice 89 GitHub check: after the three-minute wait, `gh run list --commit 7f573eb2` returned no workflow runs.
+- `sync-backend/src/platform/caseProofExternalExchangeSendContract.ts` defines the pure external exchange/send non-dispatch contract.
+- `docs/caseproof-external-exchange-send-contract.md` documents the strict minimized inputs, fail-closed rules, and always-false operational switches.
+- `sync-backend/tests/platformCaseProofExternalExchangeSendContract.test.ts` and `sync-backend/tests/caseproofExternalExchangeSendContractBoundary.test.ts` guard contract behavior, export discoverability, docs index references, and runtime boundary absence.
+- The contract accepts only minimized account scope, routing decision, packet-review posture, verified-lab lookup posture, action class, delivery channel, explicit human/staff confirmation, standing permission, VA owner gate, and idempotency inputs.
+- It can return an `eligible_draft` for future human-confirmed CaseProof, unmanaged, or in-house handoff preparation, but every dispatch, lab-exchange, status-write, lab-acceptance, write, route, flag, public-link, attachment-storage, AI-runtime, and production-PHI switch remains false.
+- No route, route registration, API client method, UI, iOS runtime behavior, account switching, auth change, migration, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag, pilot start, runtime flag behavior, or PHI behavior is added.
+- Focused external-exchange contract/docs guard suite passed: 13 files, 100 tests.
+- Backend full suite passed: 109 files, 1099 tests.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
 - External-exchange/send runtime-token scan passed with no matches in runtime/config/deploy/workflow/script/project files.
 - `VISION.md` was checked directly and still supports the current smallest-scope, protected CaseProof ladder.
-- Helper audits confirmed Slice 89 should stay planning-only, separate `seamless_exchange_candidate` from send/acceptance permission, block autosend, and avoid route/runtime/UI/write/PHI behavior; the next active candidate is a pure external exchange and send non-dispatch contract.
+- Helper audits confirmed Slice 90 should stay pure and unwired, reuse strict minimized account/routing/packet-review/verified-lab inputs, keep lab acceptance separate, block autosend, and avoid route/runtime/UI/write/PHI behavior; the next active candidate is disabled external exchange/send runtime flag planning.
 
 ## Most Recent Audited Coordination Marker
 
@@ -49,7 +51,7 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 89 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 90 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`.
 
 ## Latest CI-Verified CaseProof Slice
 
@@ -130,6 +132,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: pure external exchange and send non-dispatch contract.
+Next active candidate: disabled external exchange/send runtime flag planning.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

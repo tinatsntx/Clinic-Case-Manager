@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 89 external exchange/send gate planning; the final slice report records the pushed SHA.
+- Latest local-verified slice in this working tree: Slice 90 pure external exchange/send non-dispatch contract; the final slice report records the pushed SHA.
 - Latest GitHub CI-verified CaseProof slice commit: `19bb96cdb7820661839f62840cd357e01710217c`
 - Latest GitHub CI evidence: Web Sync CI run `27893694073` passed for `19bb96cdb7820661839f62840cd357e01710217c`
+- GitHub check for Slice 89: after the three-minute wait, `gh run list --commit 7f573eb2` returned no workflow runs.
 - GitHub check for Slice 88: after the three-minute wait, `gh run list --commit 5964f0bc` returned no workflow runs.
 - GitHub check for Slice 87: after the three-minute wait, `gh run list --commit 2e87bae1` returned no workflow runs.
 - GitHub check for Slice 86: after the three-minute wait, `gh run list --commit 19bb96c` returned Web Sync CI run `27893694073` completed successfully.
@@ -84,6 +85,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Pushed Slice 80 to GitHub, waited three minutes, checked once, and observed Web Sync CI run `27889990903` completed successfully for `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
 - Refreshed coordination docs for Slice 81 so restarts treat Slice 80 as the latest hosted-CI-verified CaseProof slice.
 - Pushed Slice 87 docs-only hosted-CI evidence refresh, waited three minutes, checked once, and observed no workflow runs for `2e87bae1`.
+- Pushed Slice 88 verified-lab onboarding/live-lookup planning, waited three minutes, checked once, and observed no workflow runs for `5964f0bc`.
+- Pushed Slice 89 external exchange/send gate planning, waited three minutes, checked once, and observed no workflow runs for `7f573eb2`.
 
 ## Slice 64 Verification Summary
 
@@ -324,7 +327,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 ## Current Boundary
 
-The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, pure no-login/public-link non-issuance contract, pure attachment/photo non-storage contract, pure AI runtime non-invocation gate, pure limited pilot non-start gate, docs/static verified-lab onboarding/live-lookup planning, and docs/static external exchange/send gate planning exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, runtime live lookup, lab onboarding, lab exchange, lab acceptance, status events, sends, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, AI prompt/response/result storage, pilot start, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
+The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, pure no-login/public-link non-issuance contract, pure attachment/photo non-storage contract, pure AI runtime non-invocation gate, pure limited pilot non-start gate, docs/static verified-lab onboarding/live-lookup planning, docs/static external exchange/send gate planning, and pure external exchange/send non-dispatch contract exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, runtime live lookup, lab onboarding, lab exchange, lab acceptance, status events, sends, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, AI prompt/response/result storage, pilot start, active-account switching, external exchange/send runtime flag enablement, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
 
 ## Slice 86 Verification Summary
 
@@ -372,7 +375,21 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - `cd sync-backend && npm run build`: passed.
 - `git diff --check`: passed with CRLF notices only.
 - External-exchange/send runtime-token scan passed with no matches in runtime/config/deploy/workflow/script/project files.
+- GitHub check cadence honored: waited three minutes, checked once, and observed no workflow runs for `7f573eb2`.
+
+## Slice 90 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofExternalExchangeSendContract.ts` as a pure CaseProof external exchange/send non-dispatch contract.
+- Added `sync-backend/tests/platformCaseProofExternalExchangeSendContract.test.ts` and `sync-backend/tests/caseproofExternalExchangeSendContractBoundary.test.ts` to guard the contract, platform export, docs index, and runtime boundary.
+- Added `docs/caseproof-external-exchange-send-contract.md` and updated the runtime gate plan, platform contract index, roadmap, handoff, risk register, vision status, session status, and mastermind packet.
+- The contract accepts only minimized account-scope, routing-decision, packet-review, verified-lab lookup, action-class, delivery-channel, human/staff confirmation, standing permission, VA owner gate, and idempotency inputs.
+- This slice adds no route, route registration, API client method, UI, iOS runtime behavior, account switching, auth change, migration, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag, pilot start, runtime flag behavior, or PHI behavior.
+- Focused external-exchange contract/docs guard suite passed: 13 files / 100 tests.
+- `cd sync-backend && npm test`: passed, 109 files / 1099 tests.
+- `cd sync-backend && npm run build`: passed.
+- `git diff --check`: passed with CRLF notices only.
+- External-exchange/send runtime-token scan passed with no matches in runtime/config/deploy/workflow/script/project files.
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved pure external exchange and send non-dispatch contract slice.
+Continue only in verified slices. The next implementation candidate is the standing-approved disabled external exchange/send runtime flag planning slice.

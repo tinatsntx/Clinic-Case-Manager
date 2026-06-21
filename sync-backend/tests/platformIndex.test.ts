@@ -21,6 +21,7 @@ const expectedExportTargets = [
   "caseProofAttachmentPhotoContract",
   "caseProofAiRuntimeGate",
   "caseProofLimitedPilotGate",
+  "caseProofExternalExchangeSendContract",
   "accountPersistenceContract",
   "caseProofAccountStoreContract",
   "accountScopeSelection"
@@ -71,6 +72,8 @@ describe("CaseProof platform index", () => {
     expect(typeof platform.isSafeCaseProofAiRuntimeGateResult).toBe("function");
     expect(typeof platform.evaluateCaseProofLimitedPilotGate).toBe("function");
     expect(typeof platform.isSafeCaseProofLimitedPilotGateResult).toBe("function");
+    expect(typeof platform.evaluateCaseProofExternalExchangeSendContract).toBe("function");
+    expect(typeof platform.isSafeCaseProofExternalExchangeSendContractResult).toBe("function");
     expect(typeof platform.listCaseProofPersistenceContractNames).toBe("function");
     expect(typeof platform.validateCaseProofAccountKindTransition).toBe("function");
     expect(typeof platform.mapCaseProofAccountRow).toBe("function");
@@ -82,6 +85,7 @@ describe("CaseProof platform index", () => {
     expect(platform.caseProofAttachmentPhotoStatusSchema.options).toContain("eligible_draft");
     expect(platform.caseProofAiRuntimeGateStatusSchema.options).toContain("eligible_draft");
     expect(platform.caseProofLimitedPilotGateStatusSchema.options).toContain("eligible_draft");
+    expect(platform.caseProofExternalExchangeSendContractStatusSchema.options).toContain("eligible_draft");
   });
 
   it("exports only pure platform modules and does not reference runtime surfaces", () => {
@@ -134,6 +138,7 @@ describe("CaseProof platform index", () => {
     expect(doc).toContain("attachment/photo contract");
     expect(doc).toContain("AI runtime gate");
     expect(doc).toContain("limited pilot gate");
+    expect(doc).toContain("external exchange/send non-dispatch contract");
     expect(doc).toContain("Approved Settings display guardrails");
     expect(doc).toContain("no direct platform-module import by web");
     expect(doc).not.toContain("019_caseproof_lab_directory.sql` uncreated");

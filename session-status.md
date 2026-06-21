@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 110 pure external exchange draft persistence contract at `249ce3262275b8f5621d2676f82a601f31650882`.
+- Latest local-verified slice in this working tree: Slice 111 test-only hostile-body fail-closed coverage across all enabled synthetic POST draft candidates, pending the current implementation commit identity.
 - Latest GitHub CI-verified CaseProof slice commit: `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
 - Latest GitHub CI evidence: Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
 - GitHub check for Slice 110: direct `gh run list --commit 249ce3262275b8f5621d2676f82a601f31650882 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27905202526` queued.
@@ -607,6 +607,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no SQL migration, Postgres store, route, route consumer, API client, UI, dispatch, exchange, status event, lab acceptance, public link, attachment storage, AI call, production flag enablement, runtime write, or PHI behavior.
 - Local verification passed: focused contract/runtime-doc suite 4 files / 20 tests, focused external-exchange draft/parser guard suite 10 files / 66 tests, high-risk external-exchange/production gate suite 8 files / 128 tests, backend full suite 120 files / 1177 tests, backend build, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and runtime no-go token scan.
 
+## Slice 111 Verification Summary
+
+- Extended enabled hostile-body route coverage across all three synthetic POST draft candidates.
+- Malformed, oversized, unsupported content-type, risky, and PHI-shaped POST bodies fail closed with no body identifier echo, no lab-directory lookup, and no send or fetch behavior.
+- Parser-readiness and parser-proof docs now record the all-POST-candidate hostile-body guard.
+- This slice is test/docs only and adds no new route, parser expansion, persistence, dispatch, lab exchange, status event, lab acceptance, UI, write, production flag enablement, or PHI behavior.
+- Local verification passed: focused parser route/readiness/runtime-doc suite 3 files / 28 tests, broader external-exchange guard suite 7 files / 46 tests, backend full suite 120 files / 1177 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 335 tracked files, and runtime no-go token scan.
+
 ## Slice 101 Verification Summary
 
 - Added request-body parser-readiness guard docs in `docs/caseproof-external-exchange-request-body-parser-readiness.md` and `docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md`.
@@ -630,4 +638,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the pure draft persistence contract; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the test-only hostile-body guard; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.

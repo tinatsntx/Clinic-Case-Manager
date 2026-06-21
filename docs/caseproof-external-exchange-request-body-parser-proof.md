@@ -48,6 +48,8 @@ Slice 108 proves the parser summary is not returned when valid POST bodies reach
 
 Slice 109 proves the successful parser response shape remains exact and minimized: only `policy` and `requestBodySchema` are present at the top level, `policy` exposes only the route-policy contract fields, and `requestBodySchema` exposes only the sanitized schema status, body class, false operational switches, required controls, and reason codes. It also proves unsupported external-exchange paths and methods remain absent under both flag states, and the app-level unknown-route handler returns sanitized `404` without reflecting query metadata.
 
+Slice 111 proves malformed, oversized, unsupported content-type, risky, and PHI-shaped POST bodies fail closed across all three enabled synthetic POST draft candidates, with no body echo, no lab-directory lookup, and no send or fetch behavior.
+
 ## Explicit Non-Enablement
 
 This parser proof adds no new route, route consumer, API client, web UI, iOS runtime behavior, account switching, auth integration change, migration, draft table, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior.

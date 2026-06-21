@@ -1061,7 +1061,7 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
-  it("fails closed on enabled malformed, oversized, unsupported, and risky POST bodies without echoing content", async () => {
+  it("fails closed on enabled malformed, oversized, unsupported, and risky bodies across POST candidates", async () => {
     const bodyCases = [
       {
         label: "malformed-json",
@@ -1101,35 +1101,37 @@ describe("CaseProof external exchange disabled routes", () => {
       }
     ] as const;
 
-    for (const bodyCase of bodyCases) {
-      const accountStore = new FakeCaseProofAccountStore();
-      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
-      accountStore.membershipsByUser.set(actorUserId, [membership()]);
-      const app = buildApp({
-        config: testConfig({ caseProofExternalExchangeEnabled: true, ...bodyCase.config }),
-        caseProofAccountStore: accountStore,
-        caseProofLabDirectoryStore: labDirectoryStore
-      });
-
-      try {
-        const response = await app.inject({
-          method: "POST",
-          url: "/v1/caseproof/external-exchange/drafts",
-          headers: { ...operatorHeaders, ...bodyCase.headers },
-          payload: bodyCase.payload
+    for (const candidate of postCandidateRoutes) {
+      for (const bodyCase of bodyCases) {
+        const accountStore = new FakeCaseProofAccountStore();
+        const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+        accountStore.membershipsByUser.set(actorUserId, [membership()]);
+        const app = buildApp({
+          config: testConfig({ caseProofExternalExchangeEnabled: true, ...bodyCase.config }),
+          caseProofAccountStore: accountStore,
+          caseProofLabDirectoryStore: labDirectoryStore
         });
 
-        expect([400, 413, 415], bodyCase.label).toContain(response.statusCode);
-        expect(response.body).not.toContain("Unexpected");
-        expect(response.body).not.toContain("FST_ERR");
-        expect(response.body).not.toContain("SYNTHETIC ONLY");
-        expect(response.body).not.toContain("https://example.invalid/case");
-        expect(response.body).not.toContain("providerPayload");
-        expectNoRequestBodyIdentifierEcho(response.body);
-        expectOnlyListMembershipLookups(accountStore, [actorUserId]);
-        expectNoLabDirectoryLookups(labDirectoryStore);
-      } finally {
-        await app.close();
+        try {
+          const response = await app.inject({
+            method: candidate.method,
+            url: candidate.url,
+            headers: { ...operatorHeaders, ...bodyCase.headers },
+            payload: bodyCase.payload
+          });
+
+          expect([400, 413, 415], `${candidate.operation} ${bodyCase.label}`).toContain(response.statusCode);
+          expect(response.body).not.toContain("Unexpected");
+          expect(response.body).not.toContain("FST_ERR");
+          expect(response.body).not.toContain("SYNTHETIC ONLY");
+          expect(response.body).not.toContain("https://example.invalid/case");
+          expect(response.body).not.toContain("providerPayload");
+          expectNoRequestBodyIdentifierEcho(response.body);
+          expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+          expectNoLabDirectoryLookups(labDirectoryStore);
+        } finally {
+          await app.close();
+        }
       }
     }
   });

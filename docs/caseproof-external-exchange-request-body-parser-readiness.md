@@ -39,6 +39,8 @@ Slice 108 adds explicit route coverage that valid POST bodies remain policy-only
 
 Slice 109 adds explicit surface-minimization coverage: successful valid POST parser responses expose only the exact sanitized `policy` and `requestBodySchema` objects, unsupported external-exchange paths and methods remain absent under both disabled and enabled flag states, and unknown-route `404` responses are sanitized so query metadata is not reflected.
 
+Slice 111 adds explicit test-only route coverage that malformed, oversized, unsupported content-type, risky, and PHI-shaped POST bodies fail closed across all three enabled synthetic POST draft candidates, with no body echo, no lab-directory lookup, and no send or fetch behavior.
+
 ## Explicit Non-Enablement
 
 This readiness guard is not a send, exchange, persistence, public-link, attachment, AI, production, pilot, or PHI approval. It adds no API client, UI, SQL migration, draft table, exchange table, status-event table, queue job, delivery integration, public/no-login link, upload/storage path, AI/model call, production flag enablement, or PHI behavior.

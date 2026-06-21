@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 110: pure external exchange draft persistence contract.
+Slice 111: test-only hostile-body fail-closed coverage across all enabled synthetic POST draft candidates.
 
 Commit identity:
 
 ```text
-249ce3262275b8f5621d2676f82a601f31650882
+Pending current implementation commit identity.
 ```
 
 Commit message:
 
 ```text
-test: add CaseProof exchange draft persistence contract
+test: guard CaseProof exchange hostile bodies
 ```
 
 Observed results:
@@ -101,6 +101,11 @@ Observed results:
 - This slice adds no SQL migration, Postgres store, route, route consumer, API client, UI, dispatch, exchange, status event, lab acceptance, public link, attachment storage, AI call, production flag enablement, runtime write, or PHI behavior.
 - Slice 110 local verification passed: focused contract/runtime-doc suite 4 files / 20 tests, focused external-exchange draft/parser guard suite 10 files / 66 tests, high-risk external-exchange/production gate suite 8 files / 128 tests, backend full suite 120 files / 1177 tests, backend build, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and runtime no-go token scan.
 - Slice 110 direct GitHub check for `249ce3262275b8f5621d2676f82a601f31650882` returned Web Sync CI run `27905202526` queued.
+- Slice 111 extends enabled hostile-body fail-closed coverage across all three synthetic POST draft candidates.
+- Malformed, oversized, unsupported content-type, risky, and PHI-shaped POST bodies fail closed with no body identifier echo, no lab-directory lookup, and no send or fetch behavior.
+- Parser-readiness and parser-proof docs record the all-POST-candidate hostile-body guard.
+- Slice 111 is test/docs only and adds no new route, parser expansion, persistence, dispatch, lab exchange, status event, lab acceptance, UI, write, production flag enablement, or PHI behavior.
+- Slice 111 local verification passed: focused parser route/readiness/runtime-doc suite 3 files / 28 tests, broader external-exchange guard suite 7 files / 46 tests, backend full suite 120 files / 1177 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 335 tracked files, and runtime no-go token scan.
 
 ## Most Recent Audited Coordination Marker
 
@@ -192,6 +197,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: later external-exchange behavior beyond the pure draft persistence contract; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Next active candidate: later external-exchange behavior beyond the test-only hostile-body guard; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -86,6 +86,7 @@ describe("CaseProof external exchange request-body parser readiness", () => {
       "Valid POST bodies still fail closed before parser proof when active account scope is missing, inactive, ambiguous, invalid, or below the operator role",
       "Client-provided account, actor, role, membership, lab, linked account",
       "Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed",
+      "malformed, oversized, unsupported content-type, risky, and PHI-shaped POST bodies fail closed across all three enabled synthetic POST draft candidates",
       "Successful parser responses",
       "exact top-level",
       "Unsupported external-exchange paths and unsupported methods return sanitized `404`",

@@ -12,30 +12,31 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 82: pure CaseProof no-login/public-link contract.
+Slice 83: pure CaseProof attachment/photo contract.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 82 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 83 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof public link contract
+feat: add CaseProof attachment photo contract
 ```
 
 Observed results:
 
-- `sync-backend/src/platform/caseProofPublicLinkContract.ts` implements a pure non-issuance public-link eligibility contract.
-- The contract can return `eligible_draft` for a future unmanaged-lab manual response flow, but every result keeps link issuance, public access, URL generation, persistence, and sends false.
-- No backend route, web client, UI, auth integration, config flag, migration, token generation, URL generation, persistence, send path, lab exchange, production enablement, AI/model call, upload/storage behavior, or PHI behavior is added.
-- Focused public-link/docs guard suite passed: 7 files, 41 tests.
-- Backend full suite passed: 99 files, 1038 tests.
+- `sync-backend/src/platform/caseProofAttachmentPhotoContract.ts` implements a pure non-storage attachment/photo eligibility and safety-posture contract.
+- The contract can return `eligible_draft` for future packet requirement evidence intake posture, but every result keeps upload, download, storage, preview, persistence, public access, and AI processing false.
+- No backend route, web client, iOS runtime behavior, UI, auth integration, config flag, migration, file upload, file download, byte handling, storage, preview, AI/model call, production enablement, lab exchange, public link, send path, or PHI behavior is added.
+- Focused attachment/photo/docs guard suite passed: 7 files, 40 tests.
+- Backend full suite passed: 101 files, 1048 tests.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- Public-link runtime/config scan passed with no matches in routes, services, auth, admin, db, web runtime, env examples, or compose config.
+- Expanded CaseProof attachment runtime/config scan passed with no matches in backend routes/services/auth/admin/db, web runtime, iOS runtime, deploy/workflows/scripts, env examples, or project config.
+- Web-sync attachment baseline-token scan passed with no matches in the CaseProof attachment contract, tests, or docs.
 - Backend full suite passed: 97 files, 1027 tests.
 - Backend build passed.
 - Web full suite passed: 19 files, 256 tests.
@@ -50,13 +51,13 @@ Observed results:
 - Slice 77 GitHub check: after the three-minute wait, no workflow runs were listed for `d1c3a6e40dc3b02e22b079762d76fd89f8581c11`.
 - `VISION.md` was checked directly and still supports the current smallest-scope, protected CaseProof ladder.
 - Tina's standing approval to keep moving, including runtime behavior, is now recorded; do not idle on owner/exact-phrase gates.
-- `MASTER_GOAL_PROMPT.md` now treats the approved Settings-only lab-directory display/client, test-only synthetic smoke checks, Settings-only synthetic human-review proof, and pure no-login/public-link contract as complete, and names the attachment/photo contract as the next runtime gate.
+- `MASTER_GOAL_PROMPT.md` now treats the approved Settings-only lab-directory display/client, test-only synthetic smoke checks, Settings-only synthetic human-review proof, pure no-login/public-link contract, and pure attachment/photo contract as complete, and names the AI runtime gate as the next runtime gate.
 - Synthetic smoke test `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`: 1 file, 4 tests passed.
 - Focused smoke/static-guard suite: 9 files, 63 tests passed.
 - Slice 78 backend full suite: 96 files, 1024 tests passed.
 - Slice 78 web full suite: 18 files, 252 tests passed.
 - Slice 78 backend and web builds passed.
-- Helper audits confirmed Slice 82's no-login/public-link work should stay contract-first, not send/exchange/upload/AI/PHI behavior; the next active candidate is the contract-first attachment/photo slice.
+- Helper audits confirmed Slice 83's attachment/photo work should stay contract-first, not upload/download/storage/runtime/send/exchange/AI/PHI behavior; the next active candidate is the AI runtime gate.
 
 ## Most Recent Audited Coordination Marker
 
@@ -66,36 +67,32 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 82 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 80 at `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 83 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 82 at `85719f2e1b7c4a4453e511a0fdf296350d431c2b`.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 80: Settings-only synthetic CaseProof human-review UI proof.
+Slice 82: pure CaseProof no-login/public-link contract.
 
 Commit pushed to `origin/main`:
 
 ```text
-25f5cee14def6ebe2e9868afbf3aa007b081e622
+85719f2e1b7c4a4453e511a0fdf296350d431c2b
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof human review proof
+feat: add CaseProof public link contract
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27889990903` passed for `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
-- Focused web proof: 2 files, 98 tests passed.
-- Focused backend CaseProof guard suite: 6 files, 37 tests passed.
-- Backend full suite: 97 files, 1027 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27890517451` passed for `85719f2e1b7c4a4453e511a0fdf296350d431c2b`.
+- Focused public-link/docs guard suite: 7 files, 41 tests passed.
+- Backend full suite: 99 files, 1038 tests passed.
 - Backend build passed.
-- Web full suite: 19 files, 256 tests passed.
-- Web build passed.
-- Docker compose config passed.
 - `git diff --check` passed with CRLF notices only.
-- Enabled-token safety scan passed with no matches in tracked non-test, non-doc guard surfaces.
+- Public-link runtime/config scan passed with no matches in routes, services, auth, admin, db, web runtime, env examples, or compose config.
 
 ## Previous Local-Verified Slice
 
@@ -151,6 +148,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: attachment/photo contract.
+Next active candidate: AI runtime gate.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

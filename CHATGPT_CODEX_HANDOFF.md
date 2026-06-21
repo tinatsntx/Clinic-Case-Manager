@@ -7,13 +7,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 82 pure no-login/public-link contract; the final slice report records the pushed SHA.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 83 pure attachment/photo contract; the final slice report records the pushed SHA.
 - Most recent audited coordination marker before this status update: `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`; a direct GitHub run lookup for that marker also returned no workflow runs.
-- Latest CI-verified CaseProof slice: Slice 80 at `25f5cee14def6ebe2e9868afbf3aa007b081e622`, with Web Sync CI run `27889990903` passed.
+- Latest CI-verified CaseProof slice: Slice 82 at `85719f2e1b7c4a4453e511a0fdf296350d431c2b`, with Web Sync CI run `27890517451` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 82. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, route-boundary hardening, post-route docs refresh, current-state docs/static guard refresh, coordination handoff cleanup, handoff slice-evidence refresh, Slice 65 CI-evidence refresh, Slice 66 CI-evidence refresh, Slice 67 CI-evidence refresh, Slice 68 coordination status, Slice 69 current-action guard, Slice 70 CI-evidence refresh, the owner-approved read-only web CaseProof lab-directory display/client, Slice 71 hosted CI evidence refresh, Slice 72 no-run coordination status, Slice 73 hosted CI evidence refresh, Slice 74 hosted CI evidence refresh, Slice 75 hosted CI evidence refresh, Slice 76 hosted CI evidence refresh, Slice 77 no-run status, restart-prompt current-state refresh, Tina's standing move-forward approval, test-only synthetic lab-directory acceptance smoke checks, Slice 79 coordination-token cleanup, Settings-only synthetic human-review UI proof, Slice 80 hosted CI evidence, Slice 81 coordination evidence, and the pure no-login/public-link contract are complete. The next implementation gate is the standing-approved attachment/photo contract.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 83. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, route-boundary hardening, post-route docs refresh, current-state docs/static guard refresh, coordination handoff cleanup, handoff slice-evidence refresh, Slice 65 CI-evidence refresh, Slice 66 CI-evidence refresh, Slice 67 CI-evidence refresh, Slice 68 coordination status, Slice 69 current-action guard, Slice 70 CI-evidence refresh, the owner-approved read-only web CaseProof lab-directory display/client, Slice 71 hosted CI evidence refresh, Slice 72 no-run coordination status, Slice 73 hosted CI evidence refresh, Slice 74 hosted CI evidence refresh, Slice 75 hosted CI evidence refresh, Slice 76 hosted CI evidence refresh, Slice 77 no-run status, restart-prompt current-state refresh, Tina's standing move-forward approval, test-only synthetic lab-directory acceptance smoke checks, Slice 79 coordination-token cleanup, Settings-only synthetic human-review UI proof, Slice 80 hosted CI evidence, Slice 81 coordination evidence, pure no-login/public-link contract, and pure attachment/photo contract are complete. The next implementation gate is the standing-approved AI runtime gate.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -42,7 +42,16 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - The contract can classify a future unmanaged-lab response link as an `eligible_draft`, but every result keeps `linkIssuanceAllowed`, `publicAccessEnabled`, `urlGenerated`, `persistenceAllowed`, and `sendAllowed` false.
 - The slice adds no backend route, web client, UI, auth integration, config flag, migration, token generation, URL generation, persistence, send path, lab exchange, production enablement, AI/model call, upload/storage behavior, or PHI behavior.
 - Local verification passed: focused public-link/docs guard suite 7 files / 41 tests, backend full suite 99 files / 1038 tests, backend build, diff check, and public-link runtime/config scan.
-- The next implementation gate is the standing-approved attachment/photo contract.
+- Hosted proof: Web Sync CI run `27890517451` passed for `85719f2e1b7c4a4453e511a0fdf296350d431c2b`.
+- Slice 83 later implemented the standing-approved attachment/photo contract as a pure non-storage platform contract.
+
+## 2026-06-20 CaseProof Slice 83 Attachment/Photo Contract
+
+- Pure attachment/photo contract is complete as a non-storage platform contract in `sync-backend/src/platform/caseProofAttachmentPhotoContract.ts`.
+- The contract can classify future packet evidence intake posture as an `eligible_draft`, but every result keeps `uploadAllowed`, `downloadAllowed`, `storageAllowed`, `previewAllowed`, `persistenceAllowed`, `publicAccessEnabled`, and `aiProcessingAllowed` false.
+- The slice adds no backend route, web client, iOS runtime behavior, UI, auth integration, config flag, migration, file upload, file download, byte handling, storage, preview, AI/model call, production enablement, lab exchange, public link, send path, or PHI behavior.
+- Local verification passed: focused attachment/photo/docs guard suite 7 files / 40 tests, backend full suite 101 files / 1048 tests, backend build, diff check, expanded CaseProof attachment runtime/config scan, and web-sync attachment baseline-token scan.
+- The next implementation gate is the standing-approved AI runtime gate.
 
 ## 2026-06-09 Claude Loop Continuation
 

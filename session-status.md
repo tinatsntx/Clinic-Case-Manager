@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 81 coordination refresh recording hosted CI evidence for Slice 80; the final slice report records the pushed SHA.
-- Latest GitHub CI-verified CaseProof slice commit: `25f5cee14def6ebe2e9868afbf3aa007b081e622`
-- Latest GitHub CI evidence: Web Sync CI run `27889990903` passed for `25f5cee14def6ebe2e9868afbf3aa007b081e622`
+- Latest local-verified slice in this working tree: Slice 83 pure attachment/photo contract; the final slice report records the pushed SHA.
+- Latest GitHub CI-verified CaseProof slice commit: `85719f2e1b7c4a4453e511a0fdf296350d431c2b`
+- Latest GitHub CI evidence: Web Sync CI run `27890517451` passed for `85719f2e1b7c4a4453e511a0fdf296350d431c2b`
+- GitHub check for Slice 82: after the three-minute wait, `gh run list --commit 85719f2` returned Web Sync CI run `27890517451` completed successfully.
 - GitHub check for Slice 80: after the three-minute wait, `gh run list --commit 25f5cee` returned Web Sync CI run `27889990903` completed successfully.
 - GitHub check for Slice 79: after the three-minute wait, `gh run list --commit 09e7d7a` returned no workflow runs.
 - GitHub check for Slice 78: after the three-minute wait, Web Sync CI run `27889424220` completed with backend failure for `445fe09d0c64abf36157bc9e679de1882cf69cb7`; the failure was a coordination-packet literal enabled lab-directory flag token caught by `caseproofLabDirectoryRouteBoundary.test.ts`.
@@ -74,7 +75,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Recorded Slice 77's no-workflow GitHub check, refreshed `MASTER_GOAL_PROMPT.md` so restarts treat the Settings-only lab-directory display/client as complete, recorded Tina's standing move-forward approval, and added test-only synthetic lab-directory acceptance smoke checks.
 - Checked Slice 78 on GitHub after the required three-minute wait, found Web Sync CI backend failure caused by one coordination-packet enabled-flag token, and reworded the packet for Slice 79 without runtime changes.
 - Pushed Slice 79 coordination-token cleanup to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
-- Implemented Slice 80 as a Settings-only synthetic CaseProof human-review UI proof with local reviewer choices only, then Slice 82 added the pure no-login/public-link non-issuance contract and moved the next CaseProof slice to the attachment/photo contract.
+- Implemented Slice 80 as a Settings-only synthetic CaseProof human-review UI proof with local reviewer choices only, Slice 82 added the pure no-login/public-link non-issuance contract, and Slice 83 added the pure attachment/photo non-storage contract.
 - Pushed Slice 80 to GitHub, waited three minutes, checked once, and observed Web Sync CI run `27889990903` completed successfully for `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
 - Refreshed coordination docs for Slice 81 so restarts treat Slice 80 as the latest hosted-CI-verified CaseProof slice.
 
@@ -286,11 +287,24 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - `git diff --check`: passed with CRLF notices only.
 - Public-link runtime/config scan passed with no matches in routes, services, auth, admin, db, web runtime, env examples, or compose config.
 - Helper audits found no unsafe runtime behavior in the pure contract; unrelated generated `.claude/` worktrees remain untracked and untouched.
+- GitHub check cadence honored: waited three minutes, checked once, and observed Web Sync CI run `27890517451` completed successfully for `85719f2e1b7c4a4453e511a0fdf296350d431c2b`.
+
+## Slice 83 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofAttachmentPhotoContract.ts` as a pure CaseProof attachment/photo eligibility and safety-posture contract.
+- The contract can return `eligible_draft` only for allowlisted packet requirement evidence, but it never uploads, downloads, stores, previews, persists, exposes public access, runs AI, or creates PHI behavior.
+- Added focused contract tests, boundary tests, and docs/static guard updates.
+- Focused attachment/photo/docs guard suite passed: 7 files / 40 tests.
+- `cd sync-backend && npm test`: passed, 101 files / 1048 tests.
+- `cd sync-backend && npm run build`: passed.
+- `git diff --check`: passed with CRLF notices only.
+- Expanded CaseProof attachment runtime/config scan passed with no matches in backend routes/services/auth/admin/db, web runtime, iOS runtime, deploy/workflows/scripts, env examples, or project config.
+- Web-sync attachment baseline-token scan passed with no matches in the CaseProof attachment contract, tests, or docs.
 
 ## Current Boundary
 
-The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, and pure no-login/public-link non-issuance contract exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
+The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, pure no-login/public-link non-issuance contract, and pure attachment/photo non-storage contract exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved attachment/photo contract.
+Continue only in verified slices. The next implementation candidate is the standing-approved AI runtime gate.

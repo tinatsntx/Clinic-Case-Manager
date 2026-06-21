@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 101: request-body parser-readiness guard.
+Slice 102: record hosted CI evidence for Slice 101.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 101 implementation commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 102 coordination commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-docs: add CaseProof exchange parser readiness guard
+docs: record CaseProof Slice 101 CI evidence
 ```
 
 Observed results:
@@ -62,42 +62,45 @@ Observed results:
 - Parser readiness is docs/static only; request-body parsing remains not started.
 - No route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior is added.
 - Slice 101 local verification passed: focused parser-readiness/runtime-doc/platform suite 3 files, 16 tests; focused external-exchange request-body guard suite 7 files, 41 tests; backend full suite 118 files, 1161 tests; backend build; and `git diff --check` with CRLF notices only.
+- Slice 101 hosted proof: after the three-minute wait and single GitHub check, Web Sync CI run `27898201708` passed for `bdb17a6cac9a998cebc8cbcc5eb776d27181f170`.
+- Slice 102 records that hosted CI evidence only; no runtime route, parser, store, API client, UI, config, migration, write, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior is added.
 
 ## Most Recent Audited Coordination Marker
 
 The most recent audited coordination marker before this status update is:
 
 ```text
-38fb8d3da3bb24db1dc936a145d2386be3d57cdf
+bdb17a6cac9a998cebc8cbcc5eb776d27181f170
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27897735495` passed. Slice 99 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27898201708` passed. Slice 101 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 99: disabled/no-parse request-body schema runtime non-adoption proof.
+Slice 101: request-body parser-readiness guard.
 
 Commit pushed to `origin/main`:
 
 ```text
-38fb8d3da3bb24db1dc936a145d2386be3d57cdf
+bdb17a6cac9a998cebc8cbcc5eb776d27181f170
 ```
 
 Commit message:
 
 ```text
-test: guard CaseProof exchange body non-adoption
+docs: add CaseProof exchange parser readiness guard
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
-- Focused request-body runtime non-adoption/docs/route guard suite: 6 files, 36 tests passed.
-- Backend full suite: 117 files, 1156 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27898201708` passed for `bdb17a6cac9a998cebc8cbcc5eb776d27181f170`.
+- Focused parser-readiness/runtime-doc/platform suite: 3 files, 16 tests passed.
+- Focused external-exchange request-body guard suite: 7 files, 41 tests passed.
+- Backend full suite: 118 files, 1161 tests passed.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- Route no-parser scan, runtime non-import/true-switch scan, and stricter changed-file sensitive-token scan passed.
-- Slice 100 local verification passed: focused coordination guard 1 file, 7 tests; backend full suite 117 files, 1156 tests; `git diff --check` with CRLF notices only; and exact Web Sync CI security scan across 331 tracked files.
+- Route no-parser scan and staged/CI-shaped sensitive-token scans passed.
+- Slice 102 local verification passed: focused coordination guard 1 file, 7 tests; `git diff --check` with CRLF notices only; backend full suite; backend build; and exact Web Sync CI security scan.
 
 ## Previous Local-Verified Slice
 

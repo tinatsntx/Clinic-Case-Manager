@@ -7,17 +7,18 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 101 request-body parser-readiness guard; implementation SHA will be recorded after the guarded push.
-- Most recent audited coordination marker before this status update: `ca0fc888b1845940f50c996218a8d77ea7fdd0b9`; a direct GitHub run lookup for that marker returned no workflow runs.
-- Latest CI-verified CaseProof slice: Slice 99 at `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`, with Web Sync CI run `27897735495` passed.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 102 hosted CI evidence refresh for Slice 101; implementation SHA will be recorded after the guarded push.
+- Most recent audited coordination marker before this status update: `bdb17a6cac9a998cebc8cbcc5eb776d27181f170`; a direct GitHub run lookup for that marker returned Web Sync CI run `27898201708` passed.
+- Latest CI-verified CaseProof slice: Slice 101 at `bdb17a6cac9a998cebc8cbcc5eb776d27181f170`, with Web Sync CI run `27898201708` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
+- Slice 101 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27898201708` passed for `bdb17a6cac9a998cebc8cbcc5eb776d27181f170`.
 - Slice 99 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
 - Slice 98 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
 - Slice 97 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 101. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, metadata-only external exchange request-body schema planning, the pure/unwired request-body schema contract, disabled/no-parse request-body schema runtime non-adoption proof, Slice 99 hosted CI evidence refresh, and request-body parser-readiness guard are complete. The next implementation gate remains a separate parser proof or external-exchange guard; request-body parsing is not started.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 102. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, metadata-only external exchange request-body schema planning, the pure/unwired request-body schema contract, disabled/no-parse request-body schema runtime non-adoption proof, Slice 99 hosted CI evidence refresh, request-body parser-readiness guard, and Slice 101 hosted CI evidence refresh are complete. The next implementation gate remains a separate parser proof or external-exchange guard; request-body parsing is not started.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -222,6 +223,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - The guard defines the evidence required before any later parser slice may read request bodies: disabled `404` before parsing, POST-only schema scope, no-body GET behavior, server-derived boundaries, exactly-one-active-membership account scope, malformed/risky fail-closed behavior, no body identifier echo, and false non-dispatch/write/PHI switches.
 - It adds no parser, draft persistence, exchange persistence, status-event persistence, queue job, route consumer, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior.
 - Local verification passed: focused parser-readiness/runtime-doc/platform suite 3 files / 16 tests, focused external-exchange request-body guard suite 7 files / 41 tests, backend full suite 118 files / 1161 tests, backend build, and `git diff --check` with CRLF notices only.
+- Hosted proof: Web Sync CI run `27898201708` passed for `bdb17a6cac9a998cebc8cbcc5eb776d27181f170` after the required three-minute wait and single GitHub check.
+
+## 2026-06-21 CaseProof Slice 102 CI Evidence Refresh
+
+- Hosted CI evidence for Slice 101 is recorded in coordination/status docs.
+- Web Sync CI run `27898201708` passed for `bdb17a6cac9a998cebc8cbcc5eb776d27181f170`.
+- This is a docs/test coordination refresh and adds no runtime route, parser, store, API client, UI, config, migration, write, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
+- Local verification passed: focused coordination guard 1 file / 7 tests, backend full suite, backend build, `git diff --check` with CRLF notices only, and exact Web Sync CI security scan.
 
 ## 2026-06-09 Claude Loop Continuation
 

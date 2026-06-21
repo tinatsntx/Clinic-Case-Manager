@@ -13,7 +13,9 @@ const requiredDocs = [
   "docs/caseproof-production-gates-plan.md",
   "docs/caseproof-runtime-risk-register.md",
   "docs/caseproof-verified-lab-onboarding-live-lookup-plan.md",
-  "docs/caseproof-verified-lab-onboarding-live-lookup-owner-review.md"
+  "docs/caseproof-verified-lab-onboarding-live-lookup-owner-review.md",
+  "docs/caseproof-external-exchange-send-gate-plan.md",
+  "docs/caseproof-external-exchange-send-gate-owner-review.md"
 ];
 
 const implementedFlags = ["CASEPROOF_ACCOUNTS_ENABLED", "CASEPROOF_LAB_DIRECTORY_ENABLED"];
@@ -124,10 +126,10 @@ describe("CaseProof runtime gate planning docs", () => {
   it("keeps the supporting gate docs anchored to stable policy tokens", () => {
     const runtimePlan = readRepoFile("docs/caseproof-runtime-gate-plan.md");
     expect(runtimePlan).toContain(
-      "Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, one approved read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs-only verified-lab onboarding/live-lookup planning, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design."
+      "Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, one approved read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs-only verified-lab onboarding/live-lookup planning, docs-only external exchange/send planning, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design."
     );
     expect(runtimePlan).toContain(
-      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs-only verified-lab onboarding/live-lookup planning, docs/static-only authorization, future schema migration, and production migration execution design."
+      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs-only verified-lab onboarding/live-lookup planning, docs-only external exchange/send planning, docs/static-only authorization, future schema migration, and production migration execution design."
     );
     expect(runtimePlan).toContain("Route manifest and disabled-route proof");
     expect(runtimePlan).toContain("External exchange and send gate");
@@ -154,7 +156,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("pure AI runtime gate");
     expect(masterGoalPrompt).toContain("pure limited pilot gate");
     expect(masterGoalPrompt).toContain("docs/static verified-lab onboarding/live-lookup plan");
-    expect(masterGoalPrompt).toContain("External exchange and send gate planning as the next standing-approved non-PHI slice.");
+    expect(masterGoalPrompt).toContain("docs/static external exchange/send gate plan");
+    expect(masterGoalPrompt).toContain("Pure external exchange and send non-dispatch contract as the next standing-approved non-PHI slice.");
     expect(masterGoalPrompt).not.toContain("absent lab-directory web surfaces");
     expect(masterGoalPrompt).not.toContain("web lab-directory client/display, additional SQL migrations");
     expect(masterGoalPrompt).not.toContain("Read-only web CaseProof lab-directory display/client, but only after the exact owner approval phrase.");
@@ -214,7 +217,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Pure AI runtime gate is complete");
     expect(handoff).toContain("Pure limited pilot gate is complete");
     expect(handoff).toContain("Verified-lab onboarding/live-lookup planning is complete");
-    expect(handoff).toContain("The next implementation gate is the standing-approved external exchange and send gate planning slice");
+    expect(handoff).toContain("External exchange/send planning is complete");
+    expect(handoff).toContain("The next implementation gate is the standing-approved pure external exchange and send non-dispatch contract slice");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");

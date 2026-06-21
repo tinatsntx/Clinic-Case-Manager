@@ -12,34 +12,34 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 88: verified-lab onboarding/live-lookup planning.
+Slice 89: external exchange/send gate planning.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 88 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 89 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-docs: add CaseProof verified lab lookup plan
+docs: add CaseProof exchange send gate plan
 ```
 
 Observed results:
 
-- Slice 87 GitHub check: after the three-minute wait, `gh run list --commit 2e87bae1` returned no workflow runs.
-- `docs/caseproof-verified-lab-onboarding-live-lookup-plan.md` and `docs/caseproof-verified-lab-onboarding-live-lookup-owner-review.md` define docs/static verified-lab onboarding/live-lookup planning.
-- The plan requires server-derived active account scope, exactly one active actor membership, active verified linked CaseProof lab identity, active connection state, duplicate/ambiguity fail-closed behavior, display-name distrust, and metadata-safe reason codes before any future live lookup.
-- `sync-backend/tests/caseproofVerifiedLabOnboardingLiveLookupPlanDocs.test.ts` guards the plan and proves no verified-lab lookup/onboarding runtime tokens landed in routes, services, auth, admin, database, web runtime, iOS runtime, deploy/workflow/script, config, or project files.
-- No runtime lookup, onboarding workflow, verification workflow, backend route, API client method, web UI, account switching, auth change, migration, write/upsert/seed/audit row, production flag, lab exchange, lab acceptance, send path, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior is added.
-- Focused verified-lab/docs guard suite passed: 4 files, 22 tests.
-- Backend full suite passed: 106 files, 1076 tests.
+- Slice 88 GitHub check: after the three-minute wait, `gh run list --commit 5964f0bc` returned no workflow runs.
+- `docs/caseproof-external-exchange-send-gate-plan.md` and `docs/caseproof-external-exchange-send-gate-owner-review.md` define docs/static external exchange/send planning.
+- The plan requires verified-lab lookup prerequisites, current routing decision context, human-reviewed packet/draft state, explicit staff confirmation, delivery-channel allowlist, no-autosend rules, idempotency posture, public-link/attachment/AI gate separation, and metadata-safe audit before any future exchange or send.
+- `sync-backend/tests/caseproofExternalExchangeSendGatePlanDocs.test.ts` guards the plan and proves no external-exchange/send runtime tokens landed in routes, services, auth, admin, database, web runtime, iOS runtime, deploy/workflow/script, config, or project files.
+- No route, route registration, API client method, UI, iOS runtime behavior, account switching, auth change, migration, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag, pilot start, or PHI behavior is added.
+- Focused external-exchange/docs guard suite passed: 10 files, 81 tests.
+- Backend full suite passed: 107 files, 1084 tests.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- Verified-lab runtime-token scan passed with no matches in runtime/config/deploy/workflow/script/project files.
+- External-exchange/send runtime-token scan passed with no matches in runtime/config/deploy/workflow/script/project files.
 - `VISION.md` was checked directly and still supports the current smallest-scope, protected CaseProof ladder.
-- Helper audits confirmed Slice 88 should stay planning-only, reuse the lab-directory/account-scope contracts, and avoid route/runtime/UI/write/PHI behavior; the next active candidate is external exchange and send gate planning.
+- Helper audits confirmed Slice 89 should stay planning-only, separate `seamless_exchange_candidate` from send/acceptance permission, block autosend, and avoid route/runtime/UI/write/PHI behavior; the next active candidate is a pure external exchange and send non-dispatch contract.
 
 ## Most Recent Audited Coordination Marker
 
@@ -49,7 +49,7 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 88 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 89 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`.
 
 ## Latest CI-Verified CaseProof Slice
 
@@ -130,6 +130,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: external exchange and send gate planning.
+Next active candidate: pure external exchange and send non-dispatch contract.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

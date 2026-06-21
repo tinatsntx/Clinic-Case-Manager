@@ -340,6 +340,7 @@ Completed pure modules and docs:
 - pure CaseProof AI runtime gate with metadata-only manifest eligibility, short retention, metadata-only redaction, upstream-error redaction, human-review controls, and every model invocation, route, prompt storage, response storage, result persistence, external AI, autonomous approval, case decision, sensitive-payload, UI, write, production, and PHI switch false;
 - pure CaseProof limited pilot gate with one doctor-office account, one verified active CaseProof lab, one route type, one-case cap, owner GO metadata, named operational owners, role/MFA/resource/smoke/log/backup evidence, kill criteria, and every pilot start, PHI entry, route, flag, write, lab exchange, send, public-link, attachment-storage, AI-runtime, UI, and production switch false;
 - docs/static CaseProof verified-lab onboarding and live-lookup planning with server-derived active account scope, verified linked CaseProof lab account, active connection state, duplicate/ambiguity fail-closed rules, display-name distrust, owner-review fields, and no real lookup, onboarding, route, write, UI, send, exchange, production flag, AI, or PHI behavior;
+- docs/static CaseProof external exchange and send gate planning with action-class labels, verified-lab lookup prerequisites, human-review and staff-confirmation requirements, no-autosend rules, public-link/attachment/AI gate separation, owner-review fields, and no route, dispatch, write, send, exchange, lab acceptance, status event, production flag, pilot, or PHI behavior;
 - conservative CaseProof routing decision integration.
 
 Checks:
@@ -352,7 +353,7 @@ Checks:
 
 Status:
 
-- Contract/docs/test plus the explicitly approved disabled read-only backend route, Settings-only read-only display/client, test-only synthetic acceptance smoke checks, Settings-only synthetic human-review UI proof, pure no-login/public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, and docs/static verified-lab onboarding/live-lookup plan are complete; standing approval keeps the external exchange and send gate planning slice moving without an owner-wait pause.
+- Contract/docs/test plus the explicitly approved disabled read-only backend route, Settings-only read-only display/client, test-only synthetic acceptance smoke checks, Settings-only synthetic human-review UI proof, pure no-login/public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs/static verified-lab onboarding/live-lookup plan, and docs/static external exchange/send gate plan are complete; standing approval keeps the pure external exchange/send non-dispatch contract slice moving without an owner-wait pause.
 - No additional web client/UI beyond the approved Settings-only read-only display/client and synthetic human-review proof, auth changes, public/no-login link issuance or redemption, sending, uploads, storage, AI calls, live lab lookup, production flag enablement, or production PHI behavior are enabled. The only lab-directory runtime route is the approved disabled-by-default internal read-only backend API.
 - Inventory: `docs/caseproof-platform-contract-index.md`.
 - Discoverability barrel: `sync-backend/src/platform/index.ts`.
@@ -375,8 +376,9 @@ Runtime gate ladder status:
 12. Limited pilot gate.
 13. Verified-lab onboarding and live-lookup planning.
 14. External exchange and send gate planning.
+15. Pure external exchange and send non-dispatch contract.
 
-Current next slice: External exchange and send gate planning. The human-review UI proof is complete as a Settings-only synthetic local-state surface, the no-login/public-link contract is complete as a pure advisory contract, the attachment/photo contract is complete as a pure advisory contract, the AI runtime gate is complete as a pure non-invocation advisory contract, the limited pilot gate is complete as a pure non-start advisory contract, and verified-lab onboarding/live-lookup planning is complete as docs/static guard only; none of these is a route, persistence layer, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, or PHI behavior.
+Current next slice: Pure external exchange and send non-dispatch contract. The human-review UI proof is complete as a Settings-only synthetic local-state surface, the no-login/public-link contract is complete as a pure advisory contract, the attachment/photo contract is complete as a pure advisory contract, the AI runtime gate is complete as a pure non-invocation advisory contract, the limited pilot gate is complete as a pure non-start advisory contract, verified-lab onboarding/live-lookup planning is complete as docs/static guard only, and external exchange/send planning is complete as docs/static guard only; none of these is a route, persistence layer, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

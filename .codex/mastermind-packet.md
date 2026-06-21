@@ -12,26 +12,26 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 84: pure CaseProof AI runtime gate.
+Slice 85: hosted CI evidence refresh for Slice 84.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 84 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 85 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof AI runtime gate
+docs: record CaseProof Slice 84 CI evidence
 ```
 
 Observed results:
 
-- `sync-backend/src/platform/caseProofAiRuntimeGate.ts` implements a pure non-invocation AI runtime eligibility and safety-posture gate.
-- The gate can return `eligible_draft` only for existing metadata-only AI review manifests, but every result keeps model invocation, routes, prompt storage, response storage, result persistence, external AI, autonomous approval, case decisions, and sensitive payload acceptance false.
-- No backend route, web client, iOS runtime behavior, UI, auth integration, config flag, migration, AI proxy call, model/provider configuration, prompt relay, prompt/response/result storage, OCR execution, file upload, storage, production enablement, lab exchange, public link, send path, or PHI behavior is added.
-- Boundary proof covers backend runtime/config, web runtime, iOS runtime, root deploy/compose files, AI proxy files, workflows, scripts, migrations, and docs while preserving existing non-CaseProof CDL AI extraction surfaces.
+- Web Sync CI run `27893269991` passed for Slice 84 commit `be174f907b4714e2705ef27f86c22255f5cea8d3`.
+- This coordination refresh records hosted proof only.
+- No runtime source, tests, routes, stores, web behavior, config, migration, production flag, write path, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, or PHI behavior changes.
+- Slice 84 implemented `sync-backend/src/platform/caseProofAiRuntimeGate.ts` as a pure non-invocation AI runtime eligibility and safety-posture gate.
 - Focused AI runtime/docs guard suite passed: 8 files, 43 tests.
 - Backend full suite passed: 103 files, 1058 tests.
 - Backend build passed.
@@ -69,32 +69,32 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 84 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 83 at `6bfc08e1201653460acbd7bc9d56ebad4bd782dc`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 85 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 84 at `be174f907b4714e2705ef27f86c22255f5cea8d3`.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 83: pure CaseProof attachment/photo contract.
+Slice 84: pure CaseProof AI runtime gate.
 
 Commit pushed to `origin/main`:
 
 ```text
-6bfc08e1201653460acbd7bc9d56ebad4bd782dc
+be174f907b4714e2705ef27f86c22255f5cea8d3
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof attachment photo contract
+feat: add CaseProof AI runtime gate
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27892819994` passed for `6bfc08e1201653460acbd7bc9d56ebad4bd782dc`.
-- Focused attachment/photo/docs guard suite: 7 files, 40 tests passed.
-- Backend full suite: 101 files, 1048 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27893269991` passed for `be174f907b4714e2705ef27f86c22255f5cea8d3`.
+- Focused AI runtime/docs guard suite: 8 files, 43 tests passed.
+- Backend full suite: 103 files, 1058 tests passed.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- Expanded CaseProof attachment runtime/config scan passed with no matches in backend routes/services/auth/admin/db, web runtime, iOS runtime, deploy/workflows/scripts, env examples, or project config.
+- CaseProof AI runtime wiring scan, flag/table scan, and gate-source denylist scan passed with no matches.
 
 ## Previous Local-Verified Slice
 

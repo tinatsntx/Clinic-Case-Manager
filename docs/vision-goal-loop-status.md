@@ -147,6 +147,8 @@ Slice 79 status addendum: the coordination packet enabled-flag token caught by t
 
 Slice 80 status addendum: `web/src/domain/caseProofHumanReviewPreview.ts`, `web/src/pages/SettingsPage.tsx`, `web/src/styles/app.css`, and focused web/backend tests now implement and guard a Settings-only synthetic local-state human-review proof. It shows synthetic checklist rows and reviewer choices without backend routes, API client methods, persistence, storage, URL state, writes, send actions, lab exchange, public/no-login links, uploads/storage, AI/model calls, production flag enablement, or PHI behavior. Full local verification passed before push: backend 97 files / 1027 tests plus build, web 19 files / 256 tests plus build, compose config, diff check, and enabled-token safety scan. The next standing-approved implementation candidate is the no-login/public-link contract.
 
+Slice 81 status addendum: hosted proof for Slice 80 is recorded. Web Sync CI run `27889990903` passed for `25f5cee14def6ebe2e9868afbf3aa007b081e622`, confirming the Settings-only synthetic CaseProof human-review UI proof on GitHub. Slice 81 is coordination/docs only; the next standing-approved implementation candidate remains the no-login/public-link contract.
+
 ## Vision Goal Backlog
 
 | Priority | Goal | Status | Blocker | Next smallest safe slice | Tests needed | Web parity | iOS parity | Phone-browser parity |

@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 80 Settings-only synthetic CaseProof human-review UI proof; the final slice report records the pushed SHA.
-- Latest GitHub CI-verified CaseProof slice commit: `e5137b22f283e975adc35b6a1b49a3969c967bbd`
-- Latest GitHub CI evidence: Web Sync CI run `27888538412` passed for `e5137b22f283e975adc35b6a1b49a3969c967bbd`
+- Latest local-verified slice in this working tree: Slice 81 coordination refresh recording hosted CI evidence for Slice 80; the final slice report records the pushed SHA.
+- Latest GitHub CI-verified CaseProof slice commit: `25f5cee14def6ebe2e9868afbf3aa007b081e622`
+- Latest GitHub CI evidence: Web Sync CI run `27889990903` passed for `25f5cee14def6ebe2e9868afbf3aa007b081e622`
+- GitHub check for Slice 80: after the three-minute wait, `gh run list --commit 25f5cee` returned Web Sync CI run `27889990903` completed successfully.
 - GitHub check for Slice 79: after the three-minute wait, `gh run list --commit 09e7d7a` returned no workflow runs.
 - GitHub check for Slice 78: after the three-minute wait, Web Sync CI run `27889424220` completed with backend failure for `445fe09d0c64abf36157bc9e679de1882cf69cb7`; the failure was a coordination-packet literal enabled lab-directory flag token caught by `caseproofLabDirectoryRouteBoundary.test.ts`.
 - GitHub check for Slice 77: after the three-minute wait, `gh run list --commit d1c3a6e` returned no workflow runs.
@@ -74,6 +75,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Checked Slice 78 on GitHub after the required three-minute wait, found Web Sync CI backend failure caused by one coordination-packet enabled-flag token, and reworded the packet for Slice 79 without runtime changes.
 - Pushed Slice 79 coordination-token cleanup to GitHub, waited three minutes, and checked once; no workflow run was listed at the scheduled check.
 - Implemented Slice 80 as a Settings-only synthetic CaseProof human-review UI proof with local reviewer choices only, and updated the static guards/docs so the next CaseProof slice is the no-login/public-link contract.
+- Pushed Slice 80 to GitHub, waited three minutes, checked once, and observed Web Sync CI run `27889990903` completed successfully for `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
+- Refreshed coordination docs for Slice 81 so restarts treat Slice 80 as the latest hosted-CI-verified CaseProof slice.
 
 ## Slice 64 Verification Summary
 
@@ -263,6 +266,14 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Hidden-file enabled-token scan passed with no matches in tracked non-test, non-doc guard surfaces.
 - `git diff --check`: passed with CRLF notices only.
 - No backend route, API client method, storage, URL state, write path, production flag enablement, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, or PHI behavior was added.
+- GitHub check cadence honored: waited three minutes, checked once, and observed Web Sync CI run `27889990903` completed successfully for `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
+
+## Slice 81 Verification Summary
+
+- Recorded hosted CI evidence for Slice 80 in `.codex/mastermind-packet.md`, `session-status.md`, `CHATGPT_CODEX_HANDOFF.md`, and `docs/vision-goal-loop-status.md`.
+- This is coordination/docs only; no runtime source, tests, routes, stores, web behavior, config, migration, production flag, write path, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, or PHI behavior changes.
+- Focused coordination guard passed: 1 file / 7 tests.
+- `git diff --check`: passed with CRLF notices only.
 
 ## Current Boundary
 

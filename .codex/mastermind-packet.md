@@ -12,24 +12,24 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 80: add Settings-only synthetic CaseProof human-review UI proof.
+Slice 81: record hosted CI evidence for Slice 80.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 80 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 81 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof human review proof
+docs: record CaseProof Slice 80 CI evidence
 ```
 
 Observed results:
 
-- Slice 79 GitHub check: after the three-minute wait, no workflow runs were listed for `09e7d7ae084f638349893fc11b450b86674f5629`.
-- Slice 80 adds a Settings-only synthetic human-review UI proof with local reviewer choices for confirmed, corrected, waived, and held checklist rows.
+- Direct GitHub run proof for Slice 80: Web Sync CI run `27889990903` passed for `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
+- Slice 80 added a Settings-only synthetic human-review UI proof with local reviewer choices for confirmed, corrected, waived, and held checklist rows.
 - The proof is synthetic and local-state only: no backend route, API client method, persistence, URL state, storage, write, production flag enablement, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, or PHI behavior.
 - Focused web tests passed: 2 files, 98 tests.
 - Focused backend CaseProof guard suite passed after the coordination-doc refresh: 6 files, 37 tests.
@@ -63,32 +63,36 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 80 is the latest local-verified implementation slice in this packet update; the latest CI-verified CaseProof slice remains Slice 76 at `e5137b22f283e975adc35b6a1b49a3969c967bbd` until a newer hosted run completes.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 81 is the latest local-verified coordination slice in this packet update; the latest CI-verified CaseProof slice is Slice 80 at `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 77: record hosted CI evidence for Slice 76.
+Slice 80: Settings-only synthetic CaseProof human-review UI proof.
 
 Commit pushed to `origin/main`:
 
 ```text
-d1c3a6e40dc3b02e22b079762d76fd89f8581c11
+25f5cee14def6ebe2e9868afbf3aa007b081e622
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 76 CI evidence
+feat: add CaseProof human review proof
 ```
 
 Observed results:
 
-- Focused coordination/static-guard suite passed.
-- Backend full suite: 95 files, 1020 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27889990903` passed for `25f5cee14def6ebe2e9868afbf3aa007b081e622`.
+- Focused web proof: 2 files, 98 tests passed.
+- Focused backend CaseProof guard suite: 6 files, 37 tests passed.
+- Backend full suite: 97 files, 1027 tests passed.
 - Backend build passed.
-- `git diff --check` passed.
-- Helper audits confirmed the slice stayed docs/static coordination-only.
-- After the three-minute wait, the single GitHub run check found Web Sync CI run `27888538412` completed successfully for `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
+- Web full suite: 19 files, 256 tests passed.
+- Web build passed.
+- Docker compose config passed.
+- `git diff --check` passed with CRLF notices only.
+- Enabled-token safety scan passed with no matches in tracked non-test, non-doc guard surfaces.
 
 ## Previous Local-Verified Slice
 

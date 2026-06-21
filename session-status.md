@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 94 disabled external exchange/send route implementation proof, prepared for implementation commit `feat: add CaseProof exchange disabled routes`.
+- Latest local-verified slice in this working tree: Slice 95 enabled synthetic metadata-only route policy adoption, prepared for implementation commit `feat: adopt CaseProof exchange route policy`.
 - Latest GitHub CI-verified CaseProof slice commit: `a951383bf0895790b81e5438030f69599ac060c8`
 - Latest GitHub CI evidence: Web Sync CI run `27895581134` passed for `a951383bf0895790b81e5438030f69599ac060c8`
+- GitHub check for Slice 94: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - GitHub check for Slice 93: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully.
 - GitHub check for Slice 92: after the three-minute wait, `gh run list --commit af77ca6f` returned Web Sync CI run `27895247443` completed successfully.
 - GitHub check for Slice 90: after the three-minute wait, `gh run list --commit d4667c86` returned no workflow runs.
@@ -440,6 +441,21 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only; external-exchange runtime scans were limited to the expected flag, policy, disabled route, docs, and tests.
 
+## Slice 95 Verification Summary
+
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so synthetic enabled external exchange/send route candidates return pure route-policy verdict metadata instead of `501`.
+- Preserved disabled `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
+- Enabled route policy adoption uses existing backend auth, requires an `operator`-or-stricter actor role, derives exactly one active non-deleted membership from the read-only account store, and fails closed on missing, inactive, invalid, duplicate, ambiguous, or below-operator memberships.
+- Enabled POST bodies are rejected before body parsing or account lookup, and any query string is rejected generically before account lookup without passing client query keys into policy evaluation.
+- Added `docs/caseproof-external-exchange-enabled-route-policy-adoption.md` and updated runtime/roadmap/handoff/status docs so restarts treat this as metadata-only verdict proof, not send or exchange behavior.
+- This slice adds no request-body parsing, draft persistence, exchange persistence, status-event persistence, lab-directory lookup, verified-lab live lookup, route consumer, API client method, UI, iOS runtime behavior, account switching, migration, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior.
+- Focused external-exchange route suite passed: 1 file / 8 tests.
+- Focused external-exchange boundary/import/docs suite passed: 10 files / 64 tests.
+- Backend full suite passed: 113 files / 1130 tests.
+- Backend build passed.
+- `git diff --check` passed with CRLF notices only.
+- Route-source/body-query/secret scans passed with no matches.
+
 ## Slice 90 Verification Summary
 
 - Added `sync-backend/src/platform/caseProofExternalExchangeSendContract.ts` as a pure CaseProof external exchange/send non-dispatch contract.
@@ -455,4 +471,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved enabled synthetic metadata-only route policy adoption slice.
+Continue only in verified slices. The next implementation candidate is the standing-approved metadata-only external exchange request-body schema planning slice.

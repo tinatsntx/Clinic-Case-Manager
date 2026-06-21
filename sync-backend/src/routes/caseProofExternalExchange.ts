@@ -1,5 +1,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { authenticate } from "../auth/auth";
 import type { AppConfig } from "../config";
+import { accountScopeSchema, type AccountScope } from "../platform/accountIsolation";
+import type {
+  CaseProofAccountMembershipRecord,
+  CaseProofAccountStore
+} from "../platform/caseProofAccountStoreContract";
 import {
   evaluateCaseProofExternalExchangeRoutePolicy,
   type CaseProofExternalExchangeRouteBodyClass,
@@ -7,6 +13,13 @@ import {
   type CaseProofExternalExchangeRouteOperation,
   type CaseProofExternalExchangeRoutePolicyResult
 } from "../platform/caseProofExternalExchangeRoutePolicy";
+import { roleRank } from "../types";
+
+export type CaseProofExternalExchangeAccountScopeStore = Pick<CaseProofAccountStore, "listMembershipsForUser">;
+
+type DraftParams = {
+  draftId?: string;
+};
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -16,43 +29,160 @@ async function notImplemented(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(501).send({ error: "external_exchange_route_not_implemented" });
 }
 
-function evaluateDisabledGate(
+function activeMembershipToScope(membership: CaseProofAccountMembershipRecord): AccountScope | null {
+  if (!membership.active || membership.deleted || membership.membershipStatus !== "active") {
+    return null;
+  }
+
+  const parsed = accountScopeSchema.safeParse({
+    accountId: membership.accountId,
+    accountKind: membership.accountKind,
+    userId: membership.userId,
+    membershipRole: membership.role
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+async function activeScopeForActor(
+  store: CaseProofExternalExchangeAccountScopeStore | undefined,
+  userId: string
+): Promise<AccountScope | null> {
+  if (!store) {
+    return null;
+  }
+
+  const activeMemberships = (await store.listMembershipsForUser(userId)).filter(
+    (membership) => membership.active && !membership.deleted && membership.membershipStatus === "active"
+  );
+  if (activeMemberships.length !== 1) {
+    return null;
+  }
+
+  return activeMembershipToScope(activeMemberships[0]);
+}
+
+function queryMetadataFromUrl(url: string): Record<string, string> {
+  const query = url.split("?", 2)[1];
+  if (!query) {
+    return {};
+  }
+
+  return Object.fromEntries(new URLSearchParams(query).entries());
+}
+
+function requestHasBody(request: FastifyRequest): boolean {
+  const contentLength = request.headers["content-length"];
+  if (typeof contentLength === "string" && Number(contentLength) > 0) {
+    return true;
+  }
+  if (Array.isArray(contentLength) && contentLength.some((value) => Number(value) > 0)) {
+    return true;
+  }
+  return request.headers["transfer-encoding"] !== undefined;
+}
+
+function draftIdFromRequest(
+  request: FastifyRequest,
+  operation: CaseProofExternalExchangeRouteOperation
+): string | null {
+  if (operation === "create_draft") {
+    return null;
+  }
+
+  const params = request.params as DraftParams;
+  return params.draftId ?? null;
+}
+
+function evaluateRoutePolicy(
   config: AppConfig,
+  authenticated: boolean,
+  activeAccountScope: AccountScope | null,
   operation: CaseProofExternalExchangeRouteOperation,
   method: CaseProofExternalExchangeRouteMethod,
-  bodyClass: CaseProofExternalExchangeRouteBodyClass
+  bodyClass: CaseProofExternalExchangeRouteBodyClass,
+  requestedDraftId: string | null,
+  extraMetadata: Record<string, string> = {}
 ): CaseProofExternalExchangeRoutePolicyResult {
   return evaluateCaseProofExternalExchangeRoutePolicy({
     externalExchangeRoutesEnabled: config.caseProofExternalExchangeEnabled,
-    authenticated: false,
-    activeAccountScope: null,
+    authenticated,
+    activeAccountScope,
     operation,
     method,
-    bodyClass
+    bodyClass,
+    requestedDraftId,
+    ...extraMetadata
   });
 }
 
-function disabledGate(
+function sendPolicy(reply: FastifyReply, policy: CaseProofExternalExchangeRoutePolicyResult) {
+  return reply.code(policy.httpStatus).send({ policy });
+}
+
+function routePolicyGate(
   config: AppConfig,
+  accountStore: CaseProofExternalExchangeAccountScopeStore | undefined,
   operation: CaseProofExternalExchangeRouteOperation,
   method: CaseProofExternalExchangeRouteMethod,
   bodyClass: CaseProofExternalExchangeRouteBodyClass
 ) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    const policy = evaluateDisabledGate(config, operation, method, bodyClass);
-    if (policy.status === "disabled_not_found") {
+    const requestedDraftId = draftIdFromRequest(request, operation);
+    const disabledPolicy = evaluateRoutePolicy(config, false, null, operation, method, bodyClass, requestedDraftId);
+    if (disabledPolicy.status === "disabled_not_found") {
       return disabled(request, reply);
     }
 
-    return notImplemented(request, reply);
+    const actor = await authenticate(request, config);
+    if (!actor) {
+      return sendPolicy(reply, evaluateRoutePolicy(config, false, null, operation, method, bodyClass, requestedDraftId));
+    }
+    if (roleRank[actor.role] < roleRank.operator) {
+      return reply.code(403).send({ error: "insufficient_role" });
+    }
+
+    if (requestHasBody(request)) {
+      return sendPolicy(
+        reply,
+        evaluateRoutePolicy(config, true, null, operation, method, bodyClass, requestedDraftId, {
+          requestBody: "present"
+        })
+      );
+    }
+
+    const queryMetadata = queryMetadataFromUrl(request.url);
+    if (Object.keys(queryMetadata).length > 0) {
+      return sendPolicy(
+        reply,
+        evaluateRoutePolicy(config, true, null, operation, method, bodyClass, requestedDraftId, {
+          invalidQuery: "present"
+        })
+      );
+    }
+
+    const activeAccountScope = await activeScopeForActor(accountStore, actor.id);
+    const policy = evaluateRoutePolicy(
+      config,
+      true,
+      activeAccountScope,
+      operation,
+      method,
+      bodyClass,
+      requestedDraftId
+    );
+    return sendPolicy(reply, policy);
   };
 }
 
-export function registerCaseProofExternalExchangeRoutes(app: FastifyInstance, config: AppConfig): void {
+export function registerCaseProofExternalExchangeRoutes(
+  app: FastifyInstance,
+  config: AppConfig,
+  accountStore?: CaseProofExternalExchangeAccountScopeStore
+): void {
   app.post(
     "/v1/caseproof/external-exchange/drafts",
     {
-      onRequest: disabledGate(config, "create_draft", "POST", "metadata_only_draft_request")
+      onRequest: routePolicyGate(config, accountStore, "create_draft", "POST", "metadata_only_draft_request")
     },
     notImplemented
   );
@@ -60,7 +190,7 @@ export function registerCaseProofExternalExchangeRoutes(app: FastifyInstance, co
   app.get(
     "/v1/caseproof/external-exchange/drafts/:draftId",
     {
-      onRequest: disabledGate(config, "read_draft", "GET", "none")
+      onRequest: routePolicyGate(config, accountStore, "read_draft", "GET", "none")
     },
     notImplemented
   );
@@ -68,7 +198,7 @@ export function registerCaseProofExternalExchangeRoutes(app: FastifyInstance, co
   app.post(
     "/v1/caseproof/external-exchange/drafts/:draftId/confirm",
     {
-      onRequest: disabledGate(config, "confirm_draft", "POST", "metadata_only_staff_confirmation")
+      onRequest: routePolicyGate(config, accountStore, "confirm_draft", "POST", "metadata_only_staff_confirmation")
     },
     notImplemented
   );
@@ -76,7 +206,7 @@ export function registerCaseProofExternalExchangeRoutes(app: FastifyInstance, co
   app.post(
     "/v1/caseproof/external-exchange/drafts/:draftId/cancel",
     {
-      onRequest: disabledGate(config, "cancel_draft", "POST", "metadata_only_cancellation")
+      onRequest: routePolicyGate(config, accountStore, "cancel_draft", "POST", "metadata_only_cancellation")
     },
     notImplemented
   );

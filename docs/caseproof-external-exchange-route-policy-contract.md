@@ -124,4 +124,4 @@ This slice does not add:
 
 ## Next Gate
 
-The disabled-route implementation proof now consumes this pure route-policy contract only for disabled-gate posture. A later slice may add enabled synthetic metadata-only route policy adoption only after disabled HTTP tests, boundary tests, platform export tests, runtime token scans, account-scoped authorization proof, and no-autosend proof remain covered.
+The disabled-route implementation proof and enabled synthetic metadata-only route policy adoption now consume this pure route-policy contract without adding draft persistence, request-body parsing, sends, exchange, writes, or PHI behavior. A later slice may document request-body schemas for future metadata-only draft preparation only after disabled HTTP tests, boundary tests, platform export tests, runtime token scans, account-scope fail-closed proof, and no-autosend proof remain covered.

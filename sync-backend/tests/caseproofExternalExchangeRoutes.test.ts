@@ -14,22 +14,40 @@ import type { CaseProofLabDirectoryStore } from "../src/platform/caseProofPostgr
 import type { CaseProofLabDirectoryPersistenceRecord } from "../src/platform/labDirectoryPersistenceContract";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const now = "2026-06-21T00:00:00.000Z";
+const actorUserId = "user_tina_synthetic";
+const operatorHeaders = {
+  "x-dev-user": actorUserId,
+  "x-dev-role": "operator"
+};
 
 const candidateRoutes = [
   {
+    bodyClass: "metadata_only_draft_request",
     method: "POST",
+    operation: "create_draft",
+    routeTemplate: "/v1/caseproof/external-exchange/drafts",
     url: "/v1/caseproof/external-exchange/drafts"
   },
   {
+    bodyClass: "none",
     method: "GET",
+    operation: "read_draft",
+    routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId",
     url: "/v1/caseproof/external-exchange/drafts/draft:synthetic"
   },
   {
+    bodyClass: "metadata_only_staff_confirmation",
     method: "POST",
+    operation: "confirm_draft",
+    routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/confirm",
     url: "/v1/caseproof/external-exchange/drafts/draft:synthetic/confirm"
   },
   {
+    bodyClass: "metadata_only_cancellation",
     method: "POST",
+    operation: "cancel_draft",
+    routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/cancel",
     url: "/v1/caseproof/external-exchange/drafts/draft:synthetic/cancel"
   }
 ] as const;
@@ -44,28 +62,32 @@ const devHeaders = [
 ] as const;
 
 class FakeCaseProofAccountStore implements CaseProofAccountStore {
-  readonly calls: string[] = [];
+  readonly userLookups: string[] = [];
+  readonly accountLookups: string[] = [];
+  readonly membershipLookups: Array<[string, string]> = [];
+  readonly membershipForUserLookups: Array<[string, string]> = [];
+  membershipsByUser = new Map<string, CaseProofAccountMembershipRecord[]>();
 
-  async getAccountById(_accountId: string): Promise<CaseProofAccountRecord | null> {
-    this.calls.push("getAccountById");
+  async getAccountById(accountId: string): Promise<CaseProofAccountRecord | null> {
+    this.accountLookups.push(accountId);
     return null;
   }
 
-  async listMembershipsForUser(_userId: string): Promise<CaseProofAccountMembershipRecord[]> {
-    this.calls.push("listMembershipsForUser");
-    return [];
+  async listMembershipsForUser(userId: string): Promise<CaseProofAccountMembershipRecord[]> {
+    this.userLookups.push(userId);
+    return this.membershipsByUser.get(userId) ?? [];
   }
 
-  async getMembership(_accountId: string, _userId: string): Promise<CaseProofAccountMembershipRecord | null> {
-    this.calls.push("getMembership");
+  async getMembership(accountId: string, userId: string): Promise<CaseProofAccountMembershipRecord | null> {
+    this.membershipLookups.push([accountId, userId]);
     return null;
   }
 
   async getMembershipForUser(
-    _accountId: string,
-    _userId: string
+    accountId: string,
+    userId: string
   ): Promise<CaseProofAccountMembershipRecord | null> {
-    this.calls.push("getMembershipForUser");
+    this.membershipForUserLookups.push([accountId, userId]);
     return null;
   }
 }
@@ -98,6 +120,40 @@ class FakeCaseProofLabDirectoryStore implements CaseProofLabDirectoryStore {
 
 function readRepoFile(relativePath: string): string {
   return readFileSync(resolve(repoRoot, relativePath), "utf8");
+}
+
+function membership(
+  accountId = "acct-synthetic-doctor-office",
+  accountKind: CaseProofAccountMembershipRecord["accountKind"] = "doctor_office",
+  role: CaseProofAccountMembershipRecord["role"] = "operator",
+  overrides: Partial<CaseProofAccountMembershipRecord> = {}
+): CaseProofAccountMembershipRecord {
+  return Object.freeze({
+    membershipId: `mem-${accountKind}-${role}-${accountId}`,
+    accountId,
+    accountKind,
+    userId: actorUserId,
+    role,
+    membershipStatus: "active",
+    synthetic: true,
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+    deleted: false,
+    active: true,
+    ...overrides
+  });
+}
+
+function expectOnlyListMembershipLookups(store: FakeCaseProofAccountStore, userIds: string[]): void {
+  expect(store.userLookups).toEqual(userIds);
+  expect(store.accountLookups).toEqual([]);
+  expect(store.membershipLookups).toEqual([]);
+  expect(store.membershipForUserLookups).toEqual([]);
+}
+
+function expectNoLabDirectoryLookups(store: FakeCaseProofLabDirectoryStore): void {
+  expect(store.calls).toEqual([]);
 }
 
 describe("CaseProof external exchange disabled routes", () => {
@@ -261,31 +317,230 @@ describe("CaseProof external exchange disabled routes", () => {
         expect(response.json()).toEqual({ error: "not_found" });
       }
 
-      expect(accountStore.calls).toEqual([]);
-      expect(labDirectoryStore.calls).toEqual([]);
+      expectOnlyListMembershipLookups(accountStore, []);
+      expectNoLabDirectoryLookups(labDirectoryStore);
       expect(fetchCalls).toBe(0);
     } finally {
       await app.close();
     }
   });
 
-  it("returns not implemented when explicitly enabled without adding auth, parser, write, or dispatch behavior", async () => {
-    const app = buildApp({ config: testConfig({ caseProofExternalExchangeEnabled: true }) });
+  it("returns enabled synthetic metadata-only policy results for every route manifest candidate", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by CaseProof external exchange route policy adoption");
+    };
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      fetchFn
+    });
 
     try {
-      const response = await app.inject({
-        method: "POST",
-        url: "/v1/caseproof/external-exchange/drafts",
-        headers: { "content-type": "application/json" },
-        payload: "{"
-      });
+      for (const candidate of candidateRoutes) {
+        const response = await app.inject({
+          method: candidate.method,
+          url: candidate.url,
+          headers: operatorHeaders
+        });
 
-      expect(response.statusCode).toBe(501);
-      expect(response.json()).toEqual({ error: "external_exchange_route_not_implemented" });
-      expect(response.body).not.toContain("authentication_required");
-      expect(response.body).not.toContain("Unexpected");
+        expect(response.statusCode, `${candidate.method} ${candidate.url}`).toBe(200);
+        const body = response.json() as { policy: Record<string, unknown> };
+        expect(body.policy).toMatchObject({
+          status: "allowed_metadata_only",
+          httpStatus: 200,
+          operation: candidate.operation,
+          method: candidate.method,
+          routeTemplate: candidate.routeTemplate,
+          bodyClass: candidate.bodyClass,
+          requiredRole: "operator_or_stricter",
+          routePolicyAllowed: true,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false,
+          routeEnablementAllowed: false,
+          featureFlagEnablementAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false
+        });
+        expect(body.policy.reasonCodes).toEqual([
+          "route_manifest_candidate_only",
+          "active_account_id_is_boundary",
+          "confirm_is_not_dispatch",
+          "non_dispatch_route_policy_only",
+          "send_dispatch_forbidden",
+          "lab_exchange_forbidden",
+          "status_event_write_forbidden",
+          "lab_acceptance_write_forbidden",
+          "writes_forbidden",
+          "route_enablement_forbidden",
+          "feature_flag_enablement_forbidden",
+          "public_link_forbidden",
+          "attachment_storage_forbidden",
+          "ai_runtime_forbidden",
+          "production_phi_entry_not_allowed"
+        ]);
+        expect(response.body).not.toContain("acct-synthetic-doctor-office");
+        expect(response.body).not.toContain(actorUserId);
+      }
+
+      expectOnlyListMembershipLookups(accountStore, candidateRoutes.map(() => actorUserId));
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expect(fetchCalls).toBe(0);
     } finally {
       await app.close();
+    }
+  });
+
+  it("rejects enabled POST bodies and spoofed query metadata before parsing or account lookup", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true, requestBodyLimitBytes: 32 }),
+      caseProofAccountStore: accountStore
+    });
+
+    try {
+      const malformedBodyResponse = await app.inject({
+        method: "POST",
+        url: "/v1/caseproof/external-exchange/drafts",
+        headers: { ...operatorHeaders, "content-type": "application/json" },
+        payload: "{"
+      });
+      expect(malformedBodyResponse.statusCode).toBe(400);
+      expect(malformedBodyResponse.json()).toMatchObject({
+        policy: {
+          status: "invalid_request",
+          httpStatus: 400,
+          routePolicyAllowed: false,
+          reasonCodes: ["invalid_request", "send_dispatch_forbidden"]
+        }
+      });
+      expect(malformedBodyResponse.body).not.toContain("Unexpected");
+      expect(malformedBodyResponse.body).not.toContain("FST_ERR");
+
+      const queryResponse = await app.inject({
+        method: "GET",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic?accountId=acct-attacker&userId=attacker&role=admin&sendApproved=true",
+        headers: operatorHeaders
+      });
+      expect(queryResponse.statusCode).toBe(400);
+      expect(queryResponse.json()).toMatchObject({
+        policy: {
+          status: "invalid_request",
+          httpStatus: 400,
+          routePolicyAllowed: false,
+          reasonCodes: ["invalid_request", "send_dispatch_forbidden"]
+        }
+      });
+      expect(queryResponse.body).not.toContain("acct-attacker");
+      expectOnlyListMembershipLookups(accountStore, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("fails closed on enabled unauthenticated requests, viewer actors, and inactive or ambiguous account scopes", async () => {
+    const unauthenticatedStore = new FakeCaseProofAccountStore();
+    const unauthenticatedApp = buildApp({
+      config: testConfig({
+        caseProofExternalExchangeEnabled: true,
+        devAuthEnabled: false,
+        syncApiToken: "synthetic-token-with-enough-length"
+      }),
+      caseProofAccountStore: unauthenticatedStore
+    });
+
+    try {
+      const response = await unauthenticatedApp.inject({
+        method: "GET",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic"
+      });
+
+      expect(response.statusCode).toBe(401);
+      expect(response.json()).toMatchObject({
+        policy: {
+          status: "unauthenticated",
+          httpStatus: 401,
+          routePolicyAllowed: false,
+          reasonCodes: ["authentication_required", "send_dispatch_forbidden"]
+        }
+      });
+      expectOnlyListMembershipLookups(unauthenticatedStore, []);
+    } finally {
+      await unauthenticatedApp.close();
+    }
+
+    const viewerStore = new FakeCaseProofAccountStore();
+    const viewerApp = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: viewerStore
+    });
+
+    try {
+      const response = await viewerApp.inject({
+        method: "GET",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic",
+        headers: {
+          "x-dev-user": actorUserId,
+          "x-dev-role": "viewer"
+        }
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toEqual({ error: "insufficient_role" });
+      expectOnlyListMembershipLookups(viewerStore, []);
+    } finally {
+      await viewerApp.close();
+    }
+
+    for (const memberships of [
+      [],
+      [
+        membership("acct-synthetic-doctor-office", "doctor_office", "operator", {
+          membershipStatus: "revoked",
+          active: false
+        })
+      ],
+      [membership(), membership("acct-synthetic-demo", "demo", "operator")],
+      [membership("acct-synthetic-doctor-office", "doctor_office", "viewer")],
+      [
+        membership("acct-synthetic-doctor-office", "doctor_office", "operator", {
+          userId: " "
+        })
+      ]
+    ]) {
+      const accountStore = new FakeCaseProofAccountStore();
+      accountStore.membershipsByUser.set(actorUserId, memberships);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true }),
+        caseProofAccountStore: accountStore
+      });
+
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: "/v1/caseproof/external-exchange/drafts/draft:synthetic",
+          headers: operatorHeaders
+        });
+
+        expect(response.statusCode).toBe(403);
+        const policy = (response.json() as { policy: { status: string; routePolicyAllowed: boolean } }).policy;
+        expect(["active_account_required", "forbidden_role"]).toContain(policy.status);
+        expect(policy.routePolicyAllowed).toBe(false);
+        expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+      } finally {
+        await app.close();
+      }
     }
   });
 
@@ -298,12 +553,13 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain('"/v1/caseproof/external-exchange/drafts/:draftId"');
     expect(routeSource).toContain('"/v1/caseproof/external-exchange/drafts/:draftId/confirm"');
     expect(routeSource).toContain('"/v1/caseproof/external-exchange/drafts/:draftId/cancel"');
-    expect(routeSource).toContain("onRequest: disabledGate");
+    expect(routeSource).toContain("onRequest: routePolicyGate");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeRoutePolicy");
     expect(routeSource).toContain("config.caseProofExternalExchangeEnabled");
+    expect(routeSource).toContain("listMembershipsForUser(userId)");
     expect(routeSource).not.toMatch(/\brequireRole\b|\brequest\.(?:body|query)\b|\brequest\.actor\b/u);
     expect(routeSource).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
     expect(routeSource).not.toMatch(/\b(?:fetch|mailto|twilio|sendgrid|smtp|webhook|EDI|portal|publicUrl|signedUrl|upload|download|fileBytes|base64|OpenAI|AI_PROXY|AIProxy|model|prompt|ocr|patient|caseNote|credentialedUrl|rawPrompt|rawResponse|providerPayload)\b/u);
-    expect(appSource.match(/registerCaseProofExternalExchangeRoutes\(app, config\)/gu)?.length).toBe(1);
+    expect(appSource.match(/registerCaseProofExternalExchangeRoutes\(app, config, resolvedCaseProofAccountStore\)/gu)?.length).toBe(1);
   });
 });

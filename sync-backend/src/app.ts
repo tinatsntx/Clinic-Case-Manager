@@ -148,7 +148,8 @@ export function buildApp({
 }: BuildAppOptions) {
   const caseStore: CaseStore =
     store ?? (config.databaseUrl ? new PostgresCaseStore(config.databaseUrl) : new MemoryCaseStore());
-  const shouldResolveCaseProofAccountStore = config.caseProofAccountsEnabled || config.caseProofLabDirectoryEnabled;
+  const shouldResolveCaseProofAccountStore =
+    config.caseProofAccountsEnabled || config.caseProofLabDirectoryEnabled || config.caseProofExternalExchangeEnabled;
   const resolvedCaseProofAccountStore =
     caseProofAccountStore ??
     (shouldResolveCaseProofAccountStore && config.databaseUrl ? postgresCaseProofAccountStore(config.databaseUrl) : undefined);
@@ -243,7 +244,7 @@ export function buildApp({
   registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
   registerCaseProofAccountScopeRoutes(app, config, resolvedCaseProofAccountStore);
   registerCaseProofLabDirectoryRoutes(app, config, resolvedCaseProofAccountStore, resolvedCaseProofLabDirectoryStore);
-  registerCaseProofExternalExchangeRoutes(app, config);
+  registerCaseProofExternalExchangeRoutes(app, config, resolvedCaseProofAccountStore);
 
   const exportStore: ExportStore = {
     listCases: (includeDeleted) => caseStore.listCases(includeDeleted),

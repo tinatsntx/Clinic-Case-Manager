@@ -70,4 +70,4 @@ This slice does not add:
 
 ## Next Gate
 
-A later slice may add enabled synthetic metadata-only route policy adoption. That later slice must derive auth and active account scope server-side, prove duplicate or ambiguous memberships fail closed, keep request and response fields minimized, and continue to keep dispatch, lab exchange, CaseProof stores/writes, status events, lab acceptance, public links, attachment storage, AI runtime, production flag enablement, and PHI behavior disabled.
+Enabled synthetic metadata-only route policy adoption now derives auth and active account scope server-side, proves duplicate or ambiguous memberships fail closed, keeps response fields minimized, and continues to keep dispatch, lab exchange, CaseProof stores/writes, status events, lab acceptance, public links, attachment storage, AI runtime, production flag enablement, and PHI behavior disabled. A later slice may document request-body schemas for future metadata-only draft preparation, but it must preserve no-autosend and no-write posture.

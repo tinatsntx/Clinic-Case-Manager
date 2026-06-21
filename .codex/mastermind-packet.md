@@ -12,34 +12,36 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 94: disabled external exchange/send route implementation proof.
+Slice 95: enabled synthetic metadata-only route policy adoption.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 94 implementation commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 95 implementation commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof exchange disabled routes
+feat: adopt CaseProof exchange route policy
 ```
 
 Observed results:
 
 - Slice 93 GitHub check: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully for `a951383bf0895790b81e5438030f69599ac060c8`.
-- Added `sync-backend/src/routes/caseProofExternalExchange.ts` as a disabled-only CaseProof external exchange/send route implementation proof.
-- Added `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` to prove the four draft manifest routes return disabled `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
-- Added `docs/caseproof-external-exchange-disabled-route-proof.md` and updated coordination/runtime docs so restarts treat the disabled route proof as complete.
-- Disabled HTTP tests cover no-auth/dev-auth/token-auth-shaped requests plus malformed JSON, oversized JSON, urlencoded, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, and raw delivery-shaped POST payloads. Fake account stores, fake lab-directory stores, and a throwing fetch function are not touched.
-- Synthetic enabled requests return `501 external_exchange_route_not_implemented`, not an enabled exchange or send behavior.
-- No auth integration, account-store lookup, lab-directory lookup, API client method, UI, iOS runtime behavior, account switching, migration, exchange table, draft table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior is added.
-- Focused external-exchange route proof suite passed: 5 files, 30 tests.
-- Focused Slice 94 plus stale boundary guard suite passed: 10 files, 65 tests.
-- Backend full suite passed: 113 files, 1128 tests.
+- Slice 94 GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
+- Updated the four external exchange/send draft route candidates so synthetic enabled requests return pure route-policy verdict metadata instead of `501`.
+- Preserved disabled `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
+- Enabled route policy adoption uses existing backend auth, `operator`-or-stricter actor role, and exactly one active non-deleted account membership from the read-only account store.
+- Enabled POST bodies are rejected before body parsing or account lookup, and any query string is rejected generically before account lookup without passing client query keys into policy evaluation.
+- Added `docs/caseproof-external-exchange-enabled-route-policy-adoption.md` and updated coordination/runtime docs so restarts treat this as metadata-only verdict proof.
+- No request-body parsing, draft persistence, exchange persistence, status-event persistence, lab-directory lookup, verified-lab live lookup, route consumer, API client method, UI, iOS runtime behavior, account switching, migration, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior is added.
+- Focused external-exchange route suite passed: 1 file, 8 tests.
+- Focused external-exchange boundary/import/docs suite passed: 10 files, 64 tests.
+- Backend full suite passed: 113 files, 1130 tests.
 - Backend build passed.
-- `git diff --check` passed with CRLF notices only; external-exchange runtime scans were limited to the expected flag, policy, disabled route, docs, and tests.
+- `git diff --check` passed with CRLF notices only.
+- Route-source/body-query/secret scans passed with no matches.
 
 ## Most Recent Audited Coordination Marker
 
@@ -49,7 +51,7 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 94 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 93 at `a951383bf0895790b81e5438030f69599ac060c8`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 95 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 93 at `a951383bf0895790b81e5438030f69599ac060c8`.
 
 ## Latest CI-Verified CaseProof Slice
 

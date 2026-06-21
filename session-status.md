@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 98 pure/unwired metadata-only external exchange request-body schema contract; implementation SHA will be recorded after the guarded push.
-- Latest GitHub CI-verified CaseProof slice commit: `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`
-- Latest GitHub CI evidence: Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`
+- Latest local-verified slice in this working tree: Slice 99 disabled/no-parse request-body schema runtime non-adoption proof; implementation SHA will be recorded after the guarded push.
+- Latest GitHub CI-verified CaseProof slice commit: `7b99c6590203f9af03a9680ee739579b0a07fc21`
+- Latest GitHub CI evidence: Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`
+- GitHub check for Slice 98: after the three-minute wait, Web Sync CI run `27897330089` completed successfully for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
 - GitHub check for Slice 97: after the three-minute wait, Web Sync CI run `27896895137` completed successfully for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - GitHub check for Slice 96 evidence refresh: after the three-minute wait, `gh run list --commit ca0fc888` returned no workflow runs.
 - GitHub check for Slice 94: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
@@ -499,6 +500,21 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Route no-parser scan passed with no matches.
 - Runtime non-import/true-switch scan passed with no matches.
 - Stricter changed-file sensitive-token scan passed with no matches.
+- Hosted proof: Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
+
+## Slice 99 Verification Summary
+
+- Added disabled/no-parse request-body schema runtime non-adoption proof in `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts`, `sync-backend/tests/caseproofExternalExchangeRequestBodyRuntimeNonAdoption.test.ts`, and `docs/caseproof-external-exchange-request-body-runtime-non-adoption.md`.
+- Valid contract-shaped draft request, confirmation, and cancellation POST bodies remain rejected before account lookup and without body identifier echo while disabled and synthetically enabled.
+- Static guards prove the route does not import or call the pure request-body contract evaluator, does not read `request.body`, and does not define body schemas or parser hooks.
+- This slice adds no parser, draft persistence, exchange persistence, status-event persistence, route consumer, API client method, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior.
+- Focused request-body runtime non-adoption/docs/route guard suite passed: 6 files / 36 tests.
+- Backend full suite passed: 117 files / 1156 tests.
+- Backend build passed.
+- `git diff --check` passed with CRLF notices only.
+- Route no-parser scan passed with no matches.
+- Runtime request-body contract non-import scan passed with no matches.
+- Exact Web Sync CI security scan passed across 330 tracked files.
 
 ## Slice 90 Verification Summary
 
@@ -515,4 +531,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved disabled/no-parse request-body schema runtime non-adoption guard slice.
+Continue only in verified slices. The next implementation candidate remains a separate parser proof or external-exchange guard; request-body parsing is not started.

@@ -120,8 +120,10 @@ describe("CaseProof external exchange request-body contract boundary", () => {
     expect(doc).toContain("routeBodyParsingAllowed: false");
     expect(doc).toContain("draftPersistenceAllowed: false");
     expect(doc).toContain("client-supplied boundary fields fail closed");
-    expect(plan).toContain("pure/unwired metadata-only request-body schema contract now exists");
+    expect(plan).toContain(
+      "pure/unwired metadata-only request-body schema contract and runtime non-adoption proof now exist"
+    );
     expect(index).toContain("external exchange request-body schema contract");
-    expect(index).toContain("never parses route bodies, persists drafts, dispatches sends");
+    expect(index).toContain("runtime non-adoption proof shows valid contract-shaped POST bodies are rejected before account lookup");
   });
 });

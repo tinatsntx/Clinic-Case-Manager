@@ -150,6 +150,7 @@ describe("CaseProof platform index", () => {
     expect(doc).toContain("external exchange/send non-dispatch contract");
     expect(doc).toContain("external exchange/send route-policy contract");
     expect(doc).toContain("external exchange request-body schema contract");
+    expect(doc).toContain("Disabled/no-parse request-body schema runtime non-adoption guard: complete");
     expect(doc).toContain("Approved Settings display guardrails");
     expect(doc).toContain("no direct platform-module import by web");
     expect(doc).not.toContain("019_caseproof_lab_directory.sql` uncreated");

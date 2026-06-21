@@ -60,7 +60,9 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
   it("defines docs/static request-body schema planning without approving runtime parsing", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("pure/unwired metadata-only request-body schema contract now exists");
+    expect(plan).toContain(
+      "pure/unwired metadata-only request-body schema contract and runtime non-adoption proof now exist"
+    );
     expect(plan).toContain(
       "do not register routes, parse route request bodies, add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
     );
@@ -74,6 +76,8 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
 
     expect(plan).toContain("disabled `404` before auth and before body parsing");
     expect(plan).toContain("synthetic enabled POST requests with any body are rejected by header before account lookup");
+    expect(plan).toContain("valid contract-shaped POST bodies are rejected before account lookup");
+    expect(plan).toContain("without echoing body identifiers");
     expect(plan).toContain("any query string is rejected before account lookup without passing client query keys into policy evaluation");
     expect(plan).toContain("does not read `request.body`, does not define body schemas, and does not write data");
     expect(plan).toContain("must preserve disabled `404` before body parsing while the flag is false");
@@ -156,9 +160,11 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
   it("requires later proof before any runtime parser exists", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("Before any future route parses these bodies, a later slice must prove");
+    expect(plan).toContain("Before any future route parses these bodies, a later parser slice must prove");
     expect(plan).toContain("disabled `404` still happens before auth and body parsing");
+    expect(plan).toContain("the completed runtime non-adoption proof remains covered or is deliberately superseded");
     expect(plan).toContain("current synthetic enabled no-body behavior remains covered until the parser slice explicitly changes it");
+    expect(plan).toContain("valid contract-shaped POST bodies either continue to fail closed before account lookup");
     expect(plan).toContain("malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, and PHI-shaped bodies fail closed");
     expect(plan).toContain("exactly one active membership is required");
     expect(plan).toContain("all non-dispatch contract operational switches remain false");

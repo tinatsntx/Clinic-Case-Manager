@@ -54,6 +54,56 @@ const candidateRoutes = [
 
 const postCandidateRoutes = candidateRoutes.filter((candidate) => candidate.method === "POST");
 
+const validRequestBodiesByOperation = {
+  create_draft: {
+    schemaVersion: "caseproof.externalExchangeDraftRequest.v1",
+    actionClass: "caseproof_packet_submission",
+    deliveryChannel: "caseproof_internal",
+    reviewedPacketId: "synthetic-packet",
+    routingDecisionId: "decision:synthetic-packet:synthetic-caseproof-lab",
+    routingDecisionVersion: "routing-v1",
+    packetReviewVersion: "review-v1",
+    targetLabDirectoryEntryId: "synthetic-lab-directory-entry",
+    idempotencyKey: "idempotency:synthetic-packet:request",
+    staffIntent: "prepare_draft_only",
+    clientDisplayVersion: "display-v1"
+  },
+  confirm_draft: {
+    schemaVersion: "caseproof.externalExchangeDraftConfirmation.v1",
+    draftVersion: "draft-v1",
+    idempotencyKey: "idempotency:synthetic-draft:confirm",
+    staffIntent: "confirm_draft_only",
+    acknowledgedControls: [
+      "human_review_required",
+      "explicit_staff_confirmation_required",
+      "no_autosend",
+      "metadata_only_audit_required",
+      "send_dispatch_forbidden",
+      "production_phi_entry_not_allowed"
+    ]
+  },
+  cancel_draft: {
+    schemaVersion: "caseproof.externalExchangeDraftCancellation.v1",
+    draftVersion: "draft-v1",
+    idempotencyKey: "idempotency:synthetic-draft:cancel",
+    staffIntent: "cancel_draft_only",
+    cancellationReason: "staff_cancelled"
+  }
+} as const;
+
+function validRequestBodyForOperation(operation: (typeof candidateRoutes)[number]["operation"]) {
+  switch (operation) {
+    case "create_draft":
+      return validRequestBodiesByOperation.create_draft;
+    case "confirm_draft":
+      return validRequestBodiesByOperation.confirm_draft;
+    case "cancel_draft":
+      return validRequestBodiesByOperation.cancel_draft;
+    case "read_draft":
+      throw new Error("Read-draft route must not receive a request-body contract payload");
+  }
+}
+
 const devHeaders = [
   {},
   { "x-dev-user": "viewer-synthetic", "x-dev-role": "viewer" },
@@ -325,6 +375,55 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("returns disabled 404 before adopting valid request-body contract-shaped POST bodies", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by disabled CaseProof external exchange request-body non-adoption");
+    };
+    const app = buildApp({
+      config: testConfig(),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      fetchFn
+    });
+
+    try {
+      for (const candidate of postCandidateRoutes) {
+        const response = await app.inject({
+          method: candidate.method,
+          url: candidate.url,
+          headers: {
+            ...operatorHeaders,
+            "content-type": "application/json"
+          },
+          payload: JSON.stringify(validRequestBodyForOperation(candidate.operation))
+        });
+
+        expect(response.statusCode, candidate.url).toBe(404);
+        expect(response.json()).toEqual({ error: "not_found" });
+        expect(response.body).not.toContain("policy");
+        expect(response.body).not.toContain("schema_allowed_metadata_only");
+        expect(response.body).not.toContain("metadata_only_schema_allowed");
+        expect(response.body).not.toContain("schemaVersion");
+        expect(response.body).not.toContain("reviewedPacketId");
+        expect(response.body).not.toContain("idempotency");
+        expect(response.body).not.toContain("synthetic-lab-directory-entry");
+        expect(response.body).not.toContain("request_failed");
+        expect(response.body).not.toContain("Unexpected");
+        expect(response.body).not.toContain("FST_ERR");
+      }
+
+      expectOnlyListMembershipLookups(accountStore, []);
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expect(fetchCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("returns enabled synthetic metadata-only policy results for every route manifest candidate", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
@@ -427,6 +526,30 @@ describe("CaseProof external exchange disabled routes", () => {
       });
       expect(malformedBodyResponse.body).not.toContain("Unexpected");
       expect(malformedBodyResponse.body).not.toContain("FST_ERR");
+
+      for (const candidate of postCandidateRoutes) {
+        const response = await app.inject({
+          method: candidate.method,
+          url: candidate.url,
+          headers: { ...operatorHeaders, "content-type": "application/json" },
+          payload: JSON.stringify(validRequestBodyForOperation(candidate.operation))
+        });
+
+        expect(response.statusCode, candidate.url).toBe(400);
+        expect(response.json()).toMatchObject({
+          policy: {
+            status: "invalid_request",
+            httpStatus: 400,
+            routePolicyAllowed: false,
+            reasonCodes: ["invalid_request", "send_dispatch_forbidden"]
+          }
+        });
+        expect(response.body).not.toContain("schema_allowed_metadata_only");
+        expect(response.body).not.toContain("metadata_only_schema_allowed");
+        expect(response.body).not.toContain("reviewedPacketId");
+        expect(response.body).not.toContain("idempotency");
+        expect(response.body).not.toContain("synthetic-lab-directory-entry");
+      }
 
       const queryResponse = await app.inject({
         method: "GET",

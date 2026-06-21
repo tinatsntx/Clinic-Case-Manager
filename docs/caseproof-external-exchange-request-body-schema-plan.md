@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Request-body schema planning plus pure/unwired metadata-only request-body schema contract now exists. This document and the pure contract do not register routes, parse route request bodies, add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
+Status: Request-body schema planning plus pure/unwired metadata-only request-body schema contract and runtime non-adoption proof now exist. This document, the pure contract, and the runtime non-adoption proof do not register routes, parse route request bodies, add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
 
 ## Purpose
 
@@ -22,6 +22,7 @@ The current route posture remains:
 
 - `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` returns disabled `404` before auth and before body parsing;
 - synthetic enabled POST requests with any body are rejected by header before account lookup;
+- valid contract-shaped POST bodies are rejected before account lookup and without echoing body identifiers;
 - any query string is rejected before account lookup without passing client query keys into policy evaluation;
 - the route does not read `request.body`, does not define body schemas, and does not write data.
 
@@ -140,10 +141,12 @@ The pure contract uses a recursive forbidden-key scan. Runtime code still does n
 
 ## Required Later Proof
 
-Before any future route parses these bodies, a later slice must prove:
+Before any future route parses these bodies, a later parser slice must prove:
 
 - disabled `404` still happens before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`;
+- the completed runtime non-adoption proof remains covered or is deliberately superseded;
 - current synthetic enabled no-body behavior remains covered until the parser slice explicitly changes it;
+- valid contract-shaped POST bodies either continue to fail closed before account lookup or are handled by an explicitly scoped parser without echoing body identifiers;
 - malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, and PHI-shaped bodies fail closed without echoing body content;
 - account, actor, role, lab, linked account, and permission facts are server-derived;
 - exactly one active membership is required before any draft posture is evaluated;
@@ -152,4 +155,4 @@ Before any future route parses these bodies, a later slice must prove:
 
 ## Next Gate
 
-The pure/unwired metadata-only request-body schema contract is implemented in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`. The next gate is disabled/no-parse request-body schema runtime non-adoption proof or a later explicitly scoped parser slice; until then the contract remains route-free, parser-runtime-free, write-free, UI-free, production-disabled, and PHI-free.
+The pure/unwired metadata-only request-body schema contract is implemented in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`, and disabled/no-parse request-body schema runtime non-adoption proof is documented in `docs/caseproof-external-exchange-request-body-runtime-non-adoption.md`. A later explicitly scoped parser slice remains separate; until then the contract remains route-free, parser-runtime-free, write-free, UI-free, production-disabled, and PHI-free.

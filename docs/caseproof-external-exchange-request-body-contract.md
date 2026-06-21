@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Pure request-body schema contract only. This contract is not a backend route parser, does not register routes, read raw request bodies, create API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
+Status: Pure request-body schema contract only. Runtime non-adoption proof is complete separately in `docs/caseproof-external-exchange-request-body-runtime-non-adoption.md`. This contract is not a backend route parser, does not register routes, read raw request bodies, create API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
 
 ## Purpose
 
@@ -97,6 +97,10 @@ This slice does not add:
 - pilot start;
 - PHI behavior.
 
+## Runtime Non-Adoption Proof
+
+The disabled/no-parse runtime non-adoption proof is complete. Valid contract-shaped POST bodies are still rejected before account lookup, the route still does not import this contract, and responses do not echo body identifiers.
+
 ## Next Gate
 
-A later runtime slice may prove disabled/no-parse request-body schema adoption only if disabled `404` still happens before auth and body parsing, enabled POST parser behavior is explicitly scoped, malformed/oversized/multipart/attachment/public-link/AI/delivery/PHI-shaped bodies fail closed without echoing content, active account scope is server-derived, exactly one active membership is required, and every non-dispatch/write/PHI switch remains false.
+A later runtime parser slice remains separate. It may parse request bodies only if disabled `404` still happens before auth and body parsing, enabled POST parser behavior is explicitly scoped, malformed/oversized/multipart/attachment/public-link/AI/delivery/PHI-shaped bodies fail closed without echoing content, active account scope is server-derived, exactly one active membership is required, body identifiers are not echoed, and every non-dispatch/write/PHI switch remains false unless a later tracked gate changes that scope.

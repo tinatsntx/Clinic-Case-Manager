@@ -12,36 +12,35 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 90: pure external exchange/send non-dispatch contract.
+Slice 91: disabled external exchange/send runtime flag scaffold.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 90 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 91 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof exchange send non-dispatch contract
+feat: add CaseProof exchange send runtime flag scaffold
 ```
 
 Observed results:
 
-- Slice 89 GitHub check: after the three-minute wait, `gh run list --commit 7f573eb2` returned no workflow runs.
-- `sync-backend/src/platform/caseProofExternalExchangeSendContract.ts` defines the pure external exchange/send non-dispatch contract.
-- `docs/caseproof-external-exchange-send-contract.md` documents the strict minimized inputs, fail-closed rules, and always-false operational switches.
-- `sync-backend/tests/platformCaseProofExternalExchangeSendContract.test.ts` and `sync-backend/tests/caseproofExternalExchangeSendContractBoundary.test.ts` guard contract behavior, export discoverability, docs index references, and runtime boundary absence.
-- The contract accepts only minimized account scope, routing decision, packet-review posture, verified-lab lookup posture, action class, delivery channel, explicit human/staff confirmation, standing permission, VA owner gate, and idempotency inputs.
-- It can return an `eligible_draft` for future human-confirmed CaseProof, unmanaged, or in-house handoff preparation, but every dispatch, lab-exchange, status-write, lab-acceptance, write, route, flag, public-link, attachment-storage, AI-runtime, and production-PHI switch remains false.
-- No route, route registration, API client method, UI, iOS runtime behavior, account switching, auth change, migration, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag, pilot start, runtime flag behavior, or PHI behavior is added.
-- Focused external-exchange contract/docs guard suite passed: 13 files, 100 tests.
-- Backend full suite passed: 109 files, 1099 tests.
+- Slice 90 GitHub check: after the three-minute wait, `gh run list --commit d4667c86` returned no workflow runs.
+- `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` is parsed by backend config and defaults false.
+- `sync-backend/.env.example` documents the flag as config-only with no route, route registration, API client, UI, exchange table, status-event table, queue job, delivery integration, write, public-link, attachment, AI, production enablement, or PHI behavior.
+- Production preflight and the PHI production gate require the flag to be explicitly false.
+- Static guards allow the flag only in `sync-backend/src/config.ts`, `sync-backend/.env.example`, `scripts/web-sync-production-preflight.mjs`, and `scripts/web-sync-phi-production-gate.mjs`.
+- No route, route registration, route consumer, API client method, UI, iOS runtime behavior, account switching, auth change, migration, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior is added.
+- Focused external-exchange flag/config/docs guard suite passed: 7 files, 106 tests.
+- Backend full suite passed: 109 files, 1101 tests.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- External-exchange/send runtime-token scan passed with no matches in runtime/config/deploy/workflow/script/project files.
+- External-exchange/send runtime-token allowlist scan passed with matches only in config, env example, production preflight, and PHI gate.
 - `VISION.md` was checked directly and still supports the current smallest-scope, protected CaseProof ladder.
-- Helper audits confirmed Slice 90 should stay pure and unwired, reuse strict minimized account/routing/packet-review/verified-lab inputs, keep lab acceptance separate, block autosend, and avoid route/runtime/UI/write/PHI behavior; the next active candidate is disabled external exchange/send runtime flag planning.
+- Helper audits confirmed Slice 91 should stay config/env/preflight/PHI-gate only, allow the flag in exactly four scaffold files, and avoid route consumers, app wiring, web/iOS UI, API clients, deploy envs, DB tables, queues, writes, audit rows, dispatch, email/SMS/portal/webhook/EDI, lab acceptance, status events, public links, attachments, AI calls, pilot start, owner-approved true windows, or PHI behavior.
 
 ## Most Recent Audited Coordination Marker
 
@@ -51,7 +50,7 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 90 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 91 is the latest local-verified CaseProof slice in this packet update; the latest CI-verified CaseProof slice is Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`.
 
 ## Latest CI-Verified CaseProof Slice
 
@@ -132,6 +131,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: disabled external exchange/send runtime flag planning.
+Next active candidate: external exchange/send route-manifest and disabled-route planning.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

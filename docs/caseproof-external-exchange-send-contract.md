@@ -128,10 +128,8 @@ It does not contain patient identifiers, case notes, OCR text, images, files, at
 
 ## What This Slice Does Not Implement
 
-This slice does not add:
+This slice adds only disabled `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` config parsing, `.env.example` documentation, and required-false production preflight/PHI gate checks. It does not add:
 
-- `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED` config parsing;
-- production preflight or PHI gate changes;
 - backend routes;
 - route registration;
 - API client methods;
@@ -158,4 +156,4 @@ This slice does not add:
 
 ## Next Gate
 
-Any later runtime implementation must stay behind a disabled/default-false gate and separately prove route manifest behavior, account-scoped authorization, no-autosend, metadata-only audit, idempotency, retry safety, PHI gate posture, rollback, and owner review before any real exchange or send exists.
+Any later runtime implementation must keep `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` in production/PHI gates until a separate reviewed slice proves route manifest behavior, account-scoped authorization, no-autosend, metadata-only audit, idempotency, retry safety, rollback, and owner review before any real exchange or send exists.

@@ -202,6 +202,12 @@ export function runPreflight(inputEnv = process.env) {
   );
   pushIf(
     failures,
+    !isExplicitFalse(env.CASEPROOF_EXTERNAL_EXCHANGE_ENABLED),
+    "CASEPROOF_EXTERNAL_EXCHANGE_ENABLED",
+    "Set CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false until CaseProof external exchange/send runtime behavior is separately owner-approved."
+  );
+  pushIf(
+    failures,
     !isExplicitFalse(env.EXECUTIVE_REPORT_API_ENABLED),
     "EXECUTIVE_REPORT_API_ENABLED",
     "Set EXECUTIVE_REPORT_API_ENABLED=false until the read-only executive report API is owner-approved for production."

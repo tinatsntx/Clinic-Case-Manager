@@ -34,6 +34,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     OPERATIONAL_ASSET_SYNC_ENABLED: "false",
     CASEPROOF_ACCOUNTS_ENABLED: "false",
     CASEPROOF_LAB_DIRECTORY_ENABLED: "false",
+    CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "false",
     AI_EXTRACT_ENABLED: "false",
     PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod",
     PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod",
@@ -262,6 +263,16 @@ describe("PHI production resource gate", () => {
     const missing = await run({ CASEPROOF_LAB_DIRECTORY_ENABLED: undefined });
     expect(missing.ok).toBe(false);
     expect(failureNames(missing)).toContain("CASEPROOF_LAB_DIRECTORY_ENABLED");
+  });
+
+  it("requires the CaseProof external exchange/send flag to be explicitly disabled", async () => {
+    const enabled = await run({ CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: "true" });
+    expect(enabled.ok).toBe(false);
+    expect(failureNames(enabled)).toContain("CASEPROOF_EXTERNAL_EXCHANGE_ENABLED");
+
+    const missing = await run({ CASEPROOF_EXTERNAL_EXCHANGE_ENABLED: undefined });
+    expect(missing.ok).toBe(false);
+    expect(failureNames(missing)).toContain("CASEPROOF_EXTERNAL_EXCHANGE_ENABLED");
   });
 
   it("allows AI extract flag during the owner-approved AI extract window", async () => {

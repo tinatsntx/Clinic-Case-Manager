@@ -161,7 +161,12 @@ describe("CaseProof external exchange and send gate planning docs", () => {
         runtimeFiles,
         /caseProofExternalExchangeSendGate|CASEPROOF_EXTERNAL_EXCHANGE_ENABLED|caseproof_exchange_deliveries|caseproof_status_events|externalExchangeDispatchAllowed|labAcceptanceWriteAllowed|sendDispatchAllowed|missingInfoSendAllowed/u
       )
-    ).toEqual([]);
+    ).toEqual([
+      "scripts/web-sync-phi-production-gate.mjs",
+      "scripts/web-sync-production-preflight.mjs",
+      "sync-backend/.env.example",
+      "sync-backend/src/config.ts"
+    ]);
   });
 
   it("does not add CaseProof delivery, public-link, attachment, AI, or write surfaces", () => {
@@ -190,6 +195,11 @@ describe("CaseProof external exchange and send gate planning docs", () => {
         runtimeFiles,
         /CASEPROOF_.*=true|CASEPROOF_.*EXCHANGE|caseProofExternalExchange|caseproof_exchange|caseproof_send|caseproof_delivery|caseproof_status_event|caseproof_lab_acceptance|labAcceptanceWriteAllowed|sendDispatchAllowed|missingInfoSendAllowed|externalExchangeDispatchAllowed|caseProof.*Autosend|caseProof.*PublicLink.*Exchange|caseProof.*Attachment.*Exchange|caseProof.*Ai.*Exchange/iu
       )
-    ).toEqual([]);
+    ).toEqual([
+      "scripts/web-sync-phi-production-gate.mjs",
+      "scripts/web-sync-production-preflight.mjs",
+      "sync-backend/.env.example",
+      "sync-backend/src/config.ts"
+    ]);
   });
 });

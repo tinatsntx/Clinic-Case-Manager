@@ -2,7 +2,7 @@
 
 Generated: 2026-06-18
 
-This inventory lists the CaseProof platform contracts now available under `sync-backend/src/platform`. Most remain discoverability and planning contracts only. The account-scope endpoint now consumes only the account-scope validator and read-only account store contract through a disabled-by-default backend route; the lab-directory backend routes consume only approved direct submodule imports for policy, DTO, row mapping, and read-only store behavior. The account-scope selection contract, public-link contract, attachment/photo contract, AI runtime gate, limited pilot gate, and external exchange/send non-dispatch contract are pure and unwired. Verified-lab onboarding/live-lookup planning and external exchange/send planning are docs/static only. No platform module is wired into account switching UI, web lab-directory display beyond the approved Settings-only display, auth changes, public link issuance or redemption, sending, uploads, storage, AI execution, live lookup, lab onboarding, lab acceptance, status events, pilot start, writes, production flag enablement, or production PHI behavior.
+This inventory lists the CaseProof platform contracts now available under `sync-backend/src/platform`. Most remain discoverability and planning contracts only. The account-scope endpoint now consumes only the account-scope validator and read-only account store contract through a disabled-by-default backend route; the lab-directory backend routes consume only approved direct submodule imports for policy, DTO, row mapping, and read-only store behavior. The account-scope selection contract, public-link contract, attachment/photo contract, AI runtime gate, limited pilot gate, and external exchange/send non-dispatch contract are pure and unwired. Verified-lab onboarding/live-lookup planning and external exchange/send planning are docs/static only. The disabled external exchange/send runtime flag scaffold exists only in config, `.env.example`, production preflight, and PHI gate required-false checks. No platform module is wired into account switching UI, web lab-directory display beyond the approved Settings-only display, auth changes, public link issuance or redemption, sending, uploads, storage, AI execution, live lookup, lab onboarding, lab acceptance, status events, pilot start, writes, production flag enablement, or production PHI behavior.
 
 | Module | Purpose | Runtime wired? | Main tests | Future use | Safety notes |
 |---|---|---|---|---|---|
@@ -45,7 +45,7 @@ This inventory lists the CaseProof platform contracts now available under `sync-
 
 ## Future Runtime Gate Ladder
 
-The remaining ladder is not started except for the approved disabled account-scope endpoint and Settings display, the approved lab-directory schema, disabled flag, read-only store, disabled backend routes, Settings-only lab-directory display/client, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs/static verified-lab onboarding/live-lookup plan, docs/static external exchange/send gate plan, and pure external exchange/send non-dispatch contract. Future work should remain docs/TODO-contract first until reviewed:
+The remaining ladder is not started except for the approved disabled account-scope endpoint and Settings display, the approved lab-directory schema, disabled flag, read-only store, disabled backend routes, Settings-only lab-directory display/client, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs/static verified-lab onboarding/live-lookup plan, docs/static external exchange/send gate plan, pure external exchange/send non-dispatch contract, and disabled external exchange/send runtime flag scaffold. Future work should remain docs/TODO-contract first until reviewed:
 
 1. Account isolation persistence design.
 2. Schema-only migration plan.
@@ -61,6 +61,7 @@ The remaining ladder is not started except for the approved disabled account-sco
 12. Verified-lab onboarding and live-lookup planning: complete as docs/static guard only.
 13. External exchange and send gate planning: complete as docs/static guard only.
 14. Pure external exchange and send non-dispatch contract: complete as a pure no-dispatch contract.
-15. Disabled external exchange/send runtime flag planning remains the next non-PHI CaseProof runtime gate to design.
+15. Disabled external exchange/send runtime flag scaffold: complete as required-false config/preflight/PHI-gate posture only.
+16. External exchange/send route-manifest and disabled-route planning remains the next non-PHI CaseProof runtime gate to design.
 
 Do not use this index to bypass those gates. A module being exported here means it is importable for future planning and tests, not enabled for production behavior.

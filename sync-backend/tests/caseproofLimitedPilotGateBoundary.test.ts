@@ -109,7 +109,7 @@ describe("CaseProof limited pilot gate boundary", () => {
     expect(
       matchingFiles(
         runtimeAndConfigFiles,
-        /CASEPROOF_LIMITED_PILOT_ENABLED|CASEPROOF_CASE_PACKETS_ENABLED|CASEPROOF_ROUTING_ENABLED|CASEPROOF_PUBLIC_LINKS_ENABLED|CASEPROOF_ATTACHMENTS_ENABLED|CASEPROOF_AI_REVIEW_ENABLED|CASEPROOF_EXTERNAL_EXCHANGE_ENABLED|CASEPROOF_.*PILOT|caseproof_limited_pilot|caseproof_pilot_runs/u
+        /CASEPROOF_LIMITED_PILOT_ENABLED|CASEPROOF_CASE_PACKETS_ENABLED|CASEPROOF_ROUTING_ENABLED|CASEPROOF_PUBLIC_LINKS_ENABLED|CASEPROOF_ATTACHMENTS_ENABLED|CASEPROOF_AI_REVIEW_ENABLED|CASEPROOF_.*PILOT|caseproof_limited_pilot|caseproof_pilot_runs/u
       )
     ).toEqual([]);
     expect(gate).not.toMatch(/fetch\(|OpenAI|OPENAI|AI_PROXY|AIProxy|app\.|fastify|randomUUID|crypto|SELECT|INSERT|UPDATE|DELETE|localStorage|sessionStorage/u);

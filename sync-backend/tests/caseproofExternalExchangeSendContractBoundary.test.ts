@@ -86,7 +86,12 @@ describe("CaseProof external exchange/send contract boundary", () => {
         runtimeFiles,
         /caseProofExternalExchangeSendContract|CaseProofExternalExchangeSendContract|CASEPROOF_EXTERNAL_EXCHANGE_ENABLED|caseproof_exchange_deliveries|caseproof_send_deliveries|sendDispatchAllowed|labAcceptanceWriteAllowed/u
       )
-    ).toEqual([]);
+    ).toEqual([
+      "scripts/web-sync-phi-production-gate.mjs",
+      "scripts/web-sync-production-preflight.mjs",
+      "sync-backend/.env.example",
+      "sync-backend/src/config.ts"
+    ]);
   });
 
   it("does not implement routes, flags, writes, delivery integrations, public links, attachments, AI, or PHI", () => {
@@ -111,7 +116,12 @@ describe("CaseProof external exchange/send contract boundary", () => {
         runtimeAndConfigFiles,
         /CASEPROOF_EXTERNAL_EXCHANGE_ENABLED|CASEPROOF_.*EXCHANGE|caseproof_exchange|caseproof_send|caseproof_delivery|caseproof_status_event|caseproof_lab_acceptance/u
       )
-    ).toEqual([]);
+    ).toEqual([
+      "scripts/web-sync-phi-production-gate.mjs",
+      "scripts/web-sync-production-preflight.mjs",
+      "sync-backend/.env.example",
+      "sync-backend/src/config.ts"
+    ]);
     expect(contract).not.toMatch(/fetch\(|app\.|fastify|randomUUID|crypto|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|localStorage|sessionStorage/u);
     expect(contract).not.toMatch(/mailto|twilio|sendgrid|smtp|webhook|EDI|portal|publicUrl|signedUrl|upload|download|fileBytes|base64|OpenAI|AI_PROXY|AIProxy|model|prompt|ocr|patient|caseNote|credentialedUrl|rawPrompt|rawResponse|providerPayload/u);
   });
@@ -120,7 +130,7 @@ describe("CaseProof external exchange/send contract boundary", () => {
     const planningDoc = readRepoFile("docs/caseproof-external-exchange-send-gate-plan.md");
 
     expect(planningDoc).toContain("pure external exchange/send non-dispatch contract");
-    expect(planningDoc).toContain("dispatch, write, route, send, exchange, lab acceptance");
+    expect(planningDoc).toContain("dispatch, write, route registration, send, exchange, lab acceptance");
 
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
     expect(index).toContain("external exchange/send non-dispatch contract");

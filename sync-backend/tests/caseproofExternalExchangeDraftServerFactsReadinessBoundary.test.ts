@@ -96,10 +96,10 @@ describe("CaseProof external exchange draft server-facts readiness boundary", ()
     ).toEqual([routePath]);
   });
 
-  it("does not route-consume the server-facts assembler, preparation, preflight, or store write contracts", () => {
+  it("route-consumes only the server-facts assembler, not preparation, preflight, or store write contracts", () => {
     const route = readRepoFile(routePath);
 
-    expect(route).not.toMatch(
+    expect(route).toMatch(
       /caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u
     );
     expect(route).not.toMatch(
@@ -124,13 +124,13 @@ describe("CaseProof external exchange draft server-facts readiness boundary", ()
     );
   });
 
-  it("documents readiness as route-level source identification without server-facts consumption", () => {
+  it("documents readiness as route-level source identification before server-facts-only consumption", () => {
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
     const plan = readRepoFile("docs/caseproof-external-exchange-draft-write-scope-plan.md");
 
     expect(index).toContain("caseProofExternalExchangeDraftServerFactsReadinessContract");
     expect(plan).toContain("route-level draft server-facts readiness proof");
-    expect(plan).toContain("The server-facts assembler contract remains route-unconsumed");
+    expect(plan).toContain("The server-facts assembler contract is route-consumed only for metadata assembly");
     expect(plan).toContain("no POST route draft persistence");
   });
 });

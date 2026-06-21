@@ -23,6 +23,10 @@ import {
   type CaseProofExternalExchangeDraftServerFactsReadinessResult
 } from "../platform/caseProofExternalExchangeDraftServerFactsReadinessContract";
 import {
+  evaluateCaseProofExternalExchangeDraftServerFactsContract,
+  type CaseProofExternalExchangeDraftServerFactsResult
+} from "../platform/caseProofExternalExchangeDraftServerFactsContract";
+import {
   evaluateCaseProofExternalExchangeDraftServerFactDerivationContract,
   type CaseProofExternalExchangeDraftServerFactDerivationResult
 } from "../platform/caseProofExternalExchangeDraftServerFactDerivationContract";
@@ -246,6 +250,13 @@ function shouldIncludeDraftServerFactDerivation(
   return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
 }
 
+function shouldIncludeDraftServerFacts(
+  policy: CaseProofExternalExchangeRoutePolicyResult,
+  requestBodySchema: SanitizedRequestBodySchemaResult
+): boolean {
+  return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
+}
+
 type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
 
 type SanitizedDraftServerFactDerivationResult = Readonly<{
@@ -289,6 +300,19 @@ type SanitizedDraftServerFactDerivationResult = Readonly<{
   productionPhiEntryAllowed: false;
   requiredControls: CaseProofExternalExchangeDraftServerFactDerivationResult["requiredControls"];
   reasonCodes: CaseProofExternalExchangeDraftServerFactDerivationResult["reasonCodes"];
+}>;
+
+type SanitizedDraftServerFactsResult = Omit<
+  CaseProofExternalExchangeDraftServerFactsResult,
+  "exchangeSendContractResult" | "serverDraftContext"
+>;
+
+type RouteDraftServerFactDerivationEvaluation = Readonly<{
+  result: CaseProofExternalExchangeDraftServerFactDerivationResult;
+  response: SanitizedDraftServerFactDerivationResult;
+  ownerApprovedVaExternalExchange: boolean;
+  humanReviewConfirmed: boolean;
+  staffConfirmationRecorded: boolean;
 }>;
 
 function sanitizeRequestBodySchemaResult(
@@ -374,23 +398,63 @@ function sanitizeDraftServerFactDerivationResult(
   });
 }
 
+function sanitizeDraftServerFactsResult(
+  result: CaseProofExternalExchangeDraftServerFactsResult
+): SanitizedDraftServerFactsResult {
+  return Object.freeze({
+    status: result.status,
+    requiredRole: result.requiredRole,
+    draftServerFactsAllowed: result.draftServerFactsAllowed,
+    routePolicyAccepted: result.routePolicyAccepted,
+    serverDerivedActiveAccountScopeAvailable: result.serverDerivedActiveAccountScopeAvailable,
+    draftRequestBodyAccepted: result.draftRequestBodyAccepted,
+    exchangeSendContractResultAvailable: result.exchangeSendContractResultAvailable,
+    serverDraftContextAvailable: result.serverDraftContextAvailable,
+    preparationInputFactsAvailable: result.preparationInputFactsAvailable,
+    purePreparationContractCallAllowed: result.purePreparationContractCallAllowed,
+    preparedDraftPreflightAvailable: result.preparedDraftPreflightAvailable,
+    preparedDraftStoreCallAllowed: result.preparedDraftStoreCallAllowed,
+    metadataOnlyServerFacts: result.metadataOnlyServerFacts,
+    rawIdempotencyKeyIncluded: result.rawIdempotencyKeyIncluded,
+    draftWritePersistenceAllowed: result.draftWritePersistenceAllowed,
+    draftPersistenceAllowed: result.draftPersistenceAllowed,
+    sendDispatchAllowed: result.sendDispatchAllowed,
+    labExchangeAllowed: result.labExchangeAllowed,
+    statusEventWriteAllowed: result.statusEventWriteAllowed,
+    labAcceptanceWriteAllowed: result.labAcceptanceWriteAllowed,
+    writesAllowed: result.writesAllowed,
+    routeEnablementAllowed: result.routeEnablementAllowed,
+    featureFlagEnablementAllowed: result.featureFlagEnablementAllowed,
+    publicLinkAllowed: result.publicLinkAllowed,
+    attachmentStorageAllowed: result.attachmentStorageAllowed,
+    aiRuntimeAllowed: result.aiRuntimeAllowed,
+    productionPhiEntryAllowed: result.productionPhiEntryAllowed,
+    requiredControls: result.requiredControls,
+    reasonCodes: result.reasonCodes
+  });
+}
+
 async function evaluateRouteDraftServerFactDerivation(
   sourceRetriever: CaseProofExternalExchangeDraftSourceRetriever | undefined,
   input: CaseProofExternalExchangeDraftSourceRetrievalInput
-): Promise<SanitizedDraftServerFactDerivationResult> {
+): Promise<RouteDraftServerFactDerivationEvaluation> {
   if (!sourceRetriever) {
-    return sanitizeDraftServerFactDerivationResult(
-      evaluateCaseProofExternalExchangeDraftServerFactDerivationContract({
-        serverFactDerivationGateEnabled: false
-      }),
-      {
+    const result = evaluateCaseProofExternalExchangeDraftServerFactDerivationContract({
+      serverFactDerivationGateEnabled: false
+    });
+    return {
+      result,
+      response: sanitizeDraftServerFactDerivationResult(result, {
         sourceRetrievalAllowed: false,
         casePacketSourceAvailable: false,
         requirementTemplateSourceAvailable: false,
         labDirectoryRowSourceAvailable: false,
         serverDraftContextSourceAvailable: false
-      }
-    );
+      }),
+      ownerApprovedVaExternalExchange: false,
+      humanReviewConfirmed: false,
+      staffConfirmationRecorded: false
+    };
   }
 
   let sources: CaseProofExternalExchangeDraftSourceRetrievalResult | null = null;
@@ -408,26 +472,31 @@ async function evaluateRouteDraftServerFactDerivation(
     serverDraftContextSourceAvailable: sources?.serverDraftContext !== undefined && sources.serverDraftContext !== null
   };
 
-  return sanitizeDraftServerFactDerivationResult(
-    evaluateCaseProofExternalExchangeDraftServerFactDerivationContract({
-      serverFactDerivationGateEnabled: true,
-      draftServerFactsGateEnabled: false,
-      externalExchangeSendGateEnabled: false,
-      standingPermissionConfirmed: true,
-      ownerApprovedVaExternalExchange: sources?.ownerApprovedVaExternalExchange === true,
-      routePolicy: input.routePolicy,
-      activeAccountScope: input.activeAccountScope,
-      requestBodySchemaResult: input.requestBodySchemaResult,
-      draftRequestBody: input.draftRequestBody,
-      casePacket: sources?.casePacket,
-      templateKey: sources?.templateKey,
-      labDirectoryRow: sources?.labDirectoryRow,
-      serverDraftContext: sources?.serverDraftContext,
-      humanReviewConfirmed: sources?.humanReviewConfirmed === true,
-      staffConfirmationRecorded: sources?.staffConfirmationRecorded === true
-    }),
-    sourceAvailability
-  );
+  const result = evaluateCaseProofExternalExchangeDraftServerFactDerivationContract({
+    serverFactDerivationGateEnabled: true,
+    draftServerFactsGateEnabled: false,
+    externalExchangeSendGateEnabled: false,
+    standingPermissionConfirmed: true,
+    ownerApprovedVaExternalExchange: sources?.ownerApprovedVaExternalExchange === true,
+    routePolicy: input.routePolicy,
+    activeAccountScope: input.activeAccountScope,
+    requestBodySchemaResult: input.requestBodySchemaResult,
+    draftRequestBody: input.draftRequestBody,
+    casePacket: sources?.casePacket,
+    templateKey: sources?.templateKey,
+    labDirectoryRow: sources?.labDirectoryRow,
+    serverDraftContext: sources?.serverDraftContext,
+    humanReviewConfirmed: sources?.humanReviewConfirmed === true,
+    staffConfirmationRecorded: sources?.staffConfirmationRecorded === true
+  });
+
+  return {
+    result,
+    response: sanitizeDraftServerFactDerivationResult(result, sourceAvailability),
+    ownerApprovedVaExternalExchange: sources?.ownerApprovedVaExternalExchange === true,
+    humanReviewConfirmed: sources?.humanReviewConfirmed === true,
+    staffConfirmationRecorded: sources?.staffConfirmationRecorded === true
+  };
 }
 
 function requestBodyParserProofHandler(
@@ -456,10 +525,13 @@ function requestBodyParserProofHandler(
       draftServerFactsReadiness?: CaseProofExternalExchangeDraftServerFactsReadinessResult;
       draftServerFactSources?: CaseProofExternalExchangeDraftServerFactSourcesResult;
       draftServerFactDerivation?: SanitizedDraftServerFactDerivationResult;
+      draftServerFacts?: SanitizedDraftServerFactsResult;
     } = {
       policy: routePolicy,
       requestBodySchema
     };
+    let draftServerFactDerivationResult: RouteDraftServerFactDerivationEvaluation | null = null;
+    let draftServerFactsResult: CaseProofExternalExchangeDraftServerFactsResult | null = null;
 
     if (shouldIncludeDraftWriteReadiness(routePolicy, requestBodySchema)) {
       response.draftWriteReadiness = evaluateCaseProofExternalExchangeDraftWriteReadinessContract({
@@ -474,17 +546,6 @@ function requestBodyParserProofHandler(
         activeAccountScope: context.activeAccountScope,
         requestBodySchemaResult: rawRequestBodySchema,
         draftRequestBody: rawRequestBody
-      });
-    }
-
-    if (context && shouldIncludeDraftAssembly(routePolicy, requestBodySchema)) {
-      response.draftAssembly = evaluateCaseProofExternalExchangeDraftAssemblyContract({
-        routePolicy,
-        activeAccountScope: context.activeAccountScope,
-        requestBodySchemaResult: rawRequestBodySchema,
-        draftRequestBody: rawRequestBody,
-        exchangeSendContractResult: null,
-        serverDraftContext: null
       });
     }
 
@@ -509,11 +570,48 @@ function requestBodyParserProofHandler(
     }
 
     if (context && shouldIncludeDraftServerFactDerivation(routePolicy, requestBodySchema)) {
-      response.draftServerFactDerivation = await evaluateRouteDraftServerFactDerivation(sourceRetriever, {
+      draftServerFactDerivationResult = await evaluateRouteDraftServerFactDerivation(sourceRetriever, {
         routePolicy,
         activeAccountScope: context.activeAccountScope,
         requestBodySchemaResult: rawRequestBodySchema,
         draftRequestBody: rawRequestBody
+      });
+      response.draftServerFactDerivation = draftServerFactDerivationResult.response;
+    }
+
+    if (
+      context &&
+      draftServerFactDerivationResult &&
+      shouldIncludeDraftServerFacts(routePolicy, requestBodySchema)
+    ) {
+      const derivation = draftServerFactDerivationResult.result;
+      draftServerFactsResult = evaluateCaseProofExternalExchangeDraftServerFactsContract({
+        draftServerFactsGateEnabled: true,
+        externalExchangeSendGateEnabled: true,
+        standingPermissionConfirmed: true,
+        ownerApprovedVaExternalExchange: draftServerFactDerivationResult.ownerApprovedVaExternalExchange,
+        routePolicy,
+        activeAccountScope: context.activeAccountScope,
+        requestBodySchemaResult: rawRequestBodySchema,
+        draftRequestBody: rawRequestBody,
+        routingDecision: derivation.routingDecision,
+        packetReview: derivation.packetReview,
+        verifiedLabLookup: derivation.verifiedLabLookup,
+        serverDraftContext: derivation.serverDraftContext,
+        humanReviewConfirmed: draftServerFactDerivationResult.humanReviewConfirmed,
+        staffConfirmationRecorded: draftServerFactDerivationResult.staffConfirmationRecorded
+      });
+      response.draftServerFacts = sanitizeDraftServerFactsResult(draftServerFactsResult);
+    }
+
+    if (context && shouldIncludeDraftAssembly(routePolicy, requestBodySchema)) {
+      response.draftAssembly = evaluateCaseProofExternalExchangeDraftAssemblyContract({
+        routePolicy,
+        activeAccountScope: context.activeAccountScope,
+        requestBodySchemaResult: rawRequestBodySchema,
+        draftRequestBody: rawRequestBody,
+        exchangeSendContractResult: draftServerFactsResult?.exchangeSendContractResult ?? null,
+        serverDraftContext: draftServerFactsResult?.serverDraftContext ?? null
       });
     }
 

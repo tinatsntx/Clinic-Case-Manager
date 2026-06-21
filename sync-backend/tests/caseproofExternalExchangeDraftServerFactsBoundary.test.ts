@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const contractPath = "sync-backend/src/platform/caseProofExternalExchangeDraftServerFactsContract.ts";
+const routePath = "sync-backend/src/routes/caseProofExternalExchange.ts";
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -83,7 +84,7 @@ function runtimeFiles(): string[] {
 }
 
 describe("CaseProof external exchange draft server-facts boundary", () => {
-  it("keeps the draft server-facts contract pure and route-unconsumed", () => {
+  it("keeps the draft server-facts contract pure and consumed only by the external-exchange route", () => {
     expect(existsSync(pathFor(contractPath))).toBe(true);
 
     expect(
@@ -91,19 +92,19 @@ describe("CaseProof external exchange draft server-facts boundary", () => {
         runtimeFiles(),
         /caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u
       )
-    ).toEqual([]);
+    ).toEqual([routePath]);
   });
 
   it("does not consume preparation, preflight, store writes, SQL, delivery, public links, attachments, AI, or PHI", () => {
     const contract = readRepoFile(contractPath);
-    const route = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
+    const route = readRepoFile(routePath);
 
     expect(contract).not.toMatch(
       /(?:from|require|import)\s*\(?["'][^"']*(?:routes|app|server|config|db|database|postgres|auth|services|admin|web|storage|upload|migrations)/iu
     );
     expect(contract).not.toMatch(/fetch\(|Fastify|express|router|app\.|DATABASE_URL|Pool|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|randomUUID|crypto|localStorage|sessionStorage|window|document/u);
     expect(contract).not.toMatch(/caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract|createPreparedDraftIfAbsent/u);
-    expect(route).not.toMatch(/caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
+    expect(route).toMatch(/caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
     expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
     expect(route).not.toMatch(/caseProofExternalExchangeDraftPreparationContract\b|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u);
     expect(route).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);

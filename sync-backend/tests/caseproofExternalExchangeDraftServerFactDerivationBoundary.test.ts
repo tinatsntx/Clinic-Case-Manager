@@ -107,7 +107,7 @@ describe("CaseProof external exchange draft server fact-derivation boundary", ()
     ).toEqual([]);
   });
 
-  it("derives only pure source facts and does not call server facts, preparation, preflight, or store writes", () => {
+  it("derives only pure source facts and leaves only server-facts assembly route-consumed", () => {
     const contract = readRepoFile(contractPath);
     const route = readRepoFile(routePath);
 
@@ -133,7 +133,7 @@ describe("CaseProof external exchange draft server fact-derivation boundary", ()
     expect(route).not.toMatch(
       /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|assertLabDirectoryRowTrustedIdentityRules|getLabDirectoryEntryById|listLabDirectoryEntriesForAccount|listSelectableLabDirectoryEntriesForAccount)\s*\(/u
     );
-    expect(route).not.toMatch(
+    expect(route).toMatch(
       /caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u
     );
     expect(route).not.toMatch(

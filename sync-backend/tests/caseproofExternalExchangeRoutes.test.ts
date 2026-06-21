@@ -699,6 +699,38 @@ const exactDraftServerFactDerivationResponseKeys = [
   "reasonCodes"
 ] as const;
 
+const exactDraftServerFactsResponseKeys = [
+  "status",
+  "requiredRole",
+  "draftServerFactsAllowed",
+  "routePolicyAccepted",
+  "serverDerivedActiveAccountScopeAvailable",
+  "draftRequestBodyAccepted",
+  "exchangeSendContractResultAvailable",
+  "serverDraftContextAvailable",
+  "preparationInputFactsAvailable",
+  "purePreparationContractCallAllowed",
+  "preparedDraftPreflightAvailable",
+  "preparedDraftStoreCallAllowed",
+  "metadataOnlyServerFacts",
+  "rawIdempotencyKeyIncluded",
+  "draftWritePersistenceAllowed",
+  "draftPersistenceAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "requiredControls",
+  "reasonCodes"
+] as const;
+
 const exactDraftServerFactSourcePlanKeys = [
   "source",
   "backendOwned",
@@ -1325,7 +1357,7 @@ describe("CaseProof external exchange disabled routes", () => {
       fetchCalls += 1;
       throw new Error("fetch must not be called by CaseProof external exchange parser proof");
     };
-    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    accountStore.membershipsByUser.set(actorUserId, [membership(activeAccountId, "demo")]);
     const app = buildApp({
       config: testConfig({ caseProofExternalExchangeEnabled: true }),
       caseProofAccountStore: accountStore,
@@ -1354,6 +1386,7 @@ describe("CaseProof external exchange disabled routes", () => {
           draftServerFactsReadiness?: Record<string, unknown>;
           draftServerFactSources?: Record<string, unknown>;
           draftServerFactDerivation?: Record<string, unknown>;
+          draftServerFacts?: Record<string, unknown>;
         };
         expectExactObjectKeys(
           body,
@@ -1363,6 +1396,7 @@ describe("CaseProof external exchange disabled routes", () => {
                 "draftPreparationHandoff",
                 "draftServerFactDerivation",
                 "draftServerFactSources",
+                "draftServerFacts",
                 "draftServerFactsReadiness",
                 "draftWriteReadiness",
                 "policy",
@@ -1492,14 +1526,14 @@ describe("CaseProof external exchange disabled routes", () => {
           expect(body.draftAssembly).toBeDefined();
           expectExactObjectKeys(body.draftAssembly ?? {}, exactDraftAssemblyResponseKeys);
           expect(body.draftAssembly).toMatchObject({
-            status: "server_assembly_required",
+            status: "preparation_input_ready",
             requiredRole: "operator_or_stricter",
             draftAssemblyAllowed: true,
             serverDerivedActiveAccountScopeAvailable: true,
             draftRequestBodyAccepted: true,
-            exchangeSendContractResultAvailable: false,
-            serverDraftContextAvailable: false,
-            preparationInputReady: false,
+            exchangeSendContractResultAvailable: true,
+            serverDraftContextAvailable: true,
+            preparationInputReady: true,
             purePreparationContractCallAllowed: false,
             preparedDraftPreflightAvailable: false,
             preparedDraftStoreCallAllowed: false,
@@ -1525,9 +1559,7 @@ describe("CaseProof external exchange disabled routes", () => {
           expect(body.draftAssembly?.requiredControls).toContain("server_draft_context_required");
           expect(body.draftAssembly?.requiredControls).toContain("pure_preparation_contract_not_called_by_route");
           expect(body.draftAssembly?.requiredControls).toContain("store_write_not_called_by_route");
-          expect(body.draftAssembly?.reasonCodes).toContain("exchange_send_contract_result_required");
-          expect(body.draftAssembly?.reasonCodes).toContain("server_draft_context_required");
-          expect(body.draftAssembly?.reasonCodes).toContain("preparation_input_not_ready");
+          expect(body.draftAssembly?.reasonCodes).toContain("preparation_input_ready");
           expect(body.draftAssembly?.reasonCodes).toContain("pure_preparation_contract_not_called");
           expect(body.draftAssembly?.reasonCodes).toContain("draft_write_forbidden");
           expect(body.draftServerFactsReadiness).toBeDefined();
@@ -1764,6 +1796,55 @@ describe("CaseProof external exchange disabled routes", () => {
               "production_phi_entry_not_allowed"
             ])
           );
+          expect(body.draftServerFacts).toBeDefined();
+          expectExactObjectKeys(body.draftServerFacts ?? {}, exactDraftServerFactsResponseKeys);
+          expect(body.draftServerFacts).toMatchObject({
+            status: "server_facts_ready",
+            requiredRole: "operator_or_stricter",
+            draftServerFactsAllowed: true,
+            routePolicyAccepted: true,
+            serverDerivedActiveAccountScopeAvailable: true,
+            draftRequestBodyAccepted: true,
+            exchangeSendContractResultAvailable: true,
+            serverDraftContextAvailable: true,
+            preparationInputFactsAvailable: true,
+            purePreparationContractCallAllowed: false,
+            preparedDraftPreflightAvailable: false,
+            preparedDraftStoreCallAllowed: false,
+            metadataOnlyServerFacts: true,
+            rawIdempotencyKeyIncluded: false,
+            draftWritePersistenceAllowed: false,
+            draftPersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          });
+          expect(body.draftServerFacts?.requiredControls).toContain("external_exchange_send_contract_required");
+          expect(body.draftServerFacts?.requiredControls).toContain("server_derived_draft_context_required");
+          expect(body.draftServerFacts?.requiredControls).toContain("store_write_not_called");
+          expect(body.draftServerFacts?.reasonCodes).toEqual(
+            expect.arrayContaining([
+              "server_facts_ready",
+              "pure_preparation_contract_not_called",
+              "prepared_draft_preflight_not_available",
+              "store_write_not_called",
+              "metadata_only_server_facts",
+              "raw_idempotency_key_forbidden",
+              "draft_write_forbidden",
+              "writes_forbidden",
+              "production_phi_entry_not_allowed"
+            ])
+          );
+          expect(body.draftServerFacts).not.toHaveProperty("exchangeSendContractResult");
+          expect(body.draftServerFacts).not.toHaveProperty("serverDraftContext");
         } else {
           expect(body).not.toHaveProperty("draftWriteReadiness");
           expect(body).not.toHaveProperty("draftPreparationHandoff");
@@ -1771,6 +1852,7 @@ describe("CaseProof external exchange disabled routes", () => {
           expect(body).not.toHaveProperty("draftServerFactsReadiness");
           expect(body).not.toHaveProperty("draftServerFactSources");
           expect(body).not.toHaveProperty("draftServerFactDerivation");
+          expect(body).not.toHaveProperty("draftServerFacts");
         }
         expect(body.requestBodySchema.requiredControls).toContain("route_body_parser_separate");
         expect(body.requestBodySchema.reasonCodes).toContain("metadata_only_schema_allowed");
@@ -2323,6 +2405,7 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftWriteReadinessContract");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftServerFactSourcesContract");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftServerFactDerivationContract");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftServerFactsContract");
     expect(routeSource).toContain("requestBodyParserProofHandler");
     expect(routeSource).toContain("requestBodyPolicyByRequest");
     expect(routeSource).toContain("requestBodyContextByRequest");
@@ -2336,7 +2419,6 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).not.toMatch(
       /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|assertLabDirectoryRowTrustedIdentityRules|getLabDirectoryEntryById|listLabDirectoryEntriesForAccount|listSelectableLabDirectoryEntriesForAccount)\s*\(/u
     );
-    expect(routeSource).not.toMatch(/evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
     expect(routeSource).not.toMatch(/\brequireRole\b|\brequest\.query\b|\brequest\.actor\b/u);
     expect(routeSource).not.toMatch(/\bpreValidation\b|\bpreHandler\b|\baddContentTypeParser\b|\bJSON\.parse\b|bodySchema|schema:\s*\{/u);
     expect(routeSource).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);

@@ -96,7 +96,7 @@ describe("CaseProof external exchange draft server fact-source boundary", () => 
     ).toEqual([routePath]);
   });
 
-  it("does not route-consume server facts, preparation, preflight, store writes, or derivation helpers", () => {
+  it("allows only source planning and server-facts assembly route consumption, not preparation, preflight, store writes, or source helpers", () => {
     const contract = readRepoFile(contractPath);
     const route = readRepoFile(routePath);
 
@@ -110,11 +110,9 @@ describe("CaseProof external exchange draft server fact-source boundary", () => 
       /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|createPreparedDraftIfAbsent)\s*\(/u
     );
     expect(route).toMatch(/evaluateCaseProofExternalExchangeDraftServerFactSourcesContract/u);
+    expect(route).toMatch(/evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
     expect(route).not.toMatch(
       /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|assertLabDirectoryRowTrustedIdentityRules|getLabDirectoryEntryById|listLabDirectoryEntriesForAccount|listSelectableLabDirectoryEntriesForAccount)\s*\(/u
-    );
-    expect(route).not.toMatch(
-      /caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u
     );
     expect(route).not.toMatch(
       /caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u

@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 131 lab-directory route DTO mapper boundary cleanup in the current working tree, pending guarded-push commit.
+- Latest local-verified slice in this working tree: Slice 132 route-level draft server-facts assembler adoption proof in the current working tree, pending guarded-push commit.
 - Latest GitHub CI-verified CaseProof slice commit: `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
 - Latest GitHub CI evidence: Web Sync CI run `27913965547` passed for `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
@@ -800,6 +800,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Local verification passed: focused lab-directory DTO/route/import/persistence suite 4 files / 37 tests; earlier same-turn broader verification also passed backend full suite 147 files / 1325 tests, backend build, web full suite/build, Docker compose config, and `git diff --check` with CRLF notices only.
 - Helper review found no blocking issue and noted a future optional DTO malformed-record unit test as non-blocking hardening.
 
+## Slice 132 Verification Summary
+
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so valid create-draft parser-proof responses can internally consume the pure draft server-facts assembler after sanitized source derivation.
+- The route returns only a minimized `draftServerFacts` metadata object and does not echo the raw `exchangeSendContractResult`, `serverDraftContext`, routing decision, packet review, verified-lab lookup, account IDs, user IDs, idempotency digests, draft IDs, or PHI-shaped fields.
+- The route feeds ready server-facts into `draftAssembly`, allowing `draftAssembly.status = "preparation_input_ready"` without calling the pure preparation contract, prepared-draft preflight, or `createPreparedDraftIfAbsent`.
+- Updated route and boundary guards so `evaluateCaseProofExternalExchangeDraftServerFactsContract` is consumed only by the external-exchange route, while direct source helpers, lab-directory store lookups, pure preparation/preflight, store writes, SQL, fetch/send, public links, attachments, AI/model calls, production flag enablement, and PHI behavior stay absent.
+- This slice adds no new route, API client, UI, auth change, config, migration, Postgres query, POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, or PHI behavior.
+- Local verification passed: focused route/server-facts boundary bundle 5 files / 32 tests; docs/static guard bundle 6 files / 31 tests; adjacent route/contract/production/PHI bundle 8 files / 124 tests; backend full suite 147 files / 1325 tests; backend build; `git diff --check` with CRLF notices only; and route no-go scan for pure preparation/preflight, store writes, source-helper/lab-directory lookup calls, SQL, fetch/send, public links, attachments, AI/model, and PHI tokens with no matches.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -831,4 +840,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate after Slice 131 verification is server-facts assembler adoption proof before the create-draft route calls the pure preparation contract, prepared-draft preflight, or store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate after Slice 132 verification is pure preparation contract route-adoption proof before the create-draft route calls prepared-draft preflight or a store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.

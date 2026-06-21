@@ -138,9 +138,9 @@ describe("CaseProof external exchange draft server fact-source derivation plan",
       )
     ).toEqual([routePath]);
     const route = readRepoFile(routePath);
-    expect(route).not.toMatch(/evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
+    expect(route).toMatch(/evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
     expect(route).not.toMatch(/createPreparedDraftIfAbsent/u);
-    expect(route).toContain("exchangeSendContractResult: null");
-    expect(route).toContain("serverDraftContext: null");
+    expect(route).toContain("draftServerFactsResult?.exchangeSendContractResult ?? null");
+    expect(route).toContain("draftServerFactsResult?.serverDraftContext ?? null");
   });
 });

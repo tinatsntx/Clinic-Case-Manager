@@ -356,8 +356,8 @@ Completed pure modules and docs:
 - parser response and unsupported-route surface-minimization guard proving successful parser responses have exact sanitized shape and unsupported external-exchange paths/methods return sanitized `404` under both flag states;
 - pure external exchange draft persistence contract with strict metadata-only row shape, account/channel/state invariants, runtime-unwired mapper, and all persistence/write/dispatch/exchange/status/acceptance/public-link/attachment/AI/production/PHI switches false;
 - schema-only external exchange draft migration creating only `caseproof_external_exchange_drafts` with restore-drill count coverage;
-- read-only Postgres external exchange draft store with explicit source-account prepared-draft lookups, pure mapper reuse, duplicate/ambiguous fail-closed behavior, and no route/runtime adoption, write path, dispatch, lab exchange, status-event write, public link, attachment storage, AI, production flag enablement, or PHI behavior;
-- pure metadata-only external exchange draft read response contract with a minimized prepared-draft DTO, fail-closed missing/ambiguous/cross-account/terminal behavior, persistence-record pass-through rejection, no route/store adoption, and every write/dispatch/exchange/status/public-link/attachment/AI/production/PHI switch false;
+- read-only Postgres external exchange draft store with explicit source-account prepared-draft lookups, pure mapper reuse, duplicate/ambiguous fail-closed behavior, and a single read-only internal GET route consumer, with no write path, dispatch, lab exchange, status-event write, public link, attachment storage, AI, production flag enablement, or PHI behavior;
+- pure metadata-only external exchange draft read response contract with a minimized prepared-draft DTO, fail-closed missing/ambiguous/cross-account/terminal behavior, persistence-record pass-through rejection, and a single read-only internal GET route consumer, with every write/dispatch/exchange/status/public-link/attachment/AI/production/PHI switch false;
 - conservative CaseProof routing decision integration.
 
 Checks:

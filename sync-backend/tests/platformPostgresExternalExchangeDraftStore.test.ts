@@ -289,7 +289,7 @@ describe("Postgres CaseProof external exchange draft store", () => {
     expect(outputWithoutOperationalSwitches).not.toContain("accessToken");
   });
 
-  it("keeps the store read-only, unwired, and limited to the external exchange draft table", () => {
+  it("keeps the store read-only, narrowly wired, and limited to the external exchange draft table", () => {
     const storeSource = readRepoFile("sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts");
     const runtimeFiles = [
       "sync-backend/src/app.ts",
@@ -313,7 +313,10 @@ describe("Postgres CaseProof external exchange draft store", () => {
     expect(storeSource).not.toMatch(/\b(INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
     expect(storeSource).not.toMatch(/\b(CREATE|ALTER|DROP|TRUNCATE)\s+(TABLE|INDEX|SCHEMA)\b/iu);
     expect(storeSource).not.toMatch(/SELECT\s+\*/iu);
-    expect(storeRuntimeMatches).toEqual([]);
+    expect(storeRuntimeMatches).toEqual([
+      "sync-backend/src/app.ts",
+      "sync-backend/src/routes/caseProofExternalExchange.ts"
+    ]);
     expect(runtimeSources).not.toMatch(/CASEPROOF_EXTERNAL_EXCHANGE_ENABLED\s*=\s*true/iu);
     expect(runtimeSources).not.toMatch(/caseproof_external_exchange_drafts/iu);
   });

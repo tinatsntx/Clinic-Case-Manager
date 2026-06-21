@@ -7,6 +7,11 @@ import type {
   CaseProofAccountStore
 } from "../platform/caseProofAccountStoreContract";
 import {
+  evaluateCaseProofExternalExchangeDraftReadContract,
+  type CaseProofExternalExchangeDraftReadResult
+} from "../platform/caseProofExternalExchangeDraftReadContract";
+import type { CaseProofExternalExchangeDraftReadStore } from "../platform/caseProofPostgresExternalExchangeDraftStore";
+import {
   evaluateCaseProofExternalExchangeRoutePolicy,
   type CaseProofExternalExchangeRouteBodyClass,
   type CaseProofExternalExchangeRouteMethod,
@@ -27,6 +32,13 @@ type DraftParams = {
 };
 
 const requestBodyPolicyByRequest = new WeakMap<FastifyRequest, CaseProofExternalExchangeRoutePolicyResult>();
+const draftReadContextByRequest = new WeakMap<FastifyRequest, DraftReadContext>();
+
+type DraftReadContext = Readonly<{
+  policy: CaseProofExternalExchangeRoutePolicyResult;
+  activeAccountScope: AccountScope;
+  requestedDraftId: string;
+}>;
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -126,6 +138,14 @@ function sendPolicy(reply: FastifyReply, policy: CaseProofExternalExchangeRouteP
   return reply.code(policy.httpStatus).send({ policy });
 }
 
+function sendDraftRead(
+  reply: FastifyReply,
+  policy: CaseProofExternalExchangeRoutePolicyResult,
+  draftRead: CaseProofExternalExchangeDraftReadResult
+) {
+  return reply.code(draftRead.httpStatus).send({ policy, draftRead });
+}
+
 type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
 
 function sanitizeRequestBodySchemaResult(
@@ -184,7 +204,8 @@ function routePolicyGate(
   accountStore: CaseProofExternalExchangeAccountScopeStore | undefined,
   operation: CaseProofExternalExchangeRouteOperation,
   method: CaseProofExternalExchangeRouteMethod,
-  bodyClass: CaseProofExternalExchangeRouteBodyClass
+  bodyClass: CaseProofExternalExchangeRouteBodyClass,
+  options: { handoffAllowedNoBody?: boolean } = {}
 ) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const requestedDraftId = draftIdFromRequest(request, operation);
@@ -239,14 +260,58 @@ function routePolicyGate(
       );
     }
 
+    if (options.handoffAllowedNoBody) {
+      if (activeAccountScope === null || requestedDraftId === null) {
+        return sendPolicy(reply, policy);
+      }
+
+      draftReadContextByRequest.set(request, Object.freeze({ policy, activeAccountScope, requestedDraftId }));
+      return;
+    }
+
     return sendPolicy(reply, policy);
+  };
+}
+
+function readDraftHandler(
+  config: AppConfig,
+  draftReadStore: CaseProofExternalExchangeDraftReadStore | undefined
+) {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const context = draftReadContextByRequest.get(request);
+    draftReadContextByRequest.delete(request);
+    if (!context) {
+      return notImplemented(request, reply);
+    }
+
+    let draftRecord = null;
+    if (draftReadStore) {
+      try {
+        draftRecord = await draftReadStore.getPreparedDraftById(
+          context.activeAccountScope.accountId,
+          context.requestedDraftId
+        );
+      } catch {
+        draftRecord = null;
+      }
+    }
+
+    const draftRead = evaluateCaseProofExternalExchangeDraftReadContract({
+      draftReadEnabled: config.caseProofExternalExchangeEnabled && draftReadStore !== undefined,
+      activeAccountScope: context.activeAccountScope,
+      requestedDraftId: context.requestedDraftId,
+      draftRecord
+    });
+
+    return sendDraftRead(reply, context.policy, draftRead);
   };
 }
 
 export function registerCaseProofExternalExchangeRoutes(
   app: FastifyInstance,
   config: AppConfig,
-  accountStore?: CaseProofExternalExchangeAccountScopeStore
+  accountStore?: CaseProofExternalExchangeAccountScopeStore,
+  draftReadStore?: CaseProofExternalExchangeDraftReadStore
 ): void {
   app.post(
     "/v1/caseproof/external-exchange/drafts",
@@ -259,9 +324,11 @@ export function registerCaseProofExternalExchangeRoutes(
   app.get(
     "/v1/caseproof/external-exchange/drafts/:draftId",
     {
-      onRequest: routePolicyGate(config, accountStore, "read_draft", "GET", "none")
+      onRequest: routePolicyGate(config, accountStore, "read_draft", "GET", "none", {
+        handoffAllowedNoBody: true
+      })
     },
-    notImplemented
+    readDraftHandler(config, draftReadStore)
   );
 
   app.post(

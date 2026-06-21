@@ -159,7 +159,7 @@ describe("CaseProof platform index", () => {
     expect(doc).toContain("external exchange/send route-policy contract");
     expect(doc).toContain("external exchange request-body schema contract");
     expect(doc).toContain("external exchange draft persistence contract");
-    expect(doc).toContain("external exchange draft read contract");
+    expect(doc).toContain("caseProofExternalExchangeDraftReadContract");
     expect(doc).toContain("Disabled/no-parse request-body schema runtime non-adoption guard: complete");
     expect(doc).toContain("Approved Settings display guardrails");
     expect(doc).toContain("no direct platform-module import by web");

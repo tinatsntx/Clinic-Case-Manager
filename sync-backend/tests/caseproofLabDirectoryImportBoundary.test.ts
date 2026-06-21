@@ -34,6 +34,10 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/app.ts"
   },
   {
+    modulePath: "./platform/caseProofPostgresExternalExchangeDraftStore",
+    relativePath: "sync-backend/src/app.ts"
+  },
+  {
     modulePath: "./platform/caseProofPostgresLabDirectoryStore",
     relativePath: "sync-backend/src/app.ts"
   },
@@ -54,11 +58,19 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts"
   },
   {
+    modulePath: "../platform/caseProofExternalExchangeDraftReadContract",
+    relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts"
+  },
+  {
     modulePath: "../platform/caseProofExternalExchangeRequestBodyContract",
     relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts"
   },
   {
     modulePath: "../platform/caseProofExternalExchangeRoutePolicy",
+    relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts"
+  },
+  {
+    modulePath: "../platform/caseProofPostgresExternalExchangeDraftStore",
     relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts"
   },
   {

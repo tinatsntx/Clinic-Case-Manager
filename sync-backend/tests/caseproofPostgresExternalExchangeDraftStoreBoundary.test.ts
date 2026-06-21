@@ -110,7 +110,7 @@ function storeColumnList(): string[] {
 }
 
 describe("CaseProof Postgres external exchange draft store boundary", () => {
-  it("keeps the read-only draft store present but unwired from runtime surfaces", () => {
+  it("keeps the read-only draft store wired only to app startup and the GET route seam", () => {
     expect(existsSync(pathFor(storePath))).toBe(true);
 
     expect(
@@ -120,7 +120,28 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
         "CaseProofExternalExchangeDraftReadStore",
         "caseproof_external_exchange_drafts"
       ])
-    ).toEqual([]);
+    ).toEqual([
+      {
+        relativePath: "sync-backend/src/app.ts",
+        token: "CaseProofExternalExchangeDraftReadStore"
+      },
+      {
+        relativePath: "sync-backend/src/app.ts",
+        token: "caseProofPostgresExternalExchangeDraftStore"
+      },
+      {
+        relativePath: "sync-backend/src/app.ts",
+        token: "PostgresCaseProofExternalExchangeDraftStore"
+      },
+      {
+        relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts",
+        token: "CaseProofExternalExchangeDraftReadStore"
+      },
+      {
+        relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts",
+        token: "caseProofPostgresExternalExchangeDraftStore"
+      }
+    ]);
   });
 
   it("keeps the store read-only and limited to the approved draft table", () => {
@@ -162,12 +183,12 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
     expect(platformIndex).not.toMatch(/caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore/u);
   });
 
-  it("documents the read-only store boundary without approving writes or route adoption", () => {
+  it("documents the read-only store boundary without approving writes or exchange behavior", () => {
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-persistence-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
     expect(doc).toContain("read-only Postgres draft store");
-    expect(doc).toContain("unwired from routes, services, API clients, UI, config, production gates, dispatch, and exchange behavior");
+    expect(doc).toContain("wired only into app startup and the internal read-only GET draft route");
     expect(doc).toContain("no runtime write");
     expect(index).toContain("read-only Postgres draft store");
     expect(index).toContain("not exported through this pure barrel");

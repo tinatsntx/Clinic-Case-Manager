@@ -15,6 +15,10 @@ import {
   PostgresCaseProofLabDirectoryStore,
   type CaseProofLabDirectoryStore
 } from "./platform/caseProofPostgresLabDirectoryStore";
+import {
+  PostgresCaseProofExternalExchangeDraftStore,
+  type CaseProofExternalExchangeDraftReadStore
+} from "./platform/caseProofPostgresExternalExchangeDraftStore";
 import type { AuditWriter } from "./routes/deviceRecords";
 import type { ExportStore } from "./routes/exports";
 import { registerCDLCaseRoutes } from "./routes/cdlCases";
@@ -41,6 +45,7 @@ export interface BuildAppOptions {
   store?: CaseStore;
   caseProofAccountStore?: ClosableCaseProofAccountStore;
   caseProofLabDirectoryStore?: ClosableCaseProofLabDirectoryStore;
+  caseProofExternalExchangeDraftStore?: ClosableCaseProofExternalExchangeDraftStore;
   labWorkLogStore?: LabWorkLogStore;
   fetchFn?: FetchFn;
 }
@@ -50,6 +55,10 @@ type ClosableCaseProofAccountStore = CaseProofAccountStore & {
 };
 
 type ClosableCaseProofLabDirectoryStore = CaseProofLabDirectoryStore & {
+  close?: () => Promise<void>;
+};
+
+type ClosableCaseProofExternalExchangeDraftStore = CaseProofExternalExchangeDraftReadStore & {
   close?: () => Promise<void>;
 };
 
@@ -138,11 +147,26 @@ function postgresCaseProofLabDirectoryStore(databaseUrl: string): ClosableCasePr
   return labDirectoryStore;
 }
 
+function postgresCaseProofExternalExchangeDraftStore(
+  databaseUrl: string
+): ClosableCaseProofExternalExchangeDraftStore {
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
+  });
+  const draftStore = new PostgresCaseProofExternalExchangeDraftStore(
+    pool
+  ) as ClosableCaseProofExternalExchangeDraftStore;
+  draftStore.close = () => pool.end();
+  return draftStore;
+}
+
 export function buildApp({
   config,
   store,
   caseProofAccountStore,
   caseProofLabDirectoryStore,
+  caseProofExternalExchangeDraftStore,
   labWorkLogStore,
   fetchFn
 }: BuildAppOptions) {
@@ -157,6 +181,11 @@ export function buildApp({
     caseProofLabDirectoryStore ??
     (config.caseProofLabDirectoryEnabled && config.databaseUrl
       ? postgresCaseProofLabDirectoryStore(config.databaseUrl)
+      : undefined);
+  const resolvedCaseProofExternalExchangeDraftStore =
+    caseProofExternalExchangeDraftStore ??
+    (config.caseProofExternalExchangeEnabled && config.databaseUrl
+      ? postgresCaseProofExternalExchangeDraftStore(config.databaseUrl)
       : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =
     labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());
@@ -244,7 +273,12 @@ export function buildApp({
   registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
   registerCaseProofAccountScopeRoutes(app, config, resolvedCaseProofAccountStore);
   registerCaseProofLabDirectoryRoutes(app, config, resolvedCaseProofAccountStore, resolvedCaseProofLabDirectoryStore);
-  registerCaseProofExternalExchangeRoutes(app, config, resolvedCaseProofAccountStore);
+  registerCaseProofExternalExchangeRoutes(
+    app,
+    config,
+    resolvedCaseProofAccountStore,
+    resolvedCaseProofExternalExchangeDraftStore
+  );
 
   const exportStore: ExportStore = {
     listCases: (includeDeleted) => caseStore.listCases(includeDeleted),
@@ -277,6 +311,7 @@ export function buildApp({
     await caseStore.close?.();
     await resolvedCaseProofAccountStore?.close?.();
     await resolvedCaseProofLabDirectoryStore?.close?.();
+    await resolvedCaseProofExternalExchangeDraftStore?.close?.();
   });
 
   return app;

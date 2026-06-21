@@ -7,6 +7,10 @@ const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const readinessDoc = "docs/caseproof-external-exchange-request-body-parser-readiness.md";
 const ownerReviewDoc = "docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md";
 const parserProofDoc = "docs/caseproof-external-exchange-request-body-parser-proof.md";
+const approvedReadOnlyDraftStoreRuntimeConsumers = [
+  "sync-backend/src/app.ts",
+  "sync-backend/src/routes/caseProofExternalExchange.ts"
+];
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -164,7 +168,13 @@ describe("CaseProof external exchange request-body parser readiness", () => {
     expect(
       matchingFiles(
         runtimeFiles,
-        /caseProofExternalExchangeRequestBodySchema|requestBodyParserAllowed:\s*true|routeBodyParsingAllowed:\s*true|caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|publicLinkAllowed:\s*true|attachmentStorageAllowed:\s*true|aiRuntimeAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true|caseproof_exchange_drafts|caseproof_send_drafts/u
+        /caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore/u
+      )
+    ).toEqual(approvedReadOnlyDraftStoreRuntimeConsumers);
+    expect(
+      matchingFiles(
+        runtimeFiles,
+        /caseProofExternalExchangeRequestBodySchema|requestBodyParserAllowed:\s*true|routeBodyParsingAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|publicLinkAllowed:\s*true|attachmentStorageAllowed:\s*true|aiRuntimeAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true|caseproof_exchange_drafts|caseproof_send_drafts/u
       )
     ).toEqual([]);
   });

@@ -7,6 +7,10 @@ const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 const planDoc = "docs/caseproof-external-exchange-request-body-schema-plan.md";
 const ownerReviewDoc = "docs/caseproof-external-exchange-request-body-schema-owner-review.md";
+const approvedReadOnlyDraftStoreRuntimeConsumers = [
+  "sync-backend/src/app.ts",
+  "sync-backend/src/routes/caseProofExternalExchange.ts"
+];
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -217,7 +221,13 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(
       matchingFiles(
         runtimeFiles,
-        /caseProofExchangeDraftStore|caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore|caseproof_exchange_drafts|caseproof_send_drafts|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|productionPhiEntryAllowed:\s*true|publicLinkToken|signedUrl|storageRef|storageUri|attachmentBytes|rawAiResponse|modelOutput|providerPayload/u
+        /caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore/u
+      )
+    ).toEqual(approvedReadOnlyDraftStoreRuntimeConsumers);
+    expect(
+      matchingFiles(
+        runtimeFiles,
+        /caseProofExchangeDraftStore|caseproof_exchange_drafts|caseproof_send_drafts|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|productionPhiEntryAllowed:\s*true|publicLinkToken|signedUrl|storageRef|storageUri|attachmentBytes|rawAiResponse|modelOutput|providerPayload/u
       )
     ).toEqual([]);
   });

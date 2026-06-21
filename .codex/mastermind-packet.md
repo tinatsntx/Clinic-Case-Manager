@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 114: pure metadata-only external exchange draft read response contract.
+Slice 115: read-only internal external exchange draft GET route adoption.
 
 Commit identity:
 
@@ -23,21 +23,21 @@ will be recorded after push
 Commit message:
 
 ```text
-feat: add CaseProof exchange draft read contract
+feat: add CaseProof exchange draft read route
 ```
 
 Observed results:
 
-- Added pure `sync-backend/src/platform/caseProofExternalExchangeDraftReadContract.ts` for future GET draft response shaping.
-- Added behavior coverage in `sync-backend/tests/platformCaseProofExternalExchangeDraftReadContract.test.ts`.
-- Added static boundary coverage in `sync-backend/tests/caseproofExternalExchangeDraftReadContractBoundary.test.ts`.
-- Added docs in `docs/caseproof-external-exchange-draft-read-contract.md` and refreshed platform/roadmap/coordination docs.
-- The read response DTO exposes only `draftId`, `actionClass`, `deliveryChannel`, `draftState`, `synthetic`, `createdAt`, and `updatedAt`.
-- Missing, ambiguous, cross-account, mismatched, invalid, deleted, confirmed, or cancelled records fail closed to non-specific blocked/not-found responses.
-- The contract rejects direct persistence-record serialization and excludes source/created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, and PHI.
-- The existing GET route remains policy-only plus `501`; no app startup wiring, route consumer, store adoption, service wiring, API client, UI, runtime write, draft write persistence, dispatch, lab exchange, status event, lab acceptance, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior is added.
-- Local verification passed: focused read-contract/store/parser-doc bundle 7 files / 45 tests, backend full suite 126 files / 1215 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, runtime read-contract/store adoption scans, changed-file sensitive scan, and two helper-agent reviews.
-- Slice 113 hosted proof: Web Sync CI run `27906658667` passed for `4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614`.
+- Added read-only GET draft route adoption in `sync-backend/src/routes/caseProofExternalExchange.ts`.
+- Added app startup wiring for `PostgresCaseProofExternalExchangeDraftStore` only when `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED` is true and `DATABASE_URL` exists.
+- The GET route still fails closed while disabled, rejects query metadata before account lookup, rejects GET bodies, requires auth/operator-or-stricter role, and requires exactly one active account membership.
+- The handler calls only `getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)` and returns exact `policy` plus `draftRead` metadata.
+- The `draftRead` response exposes only `draftId`, `actionClass`, `deliveryChannel`, `draftState`, `synthetic`, `createdAt`, and `updatedAt`.
+- Missing store, missing draft, store failure, invalid/ambiguous scope, foreign/deleted/terminal/invalid records, and mismatches fail closed through non-specific disabled/not-found responses.
+- POST create/confirm/cancel remain parser-proof only; no POST route write behavior is added.
+- No draft write persistence, send dispatch, lab exchange, status event, lab acceptance, API client, UI, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior is added.
+- Local verification passed: focused implementation/docs bundle 6 files / 46 tests, focused runtime-doc/platform bundle 5 files / 24 tests, stale boundary focused rerun 3 files / 22 tests, backend full suite 126 files / 1217 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, read-route/store write-SQL scan with only a CORS method false positive, runtime enablement-token scan with only test assertion strings, stale coordination/roadmap scan corrected, final docs/static guard rerun 8 files / 46 tests, and two helper-agent reviews.
+- Slice 114 hosted proof: Web Sync CI run `27907074724` passed for `2cf9bf51a8a0d698b526314fe7fad2ff0be851b6`.
 - Slice 93 GitHub check: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully for `a951383bf0895790b81e5438030f69599ac060c8`.
 - Slice 94 GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - Slice 95 GitHub check: after the three-minute wait, Web Sync CI run `27896397976` failed only in `security-scan` because a new synthetic bearer header in `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` was not covered by the existing test-token allowlist.
@@ -214,6 +214,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: later external-exchange behavior beyond the pure read response contract; route-adopted runtime draft persistence, draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Next active candidate: later external-exchange behavior beyond the read-only GET draft route; draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

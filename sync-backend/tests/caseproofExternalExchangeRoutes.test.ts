@@ -12,10 +12,17 @@ import type {
 } from "../src/platform/caseProofAccountStoreContract";
 import type { CaseProofLabDirectoryStore } from "../src/platform/caseProofPostgresLabDirectoryStore";
 import type { CaseProofLabDirectoryPersistenceRecord } from "../src/platform/labDirectoryPersistenceContract";
+import {
+  mapCaseProofExternalExchangeDraftRow,
+  type CaseProofExternalExchangeDraftPersistenceRecord
+} from "../src/platform/caseProofExternalExchangeDraftPersistenceContract";
+import type { CaseProofExternalExchangeDraftReadStore } from "../src/platform/caseProofPostgresExternalExchangeDraftStore";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const now = "2026-06-21T00:00:00.000Z";
+const later = "2026-06-21T00:05:00.000Z";
 const actorUserId = "user_tina_synthetic";
+const activeAccountId = "acct-synthetic-doctor-office";
 const operatorHeaders = {
   "x-dev-user": actorUserId,
   "x-dev-role": "operator"
@@ -168,12 +175,45 @@ class FakeCaseProofLabDirectoryStore implements CaseProofLabDirectoryStore {
   }
 }
 
+class FakeCaseProofExternalExchangeDraftStore implements CaseProofExternalExchangeDraftReadStore {
+  readonly detailLookups: Array<[string, string]> = [];
+
+  constructor(
+    private readonly queuedResults: Array<CaseProofExternalExchangeDraftPersistenceRecord | null | Error> = []
+  ) {}
+
+  async getPreparedDraftById(
+    sourceAccountId: string,
+    draftId: string
+  ): Promise<CaseProofExternalExchangeDraftPersistenceRecord | null> {
+    this.detailLookups.push([sourceAccountId, draftId]);
+    const next = this.queuedResults.shift() ?? null;
+    if (next instanceof Error) {
+      throw next;
+    }
+    return next;
+  }
+
+  async findPreparedDraftByIdempotencyDigest(
+    _sourceAccountId: string,
+    _idempotencyKeyDigest: string
+  ): Promise<CaseProofExternalExchangeDraftPersistenceRecord | null> {
+    throw new Error("GET draft route must not use idempotency digest lookup");
+  }
+
+  async listPreparedDraftsForSourceAccount(
+    _sourceAccountId: string
+  ): Promise<readonly CaseProofExternalExchangeDraftPersistenceRecord[]> {
+    throw new Error("GET draft route must not list prepared drafts");
+  }
+}
+
 function readRepoFile(relativePath: string): string {
   return readFileSync(resolve(repoRoot, relativePath), "utf8");
 }
 
 function membership(
-  accountId = "acct-synthetic-doctor-office",
+  accountId = activeAccountId,
   accountKind: CaseProofAccountMembershipRecord["accountKind"] = "doctor_office",
   role: CaseProofAccountMembershipRecord["role"] = "operator",
   overrides: Partial<CaseProofAccountMembershipRecord> = {}
@@ -195,6 +235,40 @@ function membership(
   });
 }
 
+function draftRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: "draft:synthetic",
+    created_by_account_id: activeAccountId,
+    source_account_id: activeAccountId,
+    target_lab_id: "lab-synthetic-caseproof",
+    target_lab_directory_entry_id: "lab-dir-synthetic-caseproof",
+    linked_caseproof_account_id: "acct-synthetic-caseproof-lab",
+    reviewed_packet_id: "packet-synthetic-reviewed",
+    routing_decision_id: "decision:packet-synthetic-reviewed:lab-synthetic-caseproof",
+    routing_decision_version: "routing-v1",
+    packet_review_version: "review-v1",
+    action_class: "caseproof_packet_submission",
+    delivery_channel: "caseproof_internal",
+    draft_state: "prepared",
+    idempotency_key_digest: "digest:synthetic-idempotency",
+    synthetic: true,
+    created_at: now,
+    updated_at: later,
+    confirmed_at: null,
+    cancelled_at: null,
+    deleted_at: null,
+    ...overrides
+  };
+}
+
+function draftRecord(overrides: Record<string, unknown> = {}): CaseProofExternalExchangeDraftPersistenceRecord {
+  const mapped = mapCaseProofExternalExchangeDraftRow(draftRow(overrides));
+  if (!mapped.ok) {
+    throw new Error("Expected synthetic draft row to map.");
+  }
+  return mapped.value;
+}
+
 function expectOnlyListMembershipLookups(store: FakeCaseProofAccountStore, userIds: string[]): void {
   expect(store.userLookups).toEqual(userIds);
   expect(store.accountLookups).toEqual([]);
@@ -204,6 +278,13 @@ function expectOnlyListMembershipLookups(store: FakeCaseProofAccountStore, userI
 
 function expectNoLabDirectoryLookups(store: FakeCaseProofLabDirectoryStore): void {
   expect(store.calls).toEqual([]);
+}
+
+function expectOnlyDraftDetailLookups(
+  store: FakeCaseProofExternalExchangeDraftStore,
+  lookups: Array<[string, string]>
+): void {
+  expect(store.detailLookups).toEqual(lookups);
 }
 
 function expectNoRequestBodyIdentifierEcho(responseBody: string): void {
@@ -219,6 +300,43 @@ function expectNoRequestBodyIdentifierEcho(responseBody: string): void {
     "synthetic-lab-directory-entry",
     "draft-v1",
     "display-v1"
+  ]) {
+    expect(responseBody).not.toContain(forbidden);
+  }
+}
+
+function expectNoDraftReadSensitiveEcho(responseBody: string): void {
+  for (const forbidden of [
+    activeAccountId,
+    actorUserId,
+    "lab-synthetic-caseproof",
+    "lab-dir-synthetic-caseproof",
+    "acct-synthetic-caseproof-lab",
+    "packet-synthetic-reviewed",
+    "decision:packet-synthetic-reviewed:lab-synthetic-caseproof",
+    "routing-v1",
+    "review-v1",
+    "digest:synthetic-idempotency",
+    "sourceAccountId",
+    "createdByAccountId",
+    "targetLabId",
+    "targetLabDirectoryEntryId",
+    "linkedCaseProofAccountId",
+    "idempotencyKeyDigest",
+    "reviewedPacketId",
+    "routingDecisionId",
+    "routingDecisionVersion",
+    "packetReviewVersion",
+    "patient",
+    "ocr",
+    "providerPayload",
+    "publicUrl",
+    "signedUrl",
+    "fileBytes",
+    "prompt",
+    "model",
+    "token",
+    "secret"
   ]) {
     expect(responseBody).not.toContain(forbidden);
   }
@@ -266,6 +384,39 @@ const exactSanitizedRequestBodySchemaResponseKeys = [
   "productionPhiEntryAllowed",
   "requiredControls",
   "reasonCodes"
+] as const;
+
+const exactDraftReadResponseKeys = [
+  "status",
+  "httpStatus",
+  "draft",
+  "requiredRole",
+  "draftReadResponseAllowed",
+  "metadataOnlyResponse",
+  "rawPayloadIncluded",
+  "draftWritePersistenceAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "reasonCodes"
+] as const;
+
+const exactDraftReadDtoKeys = [
+  "draftId",
+  "actionClass",
+  "deliveryChannel",
+  "draftState",
+  "synthetic",
+  "createdAt",
+  "updatedAt"
 ] as const;
 
 function expectExactObjectKeys(value: Record<string, unknown>, expectedKeys: readonly string[]): void {
@@ -581,7 +732,7 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
-  it("returns enabled synthetic metadata-only policy results for every route manifest candidate", async () => {
+  it("returns enabled synthetic metadata-only policy results for no-body POST route manifest candidates", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
     let fetchCalls = 0;
@@ -598,7 +749,7 @@ describe("CaseProof external exchange disabled routes", () => {
     });
 
     try {
-      for (const candidate of candidateRoutes) {
+      for (const candidate of postCandidateRoutes) {
         const response = await app.inject({
           method: candidate.method,
           url: candidate.url,
@@ -649,11 +800,225 @@ describe("CaseProof external exchange disabled routes", () => {
         expect(response.body).not.toContain(actorUserId);
       }
 
-      expectOnlyListMembershipLookups(accountStore, candidateRoutes.map(() => actorUserId));
+      expectOnlyListMembershipLookups(accountStore, postCandidateRoutes.map(() => actorUserId));
       expectNoLabDirectoryLookups(labDirectoryStore);
       expect(fetchCalls).toBe(0);
     } finally {
       await app.close();
+    }
+  });
+
+  it("returns an enabled metadata-only draft read result from the read-only GET store", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    const draftStore = new FakeCaseProofExternalExchangeDraftStore([draftRecord()]);
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by CaseProof external exchange draft read");
+    };
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      caseProofExternalExchangeDraftStore: draftStore,
+      fetchFn
+    });
+
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic",
+        headers: operatorHeaders
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json() as {
+        policy: Record<string, unknown>;
+        draftRead: Record<string, unknown> & { draft?: Record<string, unknown> | null };
+      };
+      expectExactObjectKeys(body, ["policy", "draftRead"]);
+      expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
+      expectExactObjectKeys(body.draftRead, exactDraftReadResponseKeys);
+      expect(body.draftRead.draft).not.toBeNull();
+      if (body.draftRead.draft === null || body.draftRead.draft === undefined) {
+        throw new Error("Expected draft read DTO.");
+      }
+      expectExactObjectKeys(body.draftRead.draft, exactDraftReadDtoKeys);
+      expect(body).toMatchObject({
+        policy: {
+          status: "allowed_metadata_only",
+          httpStatus: 200,
+          operation: "read_draft",
+          method: "GET",
+          routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId",
+          bodyClass: "none",
+          routePolicyAllowed: true,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false,
+          routeEnablementAllowed: false,
+          featureFlagEnablementAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false
+        },
+        draftRead: {
+          status: "metadata_only_draft",
+          httpStatus: 200,
+          draftReadResponseAllowed: true,
+          metadataOnlyResponse: true,
+          rawPayloadIncluded: false,
+          draftWritePersistenceAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false,
+          routeEnablementAllowed: false,
+          featureFlagEnablementAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false,
+          draft: {
+            draftId: "draft:synthetic",
+            actionClass: "caseproof_packet_submission",
+            deliveryChannel: "caseproof_internal",
+            draftState: "prepared",
+            synthetic: true,
+            createdAt: now,
+            updatedAt: later
+          }
+        }
+      });
+      expect(body.draftRead.reasonCodes).toEqual([
+        "metadata_only_response",
+        "no_phi_in_response",
+        "raw_payload_forbidden",
+        "draft_write_forbidden",
+        "send_dispatch_forbidden",
+        "lab_exchange_forbidden",
+        "status_event_write_forbidden",
+        "lab_acceptance_write_forbidden",
+        "writes_forbidden",
+        "route_enablement_forbidden",
+        "feature_flag_enablement_forbidden",
+        "public_link_forbidden",
+        "attachment_storage_forbidden",
+        "ai_runtime_forbidden",
+        "production_phi_entry_not_allowed"
+      ]);
+      expectNoDraftReadSensitiveEcho(response.body);
+      expectNoRequestBodyIdentifierEcho(response.body);
+      expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expectOnlyDraftDetailLookups(draftStore, [[activeAccountId, "draft:synthetic"]]);
+      expect(fetchCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("fails closed when enabled read-draft GET has no read store, no draft, or a read-store failure", async () => {
+    const readCases = [
+      {
+        label: "missing read store",
+        draftStore: undefined,
+        expectedStatus: "disabled_not_available",
+        expectedReasons: ["draft_read_disabled", "disabled_before_scope", "draft_not_found_or_ambiguous"],
+        expectedLookups: []
+      },
+      {
+        label: "missing draft",
+        draftStore: new FakeCaseProofExternalExchangeDraftStore([null]),
+        expectedStatus: "not_found_or_ambiguous",
+        expectedReasons: ["draft_not_found_or_ambiguous"],
+        expectedLookups: [[activeAccountId, "draft:synthetic"]]
+      },
+      {
+        label: "store failure",
+        draftStore: new FakeCaseProofExternalExchangeDraftStore([new Error("synthetic store failure")]),
+        expectedStatus: "not_found_or_ambiguous",
+        expectedReasons: ["draft_not_found_or_ambiguous"],
+        expectedLookups: [[activeAccountId, "draft:synthetic"]]
+      }
+    ] as const;
+
+    for (const readCase of readCases) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      accountStore.membershipsByUser.set(actorUserId, [membership()]);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        ...(readCase.draftStore === undefined
+          ? {}
+          : { caseProofExternalExchangeDraftStore: readCase.draftStore })
+      });
+
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: "/v1/caseproof/external-exchange/drafts/draft:synthetic",
+          headers: operatorHeaders
+        });
+
+        expect(response.statusCode, readCase.label).toBe(404);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+          draftRead: Record<string, unknown>;
+        };
+        expectExactObjectKeys(body, ["policy", "draftRead"]);
+        expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
+        expectExactObjectKeys(body.draftRead, exactDraftReadResponseKeys);
+        expect(body).toMatchObject({
+          policy: {
+            status: "allowed_metadata_only",
+            httpStatus: 200,
+            operation: "read_draft",
+            method: "GET",
+            routePolicyAllowed: true
+          },
+          draftRead: {
+            status: readCase.expectedStatus,
+            httpStatus: 404,
+            draft: null,
+            draftReadResponseAllowed: false,
+            metadataOnlyResponse: true,
+            rawPayloadIncluded: false,
+            draftWritePersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false,
+            reasonCodes: readCase.expectedReasons
+          }
+        });
+        expectNoDraftReadSensitiveEcho(response.body);
+        expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        if (readCase.draftStore !== undefined) {
+          expectOnlyDraftDetailLookups(
+            readCase.draftStore,
+            readCase.expectedLookups as Array<[string, string]>
+          );
+        }
+      } finally {
+        await app.close();
+      }
     }
   });
 
@@ -1273,8 +1638,11 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("onRequest: routePolicyGate");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeRoutePolicy");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeRequestBodySchema");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftReadContract");
     expect(routeSource).toContain("requestBodyParserProofHandler");
     expect(routeSource).toContain("requestBodyPolicyByRequest");
+    expect(routeSource).toContain("readDraftHandler");
+    expect(routeSource).toContain("draftReadContextByRequest");
     expect(routeSource.match(/\brequest\.body\b/gu)?.length).toBe(1);
     expect(routeSource).toContain("config.caseProofExternalExchangeEnabled");
     expect(routeSource).toContain("listMembershipsForUser(userId)");
@@ -1282,6 +1650,10 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).not.toMatch(/\bpreValidation\b|\bpreHandler\b|\baddContentTypeParser\b|\bJSON\.parse\b|bodySchema|schema:\s*\{/u);
     expect(routeSource).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
     expect(routeSource).not.toMatch(/\b(?:fetch|mailto|twilio|sendgrid|smtp|webhook|EDI|portal|publicUrl|signedUrl|upload|download|fileBytes|base64|OpenAI|AI_PROXY|AIProxy|model|prompt|ocr|patient|caseNote|credentialedUrl|rawPrompt|rawResponse|providerPayload)\b/u);
-    expect(appSource.match(/registerCaseProofExternalExchangeRoutes\(app, config, resolvedCaseProofAccountStore\)/gu)?.length).toBe(1);
+    expect(
+      appSource.match(
+        /registerCaseProofExternalExchangeRoutes\(\s*app,\s*config,\s*resolvedCaseProofAccountStore,\s*resolvedCaseProofExternalExchangeDraftStore\s*\)/gu
+      )?.length
+    ).toBe(1);
   });
 });

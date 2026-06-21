@@ -84,7 +84,7 @@ function runtimeFiles(): string[] {
 }
 
 describe("CaseProof external exchange draft read contract boundary", () => {
-  it("keeps the read contract pure and runtime-unwired", () => {
+  it("keeps the read contract pure and consumed only by the narrow GET route seam", () => {
     expect(existsSync(pathFor(contractPath))).toBe(true);
 
     expect(
@@ -92,19 +92,27 @@ describe("CaseProof external exchange draft read contract boundary", () => {
         runtimeFiles(),
         /caseProofExternalExchangeDraftReadContract|CaseProofExternalExchangeDraftRead|evaluateCaseProofExternalExchangeDraftReadContract|caseProofExternalExchangeDraftReadDtoSchema/u
       )
-    ).toEqual([]);
+    ).toEqual([
+      "sync-backend/src/app.ts",
+      "sync-backend/src/routes/caseProofExternalExchange.ts"
+    ]);
   });
 
-  it("keeps the existing GET draft route policy-only and not route-adopted", () => {
+  it("keeps the GET draft route adopted only as a read-only metadata response", () => {
     const routeSource = readRepoFile(routePath);
     const appSource = readRepoFile("sync-backend/src/app.ts");
 
     expect(routeSource).toMatch(/app\.get\(\s*"\/v1\/caseproof\/external-exchange\/drafts\/:draftId"/u);
-    expect(routeSource).toContain('onRequest: routePolicyGate(config, accountStore, "read_draft", "GET", "none")');
-    expect(routeSource).toContain("notImplemented");
-    expect(routeSource).not.toMatch(/evaluateCaseProofExternalExchangeDraftReadContract|caseProofExternalExchangeDraftReadDto|draftReadResponseAllowed/u);
-    expect(routeSource).not.toMatch(/PostgresCaseProofExternalExchangeDraftStore|CaseProofExternalExchangeDraftReadStore|caseProofPostgresExternalExchangeDraftStore/u);
-    expect(appSource).not.toMatch(/PostgresCaseProofExternalExchangeDraftStore|CaseProofExternalExchangeDraftReadStore|caseProofPostgresExternalExchangeDraftStore/u);
+    expect(routeSource).toContain('routePolicyGate(config, accountStore, "read_draft", "GET", "none", {');
+    expect(routeSource).toContain("handoffAllowedNoBody: true");
+    expect(routeSource).toContain("readDraftHandler(config, draftReadStore)");
+    expect(routeSource).toContain("draftReadContextByRequest");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftReadContract");
+    expect(routeSource).toContain("CaseProofExternalExchangeDraftReadStore");
+    expect(routeSource).not.toMatch(/reply\.code\([^)]*\)\.send\(\s*(?:draftRecord|.*draftRecord)/u);
+    expect(routeSource).not.toMatch(/\bfindPreparedDraftByIdempotencyDigest\b|\blistPreparedDraftsForSourceAccount\b/u);
+    expect(appSource).toMatch(/PostgresCaseProofExternalExchangeDraftStore|CaseProofExternalExchangeDraftReadStore/u);
+    expect(appSource).toContain("config.caseProofExternalExchangeEnabled && config.databaseUrl");
   });
 
   it("does not implement stores, writes, delivery, public links, attachments, AI, or PHI", () => {
@@ -115,17 +123,17 @@ describe("CaseProof external exchange draft read contract boundary", () => {
     expect(contract).not.toMatch(/sourceAccountId:[^\n]*record\.sourceAccountId|createdByAccountId:[^\n]*record\.createdByAccountId|linkedCaseProofAccountId:[^\n]*record\.linkedCaseProofAccountId|idempotencyKeyDigest:[^\n]*record\.idempotencyKeyDigest|targetLabId:[^\n]*record\.targetLabId|targetLabDirectoryEntryId:[^\n]*record\.targetLabDirectoryEntryId/u);
   });
 
-  it("documents the read contract without approving route adoption or draft writes", () => {
+  it("documents the read contract with only read-only route adoption and no draft writes", () => {
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-read-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(doc).toContain("Pure metadata-only read response contract");
-    expect(doc).toContain("does not wire the GET route to the read-only Postgres draft store");
+    expect(doc).toContain("Metadata-only read response contract");
+    expect(doc).toContain("wires only the internal GET route to the read-only Postgres draft store");
     expect(doc).toContain("no source account IDs, created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, or PHI");
     expect(doc).toContain("draftWritePersistenceAllowed: false");
     expect(doc).toContain("sendDispatchAllowed: false");
     expect(doc).toContain("productionPhiEntryAllowed: false");
-    expect(index).toContain("external exchange draft read contract");
-    expect(index).toContain("GET draft response contract only");
+    expect(index).toContain("caseProofExternalExchangeDraftReadContract");
+    expect(index).toContain("Read-only GET draft response");
   });
 });

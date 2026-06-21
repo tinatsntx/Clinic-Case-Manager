@@ -720,6 +720,55 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("fails closed when enabled read-draft GET receives a request body without parser proof", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by CaseProof external exchange GET body proof");
+    };
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      fetchFn
+    });
+
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic",
+        headers: { ...operatorHeaders, "content-type": "application/json" },
+        payload: JSON.stringify(validRequestBodiesByOperation.create_draft)
+      });
+
+      expect(response.statusCode).toBe(400);
+      const body = response.json() as {
+        policy: Record<string, unknown>;
+        requestBodySchema?: unknown;
+      };
+      expect(body).toMatchObject({
+        policy: {
+          status: "invalid_request",
+          httpStatus: 400,
+          routePolicyAllowed: false,
+          reasonCodes: ["invalid_request", "send_dispatch_forbidden"]
+        }
+      });
+      expect(body).not.toHaveProperty("requestBodySchema");
+      expect(response.body).not.toContain("acct-synthetic-doctor-office");
+      expect(response.body).not.toContain(actorUserId);
+      expectNoRequestBodyIdentifierEcho(response.body);
+      expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expect(fetchCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("fails closed on enabled malformed, oversized, unsupported, and risky POST bodies without echoing content", async () => {
     const bodyCases = [
       {

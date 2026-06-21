@@ -17,7 +17,7 @@ The parser proof is intentionally route-local:
 - Disabled `404` still occurs before auth and before body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`.
 - Parser adoption is limited to the three POST draft route candidates and their documented schema labels.
 - A valid metadata-only body from the wrong documented body class still fails closed for that route.
-- `GET /v1/caseproof/external-exchange/drafts/:draftId` remains no-body; any body fails closed.
+- `GET /v1/caseproof/external-exchange/drafts/:draftId` remains no-body; any body fails closed without returning a parser summary.
 - Server-derived actor, role, account scope, verified lab facts, packet-review facts, and routing facts remain authoritative.
 - Exactly one active, non-deleted account membership is still required before draft posture is evaluated.
 - Client-provided account, actor, role, membership, lab, linked account, route-permission, patient, PHI, delivery, public-link, attachment, AI, dispatch, lab-acceptance, and status-write fields still fail closed.

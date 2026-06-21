@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 115 read-only internal external exchange draft GET route adoption complete locally; commit identity will be recorded after push.
-- Latest GitHub CI-verified CaseProof slice commit: `2cf9bf51a8a0d698b526314fe7fad2ff0be851b6`
-- Latest GitHub CI evidence: Web Sync CI run `27907074724` passed for `2cf9bf51a8a0d698b526314fe7fad2ff0be851b6`
+- Latest local-verified slice in this working tree: Slice 116 hosted CI evidence refresh for Slice 115 complete locally; commit identity will be recorded after push.
+- Latest GitHub CI-verified CaseProof slice commit: `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`
+- Latest GitHub CI evidence: Web Sync CI run `27907667338` passed for `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`
+- GitHub check for Slice 115: direct `gh run list --commit 498900dd4d0c50886dbc8bb7ee335e78c4a13a19 --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned Web Sync CI run `27907667338` completed successfully.
 - GitHub check for Slice 114: direct `gh run list --commit 2cf9bf51a8a0d698b526314fe7fad2ff0be851b6 --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned Web Sync CI run `27907074724` completed successfully.
 - GitHub check for Slice 113: direct `gh run list --commit 4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614 --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,workflowName,createdAt,updatedAt,url` returned Web Sync CI run `27906658667` completed successfully.
 - GitHub check for Slice 112: direct `gh run list --repo tinatsntx/Clinic-Case-Manager --commit d200ac42b3710cde39e9e781cfa6afc6d69613f3 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27906102322` completed successfully.
@@ -655,6 +656,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Boundary guards now allow only app startup and the GET route seam to consume the read contract/store; POST create/confirm/cancel remain parser-proof only.
 - This slice adds no draft write persistence, send dispatch, lab exchange, status event, lab acceptance, API client, UI, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior.
 - Local verification passed: focused implementation/docs bundle 6 files / 46 tests, focused runtime-doc/platform bundle 5 files / 24 tests, stale boundary focused rerun 3 files / 22 tests, backend full suite 126 files / 1217 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, read-route/store write-SQL scan with only a CORS method false positive, runtime enablement-token scan with only test assertion strings, stale coordination/roadmap scan corrected, final docs/static guard rerun 8 files / 46 tests, and two helper-agent reviews.
+- Hosted proof: Web Sync CI run `27907667338` passed for `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`.
+
+## Slice 116 Verification Summary
+
+- Recorded hosted CI proof for Slice 115 after the no-sleep direct GitHub poll.
+- Web Sync CI run `27907667338` passed for `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`.
+- This is a docs/status evidence refresh only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
 
 ## Slice 101 Verification Summary
 

@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 115: read-only internal external exchange draft GET route adoption.
+Slice 116: hosted CI evidence refresh for Slice 115.
 
 Commit identity:
 
@@ -23,21 +23,15 @@ will be recorded after push
 Commit message:
 
 ```text
-feat: add CaseProof exchange draft read route
+docs: record CaseProof draft route CI proof
 ```
 
 Observed results:
 
-- Added read-only GET draft route adoption in `sync-backend/src/routes/caseProofExternalExchange.ts`.
-- Added app startup wiring for `PostgresCaseProofExternalExchangeDraftStore` only when `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED` is true and `DATABASE_URL` exists.
-- The GET route still fails closed while disabled, rejects query metadata before account lookup, rejects GET bodies, requires auth/operator-or-stricter role, and requires exactly one active account membership.
-- The handler calls only `getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)` and returns exact `policy` plus `draftRead` metadata.
-- The `draftRead` response exposes only `draftId`, `actionClass`, `deliveryChannel`, `draftState`, `synthetic`, `createdAt`, and `updatedAt`.
-- Missing store, missing draft, store failure, invalid/ambiguous scope, foreign/deleted/terminal/invalid records, and mismatches fail closed through non-specific disabled/not-found responses.
-- POST create/confirm/cancel remain parser-proof only; no POST route write behavior is added.
-- No draft write persistence, send dispatch, lab exchange, status event, lab acceptance, API client, UI, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior is added.
-- Local verification passed: focused implementation/docs bundle 6 files / 46 tests, focused runtime-doc/platform bundle 5 files / 24 tests, stale boundary focused rerun 3 files / 22 tests, backend full suite 126 files / 1217 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, read-route/store write-SQL scan with only a CORS method false positive, runtime enablement-token scan with only test assertion strings, stale coordination/roadmap scan corrected, final docs/static guard rerun 8 files / 46 tests, and two helper-agent reviews.
-- Slice 114 hosted proof: Web Sync CI run `27907074724` passed for `2cf9bf51a8a0d698b526314fe7fad2ff0be851b6`.
+- Recorded hosted CI proof for Slice 115 after the no-sleep direct GitHub poll.
+- Web Sync CI run `27907667338` passed for `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`.
+- This is a docs/status evidence refresh only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
+- Slice 115 local verification passed: focused implementation/docs bundle 6 files / 46 tests, focused runtime-doc/platform bundle 5 files / 24 tests, stale boundary focused rerun 3 files / 22 tests, backend full suite 126 files / 1217 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, read-route/store write-SQL scan with only a CORS method false positive, runtime enablement-token scan with only test assertion strings, stale coordination/roadmap scan corrected, final docs/static guard rerun 8 files / 46 tests, and two helper-agent reviews.
 - Slice 93 GitHub check: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully for `a951383bf0895790b81e5438030f69599ac060c8`.
 - Slice 94 GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - Slice 95 GitHub check: after the three-minute wait, Web Sync CI run `27896397976` failed only in `security-scan` because a new synthetic bearer header in `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` was not covered by the existing test-token allowlist.

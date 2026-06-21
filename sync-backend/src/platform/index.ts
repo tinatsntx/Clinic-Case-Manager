@@ -17,6 +17,7 @@ export * from "./caseProofLimitedPilotGate";
 export * from "./caseProofExternalExchangeSendContract";
 export * from "./caseProofExternalExchangeRoutePolicy";
 export * from "./caseProofExternalExchangeRequestBodyContract";
+export * from "./caseProofExternalExchangeDraftPersistenceContract";
 export * from "./accountPersistenceContract";
 export * from "./caseProofAccountStoreContract";
 export * from "./accountScopeSelection";

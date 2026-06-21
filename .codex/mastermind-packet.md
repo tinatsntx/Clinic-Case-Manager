@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 109: parser response/unsupported-route surface-minimization guard.
+Slice 110: pure external exchange draft persistence contract.
 
 Commit identity:
 
 ```text
-2e7ee487da4ba048b1db5ce07e5dbf4510a7bca7
+Pending current implementation commit identity.
 ```
 
 Commit message:
 
 ```text
-test: guard CaseProof exchange surface minimization
+test: add CaseProof exchange draft persistence contract
 ```
 
 Observed results:
@@ -95,6 +95,11 @@ Observed results:
 - App-level unknown-route `404` responses are sanitized so query metadata is not reflected.
 - Slice 109 local verification passed: focused parser-proof/docs suite 7 files / 53 tests, high-risk external-exchange/production gate suite 7 files / 125 tests, backend full suite 118 files / 1168 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 - Slice 109 direct GitHub check for `2e7ee487` returned no workflow runs.
+- Slice 110 adds a pure external exchange draft persistence row-shape and mapper contract in `sync-backend/src/platform/caseProofExternalExchangeDraftPersistenceContract.ts`.
+- The contract defines strict metadata-only future row shape, account/channel/state invariants, active/deleted helpers, and false operational switches for draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, writes, public links, attachment storage, AI runtime, and production PHI entry.
+- Added `docs/caseproof-external-exchange-draft-persistence-contract.md`, platform/boundary tests, platform barrel export, and coordination/runtime docs.
+- This slice adds no SQL migration, Postgres store, route, route consumer, API client, UI, dispatch, exchange, status event, lab acceptance, public link, attachment storage, AI call, production flag enablement, runtime write, or PHI behavior.
+- Slice 110 local verification passed: focused contract/runtime-doc suite 4 files / 20 tests, focused external-exchange draft/parser guard suite 10 files / 66 tests, high-risk external-exchange/production gate suite 8 files / 128 tests, backend full suite 120 files / 1177 tests, backend build, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and runtime no-go token scan.
 
 ## Most Recent Audited Coordination Marker
 
@@ -186,6 +191,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: later external-exchange behavior beyond sanitized parser proof; draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Next active candidate: later external-exchange behavior beyond the pure draft persistence contract; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

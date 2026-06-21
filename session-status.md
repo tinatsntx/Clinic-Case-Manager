@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 109 parser response/unsupported-route surface-minimization guard at `2e7ee487da4ba048b1db5ce07e5dbf4510a7bca7`.
+- Latest local-verified slice in this working tree: Slice 110 pure external exchange draft persistence contract, pending the current implementation commit identity.
 - Latest GitHub CI-verified CaseProof slice commit: `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
 - Latest GitHub CI evidence: Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
 - GitHub check for Slice 109: direct `gh run list --commit 2e7ee487 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
@@ -598,6 +598,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no new CaseProof route, draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
 - Local verification passed: focused parser-proof/docs suite 7 files / 53 tests, high-risk external-exchange/production gate suite 7 files / 125 tests, backend full suite 118 files / 1168 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
+## Slice 110 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofExternalExchangeDraftPersistenceContract.ts` as a pure external exchange draft persistence row-shape and mapper contract.
+- Added focused platform and boundary tests plus `docs/caseproof-external-exchange-draft-persistence-contract.md`.
+- The contract defines strict metadata-only future row shape, account/channel/state invariants, active/deleted helpers, and false operational switches for draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, writes, public links, attachment storage, AI runtime, and production PHI entry.
+- This slice adds no SQL migration, Postgres store, route, route consumer, API client, UI, dispatch, exchange, status event, lab acceptance, public link, attachment storage, AI call, production flag enablement, runtime write, or PHI behavior.
+- Local verification passed: focused contract/runtime-doc suite 4 files / 20 tests, focused external-exchange draft/parser guard suite 10 files / 66 tests, high-risk external-exchange/production gate suite 8 files / 128 tests, backend full suite 120 files / 1177 tests, backend build, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and runtime no-go token scan.
+
 ## Slice 101 Verification Summary
 
 - Added request-body parser-readiness guard docs in `docs/caseproof-external-exchange-request-body-parser-readiness.md` and `docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md`.
@@ -621,4 +629,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond sanitized parser proof; draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the pure draft persistence contract; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.

@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 113: read-only unwired Postgres external exchange draft store.
+Slice 114: pure metadata-only external exchange draft read response contract.
 
 Commit identity:
 
@@ -23,18 +23,21 @@ will be recorded after push
 Commit message:
 
 ```text
-feat: add CaseProof exchange draft store
+feat: add CaseProof exchange draft read contract
 ```
 
 Observed results:
 
-- Added read-only `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` for prepared external exchange draft lookups.
-- Added behavior coverage in `sync-backend/tests/platformPostgresExternalExchangeDraftStore.test.ts`.
-- Added static boundary coverage in `sync-backend/tests/caseproofPostgresExternalExchangeDraftStoreBoundary.test.ts`.
-- Updated draft persistence, parser-readiness, platform index, runtime-gate, roadmap, handoff, and session docs so the store is allowed only as an unwired read adapter.
-- The store exposes only prepared-draft lookup/list methods, reads explicit metadata columns from `caseproof_external_exchange_drafts`, filters by `source_account_id`, `draft_state = 'prepared'`, and `deleted_at IS NULL`, reuses the pure mapper, returns frozen defensive copies, and fails closed on missing, invalid, foreign, terminal, deleted, or ambiguous rows.
-- No app startup wiring, route consumer, service wiring, API client, UI, runtime write, draft write persistence, dispatch, lab exchange, status event, lab acceptance, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior is added.
-- Local verification passed: focused store/boundary/parser-doc suite 7 files / 45 tests, backend full suite 124 files / 1204 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 338 tracked files, generated-artifact guard, helper-agent store boundary review, helper-agent docs consistency review, and helper focused store/boundary suite 3 files / 17 tests.
+- Added pure `sync-backend/src/platform/caseProofExternalExchangeDraftReadContract.ts` for future GET draft response shaping.
+- Added behavior coverage in `sync-backend/tests/platformCaseProofExternalExchangeDraftReadContract.test.ts`.
+- Added static boundary coverage in `sync-backend/tests/caseproofExternalExchangeDraftReadContractBoundary.test.ts`.
+- Added docs in `docs/caseproof-external-exchange-draft-read-contract.md` and refreshed platform/roadmap/coordination docs.
+- The read response DTO exposes only `draftId`, `actionClass`, `deliveryChannel`, `draftState`, `synthetic`, `createdAt`, and `updatedAt`.
+- Missing, ambiguous, cross-account, mismatched, invalid, deleted, confirmed, or cancelled records fail closed to non-specific blocked/not-found responses.
+- The contract rejects direct persistence-record serialization and excludes source/created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, and PHI.
+- The existing GET route remains policy-only plus `501`; no app startup wiring, route consumer, store adoption, service wiring, API client, UI, runtime write, draft write persistence, dispatch, lab exchange, status event, lab acceptance, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior is added.
+- Local verification passed: focused read-contract/store/parser-doc bundle 7 files / 45 tests, backend full suite 126 files / 1215 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, runtime read-contract/store adoption scans, changed-file sensitive scan, and two helper-agent reviews.
+- Slice 113 hosted proof: Web Sync CI run `27906658667` passed for `4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614`.
 - Slice 93 GitHub check: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully for `a951383bf0895790b81e5438030f69599ac060c8`.
 - Slice 94 GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - Slice 95 GitHub check: after the three-minute wait, Web Sync CI run `27896397976` failed only in `security-scan` because a new synthetic bearer header in `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` was not covered by the existing test-token allowlist.
@@ -120,45 +123,42 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-d200ac42b3710cde39e9e781cfa6afc6d69613f3
+4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27906102322` passed. Slice 112 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27906658667` passed. Slice 113 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 112: schema-only external exchange draft migration.
+Slice 113: read-only unwired Postgres external exchange draft store.
 
 Commit pushed to `origin/main`:
 
 ```text
-d200ac42b3710cde39e9e781cfa6afc6d69613f3
+4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof exchange draft schema
+feat: add CaseProof exchange draft store
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27906102322` passed for `d200ac42b3710cde39e9e781cfa6afc6d69613f3`.
-- Focused schema/static/restore boundary suite: 10 files, 76 tests passed.
-- Stale boundary suite: 8 files, 58 tests passed.
-- Coordination/schema suite: 6 files, 52 tests passed.
-- Refreshed docs guard suite: 6 files, 42 tests passed.
-- Backend full suite: 122 files, 1190 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27906658667` passed for `4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614`.
+- Focused store/boundary/parser-doc suite: 7 files, 45 tests passed.
+- Backend full suite: 124 files, 1204 tests passed.
 - Backend audit passed.
 - Backend build passed.
 - Web audit passed.
-- Web full suite: 19 files, 256 tests passed on rerun after one isolated offline-outbox timeout.
-- Targeted offline-outbox rerun: 1 file, 3 tests passed.
+- Web full suite: 19 files, 256 tests passed.
 - Web build passed.
 - Docker compose config passed.
 - `git diff --check` passed with CRLF notices only.
-- Exact Web Sync CI security scan passed across 335 tracked files.
-- Helper-agent schema scope audit passed.
+- Exact Web Sync CI security scan passed across 338 tracked files.
+- Generated-artifact guard passed.
+- Helper-agent store boundary and docs consistency reviews passed.
 
 ## Previous Local-Verified Slice
 
@@ -214,6 +214,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: later external-exchange behavior beyond the read-only store; route-adopted runtime draft persistence, draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Next active candidate: later external-exchange behavior beyond the pure read response contract; route-adopted runtime draft persistence, draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

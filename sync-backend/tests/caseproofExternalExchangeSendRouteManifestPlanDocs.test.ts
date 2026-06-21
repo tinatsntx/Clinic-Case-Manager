@@ -60,9 +60,9 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
   it("defines a docs/static route-manifest plan without approving runtime behavior", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("Docs/static route-manifest planning only");
+    expect(plan).toContain("Historical docs/static route-manifest planning guard");
     expect(plan).toContain(
-      "does not register routes, parse request bodies, create API clients, create UI, write data, dispatch sends, exchange cases with labs, create status events, accept or hold cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
+      "did not register routes, parse request bodies, create API clients, create UI, write data, dispatch sends, exchange cases with labs, create status events, accept or hold cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
     );
     expect(plan).toContain("The answer is not permission to implement those routes.");
     expect(plan).toContain(
@@ -83,7 +83,7 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
     expect(plan).toContain("operator` or stricter");
     expect(plan).toContain("server-derived active account scope with exactly one active actor membership");
     expect(plan).toContain("route absent or `404` before auth and before body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`");
-    expect(plan).toContain("They are not registered paths, route files, API client methods, UI actions");
+    expect(plan).toContain("Later disabled-route proof registered only these documented draft candidates");
     expect(plan).toContain("The future `confirm` candidate still must not dispatch a send or exchange a case.");
   });
 
@@ -137,6 +137,7 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
     expect(plan).toContain("false operational switches");
     expect(plan).toContain("must not contain patient identifiers");
     expect(plan).toContain("linked CaseProof account IDs");
+    expect(plan).toContain("The later pure GET draft read contract narrows the read-draft response further");
     expect(plan).toContain("sendDispatchAllowed: false");
     expect(plan).toContain("labExchangeAllowed: false");
     expect(plan).toContain("statusEventWriteAllowed: false");
@@ -153,10 +154,10 @@ describe("CaseProof external exchange/send route-manifest planning docs", () => 
   it("keeps the owner-review checklist separate from route implementation or send approval", () => {
     const ownerReview = readRepoFile(ownerReviewDoc);
 
-    expect(ownerReview).toContain("Review checklist only for docs/static route-manifest planning");
+    expect(ownerReview).toContain("Historical review checklist only for docs/static route-manifest planning");
     expect(ownerReview).toContain("standing implementation approval keeps the engineering loop moving");
-    expect(ownerReview).toContain("does not approve route implementation, body parsing, API clients, UI, writes, external exchange, sends, lab acceptance, status events");
-    expect(ownerReview).toContain("No route is registered by this slice.");
+    expect(ownerReview).toContain("did not approve route implementation, body parsing, API clients, UI, writes, external exchange, sends, lab acceptance, status events");
+    expect(ownerReview).toContain("No route was registered by this docs/static slice.");
     expect(ownerReview).toContain("future `confirm` candidate is not a send or dispatch route");
     expect(ownerReview).toContain("Confirm duplicate or ambiguous active memberships fail closed?");
     expect(ownerReview).toContain("Confirm future route roles are `operator` or stricter?");

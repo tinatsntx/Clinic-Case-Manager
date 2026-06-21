@@ -2,7 +2,7 @@
 
 Generated: 2026-06-20
 
-Status: Review checklist only for docs/static route-manifest planning. Standing implementation approval keeps the engineering loop moving, but this checklist does not approve route implementation, body parsing, API clients, UI, writes, external exchange, sends, lab acceptance, status events, public links, attachments, AI, production flags, pilot start, or PHI behavior.
+Status: Historical review checklist only for docs/static route-manifest planning. Standing implementation approval keeps the engineering loop moving, but this checklist itself did not approve route implementation, body parsing, API clients, UI, writes, external exchange, sends, lab acceptance, status events, public links, attachments, AI, production flags, pilot start, or PHI behavior.
 
 ## Reviewed Planning Scope
 
@@ -15,7 +15,7 @@ POST /v1/caseproof/external-exchange/drafts/:draftId/confirm
 POST /v1/caseproof/external-exchange/drafts/:draftId/cancel
 ```
 
-No route is registered by this slice. No route consumer, web API client, UI, store, migration, queue, delivery adapter, or production flag change is approved by this checklist.
+No route was registered by this docs/static slice. Later disabled-route and parser-proof slices registered only these draft candidates while preserving disabled-before-auth/body and no-send/no-write guardrails; no route consumer, web API client, UI, store, migration, queue, delivery adapter, or production flag change was approved by this checklist.
 
 The planned route behavior is disabled-first: while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`, every future candidate must be absent or return `404` before auth and before body parsing, including malformed JSON, oversized JSON, multipart, binary, attachment-shaped, AI-shaped, public-link-shaped, and raw delivery payload requests.
 

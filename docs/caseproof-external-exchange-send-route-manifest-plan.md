@@ -2,11 +2,11 @@
 
 Generated: 2026-06-20
 
-Status: Docs/static route-manifest planning only. This document does not register routes, parse request bodies, create API clients, create UI, write data, dispatch sends, exchange cases with labs, create status events, accept or hold cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
+Status: Historical docs/static route-manifest planning guard. This document did not register routes, parse request bodies, create API clients, create UI, write data, dispatch sends, exchange cases with labs, create status events, accept or hold cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
 
 ## Purpose
 
-The external exchange/send flag and pure non-dispatch contract now exist, but no route surface exists. This route-manifest slice records the smallest future API candidates and the disabled-route proof they must pass before any route registration can be considered.
+At the time of this route-manifest slice, the external exchange/send flag and pure non-dispatch contract existed, but no route surface existed. Later slices superseded the route-absent posture with disabled-route proof, enabled synthetic metadata-only route policy adoption, and route-local parser proof for only these same draft candidates.
 
 This slice answers only one static planning question:
 
@@ -27,7 +27,7 @@ The future route surface is limited to draft preparation and inspection. There i
 | `POST` | `/v1/caseproof/external-exchange/drafts/:draftId/confirm` | minimized explicit staff-confirmation metadata | `operator` or stricter | server-derived active account scope and draft owner account match | route absent or `404` before auth and before body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` |
 | `POST` | `/v1/caseproof/external-exchange/drafts/:draftId/cancel` | minimized cancellation metadata | `operator` or stricter | server-derived active account scope and draft owner account match | route absent or `404` before auth and before body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` |
 
-These candidates are planning labels only. They are not registered paths, route files, API client methods, UI actions, queue names, table names, delivery adapter names, production approvals, or public routes.
+These candidates started as planning labels only. Later disabled-route proof registered only these documented draft candidates, but this historical route-manifest slice itself did not create route files, API client methods, UI actions, queue names, table names, delivery adapter names, production approvals, or public routes.
 
 The future `confirm` candidate still must not dispatch a send or exchange a case. A separate later dispatch/send gate would have to prove delivery-channel integration, metadata-only audit, retry safety, support ownership, rollback, PHI posture, production gate behavior, and explicit operational approval before any real delivery action exists.
 
@@ -94,6 +94,8 @@ A future enabled response may contain only metadata-safe fields:
 - safe reason codes.
 
 It must not contain patient identifiers, case notes, OCR text, images, files, attachment names, credentialed URLs, public URLs, public-link tokens, prompt text, model responses, raw delivery payloads, raw lab responses, account IDs intended for display, linked CaseProof account IDs, or free-form PHI.
+
+The later pure GET draft read contract narrows the read-draft response further: it excludes source account IDs, created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, and PHI, and remains route-unwired.
 
 Every future response must keep these operational switches false until separate route slices prove otherwise:
 

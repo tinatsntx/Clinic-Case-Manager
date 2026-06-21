@@ -1,0 +1,54 @@
+# CaseProof External Exchange Draft Read Contract
+
+Generated: 2026-06-21
+
+## Scope
+
+Pure metadata-only read response contract for a future internal `GET /v1/caseproof/external-exchange/drafts/:draftId` response.
+
+This slice does not wire the GET route to the read-only Postgres draft store, does not change route behavior, does not add app/config startup wiring, does not create web or iOS UI, does not create write paths, and does not enable production behavior.
+
+## Response Contract
+
+`evaluateCaseProofExternalExchangeDraftReadContract` accepts a server-derived active account scope, a requested draft ID, and a prepared draft persistence record that was already looked up by account-bound read-only code. It returns either:
+
+- `metadata_only_draft` with a minimized draft DTO; or
+- `disabled_not_available`, `blocked`, or `not_found_or_ambiguous`.
+
+The minimized draft DTO contains only:
+
+- `draftId`
+- `actionClass`
+- `deliveryChannel`
+- `draftState`
+- `synthetic`
+- `createdAt`
+- `updatedAt`
+
+The DTO intentionally contains no source account IDs, created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, or PHI.
+
+## Fail-Closed Rules
+
+- Disabled read responses return `404` before trusting scope or record data.
+- Invalid request shape, invalid account scope, viewer-only role, and non-source account kinds are blocked.
+- Missing, ambiguous, cross-account, mismatched, deleted, terminal, or invalid draft records collapse to a non-specific not-found response.
+- The persistence record is not serialized directly.
+
+## Non-Goals
+
+The contract keeps every operational switch false:
+
+- `draftWritePersistenceAllowed: false`
+- `sendDispatchAllowed: false`
+- `labExchangeAllowed: false`
+- `statusEventWriteAllowed: false`
+- `labAcceptanceWriteAllowed: false`
+- `writesAllowed: false`
+- `routeEnablementAllowed: false`
+- `featureFlagEnablementAllowed: false`
+- `publicLinkAllowed: false`
+- `attachmentStorageAllowed: false`
+- `aiRuntimeAllowed: false`
+- `productionPhiEntryAllowed: false`
+
+No route adoption, draft write persistence, send dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior is approved by this contract.

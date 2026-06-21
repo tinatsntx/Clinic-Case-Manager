@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 113 read-only unwired Postgres external exchange draft store complete locally; commit identity will be recorded after push.
-- Latest GitHub CI-verified CaseProof slice commit: `d200ac42b3710cde39e9e781cfa6afc6d69613f3`
-- Latest GitHub CI evidence: Web Sync CI run `27906102322` passed for `d200ac42b3710cde39e9e781cfa6afc6d69613f3`
+- Latest local-verified slice in this working tree: Slice 114 pure metadata-only external exchange draft read response contract complete locally; commit identity will be recorded after push.
+- Latest GitHub CI-verified CaseProof slice commit: `4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614`
+- Latest GitHub CI evidence: Web Sync CI run `27906658667` passed for `4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614`
+- GitHub check for Slice 113: direct `gh run list --commit 4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614 --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,workflowName,createdAt,updatedAt,url` returned Web Sync CI run `27906658667` completed successfully.
 - GitHub check for Slice 112: direct `gh run list --repo tinatsntx/Clinic-Case-Manager --commit d200ac42b3710cde39e9e781cfa6afc6d69613f3 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27906102322` completed successfully.
 - GitHub check for Slice 111: direct `gh run list --commit 177b5e9ad9a3784d202d923bca9da443ea57de1d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27905414486` completed successfully.
 - GitHub check for Slice 110: direct `gh run list --commit 249ce3262275b8f5621d2676f82a601f31650882 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27905202526` completed successfully.
@@ -632,6 +633,16 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - The store exposes only prepared-draft lookup/list methods, reads explicit metadata columns from `caseproof_external_exchange_drafts`, filters by `source_account_id`, `draft_state = 'prepared'`, and `deleted_at IS NULL`, reuses the pure mapper, returns frozen defensive copies, and fails closed on missing, invalid, foreign, terminal, deleted, or ambiguous rows.
 - Boundary docs/tests now describe that the store exists but remains outside app, routes, services, web runtime, config, platform barrel exports, production gates, writes, dispatch, lab exchange, status events, public links, attachments, AI, production flag enablement, and PHI behavior.
 - Local verification passed: focused store/boundary/parser-doc suite 7 files / 45 tests, backend full suite 124 files / 1204 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 338 tracked files, generated-artifact guard, helper-agent store boundary review, helper-agent docs consistency review, and helper focused store/boundary suite 3 files / 17 tests.
+- Hosted proof: Web Sync CI run `27906658667` passed for `4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614`.
+
+## Slice 114 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofExternalExchangeDraftReadContract.ts` as a pure metadata-only GET draft read response contract.
+- Added `sync-backend/tests/platformCaseProofExternalExchangeDraftReadContract.test.ts`, `sync-backend/tests/caseproofExternalExchangeDraftReadContractBoundary.test.ts`, and `docs/caseproof-external-exchange-draft-read-contract.md`.
+- The contract returns only a minimized prepared-draft DTO (`draftId`, `actionClass`, `deliveryChannel`, `draftState`, `synthetic`, `createdAt`, `updatedAt`) and rejects direct persistence-record serialization, source/created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, and PHI.
+- Missing, ambiguous, cross-account, mismatched, invalid, deleted, confirmed, or cancelled records fail closed to non-specific blocked/not-found responses; the existing GET route remains policy-only plus `501` and no route/app/store/web/config adoption was added.
+- Refreshed route-manifest planning docs to mark that older docs/static slice as historical and superseded by later disabled-route/policy/parser proof.
+- Local verification passed: focused read-contract/store/parser-doc bundle 7 files / 45 tests, backend full suite 126 files / 1215 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, runtime read-contract/store adoption scans, changed-file sensitive scan, and two helper-agent reviews.
 
 ## Slice 101 Verification Summary
 
@@ -656,4 +667,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the read-only unwired draft store; route-adopted runtime draft persistence, draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the pure read response contract; route-adopted runtime draft persistence, draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.

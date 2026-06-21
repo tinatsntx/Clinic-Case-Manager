@@ -133,6 +133,14 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(runtimePlan).toContain("404-before-parse");
     expect(runtimePlan).toContain("seamless_exchange_candidate");
     expect(runtimePlan).toContain("Explicit Non-Enablement");
+    const roadmap = readRepoFile("docs/caseproof-platform-roadmap.md");
+    expect(roadmap).toContain("approved Settings-only read-only lab directory web display/client");
+    expect(roadmap).toContain("No additional web client/UI beyond the approved Settings-only read-only display/client");
+    expect(roadmap).not.toContain("docs-only read-only lab directory web display plan");
+    expect(roadmap).not.toContain("absent runtime/web surfaces");
+    expect(roadmap).not.toContain("web-unwired");
+    expect(roadmap).not.toContain("web-free");
+    expect(roadmap).not.toContain("No web client, UI");
 
     const schemaPlan = readRepoFile("docs/caseproof-schema-migration-plan.md");
     expect(schemaPlan).toContain("Route gates still 404");

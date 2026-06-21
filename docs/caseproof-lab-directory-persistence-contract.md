@@ -6,7 +6,7 @@ Status: pure row contract, mapper helpers, and tests, now reused by the approved
 
 ## Purpose
 
-This contract prepared the `caseproof_lab_directory_entries` row shape before the schema slice existed. It gave the schema and later store work a tested mapper target while preserving the gate ladder: the schema, disabled flag, read-only store, and disabled backend routes were approved separately, while web display, smoke, production enablement, and exchange still require separate approval phrases documented in the lab-directory handoff package.
+This contract prepared the `caseproof_lab_directory_entries` row shape before the schema slice existed. It gave the schema and later store work a tested mapper target while preserving the gate ladder: the schema, disabled flag, read-only store, disabled backend routes, and read-only Settings web display were approved separately, while synthetic smoke, production enablement, and exchange still require separate approval phrases documented in the lab-directory handoff package.
 
 The implementation lives in:
 

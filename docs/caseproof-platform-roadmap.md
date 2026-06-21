@@ -323,16 +323,16 @@ Completed pure modules and docs:
 - docs-only Postgres lab directory store implementation plan;
 - implemented disabled-by-default read-only internal lab directory API routes;
 - pure minimized lab directory API DTO contract;
-- docs-only read-only lab directory web display plan;
+- approved Settings-only read-only lab directory web display/client;
 - docs-only lab directory feature flag plan;
 - docs-only lab directory dependency matrix and gate order;
 - docs-only lab directory acceptance smoke plan;
 - test-only synthetic lab directory fixture builders adopted by existing pure lab-directory, DTO, and routing-decision tests;
-- static lab-directory import-boundary hardening for test fixtures, pure mappers, platform barrel usage, and absent runtime/web surfaces;
-- consolidated lab-directory implementation handoff and static guard for completed assets, absent runtime surfaces, exact approval phrases, implementation order, and the Slice 26 do-not-duplicate rule;
+- static lab-directory import-boundary hardening for test fixtures, pure mappers, platform barrel usage, approved read-only route/display surfaces, and remaining blocked expansion surfaces;
+- consolidated lab-directory implementation handoff and static guard for completed assets, remaining blocked runtime surfaces, exact approval phrases, implementation order, and the Slice 26 do-not-duplicate rule;
 - approval-phrase drift guard proving every lab-directory `Approved:` phrase remains one of the six canonical owner-gated phrases;
-- approved read-only Postgres lab-directory store plus store-boundary hardening proving it remains account-bound, read-only, wired only through the approved disabled backend route, web-unwired, production-disabled, and PHI-free;
-- route-boundary hardening proving the lab-directory API remains read-only, internal, disabled-404-before-auth, actor-derived, active-account-bound, DTO-minimized, write-free, web-free, production-disabled, and PHI-free;
+- approved read-only Postgres lab-directory store plus store-boundary hardening proving it remains account-bound, read-only, wired only through the approved disabled backend route and Settings-only display/client path, production-disabled, and PHI-free;
+- route-boundary hardening proving the lab-directory API remains read-only, internal, disabled-404-before-auth, actor-derived, active-account-bound, DTO-minimized, write-free, limited to the approved Settings-only display/client, production-disabled, and PHI-free;
 - conservative CaseProof routing decision integration.
 
 Checks:
@@ -346,7 +346,7 @@ Checks:
 Status:
 
 - Contract/docs/test only.
-- No web client, UI, auth changes, public/no-login links, sending, uploads, storage, AI calls, live lab lookup, production flag enablement, or production PHI behavior are enabled. The only lab-directory runtime route is the approved disabled-by-default internal read-only backend API.
+- No additional web client/UI beyond the approved Settings-only read-only display/client, auth changes, public/no-login links, sending, uploads, storage, AI calls, live lab lookup, production flag enablement, or production PHI behavior are enabled. The only lab-directory runtime route is the approved disabled-by-default internal read-only backend API.
 - Inventory: `docs/caseproof-platform-contract-index.md`.
 - Discoverability barrel: `sync-backend/src/platform/index.ts`.
 

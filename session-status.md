@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 75 CI-evidence update; the final slice report records the pushed SHA.
-- Latest GitHub CI-verified CaseProof slice commit: `f86a99899ce44b5af464bf6746d46ecb0e3461ce`
-- Latest GitHub CI evidence: Web Sync CI run `27888127100` passed for `f86a99899ce44b5af464bf6746d46ecb0e3461ce`
+- Latest local-verified slice in this working tree: Slice 76 CI-evidence update; the final slice report records the pushed SHA.
+- Latest GitHub CI-verified CaseProof slice commit: `91bb27bf1228785efb2e5abc703d74a0d04c8221`
+- Latest GitHub CI evidence: Web Sync CI run `27888318133` passed for `91bb27bf1228785efb2e5abc703d74a0d04c8221`
+- GitHub check for Slice 75: after the three-minute wait, `gh run list --commit 91bb27b` returned Web Sync CI run `27888318133` completed successfully.
 - GitHub check for Slice 74: after the three-minute wait, `gh run list --commit f86a998` returned Web Sync CI run `27888127100` completed successfully.
 - GitHub check for Slice 73: after the three-minute wait, `gh run list --commit ae9b4e2` returned Web Sync CI run `27887892249` completed successfully.
 - GitHub check for Slice 71: after the three-minute wait, `gh run list --commit 9686255` returned Web Sync CI run `27887422799` completed successfully.
@@ -63,6 +64,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Refreshed active lab-directory store/DTO/schema/memory docs so they no longer describe the approved Settings display/client as future work; static guards now pin the synthetic smoke-check gate as next.
 - Observed Web Sync CI run `27887892249` passed for Slice 73 and refreshed coordination docs to record that hosted proof.
 - Observed Web Sync CI run `27888127100` passed for Slice 74 and refreshed coordination docs to record that hosted proof.
+- Observed Web Sync CI run `27888318133` passed for Slice 75 and refreshed coordination docs to record that hosted proof.
 
 ## Slice 64 Verification Summary
 
@@ -181,6 +183,16 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 ## Slice 75 Verification Summary
 
 - Direct GitHub run proof passed: Web Sync CI run `27888127100` succeeded for `f86a99899ce44b5af464bf6746d46ecb0e3461ce`.
+- Focused coordination/static-guard suite passed before push.
+- `cd sync-backend && npm test`: passed before push.
+- `cd sync-backend && npm run build`: passed before push.
+- `git diff --check`: passed before push.
+- Helper audits confirmed the slice stayed docs/static coordination-only.
+- GitHub check cadence honored: waited three minutes, checked once, and observed Web Sync CI run `27888318133` passed for `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
+
+## Slice 76 Verification Summary
+
+- Direct GitHub run proof passed: Web Sync CI run `27888318133` succeeded for `91bb27bf1228785efb2e5abc703d74a0d04c8221`.
 - Focused coordination/static-guard suite passed before push.
 - `cd sync-backend && npm test`: passed before push.
 - `cd sync-backend && npm run build`: passed before push.

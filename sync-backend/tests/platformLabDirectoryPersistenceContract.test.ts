@@ -300,7 +300,7 @@ describe("CaseProof lab directory persistence row contract", () => {
     expect(existsSync(`${migrationsDir}${sep}019_caseproof_lab_directory.sql`)).toBe(true);
   });
 
-  it("documents the mapper as pure preparation without approving web display or writes", () => {
+  it("documents the mapper as pure preparation without approving smoke checks or writes", () => {
     const doc = readFileSync(contractDoc, "utf8");
 
     expect(doc).toContain("caseproof_lab_directory_entries");
@@ -309,7 +309,9 @@ describe("CaseProof lab directory persistence row contract", () => {
     expect(doc).toContain("display_name` is required but never trusted identity");
     expect(doc).toContain("Soft-deleted rows can still be mapped for review, but they are never active");
     expect(doc).toContain("approved read-only lab-directory store");
-    expect(doc).toContain("web API client or display");
+    expect(doc).toContain("read-only Settings web display were approved separately");
+    expect(doc).toContain("synthetic smoke, production enablement, and exchange still require separate approval phrases");
+    expect(doc).not.toContain("web display, smoke, production enablement, and exchange still require separate approval phrases");
     expect(doc).toContain("runtime writes");
     expect(doc).toContain("PHI behavior");
   });

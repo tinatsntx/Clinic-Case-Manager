@@ -12,39 +12,48 @@ Updated: 2026-06-20
 
 ## Latest Local-Verified Slice
 
-Slice 79: remove lab-directory enabled-flag token from the coordination packet after CI boundary failure.
+Slice 80: add Settings-only synthetic CaseProof human-review UI proof.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 79 coordination commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
+This packet update is intended as the Slice 80 implementation commit; the final slice report records its pushed SHA because a commit cannot self-contain its final hash.
 ```
 
 Commit message:
 
 ```text
-docs: avoid lab directory flag enablement token
+feat: add CaseProof human review proof
 ```
 
 Observed results:
 
+- Slice 79 GitHub check: after the three-minute wait, no workflow runs were listed for `09e7d7ae084f638349893fc11b450b86674f5629`.
+- Slice 80 adds a Settings-only synthetic human-review UI proof with local reviewer choices for confirmed, corrected, waived, and held checklist rows.
+- The proof is synthetic and local-state only: no backend route, API client method, persistence, URL state, storage, write, production flag enablement, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, or PHI behavior.
+- Focused web tests passed: 2 files, 98 tests.
+- Focused backend CaseProof guard suite passed after the coordination-doc refresh: 6 files, 37 tests.
+- Backend full suite passed: 97 files, 1027 tests.
+- Backend build passed.
+- Web full suite passed: 19 files, 256 tests.
+- Web build passed.
+- Docker compose config passed.
+- `git diff --check` passed with CRLF notices only.
+- Enabled-token safety scan passed with no matches in tracked non-test, non-doc guard surfaces.
 - Slice 78 GitHub check: after the three-minute wait, Web Sync CI run `27889424220` completed with backend failure for `445fe09d0c64abf36157bc9e679de1882cf69cb7`.
 - Failure cause: the route-boundary test found a literal enabled camel-case lab-directory flag token in this packet, outside the excluded docs/test surfaces.
-- Slice 79 rewords that status note only; no runtime source, test source, route, store, web, config, migration, production flag, write path, or PHI behavior changes.
+- Slice 79 reworded that status note only; no runtime source, test source, route, store, web, config, migration, production flag, write path, or PHI behavior changed.
 - Direct GitHub run proof before Slice 78: Web Sync CI run `27888538412` passed for `e5137b22f283e975adc35b6a1b49a3969c967bbd`.
 - Slice 77 GitHub check: after the three-minute wait, no workflow runs were listed for `d1c3a6e40dc3b02e22b079762d76fd89f8581c11`.
 - `VISION.md` was checked directly and still supports the current smallest-scope, protected CaseProof ladder.
 - Tina's standing approval to keep moving, including runtime behavior, is now recorded; do not idle on owner/exact-phrase gates.
-- `MASTER_GOAL_PROMPT.md` now treats the approved Settings-only lab-directory display/client and test-only synthetic smoke checks as complete, and names human-review UI proof as the next runtime gate.
+- `MASTER_GOAL_PROMPT.md` now treats the approved Settings-only lab-directory display/client, test-only synthetic smoke checks, and Settings-only synthetic human-review proof as complete, and names the no-login/public-link contract as the next runtime gate.
 - Synthetic smoke test `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`: 1 file, 4 tests passed.
 - Focused smoke/static-guard suite: 9 files, 63 tests passed.
-- Backend full suite: 96 files, 1024 tests passed.
-- Web full suite: 18 files, 252 tests passed.
-- Backend and web builds passed.
-- Docker compose config passed.
-- `git diff --check` passed before push with CRLF notices only.
-- Safety scan now avoids production/deployment enabled lab-directory flag tokens in tracked non-test, non-doc guard surfaces.
-- Helper audits confirmed the next implementation should be test-only synthetic smoke proof; runtime code remained unchanged.
+- Slice 78 backend full suite: 96 files, 1024 tests passed.
+- Slice 78 web full suite: 18 files, 252 tests passed.
+- Slice 78 backend and web builds passed.
+- Helper audits confirmed the next implementation should be the contract-first no-login/public-link slice, not send/exchange/upload/AI/PHI behavior.
 
 ## Most Recent Audited Coordination Marker
 
@@ -54,7 +63,7 @@ The most recent audited coordination marker before this status update is:
 81f9d0a384531b4bc9c3870fe8d258da8ccd83c4
 ```
 
-Direct GitHub run lookup for that marker returned no workflow runs. Slice 79 is the latest local-verified coordination slice in this packet update; the latest CI-verified CaseProof slice remains Slice 76 at `e5137b22f283e975adc35b6a1b49a3969c967bbd` until the corrective push is checked.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 80 is the latest local-verified implementation slice in this packet update; the latest CI-verified CaseProof slice remains Slice 76 at `e5137b22f283e975adc35b6a1b49a3969c967bbd` until a newer hosted run completes.
 
 ## Latest CI-Verified CaseProof Slice
 
@@ -135,6 +144,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: human-review UI proof.
+Next active candidate: no-login/public-link contract.
 
-Standing approval is recorded for continuing into the next slice. Keep it narrow, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, public/no-login links, uploads/storage, AI/model calls, or PHI behavior unless the slice records the operational scope and passes the relevant gates.
+Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

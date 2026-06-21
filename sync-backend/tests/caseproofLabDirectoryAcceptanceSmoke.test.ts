@@ -186,13 +186,14 @@ describe("CaseProof lab-directory synthetic acceptance smoke", () => {
     expect(webClient).not.toMatch(/caseproof\/lab-directory\?\w+/iu);
     const labDirectorySection = settings.slice(
       settings.indexOf('aria-label="CaseProof lab directory"'),
-      settings.indexOf('aria-label="About"')
+      settings.indexOf('aria-label="CaseProof human review proof"')
     );
     expect(labDirectorySection).toContain("CaseProof lab directory");
     expect(labDirectorySection).toContain("does not send cases or approve lab exchange");
     expect(labDirectorySection).not.toMatch(/<button|<input|onClick|Create lab|Invite lab|Verify lab/iu);
     expect(boundary).toContain("The synthetic lab-directory acceptance smoke checks are implemented as test-only proof");
-    expect(boundary).toContain("The next ladder item is human-review UI proof");
+    expect(boundary).toContain("The Settings-only synthetic human-review UI proof is implemented separately");
+    expect(boundary).toContain("The next ladder item is the no-login/public-link contract");
   });
 
   it("returns disabled 404 before auth, account scope, or lab store access", async () => {

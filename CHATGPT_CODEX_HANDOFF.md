@@ -7,13 +7,26 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 78 standing-approval and synthetic-smoke update; the final slice report records the pushed SHA.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 80 Settings-only synthetic human-review UI proof; the final slice report records the pushed SHA.
 - Most recent audited coordination marker before this status update: `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`; a direct GitHub run lookup for that marker also returned no workflow runs.
 - Latest CI-verified CaseProof slice: Slice 76 at `e5137b22f283e975adc35b6a1b49a3969c967bbd`, with Web Sync CI run `27888538412` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 78. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, route-boundary hardening, post-route docs refresh, current-state docs/static guard refresh, coordination handoff cleanup, handoff slice-evidence refresh, Slice 65 CI-evidence refresh, Slice 66 CI-evidence refresh, Slice 67 CI-evidence refresh, Slice 68 coordination status, Slice 69 current-action guard, Slice 70 CI-evidence refresh, the owner-approved read-only web CaseProof lab-directory display/client, Slice 71 hosted CI evidence refresh, Slice 72 no-run coordination status, Slice 73 hosted CI evidence refresh, Slice 74 hosted CI evidence refresh, Slice 75 hosted CI evidence refresh, Slice 76 hosted CI evidence refresh, Slice 77 no-run status, restart-prompt current-state refresh, Tina's standing move-forward approval, and test-only synthetic lab-directory acceptance smoke checks are complete. The next implementation gate is standing-approved human-review UI proof.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 80. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, route-boundary hardening, post-route docs refresh, current-state docs/static guard refresh, coordination handoff cleanup, handoff slice-evidence refresh, Slice 65 CI-evidence refresh, Slice 66 CI-evidence refresh, Slice 67 CI-evidence refresh, Slice 68 coordination status, Slice 69 current-action guard, Slice 70 CI-evidence refresh, the owner-approved read-only web CaseProof lab-directory display/client, Slice 71 hosted CI evidence refresh, Slice 72 no-run coordination status, Slice 73 hosted CI evidence refresh, Slice 74 hosted CI evidence refresh, Slice 75 hosted CI evidence refresh, Slice 76 hosted CI evidence refresh, Slice 77 no-run status, restart-prompt current-state refresh, Tina's standing move-forward approval, test-only synthetic lab-directory acceptance smoke checks, Slice 79 coordination-token cleanup, and Settings-only synthetic human-review UI proof are complete. The next implementation gate is the standing-approved no-login/public-link contract.
+
+## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
+
+- Slice 79 GitHub check: after the three-minute wait, no workflow runs were listed for `09e7d7ae084f638349893fc11b450b86674f5629`.
+- Settings-only synthetic human-review UI proof is complete in the web Settings page. It shows synthetic checklist requirements, draft-only review state, and local reviewer choices for confirmed, corrected, waived, and held rows.
+- The test-only synthetic lab-directory acceptance smoke checks are complete and remain synthetic-only proof.
+- The proof adds no backend route, API client method, persistence, storage, URL state, write path, production flag enablement, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, or PHI behavior.
+- Focused web proof: 2 files / 98 tests passed.
+- Focused backend boundary proof after the coordination-doc refresh: 6 files / 37 tests passed.
+- Full backend proof: 97 files / 1027 tests passed, and backend build passed.
+- Full web proof: 19 files / 256 tests passed, and web build passed.
+- Docker compose config, diff check, and enabled-token safety scan passed.
+- The next implementation gate is the standing-approved no-login/public-link contract.
 
 ## 2026-06-09 Claude Loop Continuation
 

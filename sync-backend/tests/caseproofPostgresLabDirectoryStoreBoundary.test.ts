@@ -263,7 +263,8 @@ describe("CaseProof Postgres lab directory store boundary", () => {
     expect(source).toContain("synthetic lab-directory acceptance smoke checks");
     expect(source).toContain("implemented as test-only proof");
     expect(source).toContain("exact smoke-check approval phrase as an audit anchor");
-    expect(source).toContain("next ladder item is human-review ui proof");
+    expect(source).toContain("settings-only synthetic human-review ui proof");
+    expect(source).toContain("next ladder item is the no-login/public-link contract");
     expect(source).toContain("created_by_account_id");
     expect(source).toContain("display name is not identity");
     expect(source).toContain("no writes exist");

@@ -146,7 +146,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("the approved Settings-only read-only lab-directory web display/client");
     expect(masterGoalPrompt).toContain("additional web lab-directory UI beyond the approved Settings-only display/client");
     expect(masterGoalPrompt).toContain("implemented test-only lab-directory synthetic acceptance smoke checks");
-    expect(masterGoalPrompt).toContain("Human-review UI proof as the next standing-approved slice.");
+    expect(masterGoalPrompt).toContain("Settings-only synthetic local-state human-review proof");
+    expect(masterGoalPrompt).toContain("No-login/public-link contract as the next standing-approved slice.");
     expect(masterGoalPrompt).not.toContain("absent lab-directory web surfaces");
     expect(masterGoalPrompt).not.toContain("web lab-directory client/display, additional SQL migrations");
     expect(masterGoalPrompt).not.toContain("Read-only web CaseProof lab-directory display/client, but only after the exact owner approval phrase.");
@@ -200,7 +201,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Slice 64 is owner-independent coordination cleanup.");
     expect(handoff).toContain("Approved: implement the read-only web CaseProof lab directory display.");
     expect(handoff).toContain("test-only synthetic lab-directory acceptance smoke checks are complete");
-    expect(handoff).toContain("The next implementation gate is standing-approved human-review UI proof");
+    expect(handoff).toContain("Settings-only synthetic human-review UI proof is complete");
+    expect(handoff).toContain("The next implementation gate is the standing-approved no-login/public-link contract");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");

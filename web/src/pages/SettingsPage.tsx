@@ -3,6 +3,15 @@ import { Settings } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
 import { webConfig } from "../config";
 import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
+import {
+  caseProofHumanReviewDecisionOptions,
+  formatCaseProofHumanReviewDecisionSummary,
+  getSyntheticCaseProofHumanReviewPreview,
+  initialCaseProofHumanReviewDecisions,
+  summarizeCaseProofHumanReviewDecisions,
+  summarizeCaseProofHumanReviewPreview,
+  type CaseProofHumanReviewDecision
+} from "../domain/caseProofHumanReviewPreview";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
@@ -44,6 +53,18 @@ export function SettingsPage({
   const apiBaseHost = new URL(webConfig.apiBaseUrl).host;
   const authModeLabel = webConfig.authMode === "oidc" ? "OIDC" : "Token";
   const overrideCount = Object.keys(turnaroundSettings.caseTypeOverrides).length;
+  const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
+  const humanReviewSummary = useMemo(
+    () => summarizeCaseProofHumanReviewPreview(humanReviewPreview),
+    [humanReviewPreview]
+  );
+  const [humanReviewDecisions, setHumanReviewDecisions] = useState(() =>
+    initialCaseProofHumanReviewDecisions(humanReviewPreview)
+  );
+  const humanReviewDecisionSummary = useMemo(
+    () => summarizeCaseProofHumanReviewDecisions(humanReviewPreview, humanReviewDecisions),
+    [humanReviewPreview, humanReviewDecisions]
+  );
   const [selectedPreviewAccountId, setSelectedPreviewAccountId] = useState<string | null>(null);
   const accountScopePreview = useMemo(
     () => selectCaseProofAccountScope(caseProofAccountScopes ?? [], selectedPreviewAccountId),
@@ -55,6 +76,10 @@ export function SettingsPage({
   useEffect(() => {
     setSelectedPreviewAccountId(null);
   }, [caseProofAccountScopes]);
+
+  function setHumanReviewDecision(requirementKey: string, decision: CaseProofHumanReviewDecision): void {
+    setHumanReviewDecisions((current) => ({ ...current, [requirementKey]: decision }));
+  }
 
   return (
     <div className="page-stack">
@@ -262,6 +287,91 @@ export function SettingsPage({
             </div>
           </div>
         )}
+      </section>
+
+      <section className="content-band" aria-label="CaseProof human review proof">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof human review</h2>
+            <span>{humanReviewPreview.workflowLabel}</span>
+          </div>
+          <StatusPill tone={humanReviewPreview.reviewTone}>{humanReviewPreview.reviewStatusLabel}</StatusPill>
+        </div>
+        <div className="settings-human-review-preview">
+          <div className="settings-human-review-summary" role="group" aria-label="CaseProof human review summary">
+            <div className="settings-info-row">
+              <span className="settings-label">Packet:</span>
+              <code>{humanReviewPreview.packetLabel}</code>
+            </div>
+            <div className="settings-info-row">
+              <span className="settings-label">Template:</span>
+              <span>{humanReviewPreview.templateLabel}</span>
+            </div>
+            <div className="settings-info-row">
+              <span className="settings-label">Draft:</span>
+              <span>{humanReviewPreview.draftStateLabel}</span>
+            </div>
+            <div className="settings-info-row">
+              <span className="settings-label">Manual packet:</span>
+              <span>{humanReviewPreview.manualPacketLabel}</span>
+            </div>
+            <div className="settings-info-row">
+              <span className="settings-label">Exchange:</span>
+              <span>{humanReviewPreview.exchangeLabel}</span>
+            </div>
+            <div className="settings-info-row">
+              <span className="settings-label">Checklist:</span>
+              <span>{humanReviewSummary.cleared} clear, {humanReviewSummary.attention} needs review</span>
+            </div>
+            <div className="settings-info-row">
+              <span className="settings-label">Local decisions:</span>
+              <span>{formatCaseProofHumanReviewDecisionSummary(humanReviewDecisionSummary)}</span>
+            </div>
+          </div>
+          <div className="table-scroll">
+            <table className="data-table settings-human-review-table">
+              <thead>
+                <tr>
+                  <th>Requirement</th>
+                  <th>Evidence</th>
+                  <th>Suggested status</th>
+                  <th>Human review</th>
+                </tr>
+              </thead>
+              <tbody>
+                {humanReviewPreview.requirements.map((requirement) => (
+                  <tr key={requirement.key}>
+                    <td>{requirement.label}</td>
+                    <td>{requirement.evidence}</td>
+                    <td><StatusPill tone={requirement.tone}>{requirement.statusLabel}</StatusPill></td>
+                    <td>
+                      <div
+                        className="settings-human-review-decision-group"
+                        role="radiogroup"
+                        aria-label={`Human review choice for ${requirement.label}`}
+                      >
+                        {caseProofHumanReviewDecisionOptions.map((option) => (
+                          <label
+                            className={`settings-human-review-decision settings-human-review-decision--${option.value}`}
+                            key={option.value}
+                          >
+                            <input
+                              checked={humanReviewDecisions[requirement.key] === option.value}
+                              name={`caseproof-review-${requirement.key}`}
+                              onChange={() => setHumanReviewDecision(requirement.key, option.value)}
+                              type="radio"
+                            />
+                            <span>{option.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <section className="content-band" aria-label="About">

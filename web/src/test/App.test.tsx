@@ -2451,6 +2451,63 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.queryByText("raw-payload-do-not-render")).not.toBeInTheDocument();
   });
 
+  it("renders synthetic CaseProof human-review proof without actions, persistence, or extra APIs", async () => {
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const initialLocation = window.location.href;
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const reviewRegion = await screen.findByRole("region", { name: "CaseProof human review proof" });
+    await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
+
+    expect(within(reviewRegion).getByRole("heading", { name: "CaseProof human review" })).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Pre-send completeness")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Staff review required")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("SYN-REVIEW-001")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Single Crown")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Missing-info draft only")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Blocked until review")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("No exchange action")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("7 clear, 1 needs review")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("6 confirmed, 0 corrected, 1 waived, 1 held")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Shade")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Needs review")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Scan or impression")).toBeInTheDocument();
+
+    const countsAfterSettingsLoad = apiCallCountsFor(api);
+    const shadeChoice = within(reviewRegion).getByRole("radiogroup", { name: "Human review choice for Shade" });
+    await userEvent.click(within(shadeChoice).getByRole("radio", { name: "Corrected" }));
+    expect(within(reviewRegion).getByText("6 confirmed, 1 corrected, 1 waived, 0 held")).toBeInTheDocument();
+    await flushReact();
+    expect(apiCallCountsFor(api)).toEqual(countsAfterSettingsLoad);
+    expect(window.location.href).toBe(initialLocation);
+    expect(window.history.state).toEqual({});
+    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|review|packet/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|review|packet/i.test(String(key)))).toBe(false);
+
+    expect(within(reviewRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(reviewRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(reviewRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(reviewRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(reviewRegion).getAllByRole("radio")).toHaveLength(32);
+    expect(reviewRegion.textContent).not.toMatch(
+      /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
+    );
+
+    storageSet.mockRestore();
+    storageRemove.mockRestore();
+  });
+
   it("renders read-only minimized CaseProof account scopes without account selection persistence", async () => {
     const scopes = [
       {

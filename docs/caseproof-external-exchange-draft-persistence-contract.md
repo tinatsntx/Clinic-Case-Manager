@@ -2,13 +2,13 @@
 
 Generated: 2026-06-21
 
-Status: Pure draft persistence contract with schema-only SQL migration. This document and `sync-backend/src/platform/caseProofExternalExchangeDraftPersistenceContract.ts` define a future metadata-only external-exchange draft row and mapper. The table boundary now exists in `020_caseproof_external_exchange_drafts.sql`, but there is no Postgres store, no runtime route behavior, no API client, no UI, no write path, no dispatch, no lab exchange, no status-event write, no lab-acceptance write, no public/no-login link, no upload/storage path, no AI/model call, no production flag enablement, and no PHI behavior.
+Status: Pure draft persistence contract with schema-only SQL migration and read-only Postgres draft store. This document and `sync-backend/src/platform/caseProofExternalExchangeDraftPersistenceContract.ts` define a metadata-only external-exchange draft row and mapper. The table boundary now exists in `020_caseproof_external_exchange_drafts.sql`, and `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` adds a read-only Postgres draft store for prepared-draft lookups. The store is unwired from routes, services, API clients, UI, config, production gates, dispatch, and exchange behavior. There is no runtime route behavior, no API client, no UI, no write path, no dispatch, no lab exchange, no status-event write, no lab-acceptance write, no public/no-login link, no upload/storage path, no AI/model call, no production flag enablement, and no PHI behavior.
 
 ## Purpose
 
-The route-local parser proof can now validate metadata-only draft request, confirmation, and cancellation bodies. The platform now has the future draft persistence shape and a schema-only table boundary before any store, route consumer, or write behavior exists.
+The route-local parser proof can now validate metadata-only draft request, confirmation, and cancellation bodies. The platform now has the draft persistence shape, schema-only table boundary, and a read-only prepared-draft store before any route consumer or write behavior exists.
 
-This contract is intentionally pure and runtime-unwired. It is a row-shape and mapping guard for later store/runtime slices, not permission to write a draft, confirm a draft, cancel a draft, dispatch a send, exchange with a lab, or record a status event.
+This contract is intentionally pure and runtime-unwired. The read-only store reuses the pure mapper, exposes only prepared-draft lookup/list methods, and remains unwired from runtime. It is not permission to write a draft, confirm a draft, cancel a draft, dispatch a send, exchange with a lab, or record a status event.
 
 ## Row Shape
 
@@ -64,7 +64,21 @@ The contract returns mapped records with:
 - `aiRuntimeAllowed: false`
 - `productionPhiEntryAllowed: false`
 
-No runtime source imports this contract. The schema-only migration creates `caseproof_external_exchange_drafts`, but no route, API client, store, service, production preflight, PHI gate, or UI consumes it.
+No runtime route, API client, service, production preflight, PHI gate, or UI consumes this contract or the read-only Postgres draft store. The store is not exported through the pure platform barrel and is not wired into app startup.
+
+## Read-Only Postgres Store
+
+`sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` provides a platform-local read-only store for prepared external-exchange drafts.
+
+It exposes only:
+
+- `getPreparedDraftById(sourceAccountId, draftId)`
+- `findPreparedDraftByIdempotencyDigest(sourceAccountId, idempotencyKeyDigest)`
+- `listPreparedDraftsForSourceAccount(sourceAccountId)`
+
+The store reads only from `caseproof_external_exchange_drafts`, uses an explicit metadata-only column list, filters by `source_account_id`, `draft_state = 'prepared'`, and `deleted_at IS NULL`, reuses `mapCaseProofExternalExchangeDraftRow`, returns frozen defensive copies, and fails closed on missing, invalid, foreign, terminal, deleted, or ambiguous rows.
+
+It does not add runtime write methods, route adoption, app wiring, auth integration changes, API clients, UI, dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI calls, production flag enablement, production migration execution, pilot start, or PHI behavior. The boundary remains no runtime write, no route adoption, and no exchange behavior.
 
 ## Verification
 
@@ -74,8 +88,12 @@ No runtime source imports this contract. The schema-only migration creates `case
 
 `sync-backend/tests/caseproofExternalExchangeDraftMigration.test.ts` proves the schema-only migration creates only `caseproof_external_exchange_drafts`, pins metadata-only columns, constraints, references, and indexes, and excludes PHI-heavy, payload, public-link, attachment, AI, status-event, acceptance, queue, route, flag, and runtime fields.
 
+`sync-backend/tests/platformPostgresExternalExchangeDraftStore.test.ts` proves the read-only Postgres draft store uses explicit columns, source-account predicates, prepared/deleted filters, pure mapper reuse, duplicate/ambiguous fail-closed behavior, frozen outputs, no denied fields, no write SQL, and no runtime wiring.
+
+`sync-backend/tests/caseproofPostgresExternalExchangeDraftStoreBoundary.test.ts` proves the read-only store stays unwired from app, routes, services, web runtime, config, platform barrel exports, production gates, and write or exchange behavior.
+
 ## Explicit Non-Enablement
 
-This slice does not add a store, route, API client, UI, auth integration change, runtime read, runtime write, draft persistence, send dispatch, lab exchange, lab acceptance, status event, queue job, delivery integration, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, production migration execution, pilot start, or PHI behavior.
+This slice adds only a read-only, unwired Postgres draft store. It does not add a route, API client, UI, auth integration change, runtime route read, runtime write, draft write persistence, send dispatch, lab exchange, lab acceptance, status event, queue job, delivery integration, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, production migration execution, pilot start, or PHI behavior.
 
 The runtime posture remains no dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior.

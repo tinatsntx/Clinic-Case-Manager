@@ -168,7 +168,7 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(plan).toContain("malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, and PHI-shaped bodies fail closed");
     expect(plan).toContain("exactly one active membership is required");
     expect(plan).toContain("all non-dispatch contract operational switches remain false");
-    expect(plan).toContain("no draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists");
+    expect(plan).toContain("no parser/runtime adoption of the read-only draft store exists, and no exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists");
   });
 
   it("keeps owner-review focused on checklist and non-approval", () => {
@@ -217,7 +217,7 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(
       matchingFiles(
         runtimeFiles,
-        /caseProofExternalExchangeDraftStore|caseProofExchangeDraftStore|caseproof_external_exchange_drafts|caseproof_exchange_drafts|caseproof_send_drafts|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|productionPhiEntryAllowed:\s*true|publicLinkToken|signedUrl|storageRef|storageUri|attachmentBytes|rawAiResponse|modelOutput|providerPayload/u
+        /caseProofExchangeDraftStore|caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore|caseproof_exchange_drafts|caseproof_send_drafts|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|productionPhiEntryAllowed:\s*true|publicLinkToken|signedUrl|storageRef|storageUri|attachmentBytes|rawAiResponse|modelOutput|providerPayload/u
       )
     ).toEqual([]);
   });

@@ -87,7 +87,7 @@ describe("CaseProof external exchange draft persistence contract boundary", () =
     ).toEqual([]);
   });
 
-  it("does not implement stores, writes, delivery, public links, attachments, AI, or PHI", () => {
+  it("does not implement route-wired/write stores, delivery, public links, attachments, AI, or PHI", () => {
     const contract = readRepoFile(contractFile);
     const runtimeAndConfigFiles = [
       "render.yaml",
@@ -117,9 +117,10 @@ describe("CaseProof external exchange draft persistence contract boundary", () =
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-persistence-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(doc).toContain("Pure draft persistence contract with schema-only SQL migration");
+    expect(doc).toContain("Pure draft persistence contract with schema-only SQL migration and read-only Postgres draft store");
     expect(doc).toContain("schema-only SQL migration");
-    expect(doc).toContain("no Postgres store");
+    expect(doc).toContain("read-only Postgres draft store");
+    expect(doc).toContain("unwired from routes, services, API clients, UI, config, production gates, dispatch, and exchange behavior");
     expect(doc).toContain("draftPersistenceAllowed: false");
     expect(doc).toContain("no dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior");
     expect(index).toContain("external exchange draft persistence contract");

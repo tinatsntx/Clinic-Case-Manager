@@ -63,7 +63,7 @@ describe("CaseProof future schema migration planning docs", () => {
       "`caseproof_ai_reviews`",
       "`caseproof_public_links`",
       "no lab lookup, onboarding, exchange, send, or public directory",
-      "no Postgres store, runtime read/write, route consumer, dispatch, lab exchange, status event, or public link",
+      "no route consumer, runtime write, dispatch, lab exchange, status event, public link, or production enablement",
       "no packet generation route, storage upload, send, or public link",
       "no model call, prompt/response storage, or diagnostic claim"
     ];

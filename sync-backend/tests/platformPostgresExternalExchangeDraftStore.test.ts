@@ -1,0 +1,320 @@
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  PostgresCaseProofExternalExchangeDraftStore,
+  type CaseProofExternalExchangeDraftStoreQueryClient
+} from "../src/platform/caseProofPostgresExternalExchangeDraftStore";
+import {
+  deniedCaseProofPersistenceFieldNames,
+  findDeniedCaseProofPersistenceFieldNames
+} from "../src/platform/accountPersistenceContract";
+
+const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const now = "2026-06-21T12:00:00.000Z";
+const later = "2026-06-21T12:05:00.000Z";
+const sourceAccountId = "acct-synthetic-doctor-office";
+const foreignAccountId = "acct-synthetic-other-office";
+
+class QueueingPool implements CaseProofExternalExchangeDraftStoreQueryClient {
+  readonly queries: { text: string; values?: unknown[] }[] = [];
+
+  constructor(private readonly queuedRows: Record<string, unknown>[][] = []) {}
+
+  async query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+    this.queries.push({ text, values });
+    return { rows: this.queuedRows.shift() ?? [] };
+  }
+}
+
+function draftRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: "draft-synthetic-caseproof",
+    created_by_account_id: sourceAccountId,
+    source_account_id: sourceAccountId,
+    target_lab_id: "lab-synthetic-caseproof",
+    target_lab_directory_entry_id: "lab-dir-synthetic-caseproof",
+    linked_caseproof_account_id: "acct-synthetic-caseproof-lab",
+    reviewed_packet_id: "packet-synthetic-reviewed",
+    routing_decision_id: "decision:packet-synthetic-reviewed:lab-synthetic-caseproof",
+    routing_decision_version: "routing-v1",
+    packet_review_version: "review-v1",
+    action_class: "caseproof_packet_submission",
+    delivery_channel: "caseproof_internal",
+    draft_state: "prepared",
+    idempotency_key_digest: "digest:synthetic-idempotency",
+    synthetic: true,
+    created_at: now,
+    updated_at: now,
+    confirmed_at: null,
+    cancelled_at: null,
+    deleted_at: null,
+    ...overrides
+  };
+}
+
+function normalizedSql(sql: string): string {
+  return sql.replace(/\s+/gu, " ").trim();
+}
+
+function collectKeys(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap(collectKeys);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).flatMap(([key, nested]) => [key, ...collectKeys(nested)]);
+  }
+  return [];
+}
+
+function withoutOperationalSwitches(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(withoutOperationalSwitches);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([key]) => !key.endsWith("Allowed"))
+        .map(([key, nested]) => [key, withoutOperationalSwitches(nested)])
+    );
+  }
+  return value;
+}
+
+function readRepoFile(relativePath: string): string {
+  return readFileSync(resolve(repoRoot, relativePath), "utf8");
+}
+
+function relativeRepoPath(absolutePath: string): string {
+  return relative(repoRoot, absolutePath).split(sep).join("/");
+}
+
+function sourceFilesUnder(pathname: string): string[] {
+  const files: string[] = [];
+
+  for (const entry of readdirSync(resolve(repoRoot, pathname)).sort()) {
+    const fullPath = resolve(repoRoot, pathname, entry);
+    const stat = statSync(fullPath);
+    if (stat.isDirectory()) {
+      files.push(...sourceFilesUnder(relativeRepoPath(fullPath)));
+    } else if (entry.endsWith(".ts")) {
+      files.push(relativeRepoPath(fullPath));
+    }
+  }
+
+  return files;
+}
+
+describe("Postgres CaseProof external exchange draft store", () => {
+  it("implements only the read-only prepared-draft lookup surface", () => {
+    expect(Object.getOwnPropertyNames(PostgresCaseProofExternalExchangeDraftStore.prototype).sort()).toEqual([
+      "constructor",
+      "findPreparedDraftByIdempotencyDigest",
+      "getPreparedDraftById",
+      "listPreparedDraftsForSourceAccount"
+    ]);
+  });
+
+  it("gets one prepared draft by source account and draft id with an explicit column list", async () => {
+    const pool = new QueueingPool([[draftRow()]]);
+    const store = new PostgresCaseProofExternalExchangeDraftStore(pool);
+
+    const draft = await store.getPreparedDraftById(sourceAccountId, "draft-synthetic-caseproof");
+
+    expect(draft).toMatchObject({
+      draftId: "draft-synthetic-caseproof",
+      sourceAccountId,
+      draftState: "prepared",
+      active: true,
+      deleted: false,
+      draftPersistenceAllowed: false,
+      writesAllowed: false,
+      sendDispatchAllowed: false,
+      labExchangeAllowed: false
+    });
+    expect(Object.isFrozen(draft)).toBe(true);
+
+    const query = normalizedSql(pool.queries[0].text);
+    expect(query).toContain(
+      "SELECT id, created_by_account_id, source_account_id, target_lab_id, target_lab_directory_entry_id, linked_caseproof_account_id, reviewed_packet_id, routing_decision_id, routing_decision_version, packet_review_version, action_class, delivery_channel, draft_state, idempotency_key_digest, synthetic, created_at, updated_at, confirmed_at, cancelled_at, deleted_at"
+    );
+    expect(query).toContain("FROM caseproof_external_exchange_drafts");
+    expect(query).toContain("source_account_id = $1");
+    expect(query).toContain("id = $2");
+    expect(query).toContain("draft_state = 'prepared'");
+    expect(query).toContain("deleted_at IS NULL");
+    expect(query).not.toMatch(/SELECT\s+\*/iu);
+    expect(pool.queries[0].values).toEqual([sourceAccountId, "draft-synthetic-caseproof"]);
+  });
+
+  it("fails closed for missing, deleted, terminal, invalid, foreign, or ambiguous detail lookups", async () => {
+    const pool = new QueueingPool([
+      [],
+      [draftRow({ deleted_at: later })],
+      [draftRow({ draft_state: "confirmed", confirmed_at: later })],
+      [draftRow({ source_account_id: foreignAccountId, created_by_account_id: foreignAccountId })],
+      [draftRow({ id: "draft-synthetic-other" })],
+      [draftRow({ id: "" })],
+      [draftRow(), draftRow()]
+    ]);
+    const store = new PostgresCaseProofExternalExchangeDraftStore(pool);
+
+    await expect(store.getPreparedDraftById(sourceAccountId, "missing")).resolves.toBeNull();
+    await expect(store.getPreparedDraftById(sourceAccountId, "draft-deleted")).resolves.toBeNull();
+    await expect(store.getPreparedDraftById(sourceAccountId, "draft-confirmed")).resolves.toBeNull();
+    await expect(store.getPreparedDraftById(sourceAccountId, "draft-foreign")).resolves.toBeNull();
+    await expect(store.getPreparedDraftById(sourceAccountId, "draft-synthetic-caseproof")).resolves.toBeNull();
+    await expect(store.getPreparedDraftById(sourceAccountId, "draft-invalid")).resolves.toBeNull();
+    await expect(store.getPreparedDraftById(sourceAccountId, "draft-ambiguous")).resolves.toBeNull();
+  });
+
+  it("finds prepared drafts by metadata-only idempotency digest and fails closed on ambiguity", async () => {
+    const pool = new QueueingPool([
+      [draftRow()],
+      [],
+      [draftRow(), draftRow({ id: "draft-synthetic-duplicate" })]
+    ]);
+    const store = new PostgresCaseProofExternalExchangeDraftStore(pool);
+
+    await expect(
+      store.findPreparedDraftByIdempotencyDigest(sourceAccountId, "digest:synthetic-idempotency")
+    ).resolves.toMatchObject({
+      draftId: "draft-synthetic-caseproof",
+      idempotencyKeyDigest: "digest:synthetic-idempotency"
+    });
+    await expect(
+      store.findPreparedDraftByIdempotencyDigest(sourceAccountId, "digest:missing")
+    ).resolves.toBeNull();
+    await expect(
+      store.findPreparedDraftByIdempotencyDigest(sourceAccountId, "digest:duplicate")
+    ).resolves.toBeNull();
+
+    const query = normalizedSql(pool.queries[0].text);
+    expect(query).toContain("source_account_id = $1");
+    expect(query).toContain("idempotency_key_digest = $2");
+    expect(query).toContain("draft_state = 'prepared'");
+    expect(query).toContain("deleted_at IS NULL");
+    expect(query).toContain("ORDER BY updated_at DESC, id ASC");
+    expect(pool.queries[0].values).toEqual([sourceAccountId, "digest:synthetic-idempotency"]);
+  });
+
+  it("lists account-scoped prepared drafts and excludes invalid or duplicate ids", async () => {
+    const pool = new QueueingPool([
+      [
+        draftRow({ id: "draft-synthetic-zeta", updated_at: now }),
+        draftRow({ id: "draft-synthetic-alpha", updated_at: later }),
+        draftRow({ id: "draft-synthetic-foreign", source_account_id: foreignAccountId, created_by_account_id: foreignAccountId }),
+        draftRow({ id: "draft-synthetic-terminal", draft_state: "cancelled", cancelled_at: later }),
+        draftRow({ id: "draft-synthetic-deleted", deleted_at: later }),
+        draftRow({ id: "" }),
+        draftRow({ id: "draft-synthetic-duplicate" }),
+        draftRow({ id: "draft-synthetic-duplicate" })
+      ]
+    ]);
+    const store = new PostgresCaseProofExternalExchangeDraftStore(pool);
+
+    const drafts = await store.listPreparedDraftsForSourceAccount(sourceAccountId);
+
+    expect(drafts.map((draft) => draft.draftId)).toEqual([
+      "draft-synthetic-alpha",
+      "draft-synthetic-zeta"
+    ]);
+    expect(drafts.every((draft) => draft.sourceAccountId === sourceAccountId)).toBe(true);
+    expect(Object.isFrozen(drafts)).toBe(true);
+    expect(drafts.every((draft) => Object.isFrozen(draft))).toBe(true);
+
+    const query = normalizedSql(pool.queries[0].text);
+    expect(query).toContain("FROM caseproof_external_exchange_drafts");
+    expect(query).toContain("source_account_id = $1");
+    expect(query).toContain("draft_state = 'prepared'");
+    expect(query).toContain("deleted_at IS NULL");
+    expect(query).toContain("ORDER BY updated_at DESC, id ASC");
+    expect(query).not.toMatch(/SELECT\s+\*/iu);
+    expect(pool.queries[0].values).toEqual([sourceAccountId]);
+  });
+
+  it("returns frozen defensive copies for detail and list reads", async () => {
+    const pool = new QueueingPool([
+      [draftRow()],
+      [draftRow()],
+      [draftRow()],
+      [draftRow()]
+    ]);
+    const store = new PostgresCaseProofExternalExchangeDraftStore(pool);
+
+    const firstDetail = await store.getPreparedDraftById(sourceAccountId, "draft-synthetic-caseproof");
+    const secondDetail = await store.getPreparedDraftById(sourceAccountId, "draft-synthetic-caseproof");
+    const firstList = await store.listPreparedDraftsForSourceAccount(sourceAccountId);
+    const secondList = await store.listPreparedDraftsForSourceAccount(sourceAccountId);
+
+    expect(firstDetail).not.toBe(secondDetail);
+    expect(Object.isFrozen(firstDetail)).toBe(true);
+    expect(Object.isFrozen(secondDetail)).toBe(true);
+    expect(firstList).not.toBe(secondList);
+    expect(firstList[0]).not.toBe(secondList[0]);
+    expect(Object.isFrozen(firstList)).toBe(true);
+    expect(Object.isFrozen(firstList[0])).toBe(true);
+    expect(Object.isFrozen(secondList)).toBe(true);
+    expect(Object.isFrozen(secondList[0])).toBe(true);
+  });
+
+  it("does not expose PHI, payload, or raw database field names from accepted outputs", async () => {
+    const pool = new QueueingPool([
+      [
+        draftRow({
+          patientName: "Not allowed",
+          raw_ocr: "Not allowed",
+          provider_payload: "Not allowed",
+          accessToken: "not allowed"
+        })
+      ],
+      [draftRow()]
+    ]);
+    const store = new PostgresCaseProofExternalExchangeDraftStore(pool);
+
+    const output = {
+      byId: await store.getPreparedDraftById(sourceAccountId, "draft-synthetic-caseproof"),
+      list: await store.listPreparedDraftsForSourceAccount(sourceAccountId)
+    };
+    const outputKeys = collectKeys(output);
+
+    expect(findDeniedCaseProofPersistenceFieldNames(outputKeys)).toEqual([]);
+    const outputWithoutOperationalSwitches = JSON.stringify(withoutOperationalSwitches(output));
+    for (const denied of deniedCaseProofPersistenceFieldNames) {
+      expect(outputWithoutOperationalSwitches).not.toContain(denied);
+    }
+    expect(outputWithoutOperationalSwitches).not.toContain("raw_ocr");
+    expect(outputWithoutOperationalSwitches).not.toContain("provider_payload");
+    expect(outputWithoutOperationalSwitches).not.toContain("accessToken");
+  });
+
+  it("keeps the store read-only, unwired, and limited to the external exchange draft table", () => {
+    const storeSource = readRepoFile("sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts");
+    const runtimeFiles = [
+      "sync-backend/src/app.ts",
+      "sync-backend/src/config.ts",
+      "sync-backend/src/db/seed.ts",
+      "sync-backend/src/db/seedData.ts",
+      ...sourceFilesUnder("sync-backend/src/routes")
+    ];
+    const runtimeSources = runtimeFiles.map(readRepoFile).join("\n");
+    const storeRuntimeMatches = runtimeFiles
+      .filter((file) => /caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore/u.test(readRepoFile(file)))
+      .sort();
+    const caseProofTables = Array.from(
+      new Set(
+        Array.from(storeSource.matchAll(/\b(?:FROM|JOIN)\s+(caseproof_[a-z0-9_]+)\b/giu))
+          .map((match) => match[1])
+      )
+    ).sort();
+
+    expect(caseProofTables).toEqual(["caseproof_external_exchange_drafts"]);
+    expect(storeSource).not.toMatch(/\b(INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
+    expect(storeSource).not.toMatch(/\b(CREATE|ALTER|DROP|TRUNCATE)\s+(TABLE|INDEX|SCHEMA)\b/iu);
+    expect(storeSource).not.toMatch(/SELECT\s+\*/iu);
+    expect(storeRuntimeMatches).toEqual([]);
+    expect(runtimeSources).not.toMatch(/CASEPROOF_EXTERNAL_EXCHANGE_ENABLED\s*=\s*true/iu);
+    expect(runtimeSources).not.toMatch(/caseproof_external_exchange_drafts/iu);
+  });
+});

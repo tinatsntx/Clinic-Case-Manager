@@ -151,7 +151,7 @@ Before any future route parses these bodies, a later parser slice must prove:
 - account, actor, role, lab, linked account, and permission facts are server-derived;
 - exactly one active membership is required before any draft posture is evaluated;
 - all non-dispatch contract operational switches remain false;
-- no draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists.
+- no parser/runtime adoption of the read-only draft store exists, and no exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists.
 
 ## Next Gate
 

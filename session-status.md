@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 112 schema-only external exchange draft migration with local verification complete; commit identity will be recorded after push.
-- Latest GitHub CI-verified CaseProof slice commit: `177b5e9ad9a3784d202d923bca9da443ea57de1d`
-- Latest GitHub CI evidence: Web Sync CI run `27905414486` passed for `177b5e9ad9a3784d202d923bca9da443ea57de1d`
+- Latest local-verified slice in this working tree: Slice 113 read-only unwired Postgres external exchange draft store complete locally; commit identity will be recorded after push.
+- Latest GitHub CI-verified CaseProof slice commit: `d200ac42b3710cde39e9e781cfa6afc6d69613f3`
+- Latest GitHub CI evidence: Web Sync CI run `27906102322` passed for `d200ac42b3710cde39e9e781cfa6afc6d69613f3`
+- GitHub check for Slice 112: direct `gh run list --repo tinatsntx/Clinic-Case-Manager --commit d200ac42b3710cde39e9e781cfa6afc6d69613f3 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27906102322` completed successfully.
 - GitHub check for Slice 111: direct `gh run list --commit 177b5e9ad9a3784d202d923bca9da443ea57de1d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27905414486` completed successfully.
 - GitHub check for Slice 110: direct `gh run list --commit 249ce3262275b8f5621d2676f82a601f31650882 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27905202526` completed successfully.
 - GitHub check for Slice 109: direct `gh run list --commit 2e7ee487 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
@@ -624,6 +625,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Boundary docs/tests now allow only this schema and count-only restore-drill coverage while continuing to block Postgres stores, route consumers, API clients, UI, runtime reads/writes, dispatch, lab exchange, status events, lab acceptance, public links, attachments, AI, production flag enablement, production migration execution, and PHI behavior.
 - Local verification passed: focused schema/static/restore boundary suite 10 files / 76 tests, stale boundary suite 8 files / 58 tests, coordination/schema suite 6 files / 52 tests, refreshed docs guard suite 6 files / 42 tests, backend full suite 122 files / 1190 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests on rerun after one isolated offline-outbox timeout, targeted offline-outbox rerun 1 file / 3 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 335 tracked files, and helper-agent schema scope audit.
 
+## Slice 113 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` as a read-only, unwired Postgres adapter for prepared external exchange draft rows.
+- Added `sync-backend/tests/platformPostgresExternalExchangeDraftStore.test.ts` and `sync-backend/tests/caseproofPostgresExternalExchangeDraftStoreBoundary.test.ts`.
+- The store exposes only prepared-draft lookup/list methods, reads explicit metadata columns from `caseproof_external_exchange_drafts`, filters by `source_account_id`, `draft_state = 'prepared'`, and `deleted_at IS NULL`, reuses the pure mapper, returns frozen defensive copies, and fails closed on missing, invalid, foreign, terminal, deleted, or ambiguous rows.
+- Boundary docs/tests now describe that the store exists but remains outside app, routes, services, web runtime, config, platform barrel exports, production gates, writes, dispatch, lab exchange, status events, public links, attachments, AI, production flag enablement, and PHI behavior.
+- Local verification passed: focused store/boundary/parser-doc suite 7 files / 45 tests, backend full suite 124 files / 1204 tests, backend audit, backend build, web audit, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 338 tracked files, generated-artifact guard, helper-agent store boundary review, helper-agent docs consistency review, and helper focused store/boundary suite 3 files / 17 tests.
+
 ## Slice 101 Verification Summary
 
 - Added request-body parser-readiness guard docs in `docs/caseproof-external-exchange-request-body-parser-readiness.md` and `docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md`.
@@ -647,4 +656,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the schema-only draft table; runtime draft persistence, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the read-only unwired draft store; route-adopted runtime draft persistence, draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.

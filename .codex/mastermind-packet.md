@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 132: route-level draft server-facts assembler adoption proof.
+Slice 133: route-level sanitized draft-preparation proof.
 
 Commit identity:
 
@@ -23,17 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: add CaseProof draft server facts route proof
+feat: add CaseProof draft preparation route proof
 ```
 
 Observed results:
 
-- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so valid create-draft parser-proof responses can internally consume the pure draft server-facts assembler after sanitized source derivation.
-- The route returns only a minimized `draftServerFacts` metadata object; it does not echo the raw `exchangeSendContractResult`, `serverDraftContext`, routing decision, packet review, verified-lab lookup, account IDs, user IDs, idempotency digests, draft IDs, or PHI-shaped fields.
-- The route feeds ready server-facts into `draftAssembly`, allowing `draftAssembly.status = "preparation_input_ready"` without calling the pure preparation contract, prepared-draft preflight, or `createPreparedDraftIfAbsent`.
-- Updated route and boundary guards so `evaluateCaseProofExternalExchangeDraftServerFactsContract` is consumed only by the external-exchange route, while direct source helpers, lab-directory store lookups, pure preparation/preflight, store writes, SQL, fetch/send, public links, attachments, AI/model calls, production flag enablement, and PHI behavior stay absent.
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so valid create-draft parser-proof responses can internally consume the pure draft preparation contract after sanitized server-facts assembly.
+- The route returns only minimized `draftPreparation` metadata; it does not echo the prepared-draft candidate, draft IDs, account IDs, routing IDs, packet IDs, lab IDs, idempotency digests, raw idempotency keys, or PHI-shaped fields.
+- The route still calls no prepared-draft preflight contract, `createPreparedDraftIfAbsent`, source helper, lab-directory store lookup, SQL, fetch/send path, public link, attachment, AI/model, production flag enablement, or PHI behavior.
+- Updated route, boundary, import, runtime-gate, write-scope, and platform-index guards so `evaluateCaseProofExternalExchangeDraftPreparationContract` is consumed only by the external-exchange route as sanitized metadata proof.
 - This slice adds no new route, API client, UI, auth change, config, migration, Postgres query, POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, or PHI behavior.
-- Local verification passed: focused route/server-facts boundary bundle 5 files / 32 tests; docs/static guard bundle 6 files / 31 tests; adjacent route/contract/production/PHI bundle 8 files / 124 tests; backend full suite 147 files / 1325 tests; backend build; `git diff --check` with CRLF notices only; and route no-go scan for pure preparation/preflight, store writes, source-helper/lab-directory lookup calls, SQL, fetch/send, public links, attachments, AI/model, and PHI tokens with no matches.
+- Local verification passed: focused route/preparation bundle 3 files / 31 tests; adjacent route/boundary/import bundle 9 files / 49 tests; docs/static guard bundle 4 files / 25 tests; focused runtime-gate rerun 1 file / 7 tests; backend full suite 147 files / 1325 tests; backend build; `git diff --check` with CRLF notices only; and route no-go scan for prepared-draft preflight, store writes, source-helper/lab-directory lookup calls, SQL, fetch/send, public links, attachments, AI/model, and PHI tokens with no matches.
 - Slice 124 hosted proof: Web Sync CI run `27913965547` passed for `841bfd11f2b03b5518ce9552ba20b3354560eeb4`.
 - Slice 119 pushed commit `183377cff735dd4b96e3e338950e7cbcc5d3e20d`; direct GitHub poll for that commit returned no workflow runs.
 - Slice 118 hosted proof: Web Sync CI run `27908508550` passed for `de34e5365021cc5837c1423ba7b56fe51f745f18`.

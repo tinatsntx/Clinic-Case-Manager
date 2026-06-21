@@ -95,7 +95,7 @@ describe("CaseProof external exchange draft server-facts boundary", () => {
     ).toEqual([routePath]);
   });
 
-  it("does not consume preparation, preflight, store writes, SQL, delivery, public links, attachments, AI, or PHI", () => {
+  it("allows only route-level pure preparation consumption, not preflight, store writes, SQL, delivery, public links, attachments, AI, or PHI", () => {
     const contract = readRepoFile(contractPath);
     const route = readRepoFile(routePath);
 
@@ -105,8 +105,9 @@ describe("CaseProof external exchange draft server-facts boundary", () => {
     expect(contract).not.toMatch(/fetch\(|Fastify|express|router|app\.|DATABASE_URL|Pool|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|randomUUID|crypto|localStorage|sessionStorage|window|document/u);
     expect(contract).not.toMatch(/caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract|createPreparedDraftIfAbsent/u);
     expect(route).toMatch(/caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
+    expect(route).toMatch(/caseProofExternalExchangeDraftPreparationContract\b|evaluateCaseProofExternalExchangeDraftPreparationContract/u);
     expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
-    expect(route).not.toMatch(/caseProofExternalExchangeDraftPreparationContract\b|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u);
+    expect(route).not.toMatch(/caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u);
     expect(route).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
   });
 

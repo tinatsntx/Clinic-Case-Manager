@@ -83,7 +83,7 @@ function runtimeFiles(): string[] {
 }
 
 describe("CaseProof external exchange draft preparation contract boundary", () => {
-  it("keeps the preparation contract pure and runtime-unwired", () => {
+  it("keeps the preparation contract pure and consumed only by the external-exchange route", () => {
     expect(existsSync(pathFor(contractPath))).toBe(true);
 
     expect(
@@ -91,7 +91,7 @@ describe("CaseProof external exchange draft preparation contract boundary", () =
         runtimeFiles(),
         /caseProofExternalExchangeDraftPreparationContract\b|CaseProofExternalExchangeDraftPreparation(?!Handoff)|evaluateCaseProofExternalExchangeDraftPreparationContract\b/u
       )
-    ).toEqual([]);
+    ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
   it("does not implement routes, stores, writes, delivery, public links, attachments, AI, or PHI", () => {

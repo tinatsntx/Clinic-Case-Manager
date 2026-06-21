@@ -92,11 +92,11 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("disabled external-exchange routes return `404` before auth and body parsing");
     expect(plan).toContain("enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries");
     expect(plan).toContain("metadata-only readiness; no route write behavior");
-    expect(plan).toContain("metadata-only readiness, metadata-only draft-preparation handoff proof, metadata-only draft assembly proof, metadata-only draft server-facts readiness proof, metadata-only draft server fact-source plan proof, sanitized `draftServerFactDerivation` proof, and sanitized `draftServerFacts` proof");
+    expect(plan).toContain("metadata-only readiness, metadata-only draft-preparation handoff proof, metadata-only draft assembly proof, metadata-only draft server-facts readiness proof, metadata-only draft server fact-source plan proof, sanitized `draftServerFactDerivation` proof, sanitized `draftServerFacts` proof, and sanitized `draftPreparation` proof");
     expect(plan).toContain("enabled synthetic GET draft reads are internal read-only");
     expect(plan).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
     expect(plan).toContain("the Postgres draft store exposes prepared-draft lookup/list methods and the isolated `createPreparedDraftIfAbsent` method");
-    expect(plan).toContain("the pure prepared-draft candidate contract is not imported by routes");
+    expect(plan).toContain("the pure prepared-draft candidate contract is imported only by the external-exchange route for sanitized draft-preparation metadata");
     expect(plan).toContain("the pure draft-write readiness contract is imported only by the external-exchange route");
     expect(plan).toContain("the pure draft-preparation handoff contract is imported only by the external-exchange route");
     expect(plan).toContain("the pure draft assembly contract is imported only by the external-exchange route");
@@ -104,7 +104,8 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("the pure draft server fact-derivation contract is imported only by the external-exchange route as sanitized source-derivation proof");
     expect(plan).toContain("`server_routing_decision`, `packet_review`, `verified_lab_lookup`, and `server_draft_context`");
     expect(plan).toContain("the pure draft server-facts contract is route-consumed only for sanitized metadata assembly");
-    expect(plan).toContain("the pure draft preparation and prepared-draft preflight contracts are not imported by routes");
+    expect(plan).toContain("the pure draft preparation contract is route-consumed only for sanitized metadata proof");
+    expect(plan).toContain("the prepared-draft preflight contract is not imported by routes");
     expect(plan).toContain("no POST route persists a draft row");
     expect(plan).toContain("no POST route draft persistence exists");
     expect(plan).toContain("no route, service, API client, UI, production gate, deployment file, or script calls the store write method");
@@ -241,6 +242,8 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("The server-facts assembler contract is route-consumed only for metadata assembly");
     expect(plan).toContain("`caseProofExternalExchangeDraftServerFactDerivationContract` satisfies only the backend-owned source-fact derivation proof");
     expect(plan).toContain("returns minimized `draftServerFactDerivation` metadata");
+    expect(plan).toContain("`caseProofExternalExchangeDraftPreparationContract` is route-consumed only after sanitized server-facts assembly");
+    expect(plan).toContain("omits the prepared-draft candidate payload");
     expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
     expect(plan).toContain("POST route adoption remains not started");
   });

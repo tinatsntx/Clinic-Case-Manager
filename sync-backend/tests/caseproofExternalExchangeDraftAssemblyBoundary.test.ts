@@ -94,7 +94,7 @@ describe("CaseProof external exchange draft assembly boundary", () => {
     ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
-  it("does not route-consume preparation, preflight, store writes, SQL, delivery, public links, attachments, AI, or PHI", () => {
+  it("allows only pure preparation route consumption, not preflight, store writes, SQL, delivery, public links, attachments, AI, or PHI", () => {
     const contract = readRepoFile(contractPath);
     const route = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
 
@@ -102,8 +102,9 @@ describe("CaseProof external exchange draft assembly boundary", () => {
       /(?:from|require|import)\s*\(?["'][^"']*(?:routes|app|server|config|db|database|postgres|auth|services|admin|web|storage|upload|migrations)/iu
     );
     expect(contract).not.toMatch(/fetch\(|Fastify|express|router|app\.|DATABASE_URL|Pool|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|randomUUID|crypto|localStorage|sessionStorage|window|document/u);
+    expect(route).toMatch(/caseProofExternalExchangeDraftPreparationContract\b|evaluateCaseProofExternalExchangeDraftPreparationContract/u);
     expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
-    expect(route).not.toMatch(/caseProofExternalExchangeDraftPreparationContract\b|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u);
+    expect(route).not.toMatch(/caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u);
     expect(route).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
   });
 

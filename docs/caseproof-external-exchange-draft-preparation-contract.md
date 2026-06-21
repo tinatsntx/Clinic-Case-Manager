@@ -6,7 +6,7 @@ Generated: 2026-06-21
 
 Pure prepared-draft candidate contract for the future external-exchange `POST /v1/caseproof/external-exchange/drafts` write path.
 
-This contract answers only whether already server-derived, metadata-only facts are eligible to become a future prepared draft row. It does not create, insert, update, persist, confirm, cancel, dispatch, or exchange a draft. It is not consumed by routes, app startup, Postgres stores, services, web code, iOS code, config, production gates, or deployment files.
+This contract answers only whether already server-derived, metadata-only facts are eligible to become a future prepared draft row. It does not create, insert, update, persist, confirm, cancel, dispatch, or exchange a draft. It is consumed only by the external-exchange create-draft parser-proof route for sanitized `draftPreparation` metadata; it is not consumed by app startup, Postgres stores, services, web code, iOS code, config, production gates, or deployment files.
 
 ## Inputs
 
@@ -73,10 +73,10 @@ The result keeps every operational switch false:
 - `aiRuntimeAllowed: false`
 - `productionPhiEntryAllowed: false`
 
-This slice adds no route adoption, no POST draft persistence, no store method, no API client, no UI, no dispatch, no lab exchange, no status-event write, no lab-acceptance write, no public/no-login link, no upload/storage path, no AI/model call, no production flag enablement, no pilot start, and no PHI behavior.
+The route-adoption slice exposes only sanitized `draftPreparation` metadata and omits the prepared-draft candidate payload. It adds no POST draft persistence, no store method, no API client, no UI, no dispatch, no lab exchange, no status-event write, no lab-acceptance write, no public/no-login link, no upload/storage path, no AI/model call, no production flag enablement, no pilot start, and no PHI behavior.
 
 ## Verification
 
 `sync-backend/tests/platformCaseProofExternalExchangeDraftPreparationContract.test.ts` proves the controlled enums, happy-path CaseProof/unmanaged/in-house candidates, frozen deterministic outputs, narrow action-class compatibility with the persistence row mapper, fail-closed scope/body/send/context behavior, digest handling, and unsafe-field rejection.
 
-`sync-backend/tests/caseproofExternalExchangeDraftPreparationContractBoundary.test.ts` proves the contract is not consumed by routes, app startup, stores, services, web runtime, iOS runtime, config, production gates, deployment files, or migrations, and that it contains no route, SQL, delivery, public-link, attachment, AI, or PHI behavior.
+`sync-backend/tests/caseproofExternalExchangeDraftPreparationContractBoundary.test.ts` proves the contract is consumed only by the external-exchange route and not by app startup, stores, services, web runtime, iOS runtime, config, production gates, deployment files, or migrations, and that it contains no route, SQL, delivery, public-link, attachment, AI, or PHI behavior.

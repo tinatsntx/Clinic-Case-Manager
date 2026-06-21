@@ -94,11 +94,17 @@ describe("CaseProof external exchange draft preparation handoff boundary", () =>
     ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
-  it("does not route-consume the pure preparation or preflight contracts yet", () => {
+  it("allows only pure preparation route consumption, not preflight contracts", () => {
     expect(
       matchingFiles(
         runtimeFiles(),
-        /caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
+        /caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract/u
+      )
+    ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
+    expect(
+      matchingFiles(
+        runtimeFiles(),
+        /caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
       )
     ).toEqual([]);
   });

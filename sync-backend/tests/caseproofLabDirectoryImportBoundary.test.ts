@@ -62,6 +62,10 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts"
   },
   {
+    modulePath: "../platform/caseProofExternalExchangeDraftPreparationContract",
+    relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts"
+  },
+  {
     modulePath: "../platform/caseProofExternalExchangeDraftPreparationHandoffContract",
     relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts"
   },

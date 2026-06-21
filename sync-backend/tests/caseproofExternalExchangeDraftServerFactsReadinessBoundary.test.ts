@@ -96,14 +96,17 @@ describe("CaseProof external exchange draft server-facts readiness boundary", ()
     ).toEqual([routePath]);
   });
 
-  it("route-consumes only the server-facts assembler, not preparation, preflight, or store write contracts", () => {
+  it("route-consumes only the server-facts assembler and pure preparation, not preflight or store write contracts", () => {
     const route = readRepoFile(routePath);
 
     expect(route).toMatch(
       /caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u
     );
+    expect(route).toMatch(
+      /caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract/u
+    );
     expect(route).not.toMatch(
-      /caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
+      /caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
     );
     expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
   });

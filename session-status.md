@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 132 route-level draft server-facts assembler adoption proof in the current working tree, pending guarded-push commit.
+- Latest local-verified slice in this working tree: Slice 133 route-level sanitized draft-preparation proof.
 - Latest GitHub CI-verified CaseProof slice commit: `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
 - Latest GitHub CI evidence: Web Sync CI run `27913965547` passed for `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
@@ -808,6 +808,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Updated route and boundary guards so `evaluateCaseProofExternalExchangeDraftServerFactsContract` is consumed only by the external-exchange route, while direct source helpers, lab-directory store lookups, pure preparation/preflight, store writes, SQL, fetch/send, public links, attachments, AI/model calls, production flag enablement, and PHI behavior stay absent.
 - This slice adds no new route, API client, UI, auth change, config, migration, Postgres query, POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, or PHI behavior.
 - Local verification passed: focused route/server-facts boundary bundle 5 files / 32 tests; docs/static guard bundle 6 files / 31 tests; adjacent route/contract/production/PHI bundle 8 files / 124 tests; backend full suite 147 files / 1325 tests; backend build; `git diff --check` with CRLF notices only; and route no-go scan for pure preparation/preflight, store writes, source-helper/lab-directory lookup calls, SQL, fetch/send, public links, attachments, AI/model, and PHI tokens with no matches.
+
+## Slice 133 Verification Summary
+
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so valid create-draft parser-proof responses can internally consume the pure draft preparation contract after sanitized server-facts assembly.
+- The route returns only minimized `draftPreparation` metadata and omits the prepared-draft candidate payload, draft IDs, account IDs, routing IDs, packet IDs, lab IDs, idempotency digests, raw idempotency keys, and PHI-shaped fields.
+- Updated route, boundary, import, runtime-gate, write-scope, and platform-index guards so preparation is route-consumed only as sanitized metadata, while prepared-draft preflight, `createPreparedDraftIfAbsent`, direct source helpers, lab-directory store lookups, SQL, fetch/send, public links, attachments, AI/model calls, production enablement, and PHI behavior remain absent.
+- This slice adds no new route, API client, UI, auth change, config, migration, Postgres query, POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, or PHI behavior.
+- Local verification passed: focused route/preparation bundle 3 files / 31 tests; adjacent route/boundary/import bundle 9 files / 49 tests; docs/static guard bundle 4 files / 25 tests; focused runtime-gate rerun 1 file / 7 tests; backend full suite 147 files / 1325 tests; backend build; `git diff --check` with CRLF notices only; and route no-go scan for prepared-draft preflight, store writes, source-helper/lab-directory lookup calls, SQL, fetch/send, public links, attachments, AI/model, and PHI tokens with no matches.
 
 ## Slice 122 Verification Summary
 

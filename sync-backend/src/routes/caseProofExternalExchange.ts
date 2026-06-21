@@ -15,6 +15,10 @@ import {
   type CaseProofExternalExchangeDraftPreparationHandoffResult
 } from "../platform/caseProofExternalExchangeDraftPreparationHandoffContract";
 import {
+  evaluateCaseProofExternalExchangeDraftPreparationContract,
+  type CaseProofExternalExchangeDraftPreparationResult
+} from "../platform/caseProofExternalExchangeDraftPreparationContract";
+import {
   evaluateCaseProofExternalExchangeDraftAssemblyContract,
   type CaseProofExternalExchangeDraftAssemblyResult
 } from "../platform/caseProofExternalExchangeDraftAssemblyContract";
@@ -257,6 +261,13 @@ function shouldIncludeDraftServerFacts(
   return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
 }
 
+function shouldIncludeDraftPreparation(
+  policy: CaseProofExternalExchangeRoutePolicyResult,
+  requestBodySchema: SanitizedRequestBodySchemaResult
+): boolean {
+  return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
+}
+
 type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
 
 type SanitizedDraftServerFactDerivationResult = Readonly<{
@@ -306,6 +317,8 @@ type SanitizedDraftServerFactsResult = Omit<
   CaseProofExternalExchangeDraftServerFactsResult,
   "exchangeSendContractResult" | "serverDraftContext"
 >;
+
+type SanitizedDraftPreparationResult = Omit<CaseProofExternalExchangeDraftPreparationResult, "candidate">;
 
 type RouteDraftServerFactDerivationEvaluation = Readonly<{
   result: CaseProofExternalExchangeDraftServerFactDerivationResult;
@@ -434,6 +447,32 @@ function sanitizeDraftServerFactsResult(
   });
 }
 
+function sanitizeDraftPreparationResult(
+  result: CaseProofExternalExchangeDraftPreparationResult
+): SanitizedDraftPreparationResult {
+  return Object.freeze({
+    status: result.status,
+    requiredRole: result.requiredRole,
+    draftPreparationCandidateAllowed: result.draftPreparationCandidateAllowed,
+    metadataOnlyCandidate: result.metadataOnlyCandidate,
+    rawIdempotencyKeyIncluded: result.rawIdempotencyKeyIncluded,
+    draftWritePersistenceAllowed: result.draftWritePersistenceAllowed,
+    sendDispatchAllowed: result.sendDispatchAllowed,
+    labExchangeAllowed: result.labExchangeAllowed,
+    statusEventWriteAllowed: result.statusEventWriteAllowed,
+    labAcceptanceWriteAllowed: result.labAcceptanceWriteAllowed,
+    writesAllowed: result.writesAllowed,
+    routeEnablementAllowed: result.routeEnablementAllowed,
+    featureFlagEnablementAllowed: result.featureFlagEnablementAllowed,
+    publicLinkAllowed: result.publicLinkAllowed,
+    attachmentStorageAllowed: result.attachmentStorageAllowed,
+    aiRuntimeAllowed: result.aiRuntimeAllowed,
+    productionPhiEntryAllowed: result.productionPhiEntryAllowed,
+    requiredControls: result.requiredControls,
+    reasonCodes: result.reasonCodes
+  });
+}
+
 async function evaluateRouteDraftServerFactDerivation(
   sourceRetriever: CaseProofExternalExchangeDraftSourceRetriever | undefined,
   input: CaseProofExternalExchangeDraftSourceRetrievalInput
@@ -526,6 +565,7 @@ function requestBodyParserProofHandler(
       draftServerFactSources?: CaseProofExternalExchangeDraftServerFactSourcesResult;
       draftServerFactDerivation?: SanitizedDraftServerFactDerivationResult;
       draftServerFacts?: SanitizedDraftServerFactsResult;
+      draftPreparation?: SanitizedDraftPreparationResult;
     } = {
       policy: routePolicy,
       requestBodySchema
@@ -602,6 +642,22 @@ function requestBodyParserProofHandler(
         staffConfirmationRecorded: draftServerFactDerivationResult.staffConfirmationRecorded
       });
       response.draftServerFacts = sanitizeDraftServerFactsResult(draftServerFactsResult);
+    }
+
+    if (
+      context &&
+      draftServerFactsResult &&
+      shouldIncludeDraftPreparation(routePolicy, requestBodySchema)
+    ) {
+      const draftPreparation = evaluateCaseProofExternalExchangeDraftPreparationContract({
+        draftPreparationGateEnabled: true,
+        activeAccountScope: context.activeAccountScope,
+        requestBodySchemaResult: rawRequestBodySchema,
+        draftRequestBody: rawRequestBody,
+        exchangeSendContractResult: draftServerFactsResult.exchangeSendContractResult,
+        serverDraftContext: draftServerFactsResult.serverDraftContext
+      });
+      response.draftPreparation = sanitizeDraftPreparationResult(draftPreparation);
     }
 
     if (context && shouldIncludeDraftAssembly(routePolicy, requestBodySchema)) {

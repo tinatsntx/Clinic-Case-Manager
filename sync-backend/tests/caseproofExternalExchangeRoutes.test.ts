@@ -731,6 +731,28 @@ const exactDraftServerFactsResponseKeys = [
   "reasonCodes"
 ] as const;
 
+const exactDraftPreparationResponseKeys = [
+  "status",
+  "requiredRole",
+  "draftPreparationCandidateAllowed",
+  "metadataOnlyCandidate",
+  "rawIdempotencyKeyIncluded",
+  "draftWritePersistenceAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "requiredControls",
+  "reasonCodes"
+] as const;
+
 const exactDraftServerFactSourcePlanKeys = [
   "source",
   "backendOwned",
@@ -1387,12 +1409,14 @@ describe("CaseProof external exchange disabled routes", () => {
           draftServerFactSources?: Record<string, unknown>;
           draftServerFactDerivation?: Record<string, unknown>;
           draftServerFacts?: Record<string, unknown>;
+          draftPreparation?: Record<string, unknown>;
         };
         expectExactObjectKeys(
           body,
           candidate.operation === "create_draft"
             ? [
                 "draftAssembly",
+                "draftPreparation",
                 "draftPreparationHandoff",
                 "draftServerFactDerivation",
                 "draftServerFactSources",
@@ -1845,6 +1869,61 @@ describe("CaseProof external exchange disabled routes", () => {
           );
           expect(body.draftServerFacts).not.toHaveProperty("exchangeSendContractResult");
           expect(body.draftServerFacts).not.toHaveProperty("serverDraftContext");
+          expect(body.draftPreparation).toBeDefined();
+          expectExactObjectKeys(body.draftPreparation ?? {}, exactDraftPreparationResponseKeys);
+          expect(body.draftPreparation).toMatchObject({
+            status: "eligible_prepared_draft_candidate",
+            requiredRole: "operator_or_stricter",
+            draftPreparationCandidateAllowed: true,
+            metadataOnlyCandidate: true,
+            rawIdempotencyKeyIncluded: false,
+            draftWritePersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          });
+          expect(body.draftPreparation?.requiredControls).toEqual([
+            "server_derived_account_scope",
+            "request_body_schema_required",
+            "draft_request_body_required",
+            "exchange_send_contract_required",
+            "server_derived_draft_context_required",
+            "draft_persistence_mapper_reused",
+            "idempotency_digest_required",
+            "human_review_required",
+            "explicit_staff_confirmation_required",
+            "metadata_only_candidate",
+            "no_autosend",
+            "disabled_by_default"
+          ]);
+          expect(body.draftPreparation?.reasonCodes).toEqual(
+            expect.arrayContaining([
+              "metadata_only_candidate",
+              "no_phi_in_candidate",
+              "raw_idempotency_key_forbidden",
+              "draft_write_forbidden",
+              "send_dispatch_forbidden",
+              "lab_exchange_forbidden",
+              "status_event_write_forbidden",
+              "lab_acceptance_write_forbidden",
+              "writes_forbidden",
+              "route_enablement_forbidden",
+              "feature_flag_enablement_forbidden",
+              "public_link_forbidden",
+              "attachment_storage_forbidden",
+              "ai_runtime_forbidden",
+              "production_phi_entry_not_allowed"
+            ])
+          );
+          expect(body.draftPreparation).not.toHaveProperty("candidate");
         } else {
           expect(body).not.toHaveProperty("draftWriteReadiness");
           expect(body).not.toHaveProperty("draftPreparationHandoff");
@@ -1853,6 +1932,7 @@ describe("CaseProof external exchange disabled routes", () => {
           expect(body).not.toHaveProperty("draftServerFactSources");
           expect(body).not.toHaveProperty("draftServerFactDerivation");
           expect(body).not.toHaveProperty("draftServerFacts");
+          expect(body).not.toHaveProperty("draftPreparation");
         }
         expect(body.requestBodySchema.requiredControls).toContain("route_body_parser_separate");
         expect(body.requestBodySchema.reasonCodes).toContain("metadata_only_schema_allowed");
@@ -2406,6 +2486,7 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftServerFactSourcesContract");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftServerFactDerivationContract");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftServerFactsContract");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftPreparationContract");
     expect(routeSource).toContain("requestBodyParserProofHandler");
     expect(routeSource).toContain("requestBodyPolicyByRequest");
     expect(routeSource).toContain("requestBodyContextByRequest");
@@ -2416,6 +2497,9 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("config.caseProofExternalExchangeEnabled");
     expect(routeSource).toContain("listMembershipsForUser(userId)");
     expect(routeSource).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(routeSource).not.toMatch(
+      /caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
+    );
     expect(routeSource).not.toMatch(
       /\b(?:decideCaseProofRouting|reviewCasePacketWithTemplate|mapCaseProofLabDirectoryRow|assertLabDirectoryRowTrustedIdentityRules|getLabDirectoryEntryById|listLabDirectoryEntriesForAccount|listSelectableLabDirectoryEntriesForAccount)\s*\(/u
     );

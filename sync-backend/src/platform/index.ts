@@ -15,6 +15,7 @@ export * from "./caseProofAttachmentPhotoContract";
 export * from "./caseProofAiRuntimeGate";
 export * from "./caseProofLimitedPilotGate";
 export * from "./caseProofExternalExchangeSendContract";
+export * from "./caseProofExternalExchangeRoutePolicy";
 export * from "./accountPersistenceContract";
 export * from "./caseProofAccountStoreContract";
 export * from "./accountScopeSelection";

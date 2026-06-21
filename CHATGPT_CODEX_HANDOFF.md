@@ -7,13 +7,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 92 external exchange/send route-manifest and disabled-route planning; the final slice report records the pushed SHA.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 93 pure external exchange/send route-policy contract; the final slice report records the pushed SHA.
 - Most recent audited coordination marker before this status update: `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`; a direct GitHub run lookup for that marker also returned no workflow runs.
-- Latest CI-verified CaseProof slice: Slice 86 at `19bb96cdb7820661839f62840cd357e01710217c`, with Web Sync CI run `27893694073` passed.
+- Latest CI-verified CaseProof slice: Slice 92 at `af77ca6ff4e8cdeaae6201bcdbca50174f52ca00`, with Web Sync CI run `27895247443` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 92. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, and external exchange/send route-manifest/disabled-route planning are complete. The next implementation gate is the standing-approved pure external exchange/send route-policy contract slice.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 93. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, and the pure external exchange/send route-policy contract are complete. The next implementation gate is the standing-approved disabled external exchange/send route implementation proof slice.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -129,7 +129,17 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - The plan names only future draft-preparation route candidates, requires route-absent or `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`, and keeps malformed, oversized, multipart, attachment-shaped, AI-shaped, public-link-shaped, and raw delivery payloads unparsed while disabled.
 - The slice adds no route, route registration, route consumer, API client method, UI, iOS runtime behavior, account switching, auth change, migration, exchange table, draft table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior.
 - Local verification passed: focused external-exchange route-manifest/docs guard suite 8 files / 116 tests, backend full suite 110 files / 1111 tests, backend build, diff check, and external-exchange route-token runtime scan.
-- The next implementation gate is the standing-approved pure external exchange/send route-policy contract slice.
+- Hosted proof: Web Sync CI run `27895247443` passed for `af77ca6ff4e8cdeaae6201bcdbca50174f52ca00`.
+- Slice 93 later implemented the standing-approved pure external exchange/send route-policy contract.
+
+## 2026-06-20 CaseProof Slice 93 External Exchange/Send Route Policy Contract
+
+- Pure external exchange/send route-policy contract is complete in `sync-backend/src/platform/caseProofExternalExchangeRoutePolicy.ts`, with docs in `docs/caseproof-external-exchange-route-policy-contract.md`.
+- The contract evaluates only normalized route metadata for the future draft route manifest: create, read, confirm, and cancel draft labels. It preserves disabled `404` before auth and body parsing, requires authenticated server-derived active account scope and an operator-or-stricter membership role when enabled, rejects client-supplied account/actor/role/lab boundary fields, and returns only metadata-safe reason codes.
+- Every result keeps send dispatch, lab exchange, status-event writes, lab acceptance writes, data writes, route enablement, feature-flag enablement, public links, attachment storage, AI runtime, and production PHI entry false.
+- This slice adds no backend route, route registration, route consumer, request-body parser, API client method, UI, iOS runtime behavior, account switching, auth change, migration, draft table, exchange table, status-event table, queue job, write/upsert/seed/audit row, delivery integration, email/SMS/portal/webhook/EDI send, lab acceptance or hold write, missing-info send, retry behavior, public/no-login link, upload/storage path, AI/model call, production flag enablement, owner-approved true window, pilot start, or PHI behavior.
+- Local verification passed: focused external-exchange route-policy/docs guard suite 5 files / 32 tests, backend full suite 112 files / 1122 tests, backend build, diff check, and external-exchange route-policy runtime scan.
+- The next implementation gate is the standing-approved disabled external exchange/send route implementation proof slice.
 
 ## 2026-06-09 Claude Loop Continuation
 

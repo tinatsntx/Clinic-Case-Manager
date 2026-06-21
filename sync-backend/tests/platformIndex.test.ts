@@ -22,6 +22,7 @@ const expectedExportTargets = [
   "caseProofAiRuntimeGate",
   "caseProofLimitedPilotGate",
   "caseProofExternalExchangeSendContract",
+  "caseProofExternalExchangeRoutePolicy",
   "accountPersistenceContract",
   "caseProofAccountStoreContract",
   "accountScopeSelection"
@@ -74,6 +75,8 @@ describe("CaseProof platform index", () => {
     expect(typeof platform.isSafeCaseProofLimitedPilotGateResult).toBe("function");
     expect(typeof platform.evaluateCaseProofExternalExchangeSendContract).toBe("function");
     expect(typeof platform.isSafeCaseProofExternalExchangeSendContractResult).toBe("function");
+    expect(typeof platform.evaluateCaseProofExternalExchangeRoutePolicy).toBe("function");
+    expect(typeof platform.isSafeCaseProofExternalExchangeRoutePolicyResult).toBe("function");
     expect(typeof platform.listCaseProofPersistenceContractNames).toBe("function");
     expect(typeof platform.validateCaseProofAccountKindTransition).toBe("function");
     expect(typeof platform.mapCaseProofAccountRow).toBe("function");
@@ -86,6 +89,7 @@ describe("CaseProof platform index", () => {
     expect(platform.caseProofAiRuntimeGateStatusSchema.options).toContain("eligible_draft");
     expect(platform.caseProofLimitedPilotGateStatusSchema.options).toContain("eligible_draft");
     expect(platform.caseProofExternalExchangeSendContractStatusSchema.options).toContain("eligible_draft");
+    expect(platform.caseProofExternalExchangeRoutePolicyStatusSchema.options).toContain("allowed_metadata_only");
   });
 
   it("exports only pure platform modules and does not reference runtime surfaces", () => {
@@ -139,6 +143,7 @@ describe("CaseProof platform index", () => {
     expect(doc).toContain("AI runtime gate");
     expect(doc).toContain("limited pilot gate");
     expect(doc).toContain("external exchange/send non-dispatch contract");
+    expect(doc).toContain("external exchange/send route-policy contract");
     expect(doc).toContain("Approved Settings display guardrails");
     expect(doc).toContain("no direct platform-module import by web");
     expect(doc).not.toContain("019_caseproof_lab_directory.sql` uncreated");

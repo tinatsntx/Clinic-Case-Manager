@@ -145,4 +145,4 @@ This planning slice must not add:
 
 ## Next Gate
 
-The next safe implementation candidate after this docs/static route-manifest slice is a pure external exchange/send route-policy contract. That contract would still be unwired, route-free, write-free, dispatch-free, production-disabled, and PHI-free.
+The pure external exchange/send route-policy contract is now the next guard after this docs/static route-manifest slice. It remains unwired, route-free, raw-body-parse-free, write-free, dispatch-free, production-disabled, and PHI-free.

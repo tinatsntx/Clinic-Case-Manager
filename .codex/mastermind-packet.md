@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 97: metadata-only external exchange request-body schema planning.
+Slice 98: pure/unwired metadata-only external exchange request-body schema contract.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 97 implementation commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 98 implementation commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-docs: plan CaseProof exchange request body schemas
+feat: add CaseProof exchange request body contract
 ```
 
 Observed results:
@@ -47,41 +47,43 @@ Observed results:
 - Slice 96 local verification passed: focused external-exchange route suite 1 file, 8 tests; backend full suite 113 files, 1130 tests; backend build; exact Web Sync CI security scan across 326 tracked files.
 - Slice 96 hosted proof: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
 - Slice 97 adds docs/static request-body schema planning in `docs/caseproof-external-exchange-request-body-schema-plan.md` plus owner-review checklist and static guard tests.
-- The request-body plan names future metadata-only draft request, confirmation, cancellation, and no-body read schema labels only.
-- The plan keeps current route behavior no-parse, keeps disabled `404` before body parsing, and requires later proof before any parser or runtime body behavior.
-- No TypeScript schema implementation, route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior is added.
+- Slice 97 hosted proof: Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
+- Slice 98 adds the pure/unwired metadata-only request-body schema contract in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`, docs in `docs/caseproof-external-exchange-request-body-contract.md`, and strict platform/boundary tests.
+- The request-body contract defines strict draft request, draft confirmation, draft cancellation, and no-body candidate schemas, recursively rejects client boundary/PHI/delivery/public-link/attachment/AI/write fields, and returns frozen metadata-only results with every parser/draft/send/exchange/write/PHI switch false.
+- Local verification passed: focused request-body contract/boundary/docs/platform/runtime guard suite 5 files, 33 tests; backend full suite 116 files, 1152 tests; backend build; `git diff --check` with CRLF notices only; route no-parser scan; runtime non-import/true-switch scan; and stricter changed-file sensitive-token scan.
+- No route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior is added.
 
 ## Most Recent Audited Coordination Marker
 
 The most recent audited coordination marker before this status update is:
 
 ```text
-f570590ee6e2e9d7919ed00aba1aef874cdfcbc4
+8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27896530664` passed. Slice 96 is the latest local-verified and CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27896895137` passed. Slice 97 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 96: allowlisted CaseProof auth fixture CI fix.
+Slice 97: metadata-only external exchange request-body schema planning.
 
 Commit pushed to `origin/main`:
 
 ```text
-f570590ee6e2e9d7919ed00aba1aef874cdfcbc4
+8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9
 ```
 
 Commit message:
 
 ```text
-test: use allowlisted CaseProof auth fixture
+docs: plan CaseProof exchange request body schemas
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`.
-- Focused external-exchange route suite: 1 file, 8 tests passed.
-- Backend full suite: 113 files, 1130 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
+- Focused request-body schema planning/docs guard suite: 4 files, 35 tests passed.
+- Backend full suite: 114 files, 1140 tests passed.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
 - Exact Web Sync CI security scan passed across 326 tracked files.
@@ -140,6 +142,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: pure/unwired metadata-only external exchange request-body schema contract.
+Next active candidate: disabled/no-parse request-body schema runtime non-adoption guard.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -2,11 +2,11 @@
 
 Generated: 2026-06-21
 
-Status: Docs/static request-body schema planning only. This document does not create TypeScript schemas, register routes, parse request bodies, add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
+Status: Request-body schema planning plus pure/unwired metadata-only request-body schema contract now exists. This document and the pure contract do not register routes, parse route request bodies, add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
 
 ## Purpose
 
-The disabled-route proof and enabled metadata-only policy proof now exist for the four external exchange/send draft route candidates. The current runtime still rejects every POST body before parsing. This slice records the future body schema contract that a later pure/unwired implementation must satisfy before any route may parse a body.
+The disabled-route proof and enabled metadata-only policy proof now exist for the four external exchange/send draft route candidates. The current runtime still rejects every POST body before parsing. This slice records the body schema contract that the pure/unwired implementation in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts` satisfies before any route may parse a body.
 
 This answers only one static planning question:
 
@@ -38,7 +38,7 @@ The only future request-body schema candidates are:
 | `POST /v1/caseproof/external-exchange/drafts/:draftId/cancel` | `caseproof.externalExchangeDraftCancellation.v1` | Record cancellation intent metadata for an existing draft without sending or writing lab acceptance. |
 | `GET /v1/caseproof/external-exchange/drafts/:draftId` | none | No request body. Any body must fail closed. |
 
-These labels are planning names only. They are not exported TypeScript symbols, parser functions, database table names, queue topics, route handlers, API client methods, UI actions, or production approvals.
+These labels are exported only by the pure/unwired contract. They are not route parser functions, database table names, queue topics, route handlers, API client methods, UI actions, or production approvals.
 
 ## Shared Metadata Rules
 
@@ -136,7 +136,7 @@ holdLabCase
 writeStatusEvent
 ```
 
-The exact future pure contract may use a recursive forbidden-key scan. This planning slice does not implement that scan in runtime code.
+The pure contract uses a recursive forbidden-key scan. Runtime code still does not implement body parsing or consume that scan.
 
 ## Required Later Proof
 
@@ -152,4 +152,4 @@ Before any future route parses these bodies, a later slice must prove:
 
 ## Next Gate
 
-A later slice may add a pure/unwired metadata-only request-body schema contract. That contract must remain route-free, parser-runtime-free, write-free, UI-free, production-disabled, and PHI-free until another explicitly verified runtime slice proves body parsing without dispatch, writes, sends, or PHI behavior.
+The pure/unwired metadata-only request-body schema contract is implemented in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`. The next gate is disabled/no-parse request-body schema runtime non-adoption proof or a later explicitly scoped parser slice; until then the contract remains route-free, parser-runtime-free, write-free, UI-free, production-disabled, and PHI-free.

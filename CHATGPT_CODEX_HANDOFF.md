@@ -7,14 +7,15 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 97 metadata-only external exchange request-body schema planning, prepared for implementation commit.
-- Most recent audited coordination marker before this status update: `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`; a direct GitHub run lookup for that marker also returned no workflow runs.
-- Latest CI-verified CaseProof slice: Slice 96 at `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`, with Web Sync CI run `27896530664` passed.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 98 pure/unwired metadata-only external exchange request-body schema contract; implementation SHA will be recorded after the guarded push.
+- Most recent audited coordination marker before this status update: `ca0fc888b1845940f50c996218a8d77ea7fdd0b9`; a direct GitHub run lookup for that marker returned no workflow runs.
+- Latest CI-verified CaseProof slice: Slice 97 at `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`, with Web Sync CI run `27896895137` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
+- Slice 97 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 97. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, and metadata-only external exchange request-body schema planning are complete. The next implementation gate is the standing-approved pure/unwired metadata-only external exchange request-body schema contract slice.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 98. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, metadata-only external exchange request-body schema planning, and the pure/unwired request-body schema contract are complete. The next implementation gate is the standing-approved disabled/no-parse request-body schema runtime non-adoption guard slice.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -181,7 +182,18 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - The plan allows only bounded metadata such as action class, delivery channel, reviewed packet/routing/packet-review/lab-entry identifiers, idempotency key, staff intent labels, confirmation controls, and controlled cancellation reasons.
 - It forbids client-supplied account/user/actor/role/membership/lab linkage fields, patient identifiers, notes, OCR, files, attachments, URLs, tokens, AI prompt/model text, raw delivery or lab payloads, dispatch flags, lab acceptance, status-event write fields, and PHI.
 - This slice adds no TypeScript schema implementation, route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior.
+- Hosted proof: Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - The next implementation gate is the standing-approved pure/unwired metadata-only external exchange request-body schema contract slice.
+
+## 2026-06-21 CaseProof Slice 98 External Exchange/Send Request-Body Contract
+
+- Pure/unwired metadata-only external exchange request-body schema contract is complete in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`, with docs in `docs/caseproof-external-exchange-request-body-contract.md`.
+- The contract defines strict draft request, draft confirmation, draft cancellation, and no-body candidate schemas, and returns frozen metadata-only results with route body parsing, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, writes, public links, attachment storage, AI runtime, feature-flag enablement, and production PHI entry false.
+- Recursive boundary-field checks fail closed on client-supplied account/user/actor/role/membership/lab linkage fields, patient identifiers, notes, OCR, files, attachments, URLs, tokens, AI prompt/model text, raw delivery or lab payloads, dispatch flags, lab acceptance, status-event write fields, and PHI-shaped inputs.
+- The module is exported only through the pure platform barrel for tests/planning and remains unwired from backend routes, services, auth, admin, database code, web runtime, config, migrations, delivery integrations, public-link surfaces, attachment/photo surfaces, AI runtime surfaces, production flag surfaces, route parser surfaces, or PHI behavior.
+- Local verification passed: focused request-body contract/boundary/docs/platform/runtime guard suite 5 files / 33 tests; backend full suite 116 files / 1152 tests; backend build; `git diff --check` with CRLF notices only; route no-parser scan; runtime non-import/true-switch scan; and stricter changed-file sensitive-token scan with no matches.
+- This slice adds no route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, route consumer, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior.
+- The next implementation gate is the standing-approved disabled/no-parse request-body schema runtime non-adoption guard slice.
 
 ## 2026-06-09 Claude Loop Continuation
 

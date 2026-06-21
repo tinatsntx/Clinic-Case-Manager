@@ -114,11 +114,13 @@ Slice 95 update: enabled synthetic metadata-only route policy adoption is comple
 
 Slice 96 update: the Slice 95 scheduled check found Web Sync CI failed only in the security-scan job because a new synthetic bearer fixture was not on the existing allowlist. `sync-backend/tests/caseproofExternalExchangeRoutes.test.ts` now uses the existing allowlisted synthetic bearer fixture; local backend tests/build and the exact security scan passed, and Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`. The next standing-approved slice remains metadata-only external exchange request-body schema planning.
 
-Slice 97 update: metadata-only external exchange request-body schema planning is complete as docs/static guard only in `docs/caseproof-external-exchange-request-body-schema-plan.md` and `docs/caseproof-external-exchange-request-body-schema-owner-review.md`. It names future draft request, confirmation, cancellation, and no-body read schema labels, forbids client boundary fields/PHI/delivery/public-link/attachment/AI/write fields, and preserves no route parsing or draft persistence. The next standing-approved slice is the pure/unwired metadata-only external exchange request-body schema contract.
+Slice 97 update: metadata-only external exchange request-body schema planning is complete as docs/static guard only in `docs/caseproof-external-exchange-request-body-schema-plan.md` and `docs/caseproof-external-exchange-request-body-schema-owner-review.md`. It names future draft request, confirmation, cancellation, and no-body read schema labels, forbids client boundary fields/PHI/delivery/public-link/attachment/AI/write fields, preserves no route parsing or draft persistence, and Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`. The next standing-approved slice is the pure/unwired metadata-only external exchange request-body schema contract.
+
+Slice 98 update: pure/unwired metadata-only external exchange request-body schema contract is complete in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`, with docs in `docs/caseproof-external-exchange-request-body-contract.md`. It defines strict draft request, confirmation, cancellation, and no-body candidate schemas; fails closed on recursive client boundary fields, PHI, delivery, public-link, attachment, AI, write, send, and lab-acceptance fields; keeps route body parsing, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, feature-flag enablement, and production PHI entry false; and remains unwired from backend routes/runtime. The next standing-approved slice is the disabled/no-parse request-body schema runtime non-adoption guard.
 
 ### Remaining Runtime Gate Ladder
 
-1. Pure/unwired metadata-only external exchange request-body schema contract as the next standing-approved non-PHI slice.
+1. Disabled/no-parse request-body schema runtime non-adoption guard as the next standing-approved non-PHI slice.
 
 ### Phase 0 — Documentation and compass update
 

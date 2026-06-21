@@ -60,9 +60,9 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
   it("defines docs/static request-body schema planning without approving runtime parsing", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("Docs/static request-body schema planning only");
+    expect(plan).toContain("pure/unwired metadata-only request-body schema contract now exists");
     expect(plan).toContain(
-      "does not create TypeScript schemas, register routes, parse request bodies, add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
+      "do not register routes, parse route request bodies, add API clients, create UI, write data, persist drafts, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
     );
     expect(plan).toContain("current runtime still rejects every POST body before parsing");
     expect(plan).toContain("It is not permission to parse bodies in `sync-backend/src/routes/caseProofExternalExchange.ts`");
@@ -87,8 +87,8 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(plan).toContain("caseproof.externalExchangeDraftCancellation.v1");
     expect(plan).toContain("GET /v1/caseproof/external-exchange/drafts/:draftId` | none");
     expect(plan).toContain("No request body. Any body must fail closed.");
-    expect(plan).toContain("planning names only");
-    expect(plan).toContain("not exported TypeScript symbols, parser functions, database table names, queue topics, route handlers, API client methods, UI actions, or production approvals");
+    expect(plan).toContain("exported only by the pure/unwired contract");
+    expect(plan).toContain("not route parser functions, database table names, queue topics, route handlers, API client methods, UI actions, or production approvals");
   });
 
   it("requires strict allowlists and server-derived boundaries", () => {
@@ -176,7 +176,7 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(ownerReview).toContain("This review does not approve");
   });
 
-  it("keeps this planning slice from adding body parsing, schemas, stores, UI, writes, or PHI runtime surfaces", () => {
+  it("keeps this planning and pure-contract slice from adding body parsing, stores, UI, writes, or PHI runtime surfaces", () => {
     expect(readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts")).not.toMatch(
       /request\.body|bodySchema|schemaVersion.*externalExchangeDraft|caseProofExternalExchange(?:DraftRequest|DraftConfirmation|DraftCancellation|RequestBody|BodySchema|DraftRecord)|externalExchangeDraft(?:Request|Confirmation|Cancellation)Schema/u
     );

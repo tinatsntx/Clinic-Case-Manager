@@ -16,9 +16,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 97 metadata-only external exchange request-body schema planning, prepared for implementation commit.
-- Latest GitHub CI-verified CaseProof slice commit: `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`
-- Latest GitHub CI evidence: Web Sync CI run `27896530664` passed for `f570590ee6e2e9d7919ed00aba1aef874cdfcbc4`
+- Latest local-verified slice in this working tree: Slice 98 pure/unwired metadata-only external exchange request-body schema contract; implementation SHA will be recorded after the guarded push.
+- Latest GitHub CI-verified CaseProof slice commit: `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`
+- Latest GitHub CI evidence: Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`
+- GitHub check for Slice 97: after the three-minute wait, Web Sync CI run `27896895137` completed successfully for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
+- GitHub check for Slice 96 evidence refresh: after the three-minute wait, `gh run list --commit ca0fc888` returned no workflow runs.
 - GitHub check for Slice 94: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - GitHub check for Slice 93: after the three-minute wait, `gh run list --commit a951383b` returned Web Sync CI run `27895581134` completed successfully.
 - GitHub check for Slice 92: after the three-minute wait, `gh run list --commit af77ca6f` returned Web Sync CI run `27895247443` completed successfully.
@@ -481,6 +483,22 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - `git diff --check` passed with CRLF notices only.
 - Exact Web Sync CI security scan passed across 326 tracked files.
 - Changed-doc sensitive-token scan passed with no matches.
+- Hosted proof: Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
+
+## Slice 98 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts` as a pure/unwired metadata-only request-body schema contract.
+- Added `sync-backend/tests/platformCaseProofExternalExchangeRequestBodyContract.test.ts` and `sync-backend/tests/caseproofExternalExchangeRequestBodyContractBoundary.test.ts` to guard strict schemas, recursive boundary-field rejection, frozen false-switch results, platform export, docs, and no runtime import/adoption.
+- Added `docs/caseproof-external-exchange-request-body-contract.md` and updated runtime/roadmap/handoff/status/packet docs so restarts treat parser adoption as a later gate.
+- The contract accepts only strict draft request, staff confirmation, cancellation, and no-body candidate metadata; it rejects client boundary fields, PHI-shaped fields, delivery payloads, public-link fields, attachment fields, AI fields, dispatch/send fields, lab-acceptance fields, and status-write fields.
+- This slice adds no route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, route consumer, API client method, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior.
+- Focused request-body contract/boundary/docs/platform/runtime guard suite passed: 5 files / 33 tests.
+- Backend full suite passed: 116 files / 1152 tests.
+- Backend build passed.
+- `git diff --check` passed with CRLF notices only.
+- Route no-parser scan passed with no matches.
+- Runtime non-import/true-switch scan passed with no matches.
+- Stricter changed-file sensitive-token scan passed with no matches.
 
 ## Slice 90 Verification Summary
 
@@ -497,4 +515,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved pure/unwired metadata-only external exchange request-body schema contract slice.
+Continue only in verified slices. The next implementation candidate is the standing-approved disabled/no-parse request-body schema runtime non-adoption guard slice.

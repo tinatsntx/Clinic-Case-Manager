@@ -224,6 +224,54 @@ function expectNoRequestBodyIdentifierEcho(responseBody: string): void {
   }
 }
 
+const exactPolicyResponseKeys = [
+  "status",
+  "httpStatus",
+  "operation",
+  "method",
+  "routeTemplate",
+  "bodyClass",
+  "requiredRole",
+  "routePolicyAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "reasonCodes"
+] as const;
+
+const exactSanitizedRequestBodySchemaResponseKeys = [
+  "status",
+  "bodyClass",
+  "requestBodySchemaAllowed",
+  "routeBodyParsingAllowed",
+  "draftPersistenceAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "requiredControls",
+  "reasonCodes"
+] as const;
+
+function expectExactObjectKeys(value: Record<string, unknown>, expectedKeys: readonly string[]): void {
+  expect(Object.keys(value).sort()).toEqual([...expectedKeys].sort());
+}
+
 describe("CaseProof external exchange disabled routes", () => {
   it("returns disabled 404 before auth for every route manifest candidate", async () => {
     for (const candidate of candidateRoutes) {
@@ -442,6 +490,97 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps unsupported external-exchange paths and methods absent while disabled or synthetically enabled", async () => {
+    const unsupportedRequests = [
+      {
+        label: "collection candidates path",
+        method: "POST",
+        url: "/v1/caseproof/external-exchange/candidates?sendApproved=true",
+        payload: validRequestBodiesByOperation.create_draft
+      },
+      {
+        label: "draft candidates path",
+        method: "POST",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic/candidates",
+        payload: validRequestBodiesByOperation.confirm_draft
+      },
+      {
+        label: "unsupported draft PUT",
+        method: "PUT",
+        url: "/v1/caseproof/external-exchange/drafts",
+        payload: validRequestBodiesByOperation.create_draft
+      },
+      {
+        label: "unsupported draft PATCH",
+        method: "PATCH",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic",
+        payload: validRequestBodiesByOperation.cancel_draft
+      },
+      {
+        label: "unsupported confirm GET",
+        method: "GET",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic/confirm",
+        payload: undefined
+      },
+      {
+        label: "unsupported cancel DELETE",
+        method: "DELETE",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic/cancel",
+        payload: validRequestBodiesByOperation.cancel_draft
+      }
+    ] as const;
+
+    for (const caseProofExternalExchangeEnabled of [false, true]) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by absent CaseProof external exchange routes");
+      };
+      accountStore.membershipsByUser.set(actorUserId, [membership()]);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        fetchFn
+      });
+
+      try {
+        for (const unsupportedRequest of unsupportedRequests) {
+          const response = await app.inject({
+            method: unsupportedRequest.method,
+            url: unsupportedRequest.url,
+            headers: {
+              ...operatorHeaders,
+              "content-type": "application/json"
+            },
+            payload:
+              unsupportedRequest.payload === undefined
+                ? undefined
+                : JSON.stringify(unsupportedRequest.payload)
+          });
+
+          expect(response.statusCode, `${unsupportedRequest.label} enabled=${caseProofExternalExchangeEnabled}`).toBe(
+            404
+          );
+          expect(response.body).not.toContain("policy");
+          expect(response.body).not.toContain("requestBodySchema");
+          expect(response.body).not.toContain("schema_allowed_metadata_only");
+          expect(response.body).not.toContain("external_exchange_route_not_implemented");
+          expect(response.body).not.toContain("sendApproved");
+          expectNoRequestBodyIdentifierEcho(response.body);
+        }
+
+        expectOnlyListMembershipLookups(accountStore, []);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it("returns enabled synthetic metadata-only policy results for every route manifest candidate", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
@@ -548,6 +687,9 @@ describe("CaseProof external exchange disabled routes", () => {
           policy: Record<string, unknown>;
           requestBodySchema: Record<string, unknown>;
         };
+        expectExactObjectKeys(body, ["policy", "requestBodySchema"]);
+        expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
+        expectExactObjectKeys(body.requestBodySchema, exactSanitizedRequestBodySchemaResponseKeys);
         expect(body).toMatchObject({
           policy: {
             status: "allowed_metadata_only",
@@ -556,6 +698,7 @@ describe("CaseProof external exchange disabled routes", () => {
             method: candidate.method,
             routeTemplate: candidate.routeTemplate,
             bodyClass: candidate.bodyClass,
+            requiredRole: "operator_or_stricter",
             routePolicyAllowed: true,
             sendDispatchAllowed: false,
             labExchangeAllowed: false,

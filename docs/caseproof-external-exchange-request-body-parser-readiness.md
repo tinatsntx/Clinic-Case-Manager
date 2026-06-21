@@ -25,15 +25,19 @@ Any parser or exchange expansion must keep proving all of these:
 8. Valid POST bodies still fail closed before parser proof when active account scope is missing, inactive, ambiguous, invalid, or below the operator role.
 9. Client-provided account, actor, role, membership, lab, linked account, route-permission, patient, PHI, delivery, public-link, attachment, AI, dispatch, lab-acceptance, and status-write fields still fail closed.
 10. Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed.
-11. Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content.
-12. All parser results keep route enablement, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, writes, and production PHI entry false unless a later tracked gate separately changes one of those scopes.
-13. No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
+11. Successful parser responses keep the exact top-level shape `{ policy, requestBodySchema }`, and the sanitized `requestBodySchema` object omits `schemaVersion`.
+12. Unsupported external-exchange paths and unsupported methods return sanitized `404` with no policy/parser summary under both disabled and enabled flag states.
+13. Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, query metadata, or raw body content.
+14. All parser results keep route enablement, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, writes, and production PHI entry false unless a later tracked gate separately changes one of those scopes.
+15. No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
 
 ## Slice 104 Satisfaction
 
 The parser proof is complete only for enabled synthetic POST bodies on the three draft candidates. It returns a sanitized parser summary after auth, role, query, exactly-one-active-membership, and route-policy checks. It does not echo schema versions, packet/review/routing/draft identifiers, idempotency-key values, lab-directory entry IDs, or raw body content.
 
 Slice 108 adds explicit route coverage that valid POST bodies remain policy-only and return no parser summary when active account scope is missing, inactive, ambiguous, invalid, or below the operator role.
+
+Slice 109 adds explicit surface-minimization coverage: successful valid POST parser responses expose only the exact sanitized `policy` and `requestBodySchema` objects, unsupported external-exchange paths and methods remain absent under both disabled and enabled flag states, and unknown-route `404` responses are sanitized so query metadata is not reflected.
 
 ## Explicit Non-Enablement
 

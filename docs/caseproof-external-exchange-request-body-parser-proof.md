@@ -24,7 +24,9 @@ The parser proof is intentionally route-local:
 - Valid POST bodies still fail closed before parser proof when active account scope is missing, inactive, ambiguous, invalid, or below the operator role.
 - Client-provided account, actor, role, membership, lab, linked account, route-permission, patient, PHI, delivery, public-link, attachment, AI, dispatch, lab-acceptance, and status-write fields still fail closed.
 - Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed.
-- Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content.
+- Successful parser responses expose only the exact top-level `{ policy, requestBodySchema }` shape, and the sanitized `requestBodySchema` object omits `schemaVersion`.
+- Unsupported external-exchange paths and unsupported methods return sanitized `404` with no policy/parser summary under both disabled and enabled flag states.
+- Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, query metadata, or raw body content.
 - All parser results keep route enablement, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, writes, and production PHI entry false.
 - No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
 
@@ -43,6 +45,8 @@ The response is a sanitized parser summary:
 The sanitized parser summary intentionally omits `schemaVersion`, packet/review/routing/draft identifiers, idempotency-key values, lab-directory entry IDs, and raw body content.
 
 Slice 108 proves the parser summary is not returned when valid POST bodies reach the enabled route before a valid active account scope. Missing, inactive, ambiguous, invalid, or below-operator memberships return policy-only `403` responses with no `requestBodySchema`, no body identifier echo, no lab-directory lookup, and no fetch/send behavior.
+
+Slice 109 proves the successful parser response shape remains exact and minimized: only `policy` and `requestBodySchema` are present at the top level, `policy` exposes only the route-policy contract fields, and `requestBodySchema` exposes only the sanitized schema status, body class, false operational switches, required controls, and reason codes. It also proves unsupported external-exchange paths and methods remain absent under both flag states, and the app-level unknown-route handler returns sanitized `404` without reflecting query metadata.
 
 ## Explicit Non-Enablement
 

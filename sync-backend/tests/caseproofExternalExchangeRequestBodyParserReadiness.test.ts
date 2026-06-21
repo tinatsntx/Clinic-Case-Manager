@@ -86,7 +86,10 @@ describe("CaseProof external exchange request-body parser readiness", () => {
       "Valid POST bodies still fail closed before parser proof when active account scope is missing, inactive, ambiguous, invalid, or below the operator role",
       "Client-provided account, actor, role, membership, lab, linked account",
       "Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed",
-      "do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content",
+      "Successful parser responses",
+      "exact top-level",
+      "Unsupported external-exchange paths and unsupported methods return sanitized `404`",
+      "do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, query metadata, or raw body content",
       "No draft store, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists"
     ]) {
       expect(readiness).toContain(required);

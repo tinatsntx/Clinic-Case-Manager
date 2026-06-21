@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 108 POST active-account-before-parser guard; implementation SHA will be recorded after the guarded push.
+- Latest local-verified slice in this working tree: Slice 109 parser response/unsupported-route surface-minimization guard; implementation SHA will be recorded after the guarded push.
 - Latest GitHub CI-verified CaseProof slice commit: `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
 - Latest GitHub CI evidence: Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
+- GitHub check for Slice 108: direct `gh run list --commit b8d974fc --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 107: direct `gh run list --commit c84d669a --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 106: direct `gh run list --commit 91f0acf9 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 105: direct `gh run list --commit 3cc22dbd --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
@@ -587,6 +588,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Parser-readiness and parser-proof docs now record that valid POST bodies fail closed before parser proof when active account scope is not exactly one active operator-or-stricter membership.
 - This slice adds no draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
 - Local verification passed: focused route/readiness suite 2 files / 20 tests, focused parser-proof/docs suite 7 files / 52 tests, high-risk external-exchange/production gate suite 7 files / 124 tests, backend full suite 118 files / 1167 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+
+## Slice 109 Verification Summary
+
+- Added explicit surface-minimization coverage for successful enabled POST external-exchange parser-proof responses.
+- The guard proves successful parser responses have exact top-level `policy` and `requestBodySchema` keys, the sanitized schema summary omits `schemaVersion`, and no body identifiers are echoed.
+- Added unsupported external-exchange path/method coverage under disabled and enabled flag states, plus a sanitized app-level not-found handler so unknown-route `404` responses do not reflect query metadata.
+- This slice adds no new CaseProof route, draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
+- Local verification passed: focused parser-proof/docs suite 7 files / 53 tests, high-risk external-exchange/production gate suite 7 files / 125 tests, backend full suite 118 files / 1168 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## Slice 101 Verification Summary
 

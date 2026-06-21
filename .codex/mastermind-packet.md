@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 108: POST active-account-before-parser guard.
+Slice 109: parser response/unsupported-route surface-minimization guard.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 108 implementation commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 109 implementation commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-test: guard CaseProof exchange account-scope parser gate
+test: guard CaseProof exchange surface minimization
 ```
 
 Observed results:
@@ -88,6 +88,12 @@ Observed results:
 - Slice 108 adds explicit fail-closed coverage for enabled POST draft candidates with valid matching bodies when active account scope is missing, inactive, ambiguous, invalid, or below the operator role.
 - Account-scope responses are policy-only `403`, omit `requestBodySchema`, do not echo body identifiers, and perform only `listMembershipsForUser` with no account lookup, lab-directory lookup, or fetch/send behavior.
 - Slice 108 local verification passed: focused route/readiness suite 2 files / 20 tests, focused parser-proof/docs suite 7 files / 52 tests, high-risk external-exchange/production gate suite 7 files / 124 tests, backend full suite 118 files / 1167 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+- Slice 108 direct GitHub check for `b8d974fc` returned no workflow runs.
+- Slice 109 adds explicit surface-minimization coverage for successful enabled POST external-exchange parser-proof responses.
+- Successful parser responses expose exact top-level `policy` and `requestBodySchema` keys, the sanitized schema summary omits `schemaVersion`, and body identifiers are not echoed.
+- Unsupported external-exchange paths and methods return sanitized `404` under disabled and enabled flag states, with no policy/parser summary, no account or lab lookup, and no fetch/send behavior.
+- App-level unknown-route `404` responses are sanitized so query metadata is not reflected.
+- Slice 109 local verification passed: focused parser-proof/docs suite 7 files / 53 tests, high-risk external-exchange/production gate suite 7 files / 125 tests, backend full suite 118 files / 1168 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## Most Recent Audited Coordination Marker
 

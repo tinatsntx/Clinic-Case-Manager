@@ -259,6 +259,8 @@ export function buildApp({
   registerExportRoutes(app, config, exportStore);
   registerAIExtractRoutes(app, config, caseStore, fetchFn);
 
+  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: "not_found" }));
+
   app.setErrorHandler((error, request, reply) => {
     const statusCode =
       typeof error === "object" && error !== null && "statusCode" in error

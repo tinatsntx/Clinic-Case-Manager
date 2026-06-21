@@ -1220,3 +1220,10 @@ Please give Codex the first implementation step.
 - Verification: smoke test 1 file / 4 tests passed; focused smoke/static suite 9 files / 63 tests passed; full backend 96 files / 1024 tests passed; backend build passed; full web 18 files / 252 tests passed; web build passed; docker compose config passed; `git diff --check` passed.
 - Safety scan found only test-only enabled lab-directory flag setup in the new smoke test plus the existing dependency-matrix note about app wiring.
 - This cleanup does not implement routes, writes, account switching, auth changes, production enablement, lab exchange, uploads/storage, AI/model calls, case packet behavior, missing-info behavior, routing-decision behavior, additional UI, or PHI behavior.
+
+## 2026-06-20 CaseProof Slice 78 CI Boundary Correction
+
+- After the required three-minute wait, the single GitHub check for Slice 78 commit `445fe09d0c64abf36157bc9e679de1882cf69cb7` found Web Sync CI run `27889424220` completed with backend failure.
+- The failing boundary test correctly caught one literal enabled lab-directory flag token in `.codex/mastermind-packet.md`, outside the excluded docs/test surfaces.
+- Slice 79 rewords only that coordination packet status line and records the failure/correction; focused guard/smoke tests, full backend tests/build, full web tests/build, compose config, hidden enabled-token scan, and `git diff --check` pass locally.
+- This correction does not change runtime source, tests, routes, stores, web code, config, migrations, production flags, writes, lab exchange, public/no-login links, uploads/storage, AI/model calls, or PHI behavior.

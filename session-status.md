@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 78 standing-approval and synthetic-smoke update; the final slice report records the pushed SHA.
+- Latest local-verified slice in this working tree: Slice 79 coordination-token cleanup after the Slice 78 GitHub backend guard failure; the final slice report records the pushed SHA.
 - Latest GitHub CI-verified CaseProof slice commit: `e5137b22f283e975adc35b6a1b49a3969c967bbd`
 - Latest GitHub CI evidence: Web Sync CI run `27888538412` passed for `e5137b22f283e975adc35b6a1b49a3969c967bbd`
+- GitHub check for Slice 78: after the three-minute wait, Web Sync CI run `27889424220` completed with backend failure for `445fe09d0c64abf36157bc9e679de1882cf69cb7`; the failure was a coordination-packet literal enabled lab-directory flag token caught by `caseproofLabDirectoryRouteBoundary.test.ts`.
 - GitHub check for Slice 77: after the three-minute wait, `gh run list --commit d1c3a6e` returned no workflow runs.
 - GitHub check for Slice 76: after the three-minute wait, `gh run list --commit e5137b2` returned Web Sync CI run `27888538412` completed successfully.
 - GitHub check for Slice 75: after the three-minute wait, `gh run list --commit 91bb27b` returned Web Sync CI run `27888318133` completed successfully.
@@ -69,6 +70,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Observed Web Sync CI run `27888318133` passed for Slice 75 and refreshed coordination docs to record that hosted proof.
 - Observed Web Sync CI run `27888538412` passed for Slice 76 and refreshed coordination docs to record that hosted proof.
 - Recorded Slice 77's no-workflow GitHub check, refreshed `MASTER_GOAL_PROMPT.md` so restarts treat the Settings-only lab-directory display/client as complete, recorded Tina's standing move-forward approval, and added test-only synthetic lab-directory acceptance smoke checks.
+- Checked Slice 78 on GitHub after the required three-minute wait, found Web Sync CI backend failure caused by one coordination-packet enabled-flag token, and reworded the packet for Slice 79 without runtime changes.
 
 ## Slice 64 Verification Summary
 
@@ -230,6 +232,19 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - `cd sync-backend && npm run build`: passed before push.
 - `git diff --check`: passed before push.
 - Helper audits confirmed the slice stayed docs/static coordination-only.
+- GitHub check cadence honored: waited three minutes, checked once, and observed Web Sync CI run `27889424220` completed with backend failure for `445fe09d0c64abf36157bc9e679de1882cf69cb7` because a coordination packet line contained an enabled lab-directory flag token outside the guard's excluded docs/test surfaces.
+
+## Slice 79 Verification Summary
+
+- Removed the enabled lab-directory flag token from `.codex/mastermind-packet.md`; no runtime source, tests, routes, stores, web code, config, migrations, production flags, writes, or PHI behavior changed.
+- Focused failed-CI guard/smoke suite passed: 3 files / 19 tests.
+- `cd sync-backend && npm test`: passed, 96 files / 1024 tests.
+- `cd sync-backend && npm run build`: passed.
+- `cd web && npm test`: passed, 18 files / 252 tests.
+- `cd web && npm run build`: passed.
+- `docker compose -f docker-compose.web-sync.yml config`: passed.
+- Hidden-file enabled-token scan passed with no matches in tracked non-test, non-doc guard surfaces.
+- `git diff --check`: passed with CRLF notices only.
 
 ## Current Boundary
 

@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 126: pure draft server-facts proof.
+Slice 127: route-level draft server-facts readiness proof.
 
 Commit identity:
 
@@ -23,18 +23,18 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: add CaseProof draft server facts proof
+feat: add CaseProof draft server facts readiness
 ```
 
 Observed results:
 
-- Added `sync-backend/src/platform/caseProofExternalExchangeDraftServerFactsContract.ts` as a pure metadata-only draft server-facts proof contract.
-- Added `sync-backend/tests/platformCaseProofExternalExchangeDraftServerFactsContract.test.ts`, `sync-backend/tests/caseproofExternalExchangeDraftServerFactsBoundary.test.ts`, and `docs/caseproof-external-exchange-draft-server-facts-contract.md`.
-- The contract assembles an eligible non-dispatch external exchange/send contract result through the pure send contract and validates strict metadata-only server draft context from already-derived server routing, packet-review, verified-lab lookup, and draft-context facts.
-- Tests prove those facts can feed Slice 125 draft assembly as preparation input ready without calling the pure preparation contract, prepared-draft preflight, or `createPreparedDraftIfAbsent`.
-- The contract remains route-unconsumed; the create-draft route still does not consume server facts and still does not call pure preparation, preflight, or store writes.
+- Added `sync-backend/src/platform/caseProofExternalExchangeDraftServerFactsReadinessContract.ts` as a route-level metadata-only readiness contract for create-draft parser-proof responses.
+- Added `sync-backend/tests/platformCaseProofExternalExchangeDraftServerFactsReadinessContract.test.ts`, `sync-backend/tests/caseproofExternalExchangeDraftServerFactsReadinessBoundary.test.ts`, and `docs/caseproof-external-exchange-draft-server-facts-readiness-contract.md`.
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so only valid metadata-only create-draft POST parser-proof responses include `draftServerFactsReadiness`; confirm/cancel responses remain `policy` plus sanitized `requestBodySchema`.
+- The readiness result names only required source labels for server routing decision, packet review, verified-lab lookup, and server draft context, while reporting those facts unavailable, the server-facts assembler uncalled, and preparation input not ready.
+- The create-draft route still passes `exchangeSendContractResult: null` and `serverDraftContext: null` into draft assembly and calls no pure server-facts assembler, pure preparation contract, prepared-draft preflight, or `createPreparedDraftIfAbsent`.
 - This slice adds no POST route draft persistence, route write path, API client, UI, config, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
-- Local verification passed: focused Slice 126 suite 4 files / 24 tests; adjacent route/assembly guard bundle 8 files / 58 tests; broader runtime-doc guard bundle 11 files / 59 tests; backend full suite 139 files / 1291 tests; backend build; `git diff --check` with CRLF notices only; route/service/app no-go scan for server-facts route adoption, preparation/preflight route calls, and draft-store write adoption with no matches; and added-line sensitive-pattern scan with no matches.
+- Local verification passed: focused Slice 127/import-boundary suite 7 files / 55 tests; backend full suite 141 files / 1300 tests; backend build; `git diff --check` with CRLF notices only; route/service/app no-go scan for actual server-facts assembler route adoption, preparation/preflight route calls, and draft-store write adoption with no matches; and added-line sensitive-pattern scan with no matches.
 - Slice 124 hosted proof: Web Sync CI run `27913965547` passed for `841bfd11f2b03b5518ce9552ba20b3354560eeb4`.
 - Slice 119 pushed commit `183377cff735dd4b96e3e338950e7cbcc5d3e20d`; direct GitHub poll for that commit returned no workflow runs.
 - Slice 118 hosted proof: Web Sync CI run `27908508550` passed for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
@@ -210,6 +210,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 126 verification: route-level server-facts adoption planning/readiness that identifies real server routing, packet-review, verified-lab lookup, and server draft-context sources before the create-draft route consumes those facts or calls the pure preparation contract, prepared-draft preflight, or store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
+Next active candidate after Slice 127 verification: server-owned fact-source derivation planning/readiness before the create-draft route consumes server facts or calls the pure preparation contract, prepared-draft preflight, or store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

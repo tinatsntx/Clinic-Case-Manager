@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 126 pure draft server-facts proof in the current working tree, pending guarded-push commit.
+- Latest local-verified slice in this working tree: Slice 127 route-level draft server-facts readiness proof in the current working tree, pending guarded-push commit.
 - Latest GitHub CI-verified CaseProof slice commit: `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
 - Latest GitHub CI evidence: Web Sync CI run `27913965547` passed for `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
@@ -754,6 +754,16 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, production flag enablement, or PHI behavior.
 - Local verification passed: focused Slice 126 suite 4 files / 24 tests; adjacent route/assembly guard bundle 8 files / 58 tests; broader runtime-doc guard bundle 11 files / 59 tests; backend full suite 139 files / 1291 tests; backend build; `git diff --check` with CRLF notices only; route/service/app no-go scan for server-facts route adoption, preparation/preflight route calls, and draft-store write adoption with no matches; and added-line sensitive-pattern scan with no matches.
 
+## Slice 127 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofExternalExchangeDraftServerFactsReadinessContract.ts` as a route-level metadata-only readiness contract for create-draft parser-proof responses.
+- Added `sync-backend/tests/platformCaseProofExternalExchangeDraftServerFactsReadinessContract.test.ts`, `sync-backend/tests/caseproofExternalExchangeDraftServerFactsReadinessBoundary.test.ts`, and `docs/caseproof-external-exchange-draft-server-facts-readiness-contract.md`.
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so only valid metadata-only create-draft POST parser-proof responses include `draftServerFactsReadiness`; confirm/cancel responses remain `policy` plus sanitized `requestBodySchema`.
+- The readiness result names only required server fact source labels: server routing decision, packet review, verified-lab lookup, and server draft context. It reports those facts unavailable, the server-facts assembler uncalled, and preparation input not ready.
+- The create-draft route still passes `exchangeSendContractResult: null` and `serverDraftContext: null` into draft assembly and calls no pure server-facts assembler, pure preparation contract, prepared-draft preflight, or `createPreparedDraftIfAbsent`.
+- This slice adds no POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, production flag enablement, or PHI behavior.
+- Local verification passed: focused Slice 127/import-boundary suite 7 files / 55 tests; backend full suite 141 files / 1300 tests; backend build; `git diff --check` with CRLF notices only; route/service/app no-go scan for actual server-facts assembler route adoption, preparation/preflight route calls, and draft-store write adoption with no matches; and added-line sensitive-pattern scan with no matches.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -785,4 +795,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate after Slice 126 verification is route-level server-facts adoption planning/readiness that identifies real server routing, packet-review, verified-lab lookup, and server draft-context sources before the create-draft route consumes those facts or calls the pure preparation contract, prepared-draft preflight, or store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate after Slice 127 verification is server-owned fact-source derivation planning/readiness before the create-draft route consumes server facts or calls the pure preparation contract, prepared-draft preflight, or store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.

@@ -19,6 +19,10 @@ import {
   type CaseProofExternalExchangeDraftAssemblyResult
 } from "../platform/caseProofExternalExchangeDraftAssemblyContract";
 import {
+  evaluateCaseProofExternalExchangeDraftServerFactsReadinessContract,
+  type CaseProofExternalExchangeDraftServerFactsReadinessResult
+} from "../platform/caseProofExternalExchangeDraftServerFactsReadinessContract";
+import {
   evaluateCaseProofExternalExchangeDraftWriteReadinessContract,
   type CaseProofExternalExchangeDraftWriteReadinessResult
 } from "../platform/caseProofExternalExchangeDraftWriteReadinessContract";
@@ -190,6 +194,13 @@ function shouldIncludeDraftAssembly(
   return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
 }
 
+function shouldIncludeDraftServerFactsReadiness(
+  policy: CaseProofExternalExchangeRoutePolicyResult,
+  requestBodySchema: SanitizedRequestBodySchemaResult
+): boolean {
+  return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
+}
+
 type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
 
 function sanitizeRequestBodySchemaResult(
@@ -244,6 +255,7 @@ async function requestBodyParserProofHandler(request: FastifyRequest, reply: Fas
     draftWriteReadiness?: CaseProofExternalExchangeDraftWriteReadinessResult;
     draftPreparationHandoff?: CaseProofExternalExchangeDraftPreparationHandoffResult;
     draftAssembly?: CaseProofExternalExchangeDraftAssemblyResult;
+    draftServerFactsReadiness?: CaseProofExternalExchangeDraftServerFactsReadinessResult;
   } = {
     policy: routePolicy,
     requestBodySchema
@@ -274,6 +286,16 @@ async function requestBodyParserProofHandler(request: FastifyRequest, reply: Fas
       exchangeSendContractResult: null,
       serverDraftContext: null
     });
+  }
+
+  if (context && shouldIncludeDraftServerFactsReadiness(routePolicy, requestBodySchema)) {
+    response.draftServerFactsReadiness =
+      evaluateCaseProofExternalExchangeDraftServerFactsReadinessContract({
+        routePolicy,
+        activeAccountScope: context.activeAccountScope,
+        requestBodySchemaResult: rawRequestBodySchema,
+        draftRequestBody: rawRequestBody
+      });
   }
 
   return reply.code(httpStatus).send(response);

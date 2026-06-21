@@ -14,6 +14,8 @@ const approvedReadOnlyDraftStoreRuntimeConsumers = [
 const draftStorePath = "sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts";
 const draftPreparationHandoffContractPath =
   "sync-backend/src/platform/caseProofExternalExchangeDraftPreparationHandoffContract.ts";
+const draftServerFactsReadinessContractPath =
+  "sync-backend/src/platform/caseProofExternalExchangeDraftServerFactsReadinessContract.ts";
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -71,6 +73,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("route-level server-derived draft-write context/readiness only");
     expect(plan).toContain("route-level draft-preparation handoff proof");
     expect(plan).toContain("route-level draft assembly proof");
+    expect(plan).toContain("route-level draft server-facts readiness proof");
     expect(plan).toContain("implements `createPreparedDraftIfAbsent`");
     expect(plan).toContain("does not implement POST route adoption");
     expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
@@ -84,7 +87,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("disabled external-exchange routes return `404` before auth and body parsing");
     expect(plan).toContain("enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries");
     expect(plan).toContain("metadata-only readiness; no route write behavior");
-    expect(plan).toContain("metadata-only readiness, route-level draft-preparation handoff proof, and route-level draft assembly proof");
+    expect(plan).toContain("metadata-only readiness, route-level draft-preparation handoff proof, route-level draft assembly proof, and route-level draft server-facts readiness proof");
     expect(plan).toContain("enabled synthetic GET draft reads are internal read-only");
     expect(plan).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
     expect(plan).toContain("the Postgres draft store exposes prepared-draft lookup/list methods and the isolated `createPreparedDraftIfAbsent` method");
@@ -92,6 +95,9 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("the pure draft-write readiness contract is imported only by the external-exchange route");
     expect(plan).toContain("the pure draft-preparation handoff contract is imported only by the external-exchange route");
     expect(plan).toContain("the pure draft assembly contract is imported only by the external-exchange route");
+    expect(plan).toContain("the pure draft server-facts readiness contract is imported only by the external-exchange route");
+    expect(plan).toContain("`server_routing_decision`, `packet_review`, `verified_lab_lookup`, and `server_draft_context`");
+    expect(plan).toContain("the server-facts assembler uncalled");
     expect(plan).toContain("the pure draft preparation and prepared-draft preflight contracts are not imported by routes");
     expect(plan).toContain("no POST route persists a draft row");
     expect(plan).toContain("no POST route draft persistence exists");
@@ -225,6 +231,8 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("`caseProofExternalExchangeDraftAssemblyContract` satisfies only the route-level draft assembly proof");
     expect(plan).toContain("draft server-facts contract");
     expect(plan).toContain("The contract remains route-unconsumed and does not create POST route draft persistence");
+    expect(plan).toContain("`caseProofExternalExchangeDraftServerFactsReadinessContract` satisfies only the route-level source-identification step");
+    expect(plan).toContain("The server-facts assembler contract remains route-unconsumed");
     expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
     expect(plan).toContain("POST route adoption remains not started");
   });
@@ -278,7 +286,10 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(readRepoFile(draftStorePath)).toContain("pg_advisory_xact_lock");
 
     const nonStoreRuntimeFiles = runtimeFiles.filter(
-      (file) => file !== draftStorePath && file !== draftPreparationHandoffContractPath
+      (file) =>
+        file !== draftStorePath &&
+        file !== draftPreparationHandoffContractPath &&
+        file !== draftServerFactsReadinessContractPath
     );
     expect(
       matchingFiles(

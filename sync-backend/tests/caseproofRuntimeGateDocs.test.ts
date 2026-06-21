@@ -240,7 +240,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("External exchange/send route-manifest and disabled-route planning is complete");
     expect(handoff).toContain("pure external exchange/send route-policy contract");
     expect(handoff).toContain("enabled synthetic metadata-only route policy adoption is complete");
-    expect(handoff).toContain("metadata-only external exchange request-body schema planning, the pure/unwired request-body schema contract, and disabled/no-parse request-body schema runtime non-adoption proof are complete");
+    expect(handoff).toContain("metadata-only external exchange request-body schema planning, the pure/unwired request-body schema contract, disabled/no-parse request-body schema runtime non-adoption proof, and Slice 99 hosted CI evidence refresh are complete");
     expect(handoff).toContain("The next implementation gate remains a separate parser proof or external-exchange guard; request-body parsing is not started");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");

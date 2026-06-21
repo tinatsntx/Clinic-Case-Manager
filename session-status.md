@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 99 disabled/no-parse request-body schema runtime non-adoption proof; implementation SHA will be recorded after the guarded push.
-- Latest GitHub CI-verified CaseProof slice commit: `7b99c6590203f9af03a9680ee739579b0a07fc21`
-- Latest GitHub CI evidence: Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`
+- Latest local-verified slice in this working tree: Slice 100 CI evidence refresh for Slice 99; implementation SHA will be recorded after the guarded push.
+- Latest GitHub CI-verified CaseProof slice commit: `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`
+- Latest GitHub CI evidence: Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`
+- GitHub check for Slice 99: after the three-minute wait, Web Sync CI run `27897735495` completed successfully for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
 - GitHub check for Slice 98: after the three-minute wait, Web Sync CI run `27897330089` completed successfully for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
 - GitHub check for Slice 97: after the three-minute wait, Web Sync CI run `27896895137` completed successfully for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - GitHub check for Slice 96 evidence refresh: after the three-minute wait, `gh run list --commit ca0fc888` returned no workflow runs.
@@ -515,6 +516,17 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Route no-parser scan passed with no matches.
 - Runtime request-body contract non-import scan passed with no matches.
 - Exact Web Sync CI security scan passed across 330 tracked files.
+- Hosted proof: Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
+
+## Slice 100 Verification Summary
+
+- Recorded hosted CI evidence for Slice 99 in `.codex/mastermind-packet.md`, `session-status.md`, `CHATGPT_CODEX_HANDOFF.md`, `MASTER_GOAL_PROMPT.md`, and `docs/vision-goal-loop-status.md`.
+- Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
+- This is coordination/docs only; no runtime source, tests, routes, stores, web behavior, config, migration, production flag, write path, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, or PHI behavior changed.
+- Focused coordination guard passed: 1 file / 7 tests.
+- Backend full suite passed: 117 files / 1156 tests.
+- `git diff --check` passed with CRLF notices only.
+- Exact Web Sync CI security scan passed across 331 tracked files.
 
 ## Slice 90 Verification Summary
 

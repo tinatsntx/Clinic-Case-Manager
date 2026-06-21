@@ -7,16 +7,17 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 99 disabled/no-parse request-body schema runtime non-adoption proof; implementation SHA will be recorded after the guarded push.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 100 CI evidence refresh for Slice 99; implementation SHA will be recorded after the guarded push.
 - Most recent audited coordination marker before this status update: `ca0fc888b1845940f50c996218a8d77ea7fdd0b9`; a direct GitHub run lookup for that marker returned no workflow runs.
-- Latest CI-verified CaseProof slice: Slice 98 at `7b99c6590203f9af03a9680ee739579b0a07fc21`, with Web Sync CI run `27897330089` passed.
+- Latest CI-verified CaseProof slice: Slice 99 at `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`, with Web Sync CI run `27897735495` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
+- Slice 99 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
 - Slice 98 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
 - Slice 97 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 99. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, metadata-only external exchange request-body schema planning, the pure/unwired request-body schema contract, and disabled/no-parse request-body schema runtime non-adoption proof are complete. The next implementation gate remains a separate parser proof or external-exchange guard; request-body parsing is not started.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 100. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, metadata-only external exchange request-body schema planning, the pure/unwired request-body schema contract, disabled/no-parse request-body schema runtime non-adoption proof, and Slice 99 hosted CI evidence refresh are complete. The next implementation gate remains a separate parser proof or external-exchange guard; request-body parsing is not started.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -205,7 +206,15 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Static guards prove the route does not import or call the pure request-body contract evaluator, does not read `request.body`, and does not define body schemas or parser hooks.
 - This slice adds no parser, draft persistence, exchange persistence, status-event persistence, queue job, route consumer, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior.
 - Local verification passed: focused request-body runtime non-adoption/docs/route guard suite 6 files / 36 tests; backend full suite 117 files / 1156 tests; backend build; `git diff --check` with CRLF notices only; route no-parser scan; runtime request-body contract non-import scan; and exact Web Sync CI security scan across 330 tracked files.
+- Hosted proof: Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
 - The next implementation gate remains a separate parser proof or external-exchange guard; request-body parsing is not started.
+
+## 2026-06-21 CaseProof Slice 100 CI Evidence Refresh
+
+- Slice 100 records hosted proof for Slice 99 after the required three-minute wait and single GitHub check.
+- Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
+- This refresh changes only coordination/status docs and adds no runtime source, tests, routes, stores, web behavior, config, migration, production flag, write path, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, or PHI behavior.
+- Local verification passed: focused coordination guard 1 file / 7 tests; backend full suite 117 files / 1156 tests; `git diff --check` with CRLF notices only; and exact Web Sync CI security scan across 331 tracked files.
 
 ## 2026-06-09 Claude Loop Continuation
 

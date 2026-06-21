@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 99: disabled/no-parse request-body schema runtime non-adoption proof.
+Slice 100: record hosted CI evidence for Slice 99.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 99 implementation commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 100 evidence-refresh commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-test: guard CaseProof exchange body non-adoption
+docs: record CaseProof Slice 99 CI evidence
 ```
 
 Observed results:
@@ -56,6 +56,7 @@ Observed results:
 - Valid contract-shaped draft request, confirmation, and cancellation POST bodies still return disabled `404` before auth/body parsing while the flag is false and synthetically enabled `400 invalid_request` before account lookup without echoing body identifiers.
 - Static guards prove the route does not import or call the pure request-body contract evaluator, does not read `request.body`, and does not define body schemas or parser hooks.
 - Local verification passed: focused request-body runtime non-adoption/docs/route guard suite 6 files, 36 tests; backend full suite 117 files, 1156 tests; backend build; `git diff --check` with CRLF notices only; route no-parser scan; runtime request-body contract non-import scan; and exact Web Sync CI security scan across 330 tracked files.
+- Slice 99 hosted proof: Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
 - No route body parsing, draft persistence, exchange persistence, status-event persistence, queue job, API client, UI, delivery integration, public link, attachment storage, AI runtime, production flag enablement, write, or PHI behavior is added.
 
 ## Most Recent Audited Coordination Marker
@@ -63,35 +64,36 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-7b99c6590203f9af03a9680ee739579b0a07fc21
+38fb8d3da3bb24db1dc936a145d2386be3d57cdf
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27897330089` passed. Slice 98 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27897735495` passed. Slice 99 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 98: pure/unwired metadata-only external exchange request-body schema contract.
+Slice 99: disabled/no-parse request-body schema runtime non-adoption proof.
 
 Commit pushed to `origin/main`:
 
 ```text
-7b99c6590203f9af03a9680ee739579b0a07fc21
+38fb8d3da3bb24db1dc936a145d2386be3d57cdf
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof exchange request body contract
+test: guard CaseProof exchange body non-adoption
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
-- Focused request-body contract/boundary/docs/platform/runtime guard suite: 5 files, 33 tests passed.
-- Backend full suite: 116 files, 1152 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27897735495` passed for `38fb8d3da3bb24db1dc936a145d2386be3d57cdf`.
+- Focused request-body runtime non-adoption/docs/route guard suite: 6 files, 36 tests passed.
+- Backend full suite: 117 files, 1156 tests passed.
 - Backend build passed.
 - `git diff --check` passed with CRLF notices only.
 - Route no-parser scan, runtime non-import/true-switch scan, and stricter changed-file sensitive-token scan passed.
+- Slice 100 local verification passed: focused coordination guard 1 file, 7 tests; backend full suite 117 files, 1156 tests; `git diff --check` with CRLF notices only; and exact Web Sync CI security scan across 331 tracked files.
 
 ## Previous Local-Verified Slice
 

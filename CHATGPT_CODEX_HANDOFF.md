@@ -7,12 +7,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 106 read-draft GET body fail-closed guard; implementation SHA will be recorded after the guarded push.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 107 POST query-before-parser guard; implementation SHA will be recorded after the guarded push.
 - Most recent audited coordination marker before this status update: `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`; a direct GitHub run lookup for that marker returned Web Sync CI run `27902709983` passed.
 - Latest CI-verified CaseProof slice: Slice 103 at `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`, with Web Sync CI run `27902709983` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
+- Slice 106 direct GitHub check: `gh run list --commit 91f0acf9 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - Slice 105 direct GitHub check: `gh run list --commit 3cc22dbd --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - Slice 103 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`.
 - Slice 102 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27902575239` passed for `2613cc82779d86eb3bb1d8f269732135282c99af`.
@@ -21,7 +22,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 98 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
 - Slice 97 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 106. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, metadata-only external exchange request-body schema planning, the pure request-body schema contract, historical disabled/no-parse request-body schema runtime non-adoption proof, Slice 99 hosted CI evidence refresh, request-body parser-readiness guard, Slice 101 hosted CI evidence refresh, Slice 102 hosted CI evidence refresh, Slice 103 hosted CI evidence refresh, and route-local request-body parser proof are complete. Slice 105 guards wrong request-body schema classes failing closed on enabled synthetic POST routes, and Slice 106 guards read-draft GET bodies failing closed without parser summaries. The next implementation gate remains later external-exchange behavior beyond sanitized parser proof.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 107. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, the pure external exchange/send route-policy contract, the disabled external exchange/send route implementation proof, enabled synthetic metadata-only route policy adoption, the allowlisted auth-fixture CI fix, metadata-only external exchange request-body schema planning, the pure request-body schema contract, historical disabled/no-parse request-body schema runtime non-adoption proof, Slice 99 hosted CI evidence refresh, request-body parser-readiness guard, Slice 101 hosted CI evidence refresh, Slice 102 hosted CI evidence refresh, Slice 103 hosted CI evidence refresh, and route-local request-body parser proof are complete. Slice 105 guards wrong request-body schema classes failing closed on enabled synthetic POST routes, Slice 106 guards read-draft GET bodies failing closed without parser summaries, and Slice 107 guards POST query metadata failing before account lookup and parser summaries. The next implementation gate remains later external-exchange behavior beyond sanitized parser proof.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -269,6 +270,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Parser-readiness and parser-proof docs now record that read-draft bodies fail closed without returning a parser summary.
 - This slice adds no draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
 - Local verification passed: focused parser-proof/docs suite 7 files / 50 tests, high-risk external-exchange/production gate suite 7 files / 122 tests, backend full suite 118 files / 1165 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+
+## 2026-06-21 CaseProof Slice 107 POST Query-Before-Parser Guard
+
+- The external-exchange route tests now explicitly prove enabled POST draft candidates with spoofed query metadata and a valid matching body fail closed before account lookup and before parser proof.
+- The responses are policy-only `400 invalid_request`, omit `requestBodySchema`, do not echo query/body identifiers, and perform no account lookup, lab-directory lookup, or fetch/send behavior.
+- Parser-readiness and parser-proof docs now record that query metadata fails closed before account lookup and before any parser summary, even when a valid POST body is present.
+- This slice adds no draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
+- Local verification passed: focused route/readiness suite 2 files / 19 tests, focused parser-proof/docs suite 7 files / 51 tests, high-risk external-exchange/production gate suite 7 files / 123 tests, backend full suite 118 files / 1166 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## 2026-06-09 Claude Loop Continuation
 

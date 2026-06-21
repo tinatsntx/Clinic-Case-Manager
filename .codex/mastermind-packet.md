@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 106: read-draft GET body fail-closed guard.
+Slice 107: POST query-before-parser guard.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 106 implementation commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 107 implementation commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-test: guard CaseProof exchange GET body rejection
+test: guard CaseProof exchange POST query rejection
 ```
 
 Observed results:
@@ -80,6 +80,10 @@ Observed results:
 - Slice 106 adds explicit fail-closed coverage for enabled read-draft GET requests with bodies.
 - Read-draft GET body responses are policy-only `400 invalid_request`, omit `requestBodySchema`, do not echo body identifiers, and perform no lab-directory lookup or fetch/send behavior.
 - Slice 106 local verification passed: focused parser-proof/docs suite 7 files / 50 tests, high-risk external-exchange/production gate suite 7 files / 122 tests, backend full suite 118 files / 1165 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+- Slice 106 direct GitHub check for `91f0acf9` returned no workflow runs.
+- Slice 107 adds explicit fail-closed coverage for enabled POST draft candidates with spoofed query metadata plus valid matching bodies.
+- POST query responses are policy-only `400 invalid_request`, omit `requestBodySchema`, do not echo query/body identifiers, and perform no account lookup, lab-directory lookup, or fetch/send behavior.
+- Slice 107 local verification passed: focused route/readiness suite 2 files / 19 tests, focused parser-proof/docs suite 7 files / 51 tests, high-risk external-exchange/production gate suite 7 files / 123 tests, backend full suite 118 files / 1166 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## Most Recent Audited Coordination Marker
 

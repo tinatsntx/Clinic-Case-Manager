@@ -769,6 +769,59 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("rejects enabled POST query metadata before account lookup or parser proof", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by CaseProof external exchange POST query proof");
+    };
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      fetchFn
+    });
+
+    try {
+      for (const candidate of postCandidateRoutes) {
+        const response = await app.inject({
+          method: candidate.method,
+          url: `${candidate.url}?accountId=acct-attacker&userId=attacker&role=admin&sendApproved=true`,
+          headers: { ...operatorHeaders, "content-type": "application/json" },
+          payload: JSON.stringify(validRequestBodyForOperation(candidate.operation))
+        });
+
+        expect(response.statusCode, candidate.url).toBe(400);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+          requestBodySchema?: unknown;
+        };
+        expect(body).toMatchObject({
+          policy: {
+            status: "invalid_request",
+            httpStatus: 400,
+            routePolicyAllowed: false,
+            reasonCodes: ["invalid_request", "send_dispatch_forbidden"]
+          }
+        });
+        expect(body).not.toHaveProperty("requestBodySchema");
+        expect(response.body).not.toContain("acct-attacker");
+        expect(response.body).not.toContain("sendApproved");
+        expect(response.body).not.toContain(actorUserId);
+        expectNoRequestBodyIdentifierEcho(response.body);
+      }
+
+      expectOnlyListMembershipLookups(accountStore, []);
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expect(fetchCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("fails closed on enabled malformed, oversized, unsupported, and risky POST bodies without echoing content", async () => {
     const bodyCases = [
       {

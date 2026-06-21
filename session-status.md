@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 106 read-draft GET body fail-closed guard; implementation SHA will be recorded after the guarded push.
+- Latest local-verified slice in this working tree: Slice 107 POST query-before-parser guard; implementation SHA will be recorded after the guarded push.
 - Latest GitHub CI-verified CaseProof slice commit: `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
 - Latest GitHub CI evidence: Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
+- GitHub check for Slice 106: direct `gh run list --commit 91f0acf9 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 105: direct `gh run list --commit 3cc22dbd --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 104: after the three-minute wait, `gh run list --commit 1d09055b --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 103: after the three-minute wait, Web Sync CI run `27902709983` completed successfully for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`.
@@ -569,6 +570,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Parser-readiness and parser-proof docs now record that read-draft bodies fail closed without returning a parser summary.
 - This slice adds no draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
 - Local verification passed: focused parser-proof/docs suite 7 files / 50 tests, high-risk external-exchange/production gate suite 7 files / 122 tests, backend full suite 118 files / 1165 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+
+## Slice 107 Verification Summary
+
+- Added explicit fail-closed coverage for enabled POST external-exchange draft candidates that include spoofed query metadata plus a valid matching request body.
+- The guard proves query metadata is rejected after auth but before account lookup and before parser proof: responses are policy-only `400 invalid_request`, omit `requestBodySchema`, do not echo query/body identifiers, and perform no account lookup, lab-directory lookup, or fetch/send behavior.
+- Parser-readiness and parser-proof docs now record that query metadata fails closed before account lookup and before any parser summary, even when a valid POST body is present.
+- This slice adds no draft persistence, exchange persistence, status-event persistence, lab-acceptance write, queue job, route consumer, API client, UI, delivery integration, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, pilot start, or PHI behavior.
+- Local verification passed: focused route/readiness suite 2 files / 19 tests, focused parser-proof/docs suite 7 files / 51 tests, high-risk external-exchange/production gate suite 7 files / 123 tests, backend full suite 118 files / 1166 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## Slice 101 Verification Summary
 

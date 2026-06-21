@@ -1,0 +1,126 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const contractPath = "sync-backend/src/platform/caseProofExternalExchangeDraftPreparationHandoffContract.ts";
+
+function pathFor(relativePath: string): string {
+  return resolve(repoRoot, relativePath);
+}
+
+function readRepoFile(relativePath: string): string {
+  return readFileSync(pathFor(relativePath), "utf8");
+}
+
+function relativeRepoPath(absolutePath: string): string {
+  return relative(repoRoot, absolutePath).split(sep).join("/");
+}
+
+function sourceFilesUnder(
+  relativeDir: string,
+  extensions = [".ts", ".tsx", ".mjs", ".js", ".json", ".md", ".sql", ".swift", ".yml", ".yaml"]
+): string[] {
+  const root = pathFor(relativeDir);
+  const files: string[] = [];
+
+  function visit(dir: string): void {
+    for (const entry of readdirSync(dir).sort()) {
+      const fullPath = join(dir, entry);
+      const stat = statSync(fullPath);
+
+      if (stat.isDirectory()) {
+        visit(fullPath);
+      } else if (extensions.some((extension) => entry.endsWith(extension))) {
+        files.push(relativeRepoPath(fullPath));
+      }
+    }
+  }
+
+  if (existsSync(root)) {
+    visit(root);
+  }
+
+  return files;
+}
+
+function matchingFiles(files: readonly string[], pattern: RegExp): string[] {
+  return files.filter((file) => pattern.test(readRepoFile(file))).sort();
+}
+
+function existingFiles(relativePaths: string[]): string[] {
+  return relativePaths.filter((relativePath) => existsSync(pathFor(relativePath)));
+}
+
+function runtimeFiles(): string[] {
+  return [
+    "render.yaml",
+    "docker-compose.web-sync.yml",
+    "sync-backend/Dockerfile",
+    "web/Dockerfile",
+    ...existingFiles([
+      "sync-backend/src/app.ts",
+      "sync-backend/src/server.ts",
+      "sync-backend/src/config.ts",
+      "sync-backend/.env.example",
+      "web/src/api/client.ts",
+      "web/src/routes/routes.ts",
+      "scripts/web-sync-production-preflight.mjs",
+      "scripts/web-sync-phi-production-gate.mjs"
+    ]),
+    ...sourceFilesUnder("sync-backend/src/routes"),
+    ...sourceFilesUnder("sync-backend/src/services"),
+    ...sourceFilesUnder("sync-backend/src/auth"),
+    ...sourceFilesUnder("sync-backend/src/admin"),
+    ...sourceFilesUnder("sync-backend/src/db").filter((file) => !file.startsWith("sync-backend/src/db/migrations/")),
+    ...sourceFilesUnder("web/src").filter((file) => !file.startsWith("web/src/test/")),
+    ...sourceFilesUnder("Sources", [".swift"]),
+    ...sourceFilesUnder("Supporting", [".plist", ".entitlements", ".swift"]),
+    ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"]),
+    ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"])
+  ].sort();
+}
+
+describe("CaseProof external exchange draft preparation handoff boundary", () => {
+  it("keeps the handoff contract pure and consumed only by the external-exchange route", () => {
+    expect(existsSync(pathFor(contractPath))).toBe(true);
+
+    expect(
+      matchingFiles(
+        runtimeFiles(),
+        /caseProofExternalExchangeDraftPreparationHandoffContract|evaluateCaseProofExternalExchangeDraftPreparationHandoffContract/u
+      )
+    ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
+  });
+
+  it("does not route-consume the pure preparation or preflight contracts yet", () => {
+    expect(
+      matchingFiles(
+        runtimeFiles(),
+        /caseProofExternalExchangeDraftPreparationContract|evaluateCaseProofExternalExchangeDraftPreparationContract|caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
+      )
+    ).toEqual([]);
+  });
+
+  it("does not add store writes, SQL, delivery, public links, attachments, AI, or PHI surfaces", () => {
+    const contract = readRepoFile(contractPath);
+    const route = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
+
+    expect(contract).not.toMatch(
+      /(?:from|require|import)\s*\(?["'][^"']*(?:routes|app|server|config|db|database|postgres|auth|services|admin|web|storage|upload|migrations)/iu
+    );
+    expect(contract).not.toMatch(/fetch\(|Fastify|express|router|app\.|DATABASE_URL|Pool|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|randomUUID|crypto|localStorage|sessionStorage|window|document/u);
+    expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(route).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
+  });
+
+  it("documents the handoff as metadata-only route proof without POST route persistence", () => {
+    const index = readRepoFile("docs/caseproof-platform-contract-index.md");
+    const plan = readRepoFile("docs/caseproof-external-exchange-draft-write-scope-plan.md");
+
+    expect(index).toContain("caseProofExternalExchangeDraftPreparationHandoffContract");
+    expect(plan).toContain("route-level draft-preparation handoff proof");
+    expect(plan).toContain("no POST route draft persistence");
+  });
+});

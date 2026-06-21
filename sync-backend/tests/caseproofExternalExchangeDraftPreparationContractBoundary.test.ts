@@ -89,7 +89,7 @@ describe("CaseProof external exchange draft preparation contract boundary", () =
     expect(
       matchingFiles(
         runtimeFiles(),
-        /caseProofExternalExchangeDraftPreparationContract|CaseProofExternalExchangeDraftPreparation|evaluateCaseProofExternalExchangeDraftPreparationContract/u
+        /caseProofExternalExchangeDraftPreparationContract\b|CaseProofExternalExchangeDraftPreparation(?!Handoff)|evaluateCaseProofExternalExchangeDraftPreparationContract\b/u
       )
     ).toEqual([]);
   });

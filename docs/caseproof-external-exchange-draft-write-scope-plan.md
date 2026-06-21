@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Draft-write scope planning plus isolated store-level create proof and route-level server-derived draft-write context/readiness only. This document defines the prepared-draft write boundary after the pure Slice 118 preparation candidate contract and records that the Postgres draft store now implements `createPreparedDraftIfAbsent`. The create-draft POST route may return metadata-only readiness, but it does not call `createPreparedDraftIfAbsent` from POST routes. It does not implement POST route adoption, API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI/model call, pilot start, or PHI behavior.
+Status: Draft-write scope planning plus isolated store-level create proof, route-level server-derived draft-write context/readiness, and route-level draft-preparation handoff proof only. This document defines the prepared-draft write boundary after the pure Slice 118 preparation candidate contract and records that the Postgres draft store now implements `createPreparedDraftIfAbsent`. The create-draft POST route may return metadata-only readiness and metadata-only draft-preparation handoff proof, but it does not call `createPreparedDraftIfAbsent` from POST routes. It does not implement POST route adoption, API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI/model call, pilot start, or PHI behavior.
 
 ## Purpose
 
@@ -23,11 +23,13 @@ The current implementation is permission only for the isolated store method. It 
 The current runtime boundary remains:
 
 - disabled external-exchange routes return `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`;
-- enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries after auth, operator-or-stricter role, no query metadata, exactly one active membership, and allowed route policy; the create-draft POST route may also return metadata-only readiness; no route write behavior is active;
+- enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries after auth, operator-or-stricter role, no query metadata, exactly one active membership, and allowed route policy; the create-draft POST route may also return metadata-only readiness and route-level draft-preparation handoff proof; no route write behavior is active;
 - enabled synthetic GET draft reads are internal read-only and call only `getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)`;
 - the Postgres draft store exposes prepared-draft lookup/list methods and the isolated `createPreparedDraftIfAbsent` method;
 - the pure prepared-draft candidate contract is not imported by routes, app startup, services, stores, web runtime, config, migrations, production gates, or deployment files;
 - the pure draft-write readiness contract is imported only by the external-exchange route and returns route-level server-derived draft-write context/readiness only;
+- the pure draft-preparation handoff contract is imported only by the external-exchange route and reports that the route has server-derived active account scope plus a strict draft request body, while the send contract result, server draft context, pure preparation candidate, prepared-draft preflight, and store write call are still unavailable;
+- the pure draft preparation and prepared-draft preflight contracts are not imported by routes;
 - no POST route persists a draft row;
 - no POST route draft persistence exists;
 - no route, service, API client, UI, production gate, deployment file, or script calls the store write method;
@@ -146,6 +148,8 @@ The store-level create proof must prove:
 
 `caseProofExternalExchangeDraftWriteReadinessContract` satisfies only the route-level server-derived draft-write context/readiness step. It proves the create-draft route can expose a minimized `draftWriteReadiness` object after route policy and parser proof, while still requiring server-derived draft context, pure preparation, prepared-draft preflight, and a later explicit store call slice. It does not call `createPreparedDraftIfAbsent` from POST routes.
 
+`caseProofExternalExchangeDraftPreparationHandoffContract` satisfies only the route-level draft-preparation handoff proof. It proves the create-draft route can expose a minimized `draftPreparationHandoff` object after route policy, server-derived active account scope, and strict draft request-body proof, while still requiring the external exchange/send contract result, server draft context, pure preparation contract, prepared-draft preflight, and a later explicit store call slice. It does not call `createPreparedDraftIfAbsent` from POST routes and creates no POST route draft persistence.
+
 ## Static Guard
 
-`sync-backend/tests/caseproofExternalExchangeDraftWriteScopePlanDocs.test.ts` proves this plan and owner-review checklist exist, preserve the current no-POST-write runtime boundary, define only the narrow prepared-draft write scope, allow the single Postgres store method, allow route-level server-derived draft-write context/readiness only, and keep routes, services, API clients, UI, config, production gates, deployment files, and scripts free of POST persistence adoption.
+`sync-backend/tests/caseproofExternalExchangeDraftWriteScopePlanDocs.test.ts` proves this plan and owner-review checklist exist, preserve the current no-POST-write runtime boundary, define only the narrow prepared-draft write scope, allow the single Postgres store method, allow route-level server-derived draft-write context/readiness plus route-level draft-preparation handoff proof only, and keep routes, services, API clients, UI, config, production gates, deployment files, and scripts free of POST persistence adoption.

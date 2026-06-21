@@ -11,6 +11,10 @@ import {
   type CaseProofExternalExchangeDraftReadResult
 } from "../platform/caseProofExternalExchangeDraftReadContract";
 import {
+  evaluateCaseProofExternalExchangeDraftPreparationHandoffContract,
+  type CaseProofExternalExchangeDraftPreparationHandoffResult
+} from "../platform/caseProofExternalExchangeDraftPreparationHandoffContract";
+import {
   evaluateCaseProofExternalExchangeDraftWriteReadinessContract,
   type CaseProofExternalExchangeDraftWriteReadinessResult
 } from "../platform/caseProofExternalExchangeDraftWriteReadinessContract";
@@ -36,12 +40,18 @@ type DraftParams = {
 };
 
 const requestBodyPolicyByRequest = new WeakMap<FastifyRequest, CaseProofExternalExchangeRoutePolicyResult>();
+const requestBodyContextByRequest = new WeakMap<FastifyRequest, RequestBodyParserContext>();
 const draftReadContextByRequest = new WeakMap<FastifyRequest, DraftReadContext>();
 
 type DraftReadContext = Readonly<{
   policy: CaseProofExternalExchangeRoutePolicyResult;
   activeAccountScope: AccountScope;
   requestedDraftId: string;
+}>;
+
+type RequestBodyParserContext = Readonly<{
+  policy: CaseProofExternalExchangeRoutePolicyResult;
+  activeAccountScope: AccountScope;
 }>;
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
@@ -162,6 +172,13 @@ function shouldIncludeDraftWriteReadiness(
   );
 }
 
+function shouldIncludeDraftPreparationHandoff(
+  policy: CaseProofExternalExchangeRoutePolicyResult,
+  requestBodySchema: SanitizedRequestBodySchemaResult
+): boolean {
+  return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
+}
+
 type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
 
 function sanitizeRequestBodySchemaResult(
@@ -197,19 +214,24 @@ function sanitizeRequestBodySchemaResult(
 }
 
 async function requestBodyParserProofHandler(request: FastifyRequest, reply: FastifyReply) {
-  const routePolicy = requestBodyPolicyByRequest.get(request);
+  const legacyRoutePolicy = requestBodyPolicyByRequest.get(request);
+  const context = requestBodyContextByRequest.get(request);
   requestBodyPolicyByRequest.delete(request);
+  requestBodyContextByRequest.delete(request);
+  const routePolicy = context?.policy ?? legacyRoutePolicy;
   if (!routePolicy) {
     return notImplemented(request, reply);
   }
 
-  const rawRequestBodySchema = evaluateCaseProofExternalExchangeRequestBodySchema(request.body);
+  const rawRequestBody = request.body;
+  const rawRequestBodySchema = evaluateCaseProofExternalExchangeRequestBodySchema(rawRequestBody);
   const requestBodySchema = sanitizeRequestBodySchemaResult(rawRequestBodySchema, routePolicy);
   const httpStatus = requestBodySchema.requestBodySchemaAllowed ? 200 : 400;
   const response: {
     policy: CaseProofExternalExchangeRoutePolicyResult;
     requestBodySchema: SanitizedRequestBodySchemaResult;
     draftWriteReadiness?: CaseProofExternalExchangeDraftWriteReadinessResult;
+    draftPreparationHandoff?: CaseProofExternalExchangeDraftPreparationHandoffResult;
   } = {
     policy: routePolicy,
     requestBodySchema
@@ -219,6 +241,15 @@ async function requestBodyParserProofHandler(request: FastifyRequest, reply: Fas
     response.draftWriteReadiness = evaluateCaseProofExternalExchangeDraftWriteReadinessContract({
       routePolicy,
       requestBodySchemaResult: rawRequestBodySchema
+    });
+  }
+
+  if (context && shouldIncludeDraftPreparationHandoff(routePolicy, requestBodySchema)) {
+    response.draftPreparationHandoff = evaluateCaseProofExternalExchangeDraftPreparationHandoffContract({
+      routePolicy,
+      activeAccountScope: context.activeAccountScope,
+      requestBodySchemaResult: rawRequestBodySchema,
+      draftRequestBody: rawRequestBody
     });
   }
 
@@ -275,6 +306,9 @@ function routePolicyGate(
     if (requestHasBody(request)) {
       if (method === "POST") {
         requestBodyPolicyByRequest.set(request, policy);
+        if (activeAccountScope !== null) {
+          requestBodyContextByRequest.set(request, Object.freeze({ policy, activeAccountScope }));
+        }
         return;
       }
 

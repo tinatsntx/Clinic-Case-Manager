@@ -428,8 +428,9 @@ Runtime gate ladder status:
 41. Postgres prepared-draft create proof.
 42. Postgres prepared-draft create proof is complete; the first POST route draft-write/exchange behavior remains separate and not started.
 43. Route-level metadata-only draft-write readiness proof for create-draft parser-proof responses.
+44. Route-level metadata-only draft-preparation handoff proof for create-draft parser-proof responses.
 
-Current next slice: route-level draft-write readiness is complete as metadata-only create-draft parser-proof output. Next remains server-derived draft-preparation context plus pure preparation/preflight handoff proof before any POST route calls the store. None of this enables POST route draft persistence, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, or PHI behavior.
+Current next slice: route-level draft-write readiness and route-level draft-preparation handoff proof are complete as metadata-only create-draft parser-proof output. Next remains server-derived draft context and external exchange/send contract result assembly before any POST route calls the pure preparation contract, prepared-draft preflight, or store write method. None of this enables POST route draft persistence, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

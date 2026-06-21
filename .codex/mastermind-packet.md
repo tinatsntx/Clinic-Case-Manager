@@ -12,27 +12,27 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 123: route-level draft-write readiness proof.
+Slice 124: route-level draft-preparation handoff proof.
 
 Commit identity:
 
 ```text
-pending Slice 123 commit metadata
+pending Slice 124 commit metadata
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof draft write readiness proof
+feat: add CaseProof draft preparation handoff proof
 ```
 
 Observed results:
 
-- Added `sync-backend/src/platform/caseProofExternalExchangeDraftWriteReadinessContract.ts` as a pure metadata-only readiness contract for the create-draft POST parser proof.
-- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so valid metadata-only create-draft parser-proof responses include `draftWriteReadiness`; confirm/cancel parser-proof responses remain policy plus sanitized request-body schema only.
-- The readiness result is server-context-required, reports that preparation/preflight/store call are still unavailable, and deliberately excludes account IDs, user IDs, raw idempotency keys, packet/routing/lab identifiers, body echoes, drafts, and persistence data.
-- This slice calls no `createPreparedDraftIfAbsent` method from POST routes and adds no POST route draft persistence, API client, UI, config, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
-- Local verification passed: focused Slice 123 suite 8 files / 62 tests; focused guard rerun 2 files / 14 tests after allowlist alignment; backend full suite 133 files / 1263 tests; backend build; `git diff --check` with CRLF notices only; changed-file secret-pattern scan with no matches; POST route/service draft-store-write scan with no matches; and Codex state DB subagent cleanup verification with 0 unarchived spawned children in both state stores.
+- Added `sync-backend/src/platform/caseProofExternalExchangeDraftPreparationHandoffContract.ts` as a pure metadata-only handoff contract for the create-draft POST parser proof.
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so valid metadata-only create-draft parser-proof responses include `draftPreparationHandoff`; confirm/cancel parser-proof responses remain policy plus sanitized request-body schema only.
+- The handoff result reports server-derived active account scope and strict draft request-body acceptance while the external exchange/send contract result, server draft context, pure preparation candidate, prepared-draft preflight, and store write call remain unavailable.
+- This slice calls no `createPreparedDraftIfAbsent` method, pure preparation contract, or prepared-draft preflight from POST routes and adds no POST route draft persistence, API client, UI, config, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
+- Local verification passed: focused Slice 124 suite 9 files / 70 tests; backend full suite 135 files / 1272 tests; backend build; helper boundary audit found no write adoption, preparation/preflight route consumption, operational behavior, or identifier echo; and helper docs audit found stale coordination phrases which were patched before commit.
 - Slice 119 pushed commit `183377cff735dd4b96e3e338950e7cbcc5d3e20d`; direct GitHub poll for that commit returned no workflow runs.
 - Slice 118 hosted proof: Web Sync CI run `27908508550` passed for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - Slice 117 hosted proof: Web Sync CI run `27907995670` passed for `ee1505bc8981205598eb961844957701df7db31c`.
@@ -124,34 +124,36 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-490a9d4f72e6afaca6ed903b421f2ccaba3a1256
+b3a81851e0845a18461eb6c907dd532878af6b22
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27909104586` completed successfully. Slice 120 is the latest CI-verified CaseProof feature slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27913427440` completed successfully. Slice 123 is the latest CI-verified CaseProof feature slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 120: docs/static external exchange draft-write scope planning.
+Slice 123: route-level draft-write readiness proof.
 
 Commit pushed to `origin/main`:
 
 ```text
-490a9d4f72e6afaca6ed903b421f2ccaba3a1256
+b3a81851e0845a18461eb6c907dd532878af6b22
 ```
 
 Commit message:
 
 ```text
-docs: plan CaseProof draft write scope
+feat: add CaseProof draft write readiness proof
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27909104586` passed for `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`.
-- Focused Slice 120/runtime-doc/prep/index suite: 5 files, 34 tests passed.
-- Adjacent route/store/read/prep boundary suite: 8 files, 66 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27913427440` passed for `b3a81851e0845a18461eb6c907dd532878af6b22`.
+- Focused Slice 123 suite: 8 files, 62 tests passed.
+- Focused guard rerun after allowlist alignment: 2 files, 14 tests passed.
+- Backend full suite: 133 files, 1263 tests passed.
+- Backend build passed.
 - `git diff --check` passed with CRLF notices only.
-- Prepared-draft write-adoption scan and tighter credential-shaped scan passed with no matches.
+- Changed-file secret-pattern scan and POST route/service draft-store-write scan passed with no matches.
 
 ## Previous Local-Verified Slice
 
@@ -207,6 +209,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 123 verification: server-derived draft-preparation context plus pure preparation/preflight handoff proof before any POST route calls the store; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
+Next active candidate after Slice 124 verification: server-derived draft context and external exchange/send contract result assembly before any POST route calls the pure preparation contract, prepared-draft preflight, or store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

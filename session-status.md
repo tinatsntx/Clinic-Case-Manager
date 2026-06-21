@@ -16,10 +16,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 117 external-exchange status wording cleanup complete locally; commit identity will be recorded after push.
-- Latest GitHub CI-verified CaseProof slice commit: `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`
-- Latest GitHub CI evidence: Web Sync CI run `27907667338` passed for `498900dd4d0c50886dbc8bb7ee335e78c4a13a19`
+- Latest local-verified slice in this working tree: Slice 118 pure external exchange draft preparation candidate contract complete locally; commit identity will be recorded after push.
+- Latest GitHub CI-verified CaseProof slice commit: `ee1505bc8981205598eb961844957701df7db31c`
+- Latest GitHub CI evidence: Web Sync CI run `27907995670` passed for `ee1505bc8981205598eb961844957701df7db31c`
 - GitHub check for Slice 115: direct `gh run list --commit 498900dd4d0c50886dbc8bb7ee335e78c4a13a19 --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned Web Sync CI run `27907667338` completed successfully.
+- GitHub check for Slice 117: direct `gh run list --commit ee1505bc8981205598eb961844957701df7db31c --limit 10 --json databaseId,displayTitle,workflowName,status,conclusion,headSha,url,createdAt,updatedAt` returned Web Sync CI run `27907995670` completed successfully.
 - GitHub check for Slice 116: direct `gh run list --commit 047b56b15ce9a2fdb61c8c9fb54a4b965988286a --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 114: direct `gh run list --commit 2cf9bf51a8a0d698b526314fe7fad2ff0be851b6 --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned Web Sync CI run `27907074724` completed successfully.
 - GitHub check for Slice 113: direct `gh run list --commit 4eaed9dc7bd2a7132a7dbe913d9c85fc20de9614 --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,workflowName,createdAt,updatedAt,url` returned Web Sync CI run `27906658667` completed successfully.
@@ -674,6 +675,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no runtime source, routes, stores, API client, UI, config, migration, write path, request-body parsing beyond the existing parser proof, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
 - Local verification passed: focused docs/static guard suite 4 files / 26 tests, stale wording scan, `git diff --check` with CRLF notices only, and two helper-agent read-only scans.
 
+## Slice 118 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofExternalExchangeDraftPreparationContract.ts` as a pure prepared-draft candidate contract.
+- Added platform behavior coverage, a runtime boundary guard, and `docs/caseproof-external-exchange-draft-preparation-contract.md`.
+- The contract validates only synthetic metadata-only candidate facts from the request-body schema result, strict draft request body, eligible send non-dispatch result, active source-account scope, server-derived draft context, and the pure draft persistence mapper.
+- It blocks confirmation/cancellation/no-body schemas, ineligible send results, unsupported send-only action classes, action/channel/scope/lab-directory/linkage mismatches, raw idempotency-key echo, unsafe metadata fields, non-synthetic candidates, invalid IDs, and invalid timestamps.
+- This slice adds no POST route adoption, store method, draft write persistence, dispatch, lab exchange, status event, lab acceptance, API client, UI, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior.
+- Local verification passed: focused prep/platform/runtime-doc suite 4 files / 24 tests, broader external-exchange guard suite 7 files / 49 tests, backend full suite 128 files / 1230 tests, backend build, backend audit, web full suite 19 files / 256 tests, web audit, web build, Docker compose config, `git diff --check` with CRLF notices only, runtime adoption/switch scans with no matches, pure-contract SQL scan with no matches, and three helper-agent read-only reviews.
+
 ## Slice 101 Verification Summary
 
 - Added request-body parser-readiness guard docs in `docs/caseproof-external-exchange-request-body-parser-readiness.md` and `docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md`.
@@ -697,4 +707,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the read-only GET draft route; draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the read-only GET draft route and pure preparation candidate contract; draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.

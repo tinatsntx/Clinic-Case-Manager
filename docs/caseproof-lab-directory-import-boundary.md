@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: static guard and documentation hardening. The schema-only SQL migration, restore-drill count coverage, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres store, and internal read-only backend API routes now exist, but this boundary still does not add web API client methods, UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: static guard and documentation hardening. The schema-only SQL migration, restore-drill count coverage, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres store, internal read-only backend API routes, and approved Settings-only web display/client now exist, but this boundary still does not add additional web API client methods, additional UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Why This Boundary Exists
 
@@ -53,11 +53,11 @@ The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-h
 - fixture helper tokens stay out of runtime, web runtime, script, and seed paths;
 - pure lab-directory mapper/DTO/policy modules stay wired only through the approved internal route and remain out of services/db/web code;
 - the platform barrel stays out of runtime code while approved direct account-scope imports remain allowed;
-- the approved disabled lab-directory runtime flag remains limited to config/env/gates plus the approved backend route, while web display surfaces remain absent;
+- the approved disabled lab-directory runtime flag remains limited to config/env/gates plus the approved backend route and approved Settings-only display/client;
 - this documentation and related lab-directory docs name the boundary.
 
 `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` separately pins the approved SQL file to schema-only statements, metadata-only columns, allowed table/account references, and table-route-inactive usage.
 
-`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately pins the approved store to read-only source, explicit columns, `created_by_account_id` predicates, wiring only through the approved disabled backend route, absent web wiring, and disabled flag behavior.
+`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately pins the approved store to read-only source, explicit columns, `created_by_account_id` predicates, wiring only through the approved disabled backend route and approved Settings-only display/client path, and disabled flag behavior.
 
 The guard is static and side-effect-free. It reads repository files only and must not import runtime `app`, route, config, database, or server modules.

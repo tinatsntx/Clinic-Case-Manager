@@ -6,7 +6,7 @@ Status: test-only fixture contract and static guard. `sync-backend/tests/helpers
 
 ## Why The Fixtures Exist
 
-The fixtures give lab-directory migration tests, approved store/API tests, and future web-display tests one shared source of synthetic, non-PHI lab-directory data. They reuse the Slice 37 pure persistence row shape, `CaseProofLabDirectoryPersistenceRow`, without creating production seed data.
+The fixtures give lab-directory migration tests, approved store/API/web-display tests, and future acceptance-smoke tests one shared source of synthetic, non-PHI lab-directory data. They reuse the Slice 37 pure persistence row shape, `CaseProofLabDirectoryPersistenceRow`, without creating production seed data.
 
 They are test-only. They are not database seed data. They are not production data. All names and IDs are synthetic.
 
@@ -106,4 +106,4 @@ The import-boundary guard reports only offending file paths and matched tokens. 
 
 ## Future Use Rule
 
-Any new lab-directory test slice should reuse these fixtures for synthetic tests instead of inventing ad hoc data where safe. Existing pure and approved read-only lab-directory tests should keep using these builders when they need standard synthetic accounts, row shapes, or DTO-ready entries derived through pure mappers. The fixture builders may support future web-display acceptance smoke tests and existing lab-directory migration/store/API plus future web-display tests, but they do not approve implementation layers by themselves.
+Any new lab-directory test slice should reuse these fixtures for synthetic tests instead of inventing ad hoc data where safe. Existing pure and approved read-only lab-directory tests should keep using these builders when they need standard synthetic accounts, row shapes, or DTO-ready entries derived through pure mappers. The fixture builders may support future acceptance-smoke tests and existing lab-directory migration/store/API plus approved web-display tests, but they do not approve implementation layers by themselves.

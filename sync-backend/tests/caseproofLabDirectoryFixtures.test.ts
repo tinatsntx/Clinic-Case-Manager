@@ -262,8 +262,9 @@ describe("CaseProof lab directory synthetic fixture builders", () => {
     expect(normalizedDoc).toContain("not database seed data");
     expect(normalizedDoc).toContain("not production data");
     expect(normalizedDoc).toContain("all names and ids are synthetic");
-    expect(normalizedDoc).toContain("future web-display acceptance smoke tests");
-    expect(normalizedDoc).toContain("lab-directory migration/store/api plus future web-display tests");
+    expect(normalizedDoc).toContain("future acceptance-smoke tests");
+    expect(normalizedDoc).toContain("lab-directory migration/store/api plus approved web-display tests");
+    expect(normalizedDoc).not.toContain("future web-display tests");
     expect(normalizedDoc).toContain("fixture categories");
     expect(normalizedDoc).toContain("intentionally forbidden");
     expect(normalizedDoc).toContain("new lab-directory test slice should reuse these fixtures");

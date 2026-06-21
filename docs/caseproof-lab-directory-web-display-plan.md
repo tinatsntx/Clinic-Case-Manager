@@ -23,7 +23,7 @@ The future synthetic acceptance smoke path is documented in `docs/caseproof-lab-
 
 ## Allowed Display Fields
 
-The future display may render only the minimized DTO fields from `CaseProofLabDirectoryApiDto`:
+The implemented display renders only the minimized DTO fields from `CaseProofLabDirectoryApiDto`:
 
 ```ts
 id
@@ -46,7 +46,7 @@ synthetic
 
 ## Forbidden Display Fields
 
-The future web display must not render:
+The implemented web display must not render:
 
 ```text
 createdByAccountId
@@ -70,9 +70,9 @@ PHI
 
 If diagnostics ever require account IDs or raw rows, that must be a separate admin-only plan and owner-approved slice.
 
-## Future UX States
+## Implemented UX States
 
-A future implementation should handle:
+The implementation handles:
 
 - disabled or endpoint 404;
 - loading;
@@ -110,7 +110,7 @@ The backend must determine account scope from authenticated server-side context,
 
 Runtime visibility stays behind the implemented disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` flag scaffold described in `docs/caseproof-lab-directory-feature-flag-plan.md`.
 
-## Future Client Contract
+## Implemented Client Contract
 
 The implemented client method is:
 
@@ -155,7 +155,7 @@ The implementation slice tests:
 - display name is never used as identity;
 - seamless candidate text is clearly non-sending and non-approval;
 - active-account absence fails closed;
-- production preflight and PHI gates still require future lab-directory flag false until separately approved.
+- production preflight and PHI gates still require the lab-directory flag false in production until separately approved.
 
 ## Approval Phrase
 

@@ -76,7 +76,7 @@ The required future approval phrase is:
 Approved: create the schema-only CaseProof migration 019_caseproof_lab_directory.sql for tables caseproof_lab_directory_entries, with no runtime routes, writes, UI, production enablement, or PHI behavior.
 ```
 
-Tina provided that exact identifier-bearing approval before the schema-only migration was created. Disabled flag, read-only store, and disabled internal API route approvals were recorded separately; web display, acceptance smoke, production enablement, and exchange layers remain separately blocked.
+Tina provided that exact identifier-bearing approval before the schema-only migration was created. Disabled flag, read-only store, disabled internal API route, and read-only Settings web display approvals were recorded separately; acceptance smoke, production enablement, and exchange layers remain separately blocked.
 
 ## Future Persistence Row Mapper
 

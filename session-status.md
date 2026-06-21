@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 73 coordination status update; the final slice report records the pushed SHA.
-- Latest GitHub CI-verified CaseProof slice commit: `968625537ef913aa6fc508bfaa9f4b7b5b94178f`
-- Latest GitHub CI evidence: Web Sync CI run `27887422799` passed for `968625537ef913aa6fc508bfaa9f4b7b5b94178f`
+- Latest local-verified slice in this working tree: Slice 74 CI-evidence update; the final slice report records the pushed SHA.
+- Latest GitHub CI-verified CaseProof slice commit: `ae9b4e243e14536c19a4233e98a4a2ed90a02116`
+- Latest GitHub CI evidence: Web Sync CI run `27887892249` passed for `ae9b4e243e14536c19a4233e98a4a2ed90a02116`
+- GitHub check for Slice 73: after the three-minute wait, `gh run list --commit ae9b4e2` returned Web Sync CI run `27887892249` completed successfully.
 - GitHub check for Slice 71: after the three-minute wait, `gh run list --commit 9686255` returned Web Sync CI run `27887422799` completed successfully.
 - GitHub check for Slice 72: after the three-minute wait, `gh run list --commit fbbd718` returned no workflow runs; a later run-list refresh also returned no workflow runs.
 - GitHub check for Slice 70: after the three-minute wait, `gh run list --commit c6feb66` returned no workflow runs.
@@ -59,6 +60,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Observed Web Sync CI run `27887422799` passed for Slice 71 and refreshed coordination docs/static guards to record that hosted proof.
 - Checked Slice 72 GitHub status again; no workflow runs were listed for `fbbd71877aa5bcf9f6ce5c3e8a1afd0f5ffc9315`, so refreshed coordination docs with the no-run status.
 - Refreshed active lab-directory store/DTO/schema/memory docs so they no longer describe the approved Settings display/client as future work; static guards now pin the synthetic smoke-check gate as next.
+- Observed Web Sync CI run `27887892249` passed for Slice 73 and refreshed coordination docs to record that hosted proof.
 
 ## Slice 64 Verification Summary
 
@@ -157,6 +159,16 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Direct GitHub run lookup for Slice 72 still returned no workflow runs.
 - Active lab-directory store/DTO/schema/memory docs now reflect the approved read-only Settings display/client and keep synthetic smoke checks as the next owner-gated layer.
+- Focused coordination/static-guard suite passed before push.
+- `cd sync-backend && npm test`: passed before push.
+- `cd sync-backend && npm run build`: passed before push.
+- `git diff --check`: passed before push.
+- Helper audits confirmed the slice stayed docs/static coordination-only.
+- GitHub check cadence honored: waited three minutes, checked once, and observed Web Sync CI run `27887892249` passed for `ae9b4e243e14536c19a4233e98a4a2ed90a02116`.
+
+## Slice 74 Verification Summary
+
+- Direct GitHub run proof passed: Web Sync CI run `27887892249` succeeded for `ae9b4e243e14536c19a4233e98a4a2ed90a02116`.
 - Focused coordination/static-guard suite passed before push.
 - `cd sync-backend && npm test`: passed before push.
 - `cd sync-backend && npm run build`: passed before push.

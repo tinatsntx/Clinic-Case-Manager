@@ -331,6 +331,8 @@ describe("CaseProof lab-directory import boundary", () => {
     expectFileToContainToken(boundaryDoc, "lab-directory SQL exists as schema-only");
     expectFileToContainToken(boundaryDoc, "lab-directory store exists as a platform-local read-only adapter");
     expectFileToContainToken(boundaryDoc, "lab-directory API routes exist and the approved Settings-only web display/client is limited to explicit files");
+    expectFileToContainToken(boundaryDoc, "approved Settings-only display/client path");
+    expect(readRepoFile(boundaryDoc)).not.toContain("web display surfaces remain absent");
     expectFileToContainToken(boundaryDoc, "Future slices must intentionally update this guard");
     for (const existingDoc of existingDocs) {
       expectFileToContainToken(existingDoc, "docs/caseproof-lab-directory-import-boundary.md");

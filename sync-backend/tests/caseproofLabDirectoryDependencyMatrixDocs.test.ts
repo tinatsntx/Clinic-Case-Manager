@@ -129,6 +129,10 @@ describe("CaseProof lab directory dependency matrix docs", () => {
     for (const phrase of requiredPhrases) {
       expect(combined.includes(phrase), phrase).toBe(true);
     }
+    expect(combined).toContain("read-only web API client method, and Settings-only display are implemented");
+    expect(combined).toContain("additional web lab-directory client method beyond the approved no-argument read-only method");
+    expect(combined).toContain("additional web lab-directory display beyond the approved Settings-only read-only display");
+    expect(combined).not.toContain("still lacking any web API client method or web display");
   });
 
   it("proves current runtime paths allow only the approved store, API route, and web display artifacts", () => {

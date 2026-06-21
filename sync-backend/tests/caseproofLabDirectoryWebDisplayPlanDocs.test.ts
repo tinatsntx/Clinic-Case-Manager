@@ -76,7 +76,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(purposeSection).toContain("The web display/client is now implemented narrowly as a Settings-only display.");
   });
 
-  it("restricts future rendering to the minimized DTO fields", () => {
+  it("restricts approved display rendering to the minimized DTO fields", () => {
     const source = readRepoFile(planDocPath);
     const allowedSection = section(source, "## Allowed Display Fields", /\n## Forbidden Display Fields/u);
     const allowedFields = [
@@ -101,8 +101,8 @@ describe("CaseProof lab directory web display planning docs", () => {
 
   it("documents forbidden display fields and active-account fail-closed behavior", () => {
     const combined = `${readRepoFile(planDocPath)}\n${readRepoFile(ownerReviewDocPath)}`;
-    const forbiddenSection = section(readRepoFile(planDocPath), "## Forbidden Display Fields", /\n## Future UX States/u);
-    const activeAccountSection = section(readRepoFile(planDocPath), "## Active Account Boundary", /\n## Future Client Contract/u);
+    const forbiddenSection = section(readRepoFile(planDocPath), "## Forbidden Display Fields", /\n## Implemented UX States/u);
+    const activeAccountSection = section(readRepoFile(planDocPath), "## Active Account Boundary", /\n## Implemented Client Contract/u);
     const deniedFields = [
       "createdByAccountId",
       "owningAccountId",
@@ -145,7 +145,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(combined).toContain("no active-account inference, first-account default, query-param account selection, or stored selected account");
   });
 
-  it("documents future UX states, client contract, implementation tests, and approval gates", () => {
+  it("documents implemented UX states, client contract, implementation tests, and approval gates", () => {
     const combined = `${readRepoFile(planDocPath)}\n${readRepoFile(ownerReviewDocPath)}`;
     const requiredPhrases = [
       "disabled or endpoint 404",
@@ -166,7 +166,7 @@ describe("CaseProof lab directory web display planning docs", () => {
       "no account IDs or raw rows render",
       "no send, create, update, delete, invite, or verify buttons",
       "active-account absence fails closed",
-      "production preflight and PHI gates still require future lab-directory flag false",
+      "production preflight and PHI gates still require the lab-directory flag false in production until separately approved",
       exactWebApprovalPhrase,
       exactMigrationApprovalPhrase,
       exactStoreApprovalPhrase,
@@ -176,6 +176,8 @@ describe("CaseProof lab directory web display planning docs", () => {
     for (const phrase of requiredPhrases) {
       expect(combined.includes(phrase), phrase).toBe(true);
     }
+    expect(combined).not.toContain("## Future UX States");
+    expect(combined).not.toContain("## Future Client Contract");
   });
 
   it("records the owner checklist as approved for this slice only", () => {

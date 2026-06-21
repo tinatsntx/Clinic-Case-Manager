@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: disabled feature-flag scaffold implemented. The schema-only SQL migration, restore-drill count coverage, `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres store, and approved disabled-by-default internal API routes now exist. The original flag slice did not add route behavior, and the later route slice consumes the flag only for the approved read-only backend lab-directory routes. No web API client methods, UI, service wiring outside the approved route, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior are approved by this flag plan.
+Status: disabled feature-flag scaffold implemented. The schema-only SQL migration, restore-drill count coverage, `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres store, approved disabled-by-default internal API routes, and approved read-only Settings display/client now exist. The original flag slice did not add route behavior, and later slices consume the flag only for the approved read-only backend lab-directory routes and unavailable/empty/read-only Settings display. No additional web API client methods, UI, service wiring outside the approved route, auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior are approved by this flag plan.
 
 ## Implemented Flag
 
@@ -103,7 +103,7 @@ Flag scaffolding implementation was unlocked when Tina provided this exact phras
 Approved: implement the disabled CaseProof lab directory runtime flag CASEPROOF_LAB_DIRECTORY_ENABLED.
 ```
 
-Approval for the disabled flag did not approve Postgres store implementation, backend API routes, web API client methods, web display/UI, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior. The Postgres store approval phrase was provided later and is separate from this flag slice.
+Approval for the disabled flag did not approve Postgres store implementation, backend API routes, web API client methods, web display/UI, writes, account switching, production flag enablement, lab exchange, public links, uploads/storage, AI/model calls, or PHI behavior. The Postgres store, internal API route, and read-only web display approval phrases were provided later and are separate from this flag slice.
 
 ## Existing Blockers Preserved
 
@@ -125,11 +125,13 @@ The internal API route approval phrase has since been used for the disabled-by-d
 Approved: implement the read-only internal CaseProof lab directory API routes.
 ```
 
-The web display implementation remains blocked until Tina provides:
+The web display approval phrase was later used for the approved read-only Settings display/client:
 
 ```text
 Approved: implement the read-only web CaseProof lab directory display.
 ```
+
+The next owner-gated implementation remains synthetic acceptance smoke checks, blocked until Tina provides the exact smoke-check approval phrase in `docs/caseproof-lab-directory-acceptance-smoke-plan.md`.
 
 ## Static Guard
 

@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 111 test-only hostile-body fail-closed coverage across all enabled synthetic POST draft candidates, pending the current implementation commit identity.
+- Latest local-verified slice in this working tree: Slice 111 test-only hostile-body fail-closed coverage across all enabled synthetic POST draft candidates at `177b5e9ad9a3784d202d923bca9da443ea57de1d`.
 - Latest GitHub CI-verified CaseProof slice commit: `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
 - Latest GitHub CI evidence: Web Sync CI run `27902709983` passed for `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`
+- GitHub check for Slice 111: direct `gh run list --commit 177b5e9ad9a3784d202d923bca9da443ea57de1d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27905414486` queued.
 - GitHub check for Slice 110: direct `gh run list --commit 249ce3262275b8f5621d2676f82a601f31650882 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27905202526` queued.
 - GitHub check for Slice 109: direct `gh run list --commit 2e7ee487 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 108: direct `gh run list --commit b8d974fc --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.

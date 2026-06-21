@@ -17,7 +17,7 @@ Slice 110: pure external exchange draft persistence contract.
 Commit identity:
 
 ```text
-Pending current implementation commit identity.
+249ce3262275b8f5621d2676f82a601f31650882
 ```
 
 Commit message:
@@ -100,6 +100,7 @@ Observed results:
 - Added `docs/caseproof-external-exchange-draft-persistence-contract.md`, platform/boundary tests, platform barrel export, and coordination/runtime docs.
 - This slice adds no SQL migration, Postgres store, route, route consumer, API client, UI, dispatch, exchange, status event, lab acceptance, public link, attachment storage, AI call, production flag enablement, runtime write, or PHI behavior.
 - Slice 110 local verification passed: focused contract/runtime-doc suite 4 files / 20 tests, focused external-exchange draft/parser guard suite 10 files / 66 tests, high-risk external-exchange/production gate suite 8 files / 128 tests, backend full suite 120 files / 1177 tests, backend build, web full suite 19 files / 256 tests, web build, Docker compose config, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and runtime no-go token scan.
+- Slice 110 direct GitHub check for `249ce3262275b8f5621d2676f82a601f31650882` returned Web Sync CI run `27905202526` queued.
 
 ## Most Recent Audited Coordination Marker
 

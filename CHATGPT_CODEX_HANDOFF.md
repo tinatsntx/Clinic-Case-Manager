@@ -7,12 +7,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 110 pure external exchange draft persistence contract, pending the current implementation commit identity.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 110 pure external exchange draft persistence contract at `249ce3262275b8f5621d2676f82a601f31650882`.
 - Most recent audited coordination marker before this status update: `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`; a direct GitHub run lookup for that marker returned Web Sync CI run `27902709983` passed.
 - Latest CI-verified CaseProof slice: Slice 103 at `698b0e6d8799d87d47ea21cc92c5d87b40fab3b1`, with Web Sync CI run `27902709983` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
+- Slice 110 direct GitHub check: `gh run list --commit 249ce3262275b8f5621d2676f82a601f31650882 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27905202526` queued.
 - Slice 109 direct GitHub check: `gh run list --commit 2e7ee487 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - Slice 108 direct GitHub check: `gh run list --commit b8d974fc --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - Slice 107 direct GitHub check: `gh run list --commit c84d669a --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.

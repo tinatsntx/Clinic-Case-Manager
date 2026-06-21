@@ -6,11 +6,11 @@ Generated: 2026-06-21
 
 Metadata-only read response contract for the internal `GET /v1/caseproof/external-exchange/drafts/:draftId` response.
 
-This slice wires only the internal GET route to the read-only Postgres draft store. It does not create web or iOS UI, does not create write paths, and does not enable production behavior.
+This slice wires only the internal GET route to the Postgres draft store read method. The store now has a separate prepared-draft create proof, but this read route does not call it. This contract does not create web or iOS UI, does not create POST route write paths, and does not enable production behavior.
 
 ## Response Contract
 
-`evaluateCaseProofExternalExchangeDraftReadContract` accepts a server-derived active account scope, a requested draft ID, and a prepared draft persistence record that was already looked up by account-bound read-only code. The route handler calls the read-only store as `getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)` and then returns either:
+`evaluateCaseProofExternalExchangeDraftReadContract` accepts a server-derived active account scope, a requested draft ID, and a prepared draft persistence record that was already looked up by account-bound read-only code. The route handler calls the store read method as `getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)` and then returns either:
 
 - `metadata_only_draft` with a minimized draft DTO; or
 - `disabled_not_available`, `blocked`, or `not_found_or_ambiguous`.

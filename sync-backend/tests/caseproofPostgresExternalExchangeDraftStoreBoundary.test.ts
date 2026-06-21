@@ -110,7 +110,7 @@ function storeColumnList(): string[] {
 }
 
 describe("CaseProof Postgres external exchange draft store boundary", () => {
-  it("keeps the read-only draft store wired only to app startup and the GET route seam", () => {
+  it("keeps the draft store wired only to app startup and the GET route seam", () => {
     expect(existsSync(pathFor(storePath))).toBe(true);
 
     expect(
@@ -144,19 +144,30 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
     ]);
   });
 
-  it("keeps the store read-only and limited to the approved draft table", () => {
+  it("keeps the store write-capable only for one metadata draft table", () => {
     const storeSource = readRepoFile(storePath);
-    const referencedCaseProofTables = Array.from(
+    const readCaseProofTables = Array.from(
       new Set(
         Array.from(storeSource.matchAll(/\b(?:FROM|JOIN)\s+(caseproof_[a-z0-9_]+)\b/giu))
           .map((match) => match[1])
       )
     ).sort();
+    const insertedCaseProofTables = Array.from(
+      new Set(
+        Array.from(storeSource.matchAll(/\bINSERT\s+INTO\s+(caseproof_[a-z0-9_]+)\b/giu))
+          .map((match) => match[1])
+      )
+    ).sort();
 
-    expect(storeSource).not.toMatch(/\b(INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
+    expect(insertedCaseProofTables).toEqual(["caseproof_external_exchange_drafts"]);
+    expect(storeSource).not.toMatch(/\b(UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
     expect(storeSource).not.toMatch(/\b(CREATE|ALTER|DROP|TRUNCATE)\s+(TABLE|INDEX|SCHEMA)\b/iu);
     expect(storeSource).not.toMatch(/SELECT\s+\*/iu);
-    expect(referencedCaseProofTables).toEqual(["caseproof_external_exchange_drafts"]);
+    expect(readCaseProofTables).toEqual(["caseproof_external_exchange_drafts"]);
+    expect(storeSource).toContain("pg_advisory_xact_lock");
+    expect(storeSource).toContain('await this.client.query("BEGIN")');
+    expect(storeSource).toContain('await this.client.query("COMMIT")');
+    expect(storeSource).toContain('await this.client.query("ROLLBACK")');
   });
 
   it("keeps the store on explicit metadata columns and account-bound predicates", () => {
@@ -183,14 +194,14 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
     expect(platformIndex).not.toMatch(/caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore/u);
   });
 
-  it("documents the read-only store boundary without approving writes or exchange behavior", () => {
+  it("documents the store boundary without approving route writes or exchange behavior", () => {
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-persistence-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(doc).toContain("read-only Postgres draft store");
-    expect(doc).toContain("wired only into app startup and the internal read-only GET draft route");
-    expect(doc).toContain("no runtime write");
-    expect(index).toContain("read-only Postgres draft store");
+    expect(doc).toContain("Postgres draft store");
+    expect(doc).toContain("store remains wired into app startup and the internal read-only GET draft route only");
+    expect(doc).toContain("store-level prepared-draft create method");
+    expect(index).toContain("Postgres external exchange draft store");
     expect(index).toContain("not exported through this pure barrel");
   });
 

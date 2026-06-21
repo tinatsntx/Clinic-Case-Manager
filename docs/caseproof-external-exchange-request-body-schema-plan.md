@@ -151,7 +151,7 @@ Before any future behavior beyond the current route-local parser proof parses or
 - account, actor, role, lab, linked account, and permission facts are server-derived;
 - exactly one active membership is required before any draft posture is evaluated;
 - all non-dispatch contract operational switches remain false;
-- POST parser proof does not adopt the read-only draft store; the read-only draft store is used only by the no-body internal GET draft route. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists.
+- POST parser proof does not call the draft store create method; the no-body internal GET draft route uses only the store read method. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists.
 
 ## Next Gate
 

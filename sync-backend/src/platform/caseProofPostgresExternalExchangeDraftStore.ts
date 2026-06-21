@@ -23,6 +23,46 @@ export interface CaseProofExternalExchangeDraftReadStore {
   ): Promise<readonly CaseProofExternalExchangeDraftPersistenceRecord[]>;
 }
 
+export type CaseProofExternalExchangePreparedDraftWriteStatus =
+  | "created"
+  | "idempotent_existing"
+  | "blocked";
+
+export interface CaseProofExternalExchangePreparedDraftWriteCandidate {
+  draftId: string;
+  createdByAccountId: string;
+  sourceAccountId: string;
+  targetLabId: string;
+  targetLabDirectoryEntryId: string;
+  linkedCaseProofAccountId: string | null;
+  reviewedPacketId: string;
+  routingDecisionId: string;
+  routingDecisionVersion: string;
+  packetReviewVersion: string;
+  actionClass: CaseProofExternalExchangeDraftPersistenceRecord["actionClass"];
+  deliveryChannel: CaseProofExternalExchangeDraftPersistenceRecord["deliveryChannel"];
+  draftState: "prepared";
+  idempotencyKeyDigest: string;
+  synthetic: true;
+  createdAt: string;
+  updatedAt: string;
+  confirmedAt: null;
+  cancelledAt: null;
+  deletedAt: null;
+}
+
+export type CaseProofExternalExchangePreparedDraftWriteResult = Readonly<{
+  status: CaseProofExternalExchangePreparedDraftWriteStatus;
+  draft: CaseProofExternalExchangeDraftPersistenceRecord | null;
+}>;
+
+export interface CaseProofExternalExchangeDraftWriteStore
+  extends CaseProofExternalExchangeDraftReadStore {
+  createPreparedDraftIfAbsent(
+    candidate: CaseProofExternalExchangePreparedDraftWriteCandidate
+  ): Promise<CaseProofExternalExchangePreparedDraftWriteResult>;
+}
+
 const EXTERNAL_EXCHANGE_DRAFT_COLUMNS = [
   "id",
   "created_by_account_id",
@@ -47,9 +87,130 @@ const EXTERNAL_EXCHANGE_DRAFT_COLUMNS = [
 ].join(", ");
 
 export class PostgresCaseProofExternalExchangeDraftStore
-  implements CaseProofExternalExchangeDraftReadStore
+  implements CaseProofExternalExchangeDraftWriteStore
 {
   constructor(private readonly client: CaseProofExternalExchangeDraftStoreQueryClient) {}
+
+  async createPreparedDraftIfAbsent(
+    candidate: CaseProofExternalExchangePreparedDraftWriteCandidate
+  ): Promise<CaseProofExternalExchangePreparedDraftWriteResult> {
+    const row = rowFromWriteCandidate(candidate);
+    const mappedCandidate = mapPreparedDraftRow(row, candidate.sourceAccountId, candidate.draftId);
+    if (!mappedCandidate || !stableMetadataMatches(mappedCandidate, candidate)) {
+      return writeResult("blocked", null);
+    }
+
+    await this.client.query("BEGIN");
+    try {
+      await this.client.query(
+        "SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))",
+        [candidate.sourceAccountId, candidate.idempotencyKeyDigest]
+      );
+
+      const existingRows = await this.client.query(
+        `SELECT ${EXTERNAL_EXCHANGE_DRAFT_COLUMNS}
+         FROM caseproof_external_exchange_drafts
+         WHERE source_account_id = $1
+           AND idempotency_key_digest = $2
+           AND draft_state = 'prepared'
+           AND deleted_at IS NULL
+         ORDER BY updated_at DESC, id ASC`,
+        [candidate.sourceAccountId, candidate.idempotencyKeyDigest]
+      );
+      const existing = mapActivePreparedDraftRows(existingRows.rows, candidate.sourceAccountId);
+      if (existing === null) {
+        await this.client.query("ROLLBACK");
+        return writeResult("blocked", null);
+      }
+
+      if (existing.length === 1) {
+        const existingDraft = existing[0];
+        if (!stableMetadataMatches(existingDraft, candidate)) {
+          await this.client.query("ROLLBACK");
+          return writeResult("blocked", null);
+        }
+
+        await this.client.query("COMMIT");
+        return writeResult("idempotent_existing", existingDraft);
+      }
+
+      if (existing.length > 1) {
+        await this.client.query("ROLLBACK");
+        return writeResult("blocked", null);
+      }
+
+      const inserted = await this.client.query(
+        `INSERT INTO caseproof_external_exchange_drafts (
+           id,
+           created_by_account_id,
+           source_account_id,
+           target_lab_id,
+           target_lab_directory_entry_id,
+           linked_caseproof_account_id,
+           reviewed_packet_id,
+           routing_decision_id,
+           routing_decision_version,
+           packet_review_version,
+           action_class,
+           delivery_channel,
+           draft_state,
+           idempotency_key_digest,
+           synthetic,
+           created_at,
+           updated_at,
+           confirmed_at,
+           cancelled_at,
+           deleted_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+           $11, $12, $13, $14, $15, $16, $17, $18, $19, $20
+         )
+         RETURNING ${EXTERNAL_EXCHANGE_DRAFT_COLUMNS}`,
+        [
+          candidate.draftId,
+          candidate.createdByAccountId,
+          candidate.sourceAccountId,
+          candidate.targetLabId,
+          candidate.targetLabDirectoryEntryId,
+          candidate.linkedCaseProofAccountId,
+          candidate.reviewedPacketId,
+          candidate.routingDecisionId,
+          candidate.routingDecisionVersion,
+          candidate.packetReviewVersion,
+          candidate.actionClass,
+          candidate.deliveryChannel,
+          candidate.draftState,
+          candidate.idempotencyKeyDigest,
+          candidate.synthetic,
+          candidate.createdAt,
+          candidate.updatedAt,
+          candidate.confirmedAt,
+          candidate.cancelledAt,
+          candidate.deletedAt
+        ]
+      );
+      if (inserted.rows.length !== 1) {
+        await this.client.query("ROLLBACK");
+        return writeResult("blocked", null);
+      }
+
+      const insertedDraft = mapPreparedDraftRow(inserted.rows[0], candidate.sourceAccountId, candidate.draftId);
+      if (!insertedDraft || !stableMetadataMatches(insertedDraft, candidate)) {
+        await this.client.query("ROLLBACK");
+        return writeResult("blocked", null);
+      }
+
+      await this.client.query("COMMIT");
+      return writeResult("created", insertedDraft);
+    } catch {
+      try {
+        await this.client.query("ROLLBACK");
+      } catch {
+        // Preserve the fail-closed result even if the connection already closed the transaction.
+      }
+      return writeResult("blocked", null);
+    }
+  }
 
   async getPreparedDraftById(
     sourceAccountId: string,
@@ -136,6 +297,82 @@ function mapPreparedDraftRow(
   }
 
   return cloneRecord(mapped.value);
+}
+
+function mapActivePreparedDraftRows(
+  rows: readonly QueryRow[],
+  sourceAccountId: string
+): CaseProofExternalExchangeDraftPersistenceRecord[] | null {
+  const records = rows.map((row) => mapPreparedDraftRow(row, sourceAccountId));
+  if (records.some((record) => record === null)) {
+    return null;
+  }
+
+  return records as CaseProofExternalExchangeDraftPersistenceRecord[];
+}
+
+function rowFromWriteCandidate(
+  candidate: CaseProofExternalExchangePreparedDraftWriteCandidate
+): QueryRow {
+  return {
+    id: candidate.draftId,
+    created_by_account_id: candidate.createdByAccountId,
+    source_account_id: candidate.sourceAccountId,
+    target_lab_id: candidate.targetLabId,
+    target_lab_directory_entry_id: candidate.targetLabDirectoryEntryId,
+    linked_caseproof_account_id: candidate.linkedCaseProofAccountId,
+    reviewed_packet_id: candidate.reviewedPacketId,
+    routing_decision_id: candidate.routingDecisionId,
+    routing_decision_version: candidate.routingDecisionVersion,
+    packet_review_version: candidate.packetReviewVersion,
+    action_class: candidate.actionClass,
+    delivery_channel: candidate.deliveryChannel,
+    draft_state: candidate.draftState,
+    idempotency_key_digest: candidate.idempotencyKeyDigest,
+    synthetic: candidate.synthetic,
+    created_at: candidate.createdAt,
+    updated_at: candidate.updatedAt,
+    confirmed_at: candidate.confirmedAt,
+    cancelled_at: candidate.cancelledAt,
+    deleted_at: candidate.deletedAt
+  };
+}
+
+function stableMetadataMatches(
+  record: CaseProofExternalExchangeDraftPersistenceRecord,
+  candidate: CaseProofExternalExchangePreparedDraftWriteCandidate
+): boolean {
+  return (
+    record.createdByAccountId === candidate.createdByAccountId &&
+    record.sourceAccountId === candidate.sourceAccountId &&
+    record.targetLabId === candidate.targetLabId &&
+    record.targetLabDirectoryEntryId === candidate.targetLabDirectoryEntryId &&
+    record.linkedCaseProofAccountId === candidate.linkedCaseProofAccountId &&
+    record.reviewedPacketId === candidate.reviewedPacketId &&
+    record.routingDecisionId === candidate.routingDecisionId &&
+    record.routingDecisionVersion === candidate.routingDecisionVersion &&
+    record.packetReviewVersion === candidate.packetReviewVersion &&
+    record.actionClass === candidate.actionClass &&
+    record.deliveryChannel === candidate.deliveryChannel &&
+    record.draftState === "prepared" &&
+    record.idempotencyKeyDigest === candidate.idempotencyKeyDigest &&
+    record.synthetic === true &&
+    record.confirmedAt === null &&
+    record.cancelledAt === null &&
+    record.deletedAt === null &&
+    record.active &&
+    !record.deleted
+  );
+}
+
+function writeResult(
+  status: CaseProofExternalExchangePreparedDraftWriteStatus,
+  draft: CaseProofExternalExchangeDraftPersistenceRecord | null
+): CaseProofExternalExchangePreparedDraftWriteResult {
+  return Object.freeze({
+    status,
+    draft: draft === null ? null : cloneRecord(draft)
+  });
 }
 
 function findDuplicateDraftIds(

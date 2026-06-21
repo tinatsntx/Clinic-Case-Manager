@@ -2,25 +2,25 @@
 
 Generated: 2026-06-21
 
-Status: Review checklist only for docs/static draft-write scope planning. Standing move-forward approval keeps the engineering loop moving, but it is not first-write approval by itself; this document is not an idle owner-wait gate and does not approve runtime writes, POST route adoption, send dispatch, lab exchange, status-event writes, lab acceptance, UI, production flag enablement, or PHI behavior.
+Status: Review checklist for draft-write scope planning and the isolated Postgres store create proof. Standing move-forward approval keeps the engineering loop moving; this document is not an idle owner-wait gate and does not approve POST route adoption, send dispatch, lab exchange, status-event writes, lab acceptance, UI, production flag enablement, or PHI behavior.
 
 ## Reviewed Scope
 
-This package defines the future boundary for one possible prepared-draft write:
+This package defines the boundary for one prepared-draft store write:
 
 - create one metadata-only `prepared` row in `caseproof_external_exchange_drafts`;
 - derive row facts from backend auth, exactly one active source-account membership, route policy, route-local parser proof, eligible send non-dispatch result, pure preparation candidate, server draft ID, idempotency-key digest, and server timestamps;
 - treat `created_by_account_id` as source-account provenance, not user-level actor provenance;
-- keep the first future write synthetic-only unless a later PHI/production slice explicitly changes that posture.
+- keep the first store write synthetic-only unless a later PHI/production slice explicitly changes that posture.
 
-No write is implemented by this review package.
+Only the Postgres store-level create proof is implemented by this package. No POST route calls it.
 
 ## Checklist
 
 - Confirm the current runtime remains no-write for POST draft candidates.
-- Confirm the read-only draft store remains read-only and used only by the internal GET draft route.
-- Confirm the future write scope is limited to `caseproof_external_exchange_drafts`.
-- Confirm the future write may create only `prepared` rows at the first implementation gate.
+- Confirm the draft store runtime route use remains read-only and used only by the internal GET draft route.
+- Confirm the store write scope is limited to `caseproof_external_exchange_drafts`.
+- Confirm the store write may create only `prepared` rows at the first implementation gate.
 - Confirm confirmation, cancellation, dispatch, lab exchange, status events, lab acceptance, public links, attachment storage, AI, production flag enablement, pilot start, and PHI remain separate gates.
 - Confirm raw idempotency keys, raw request bodies, raw payloads, notes, OCR text, patient identifiers, URLs, tokens, files, attachment names, AI prompt/response fields, delivery payloads, lab responses, public-link fields, and free-form PHI are forbidden.
 - Confirm duplicate or ambiguous active prepared drafts fail closed.
@@ -32,7 +32,6 @@ No write is implemented by this review package.
 
 This review does not approve:
 
-- TypeScript store write methods;
 - route adoption of the pure preparation contract;
 - POST draft write persistence;
 - draft confirmation;

@@ -11,6 +11,7 @@ const approvedReadOnlyDraftStoreRuntimeConsumers = [
   "sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts",
   "sync-backend/src/routes/caseProofExternalExchange.ts"
 ];
+const draftStorePath = "sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts";
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -61,14 +62,14 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDoc))).toBe(true);
   });
 
-  it("defines docs/static planning without approving draft writes", () => {
+  it("defines the store-level write proof without approving POST route writes", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("Draft-write scope planning only");
-    expect(plan).toContain("does not implement a write store method, POST route adoption");
-    expect(plan).toContain("It is not permission to write a draft now");
-    expect(plan).toContain("not permission to confirm, cancel, dispatch, exchange, accept, hold, send");
-    expect(plan).toContain("no store write method exists");
+    expect(plan).toContain("Draft-write scope planning plus isolated store-level create proof");
+    expect(plan).toContain("implements `createPreparedDraftIfAbsent`");
+    expect(plan).toContain("does not implement POST route adoption");
+    expect(plan).toContain("permission only for the isolated store method");
+    expect(plan).toContain("not permission for POST routes to persist drafts");
   });
 
   it("pins the current no-write runtime boundary", () => {
@@ -78,9 +79,10 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries");
     expect(plan).toContain("enabled synthetic GET draft reads are internal read-only");
     expect(plan).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
-    expect(plan).toContain("the read-only Postgres draft store exposes only prepared-draft lookup/list methods");
+    expect(plan).toContain("the Postgres draft store exposes prepared-draft lookup/list methods and the isolated `createPreparedDraftIfAbsent` method");
     expect(plan).toContain("the pure prepared-draft candidate contract is not imported by routes");
     expect(plan).toContain("no POST route persists a draft row");
+    expect(plan).toContain("no route, service, API client, UI, production gate, deployment file, or script calls the store write method");
   });
 
   it("limits the future write to one metadata-only prepared row", () => {
@@ -172,17 +174,17 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
       expect(plan).toContain(forbiddenScope);
     }
 
-    expect(ownerReview).toContain("does not approve runtime writes");
+    expect(ownerReview).toContain("does not approve POST route adoption");
     expect(ownerReview).toContain("Confirm the current runtime remains no-write for POST draft candidates");
-    expect(ownerReview).toContain("Confirm the future write scope is limited to `caseproof_external_exchange_drafts`");
-    expect(ownerReview).toContain("Confirm the future write may create only `prepared` rows at the first implementation gate");
+    expect(ownerReview).toContain("Confirm the store write scope is limited to `caseproof_external_exchange_drafts`");
+    expect(ownerReview).toContain("Confirm the store write may create only `prepared` rows at the first implementation gate");
     expect(ownerReview).toContain("Confirm identical idempotent retries return the existing metadata-only prepared draft");
     expect(ownerReview).toContain("Confirm same-digest metadata mismatches return a safe conflict");
     expect(ownerReview).toContain("unique partial index or transaction/lock concurrency strategy");
     expect(ownerReview).toContain("This review does not approve");
   });
 
-  it("requires later implementation proof before any prepared-draft write exists", () => {
+  it("requires store-level implementation proof and keeps route adoption separate", () => {
     const plan = readRepoFile(planDoc);
 
     for (const required of [
@@ -201,18 +203,20 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     ]) {
       expect(plan).toContain(required);
     }
+    expect(plan).toContain("`createPreparedDraftIfAbsent` satisfies the store-level portion");
+    expect(plan).toContain("POST route adoption remains not started");
   });
 
   it("updates coordinating docs without claiming runtime write behavior", () => {
     expect(readRepoFile("docs/caseproof-runtime-gate-plan.md")).toContain(
-      "docs-only external exchange draft-write scope planning"
+      "store-level prepared-draft create proof"
     );
     expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain(
-      "Draft-write scope planning is complete as docs/static guard only"
+      "Postgres prepared-draft create proof is complete"
     );
-    expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("Slice 120 status note");
-    expect(readRepoFile("MASTER_GOAL_PROMPT.md")).toContain("Slice 120 update");
-    expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Slice 120 Draft Write Scope Planning");
+    expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("Slice 122 status note");
+    expect(readRepoFile("MASTER_GOAL_PROMPT.md")).toContain("Slice 122 update");
+    expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Slice 122 Prepared Draft Store Write Proof");
   });
 
   it("keeps runtime files free of prepared-draft write adoption", () => {
@@ -247,9 +251,14 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
         /caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore/u
       )
     ).toEqual(approvedReadOnlyDraftStoreRuntimeConsumers);
+    expect(readRepoFile(draftStorePath)).toContain("createPreparedDraftIfAbsent");
+    expect(readRepoFile(draftStorePath)).toContain("INSERT INTO caseproof_external_exchange_drafts");
+    expect(readRepoFile(draftStorePath)).toContain("pg_advisory_xact_lock");
+
+    const nonStoreRuntimeFiles = runtimeFiles.filter((file) => file !== draftStorePath);
     expect(
       matchingFiles(
-        runtimeFiles,
+        nonStoreRuntimeFiles,
         /createPreparedDraft|insertPreparedDraft|persistPreparedDraft|writePreparedDraft|draftWriteScope|caseProofExternalExchangeDraftWrite|INSERT\s+INTO\s+caseproof_external_exchange_drafts|UPDATE\s+caseproof_external_exchange_drafts|DELETE\s+FROM\s+caseproof_external_exchange_drafts|draftWritePersistenceAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
       )
     ).toEqual([]);

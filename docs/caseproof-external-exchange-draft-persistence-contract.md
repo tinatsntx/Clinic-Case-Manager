@@ -2,13 +2,13 @@
 
 Generated: 2026-06-21
 
-Status: Pure draft persistence contract with schema-only SQL migration and read-only Postgres draft store. This document and `sync-backend/src/platform/caseProofExternalExchangeDraftPersistenceContract.ts` define a metadata-only external-exchange draft row and mapper. The table boundary now exists in `020_caseproof_external_exchange_drafts.sql`, and `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` adds a read-only Postgres draft store for prepared-draft lookups. The store is wired only into app startup and the internal read-only GET draft route. It remains unwired from services, API clients, UI, production gates, dispatch, and exchange behavior. There is no runtime write behavior, no API client, no UI, no write path, no dispatch, no lab exchange, no status-event write, no lab-acceptance write, no public/no-login link, no upload/storage path, no AI/model call, no production flag enablement, and no PHI behavior.
+Status: Pure draft persistence contract with schema-only SQL migration, read-only route adoption, and isolated Postgres prepared-draft create proof. This document and `sync-backend/src/platform/caseProofExternalExchangeDraftPersistenceContract.ts` define a metadata-only external-exchange draft row and mapper. The table boundary exists in `020_caseproof_external_exchange_drafts.sql`, and `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` now provides prepared-draft lookup/list methods plus a store-level `createPreparedDraftIfAbsent` method. The store remains wired into app startup and the internal read-only GET draft route only; the create method is not called by routes, services, API clients, UI, production gates, dispatch, or exchange behavior. There is no POST route write adoption, no API client, no UI, no dispatch, no lab exchange, no status-event write, no lab-acceptance write, no public/no-login link, no upload/storage path, no AI/model call, no production flag enablement, and no PHI behavior.
 
 ## Purpose
 
-The route-local parser proof can now validate metadata-only draft request, confirmation, and cancellation bodies. The platform now has the draft persistence shape, schema-only table boundary, a read-only prepared-draft store, and a narrow read-only GET route consumer before any write behavior exists.
+The route-local parser proof can validate metadata-only draft request, confirmation, and cancellation bodies. The platform now has the draft persistence shape, schema-only table boundary, a prepared-draft store, a narrow read-only GET route consumer, and an isolated store-level create proof before any POST route write behavior exists.
 
-This contract is intentionally pure, and the store remains limited to read-only runtime use. The read-only store reuses the pure mapper, exposes only prepared-draft lookup/list methods, and is consumed only by the internal GET draft route. It is not permission to write a draft, confirm a draft, cancel a draft, dispatch a send, exchange with a lab, or record a status event.
+This contract is intentionally pure, and runtime route use remains read-only. The store reuses the pure mapper, exposes prepared-draft lookup/list methods for the internal GET draft route, and exposes `createPreparedDraftIfAbsent` only as a store-level prepared-draft create proof. It is not permission to adopt POST route writes, confirm a draft, cancel a draft, dispatch a send, exchange with a lab, or record a status event.
 
 ## Row Shape
 
@@ -64,13 +64,13 @@ The contract returns mapped records with:
 - `aiRuntimeAllowed: false`
 - `productionPhiEntryAllowed: false`
 
-Only the internal GET draft route consumes this contract and the read-only Postgres draft store. No API client, service, production preflight, PHI gate, or UI consumes them. The store is not exported through the pure platform barrel.
+Only the internal GET draft route consumes this contract and the Postgres draft store at runtime. No API client, service, production preflight, PHI gate, or UI consumes the create method. The store is not exported through the pure platform barrel.
 
-## Read-Only Postgres Store
+## Postgres Draft Store
 
-`sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` provides a platform-local read-only store for prepared external-exchange drafts.
+`sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` provides a platform-local store for prepared external-exchange drafts.
 
-It exposes only:
+It exposes these read methods:
 
 - `getPreparedDraftById(sourceAccountId, draftId)`
 - `findPreparedDraftByIdempotencyDigest(sourceAccountId, idempotencyKeyDigest)`
@@ -78,7 +78,13 @@ It exposes only:
 
 The store reads only from `caseproof_external_exchange_drafts`, uses an explicit metadata-only column list, filters by `source_account_id`, `draft_state = 'prepared'`, and `deleted_at IS NULL`, reuses `mapCaseProofExternalExchangeDraftRow`, returns frozen defensive copies, and fails closed on missing, invalid, foreign, terminal, deleted, or ambiguous rows.
 
-It does not add runtime write methods, POST route adoption, auth integration changes, API clients, UI, dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI calls, production flag enablement, production migration execution, pilot start, or PHI behavior. The boundary remains no runtime write and no exchange behavior.
+It also exposes the store-level prepared-draft create method:
+
+- `createPreparedDraftIfAbsent(candidate)`
+
+That method accepts only an already-derived metadata-only candidate, validates the candidate through the pure mapper before querying, opens a transaction, obtains a `pg_advisory_xact_lock` scoped to `(source_account_id, idempotency_key_digest)`, checks active prepared rows, fails closed on invalid rows, duplicate active rows, or same-digest metadata conflicts, inserts exactly one explicit-column `prepared` row when no active match exists, maps the returned row through the pure mapper, and returns only `created`, `idempotent_existing`, or `blocked` with a frozen mapped draft or `null`.
+
+It does not add POST route adoption, auth integration changes, API clients, UI, dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI calls, production flag enablement, production migration execution, pilot start, or PHI behavior. The route boundary remains no POST persistence, no dispatch, and no exchange behavior.
 
 ## Verification
 
@@ -88,12 +94,12 @@ It does not add runtime write methods, POST route adoption, auth integration cha
 
 `sync-backend/tests/caseproofExternalExchangeDraftMigration.test.ts` proves the schema-only migration creates only `caseproof_external_exchange_drafts`, pins metadata-only columns, constraints, references, and indexes, and excludes PHI-heavy, payload, public-link, attachment, AI, status-event, acceptance, queue, route, flag, and runtime fields.
 
-`sync-backend/tests/platformPostgresExternalExchangeDraftStore.test.ts` proves the read-only Postgres draft store uses explicit columns, source-account predicates, prepared/deleted filters, pure mapper reuse, duplicate/ambiguous fail-closed behavior, frozen outputs, no denied fields, no write SQL, and no runtime wiring beyond the approved app-startup/internal read-only GET draft route seam.
+`sync-backend/tests/platformPostgresExternalExchangeDraftStore.test.ts` proves the Postgres draft store uses explicit columns, source-account predicates, prepared/deleted filters, pure mapper reuse, duplicate/ambiguous fail-closed behavior, frozen outputs, no denied fields, one store-level explicit insert path, transaction/advisory-lock idempotency proof, and no runtime wiring beyond the approved app-startup/internal read-only GET draft route seam.
 
-`sync-backend/tests/caseproofPostgresExternalExchangeDraftStoreBoundary.test.ts` proves the read-only store is wired only to app startup and the internal GET route seam, stays out of services, web runtime, config, platform barrel exports, production gates, and write or exchange behavior.
+`sync-backend/tests/caseproofPostgresExternalExchangeDraftStoreBoundary.test.ts` proves the store is wired only to app startup and the internal GET route seam, stays out of services, web runtime, config, platform barrel exports, production gates, and route write or exchange behavior.
 
 ## Explicit Non-Enablement
 
-This slice now includes only the read-only Postgres draft store plus the internal GET draft read route. It does not add an API client, UI, auth integration change, runtime write, draft write persistence, send dispatch, lab exchange, lab acceptance, status event, queue job, delivery integration, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, production migration execution, pilot start, or PHI behavior.
+This slice now includes the Postgres draft store read helpers, the internal GET draft read route, and the isolated store-level prepared-draft create proof. It does not add an API client, UI, auth integration change, POST route write adoption, send dispatch, lab exchange, lab acceptance, status event, queue job, delivery integration, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, production migration execution, pilot start, or PHI behavior.
 
 The runtime posture remains no dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior.

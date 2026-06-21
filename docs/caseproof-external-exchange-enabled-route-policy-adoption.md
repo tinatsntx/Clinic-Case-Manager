@@ -107,4 +107,4 @@ This slice does not add:
 
 ## Next Gate
 
-Later slices added the pure metadata-only request-body schema contract, route-local POST parser proof, read-only draft store, pure draft read contract, and internal no-body GET draft route. POST draft writes, dispatch, lab exchange, status events, lab acceptance, public links, attachment storage, AI runtime, production flag enablement, and PHI behavior remain disabled.
+Later slices added the pure metadata-only request-body schema contract, route-local POST parser proof, draft store read helpers, pure draft read contract, internal no-body GET draft route, and isolated store-level prepared-draft create proof. POST route draft writes, dispatch, lab exchange, status events, lab acceptance, public links, attachment storage, AI runtime, production flag enablement, and PHI behavior remain disabled.

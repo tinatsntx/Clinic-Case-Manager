@@ -2,21 +2,21 @@
 
 Generated: 2026-06-21
 
-Status: Draft-write scope planning only. This document defines the future prepared-draft write boundary after the pure Slice 118 preparation candidate contract, but it does not implement a write store method, POST route adoption, API client, UI, SQL migration, production flag enablement, draft write persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI/model call, pilot start, or PHI behavior.
+Status: Draft-write scope planning plus isolated store-level create proof. This document defines the prepared-draft write boundary after the pure Slice 118 preparation candidate contract and records that the Postgres draft store now implements `createPreparedDraftIfAbsent`. It does not implement POST route adoption, API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI/model call, pilot start, or PHI behavior.
 
 ## Purpose
 
 Slice 118 proved a pure prepared-draft candidate can be evaluated from metadata-only facts: request-body schema result, strict draft request body, eligible send non-dispatch result, active source-account scope, server-derived draft context, and the pure draft persistence mapper.
 
-The next risky boundary is not dispatch or exchange. It is the first future moment where a prepared draft row might be written. This plan records what that future write is allowed to mean before any implementation exists.
+The next risky boundary is not dispatch or exchange. It is the first moment where a prepared draft row can be written. This plan records what that store-level write is allowed to mean and keeps route adoption separate.
 
 This planning slice answers only this static question:
 
 ```text
-If a later slice writes a prepared external-exchange draft, what is the narrowest allowed scope?
+If the platform writes a prepared external-exchange draft, what is the narrowest allowed scope?
 ```
 
-It is not permission to write a draft now. It is not permission to confirm, cancel, dispatch, exchange, accept, hold, send, notify, expose a public link, upload/store files, call AI, enable production flags, or process PHI.
+The current implementation is permission only for the isolated store method. It is not permission for POST routes to persist drafts, confirm, cancel, dispatch, exchange, accept, hold, send, notify, expose a public link, upload/store files, call AI, enable production flags, or process PHI.
 
 ## Current Runtime Boundary
 
@@ -25,14 +25,14 @@ The current runtime boundary remains:
 - disabled external-exchange routes return `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`;
 - enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries after auth, operator-or-stricter role, no query metadata, exactly one active membership, and allowed route policy;
 - enabled synthetic GET draft reads are internal read-only and call only `getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)`;
-- the read-only Postgres draft store exposes only prepared-draft lookup/list methods;
+- the Postgres draft store exposes prepared-draft lookup/list methods and the isolated `createPreparedDraftIfAbsent` method;
 - the pure prepared-draft candidate contract is not imported by routes, app startup, services, stores, web runtime, config, migrations, production gates, or deployment files;
 - no POST route persists a draft row;
-- no store write method exists.
+- no route, service, API client, UI, production gate, deployment file, or script calls the store write method.
 
-## Future Prepared-Draft Write Scope
+## Prepared-Draft Write Scope
 
-A later prepared-draft write slice may be scoped only to creating one metadata-only `prepared` row in `caseproof_external_exchange_drafts`.
+The prepared-draft write scope is limited to creating one metadata-only `prepared` row in `caseproof_external_exchange_drafts`.
 
 The future write must be derived from:
 
@@ -73,7 +73,7 @@ The write may persist only the existing metadata row fields from the schema-only
 - `cancelled_at`
 - `deleted_at`
 
-For the first future write slice, the row must be `draft_state = prepared`, `confirmed_at = null`, `cancelled_at = null`, `deleted_at = null`, and `synthetic = true` unless a later PHI/production scope explicitly changes that posture.
+For this first write proof, the row must be `draft_state = prepared`, `confirmed_at = null`, `cancelled_at = null`, `deleted_at = null`, and `synthetic = true` unless a later PHI/production scope explicitly changes that posture.
 
 ## Required Fail-Closed Rules
 
@@ -99,7 +99,7 @@ Identical idempotent retries must return the existing metadata-only prepared dra
 
 ## Explicit Non-Scope
 
-The future prepared-draft write is not:
+The prepared-draft write is not:
 
 - draft confirmation;
 - draft cancellation;
@@ -122,9 +122,9 @@ The future prepared-draft write is not:
 
 Those remain separate tracked gates.
 
-## Required Later Proof Before Implementation
+## Store-Level Proof Now Required
 
-Before any later slice implements prepared-draft writes, it must prove:
+The store-level create proof must prove:
 
 1. Disabled `404` still happens before auth and body parsing while the external-exchange flag is false.
 2. Query metadata still fails before account lookup and before parser proof.
@@ -139,6 +139,8 @@ Before any later slice implements prepared-draft writes, it must prove:
 11. Identical retries return the existing metadata-only prepared draft, while same-digest metadata mismatches return a safe conflict without writing, dispatching, or updating terminal rows.
 12. No route, service, API client, UI, config, production gate, deployment file, or script gains dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior.
 
+`createPreparedDraftIfAbsent` satisfies the store-level portion with explicit SQL columns, pure mapper reuse, duplicate and metadata-mismatch fail-closed behavior, and a transaction/advisory-lock strategy. POST route adoption remains not started and must separately re-prove the route gates before calling the store method.
+
 ## Static Guard
 
-`sync-backend/tests/caseproofExternalExchangeDraftWriteScopePlanDocs.test.ts` proves this plan and owner-review checklist exist, preserve the current no-write runtime boundary, define only the narrow future prepared-draft write scope, and keep runtime source free of a prepared-draft write method or POST persistence adoption.
+`sync-backend/tests/caseproofExternalExchangeDraftWriteScopePlanDocs.test.ts` proves this plan and owner-review checklist exist, preserve the current no-POST-write runtime boundary, define only the narrow prepared-draft write scope, allow the single Postgres store method, and keep routes, services, API clients, UI, config, production gates, deployment files, and scripts free of POST persistence adoption.

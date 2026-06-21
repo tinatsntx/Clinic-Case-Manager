@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 121 pure prepared-draft preflight/idempotency contract complete locally; awaiting guarded push and GitHub poll.
+- Latest local-verified slice in this working tree: Slice 122 Postgres prepared-draft create proof complete locally; awaiting guarded push and GitHub poll.
 - Latest GitHub CI-verified CaseProof slice commit: `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`
 - Latest GitHub CI evidence: Web Sync CI run `27909104586` passed for `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
@@ -713,6 +713,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no route, app wiring, store method, SQL migration, API client, UI, config, production flag enablement, draft write persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
 - Local verification passed: focused preflight/docs/runtime/index suite 5 files / 33 tests, adjacent draft ladder suite 14 files / 98 tests, backend full suite 131 files / 1252 tests, backend build, `git diff --check` with CRLF notices only, prepared-draft write-adoption scan with no matches, runtime preflight-adoption scan with no matches, and tighter credential-shaped scan with no matches.
 
+## Slice 122 Verification Summary
+
+- Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
+- The method validates metadata-only candidates through the pure mapper before querying, locks `(source_account_id, idempotency_key_digest)` with `pg_advisory_xact_lock`, fails closed on duplicate active rows and same-digest metadata conflicts, inserts only one explicit-column synthetic `prepared` row into `caseproof_external_exchange_drafts`, maps the returned row through the pure mapper, and returns only `created`, `idempotent_existing`, or `blocked`.
+- Updated store behavior tests, boundary tests, and docs/static guards to allow only this store-level insert path while keeping routes, services, API clients, UI, config, production gates, deployment files, and scripts free of POST persistence adoption.
+- This slice adds no POST route adoption, API client, UI, config, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
+- Local verification passed: focused store/write-scope/runtime-doc/request-body guard suite 8 files / 56 tests; backend full suite 131 files / 1255 tests; backend build; `git diff --check` with CRLF notices only; changed-file secret-pattern scan with no matches; and Codex state DB subagent cleanup verification with 0 unarchived spawned children in both state stores.
+
 ## Slice 101 Verification Summary
 
 - Added request-body parser-readiness guard docs in `docs/caseproof-external-exchange-request-body-parser-readiness.md` and `docs/caseproof-external-exchange-request-body-parser-readiness-owner-review.md`.
@@ -736,4 +744,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the read-only GET draft route, pure preparation candidate contract, Slice 119 hosted-proof refresh, Slice 120 docs/static draft-write scope planning, and Slice 121 pure prepared-draft preflight/idempotency contract; draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate is route-level server-derived draft-write context/readiness beyond the read-only GET draft route, pure preparation candidate contract, Slice 120 docs/static draft-write scope planning, Slice 121 pure prepared-draft preflight/idempotency contract, and Slice 122 Postgres prepared-draft create proof; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.

@@ -29,7 +29,7 @@ Any parser or exchange expansion must keep proving all of these:
 12. Unsupported external-exchange paths and unsupported methods return sanitized `404` with no policy/parser summary under both disabled and enabled flag states.
 13. Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, query metadata, or raw body content.
 14. All parser results keep route enablement, draft persistence, send dispatch, lab exchange, status-event writes, lab-acceptance writes, public links, attachment storage, AI runtime, production flag enablement, writes, and production PHI entry false unless a later tracked gate separately changes one of those scopes.
-15. POST parser proof does not adopt the read-only draft store; the read-only draft store is used only by the no-body internal GET draft route. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
+15. POST parser proof does not call the draft store create method; the no-body internal GET draft route uses only the store read method. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists.
 
 ## Slice 104 Satisfaction
 

@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Pure prepared-draft preflight/idempotency contract. This contract defines the last deterministic decision before a later prepared-draft row could be written, but it does not create, insert, update, persist, confirm, cancel, dispatch, or exchange a draft.
+Status: Pure prepared-draft preflight/idempotency contract. This contract defines the last deterministic decision before a prepared-draft row can be written, but it does not create, insert, update, persist, confirm, cancel, dispatch, or exchange a draft.
 
 ## Purpose
 
@@ -55,13 +55,13 @@ This contract keeps every operational switch false:
 - `aiRuntimeAllowed: false`
 - `productionPhiEntryAllowed: false`
 
-It adds no route, store method, SQL migration, app startup wiring, service wiring, web API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
+It adds no route, app startup wiring, service wiring, web API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior. The later Postgres store method consumes equivalent tri-state/idempotency semantics, but this pure contract remains runtime-unwired.
 
 ## Future Write Gate Requirements
 
-Before any later prepared-draft write method exists, the implementation must prove one of these concurrency strategies:
+Before any route adopts prepared-draft writes, the implementation must prove one of these concurrency strategies:
 
 - a unique partial index for one active prepared draft per `(source_account_id, idempotency_key_digest)`; or
 - a transaction/lock strategy that proves identical retries return the existing metadata-only draft and mismatches or multiple matches return a safe conflict.
 
-Standing move-forward approval keeps implementation from idling, but it is not first-write approval by itself. A future first-write slice still needs a concrete operational scope, fail-closed tests, concurrency proof, and no PHI/production flag expansion.
+The store-level `createPreparedDraftIfAbsent` method uses the transaction/lock strategy. Route adoption still needs a concrete operational scope, fail-closed route tests, concurrency/idempotency proof at the call boundary, and no PHI/production flag expansion.

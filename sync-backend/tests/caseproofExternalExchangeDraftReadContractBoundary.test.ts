@@ -128,7 +128,8 @@ describe("CaseProof external exchange draft read contract boundary", () => {
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
     expect(doc).toContain("Metadata-only read response contract");
-    expect(doc).toContain("wires only the internal GET route to the read-only Postgres draft store");
+    expect(doc).toContain("wires only the internal GET route to the Postgres draft store read method");
+    expect(doc).toContain("separate prepared-draft create proof, but this read route does not call it");
     expect(doc).toContain("no source account IDs, created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, or PHI");
     expect(doc).toContain("draftWritePersistenceAllowed: false");
     expect(doc).toContain("sendDispatchAllowed: false");

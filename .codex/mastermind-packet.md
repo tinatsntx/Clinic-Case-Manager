@@ -12,28 +12,27 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 121: pure prepared-draft preflight/idempotency contract.
+Slice 122: Postgres prepared-draft create proof.
 
 Commit identity:
 
 ```text
-recorded by the Slice 121 Git commit metadata
+recorded by the Slice 122 Git commit metadata
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof prepared draft preflight
+feat: add CaseProof prepared draft store write proof
 ```
 
 Observed results:
 
-- Added `sync-backend/src/platform/caseProofExternalExchangePreparedDraftPreflightContract.ts` as a pure prepared-draft preflight/idempotency contract.
-- Added platform behavior coverage, a runtime boundary guard, and `docs/caseproof-external-exchange-prepared-draft-preflight-contract.md`.
-- The contract accepts backend-derived active source account scope, an eligible pure preparation result, and an explicit idempotency digest lookup summary that distinguishes no active match, one active match, and ambiguous active matches.
-- It returns a new prepared-draft candidate, an idempotent existing prepared draft, or a fail-closed blocked result; identical retries return the existing metadata-only prepared draft while same-digest metadata mismatches, foreign rows, deleted rows, terminal rows, invalid lookups, raw idempotency keys, unsafe payload fields, and PHI-shaped fields fail closed.
-- This slice adds no route, app wiring, store method, SQL migration, API client, UI, config, production flag enablement, draft write persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
-- Local verification passed: focused preflight/docs/runtime/index suite 5 files / 33 tests, adjacent draft ladder suite 14 files / 98 tests, backend full suite 131 files / 1252 tests, backend build, `git diff --check` with CRLF notices only, prepared-draft write-adoption scan with no matches, runtime preflight-adoption scan with no matches, and tighter credential-shaped scan with no matches.
+- Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
+- Updated store behavior tests, boundary tests, and docs/static guards for the store-level proof.
+- The method validates metadata-only candidates through the pure mapper, locks `(source_account_id, idempotency_key_digest)` with `pg_advisory_xact_lock`, fails closed on duplicate active rows and same-digest metadata conflicts, inserts only one explicit-column synthetic `prepared` row into `caseproof_external_exchange_drafts`, maps the returned row through the pure mapper, and returns only `created`, `idempotent_existing`, or `blocked`.
+- This slice adds no POST route adoption, API client, UI, config, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
+- Local verification passed: focused store/write-scope/runtime-doc/request-body guard suite 8 files / 56 tests; backend full suite 131 files / 1255 tests; backend build; `git diff --check` with CRLF notices only; changed-file secret-pattern scan with no matches; and Codex state DB subagent cleanup verification with 0 unarchived spawned children in both state stores.
 - Slice 119 pushed commit `183377cff735dd4b96e3e338950e7cbcc5d3e20d`; direct GitHub poll for that commit returned no workflow runs.
 - Slice 118 hosted proof: Web Sync CI run `27908508550` passed for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - Slice 117 hosted proof: Web Sync CI run `27907995670` passed for `ee1505bc8981205598eb961844957701df7db31c`.
@@ -208,6 +207,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: later external-exchange behavior beyond the read-only GET draft route, pure preparation candidate contract, docs/static draft-write scope planning, and pure prepared-draft preflight/idempotency contract; draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Next active candidate: route-level server-derived draft-write context/readiness beyond the read-only GET draft route, pure preparation candidate contract, docs/static draft-write scope planning, pure prepared-draft preflight/idempotency contract, and the Postgres prepared-draft create proof; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -172,7 +172,7 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(plan).toContain("malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, and PHI-shaped bodies fail closed");
     expect(plan).toContain("exactly one active membership is required");
     expect(plan).toContain("all non-dispatch contract operational switches remain false");
-    expect(plan).toContain("POST parser proof does not adopt the read-only draft store; the read-only draft store is used only by the no-body internal GET draft route. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists");
+    expect(plan).toContain("POST parser proof does not call the draft store create method; the no-body internal GET draft route uses only the store read method. No POST draft persistence, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists");
   });
 
   it("keeps owner-review focused on checklist and non-approval", () => {

@@ -116,6 +116,7 @@ describe("CaseProof attachment/photo contract boundary", () => {
     expect(doc).toContain("persistenceAllowed: false");
     expect(doc).toContain("publicAccessEnabled: false");
     expect(doc).toContain("aiProcessingAllowed: false");
-    expect(doc).toContain("AI runtime gate");
+    expect(doc).toContain("AI runtime gate after this pure contract is implemented separately");
+    expect(doc).toContain("Limited pilot gate");
   });
 });

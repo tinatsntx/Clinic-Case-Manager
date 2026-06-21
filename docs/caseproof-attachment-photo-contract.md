@@ -123,4 +123,4 @@ This slice does not add:
 
 ## Next Gate
 
-The next standing-approved runtime gate after this pure contract is the AI runtime gate. Actual attachment/photo upload, download, storage, preview, scan, transform, retention, or PHI handling remains a later runtime implementation gate and must add disabled/default-false behavior, route manifest proof, PHI-gate proof, no-cache/no-index download posture, auth/account authorization proof, audit/retention proof, BAA/vendor posture, and PHI-safe tests before any attachment behavior exists.
+The AI runtime gate after this pure contract is implemented separately as a pure non-invocation gate. The next standing-approved runtime gate is the Limited pilot gate. Actual attachment/photo upload, download, storage, preview, scan, transform, retention, or PHI handling remains a later runtime implementation gate and must add disabled/default-false behavior, route manifest proof, PHI-gate proof, no-cache/no-index download posture, auth/account authorization proof, audit/retention proof, BAA/vendor posture, and PHI-safe tests before any attachment behavior exists.

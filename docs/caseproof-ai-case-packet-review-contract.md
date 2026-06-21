@@ -263,7 +263,7 @@ Disallowed phrasing:
 
 ## Feature flags
 
-These are future Slice 10+ runtime gate names only. They are not implemented flags in the current CaseProof contract ladder, and no routes exist for them.
+These are historical placeholder names from the early Slice 10+ planning ladder only. They are not implemented flags in the current CaseProof contract ladder, no routes exist for them, and Slice 84's pure AI runtime gate does not add config parsing, model invocation, prompt relay, prompt/response/result storage, or CaseProof AI runtime behavior.
 
 ```text
 AI_CASE_PACKET_REVIEW_ENABLED=false

@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 83 pure attachment/photo contract; the final slice report records the pushed SHA.
-- Latest GitHub CI-verified CaseProof slice commit: `85719f2e1b7c4a4453e511a0fdf296350d431c2b`
-- Latest GitHub CI evidence: Web Sync CI run `27890517451` passed for `85719f2e1b7c4a4453e511a0fdf296350d431c2b`
+- Latest local-verified slice in this working tree: Slice 84 pure AI runtime gate; the final slice report records the pushed SHA.
+- Latest GitHub CI-verified CaseProof slice commit: `6bfc08e1201653460acbd7bc9d56ebad4bd782dc`
+- Latest GitHub CI evidence: Web Sync CI run `27892819994` passed for `6bfc08e1201653460acbd7bc9d56ebad4bd782dc`
+- GitHub check for Slice 83: after the three-minute wait, `gh run list --commit 6bfc08e` returned Web Sync CI run `27892819994` completed successfully.
 - GitHub check for Slice 82: after the three-minute wait, `gh run list --commit 85719f2` returned Web Sync CI run `27890517451` completed successfully.
 - GitHub check for Slice 80: after the three-minute wait, `gh run list --commit 25f5cee` returned Web Sync CI run `27889990903` completed successfully.
 - GitHub check for Slice 79: after the three-minute wait, `gh run list --commit 09e7d7a` returned no workflow runs.
@@ -301,10 +302,24 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - Expanded CaseProof attachment runtime/config scan passed with no matches in backend routes/services/auth/admin/db, web runtime, iOS runtime, deploy/workflows/scripts, env examples, or project config.
 - Web-sync attachment baseline-token scan passed with no matches in the CaseProof attachment contract, tests, or docs.
 
+## Slice 84 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofAiRuntimeGate.ts` as a pure CaseProof AI runtime eligibility and safety-posture gate.
+- The gate can return `eligible_draft` only for an existing metadata-only AI review manifest, but it never allows model invocation, routes, prompt storage, response storage, result persistence, external AI, autonomous approval, case decisions, or sensitive payloads.
+- Added focused contract tests, boundary tests, docs, and coordination/status guard updates.
+- The boundary proof scans backend runtime/config, web runtime, iOS runtime, root deploy/compose files, AI proxy files, workflows, scripts, migrations, and docs for CaseProof AI runtime wiring while preserving existing non-CaseProof CDL AI extraction surfaces.
+- Focused AI runtime/docs guard suite passed: 8 files / 43 tests.
+- `cd sync-backend && npm test`: passed, 103 files / 1058 tests.
+- `cd sync-backend && npm run build`: passed.
+- `git diff --check`: passed with CRLF notices only.
+- CaseProof AI runtime wiring scan passed with no matches in backend runtime/config, web runtime, iOS runtime, root deploy/compose files, AI proxy files, workflows, deploy files, scripts, env examples, or project config.
+- CaseProof AI runtime flag/table scan passed with no matches.
+- Gate-source denylist scan passed with no runtime/provider/storage/PHI tokens.
+
 ## Current Boundary
 
-The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, pure no-login/public-link non-issuance contract, and pure attachment/photo non-storage contract exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
+The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, pure no-login/public-link non-issuance contract, pure attachment/photo non-storage contract, and pure AI runtime non-invocation gate exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, AI prompt/response/result storage, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved AI runtime gate.
+Continue only in verified slices. The next implementation candidate is the standing-approved limited pilot gate.

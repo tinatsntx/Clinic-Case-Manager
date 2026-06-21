@@ -102,7 +102,7 @@ Make these order rules explicit in any future slice:
 - The web display phrase has been used for the read-only web CaseProof lab-directory display/client.
 - The synthetic lab-directory acceptance smoke checks are implemented as test-only proof in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`.
 - The human-review UI proof is implemented as a Settings-only synthetic local-state surface.
-- The no-login/public-link contract is implemented separately as a pure non-issuance contract, and the attachment/photo contract is implemented separately as a pure non-storage contract; the next ladder item is the AI runtime gate.
+- The no-login/public-link contract is implemented separately as a pure non-issuance contract, the attachment/photo contract is implemented separately as a pure non-storage contract, and the AI runtime gate is implemented separately as a pure non-invocation contract; the next ladder item is the Limited pilot gate.
 - Codex should keep moving on small verified slices instead of waiting on owner/exact-phrase approval.
 - The implemented route adopts `evaluateCaseProofLabDirectoryApiPolicy` before any lab-directory store read and derives account scope server-side.
 - `labDirectoryApiPolicy` must stay out of service, web client, and UI runtime paths except for the approved internal route.

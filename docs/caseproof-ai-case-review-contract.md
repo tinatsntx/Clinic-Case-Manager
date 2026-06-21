@@ -126,12 +126,15 @@ This slice does not add:
 - email, SMS, or external lab sending;
 - production PHI behavior.
 
+Slice 84 adds a separate pure CaseProof AI runtime gate in `sync-backend/src/platform/caseProofAiRuntimeGate.ts` with boundary proof in `sync-backend/tests/caseproofAiRuntimeGateBoundary.test.ts`. That gate is metadata-only and non-invocation: it does not call the existing CDL AI extraction relay, does not call ai-proxy, does not build prompts, does not store prompts/responses/results, does not add routes or UI, and does not enable PHI behavior. Existing CDL import AI extraction remains a separate non-CaseProof surface.
+
 ## Future Runtime Gates
 
 Before any runtime AI case review can run on real cases, the project needs owner approval plus:
 
 - PHI gate and retention policy;
-- attachment/photo contract;
+- completed attachment/photo contract;
+- completed pure AI runtime gate;
 - storage/access policy;
 - audit and redaction policy;
 - model/provider policy;

@@ -195,7 +195,8 @@ describe("CaseProof lab-directory synthetic acceptance smoke", () => {
     expect(boundary).toContain("The Settings-only synthetic human-review UI proof is implemented separately");
     expect(boundary).toContain("The no-login/public-link contract is implemented separately as a pure non-issuance contract");
     expect(boundary).toContain("The attachment/photo contract is implemented separately as a pure non-storage contract");
-    expect(boundary).toContain("The next ladder item is the AI runtime gate");
+    expect(boundary).toContain("The AI runtime gate is implemented separately as a pure non-invocation contract");
+    expect(boundary).toContain("The next ladder item is the Limited pilot gate");
   });
 
   it("returns disabled 404 before auth, account scope, or lab store access", async () => {

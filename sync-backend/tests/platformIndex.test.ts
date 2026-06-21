@@ -19,6 +19,7 @@ const expectedExportTargets = [
   "caseProofRoutingDecision",
   "caseProofPublicLinkContract",
   "caseProofAttachmentPhotoContract",
+  "caseProofAiRuntimeGate",
   "accountPersistenceContract",
   "caseProofAccountStoreContract",
   "accountScopeSelection"
@@ -65,6 +66,8 @@ describe("CaseProof platform index", () => {
     expect(typeof platform.isSafeCaseProofPublicLinkContractResult).toBe("function");
     expect(typeof platform.evaluateCaseProofAttachmentPhotoContract).toBe("function");
     expect(typeof platform.isSafeCaseProofAttachmentPhotoContractResult).toBe("function");
+    expect(typeof platform.evaluateCaseProofAiRuntimeGate).toBe("function");
+    expect(typeof platform.isSafeCaseProofAiRuntimeGateResult).toBe("function");
     expect(typeof platform.listCaseProofPersistenceContractNames).toBe("function");
     expect(typeof platform.validateCaseProofAccountKindTransition).toBe("function");
     expect(typeof platform.mapCaseProofAccountRow).toBe("function");
@@ -74,6 +77,7 @@ describe("CaseProof platform index", () => {
     expect(platform.caseProofRoutingDecisionStatusSchema.options).toContain("human_review_required");
     expect(platform.caseProofPublicLinkStatusSchema.options).toContain("eligible_draft");
     expect(platform.caseProofAttachmentPhotoStatusSchema.options).toContain("eligible_draft");
+    expect(platform.caseProofAiRuntimeGateStatusSchema.options).toContain("eligible_draft");
   });
 
   it("exports only pure platform modules and does not reference runtime surfaces", () => {
@@ -124,6 +128,7 @@ describe("CaseProof platform index", () => {
     expect(doc).toContain("approved read-only lab-directory display");
     expect(doc).toContain("public-link contract");
     expect(doc).toContain("attachment/photo contract");
+    expect(doc).toContain("AI runtime gate");
     expect(doc).toContain("Approved Settings display guardrails");
     expect(doc).toContain("no direct platform-module import by web");
     expect(doc).not.toContain("019_caseproof_lab_directory.sql` uncreated");

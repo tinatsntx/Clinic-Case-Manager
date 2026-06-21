@@ -7,8 +7,6 @@ import type {
   CaseProofAccountStore
 } from "../platform/caseProofAccountStoreContract";
 import type { CaseProofLabDirectoryStore } from "../platform/caseProofPostgresLabDirectoryStore";
-import type { LabDirectoryEntry } from "../platform/labDirectory";
-import type { CaseProofLabDirectoryPersistenceRecord } from "../platform/labDirectoryPersistenceContract";
 import {
   buildLabDirectoryEntryResponse,
   buildLabDirectoryListResponse
@@ -105,20 +103,6 @@ function evaluateAuthorizedPolicy(
   });
 }
 
-function labDirectoryEntryFromRecord(record: CaseProofLabDirectoryPersistenceRecord): LabDirectoryEntry {
-  return {
-    labId: record.labId,
-    displayName: record.displayName,
-    entryKind: record.entryKind,
-    connectionStatus: record.connectionStatus,
-    caseProofVerificationStatus: record.caseProofVerificationStatus,
-    owningAccountId: record.owningAccountId,
-    linkedCaseProofAccountId: record.linkedCaseProofAccountId,
-    createdByAccountId: record.createdByAccountId,
-    synthetic: record.synthetic
-  };
-}
-
 export function registerCaseProofLabDirectoryRoutes(
   app: FastifyInstance,
   config: AppConfig,
@@ -147,7 +131,7 @@ export function registerCaseProofLabDirectoryRoutes(
       }
 
       const entries = await labDirectoryStore.listLabDirectoryEntriesForAccount(activeAccountScope!.accountId);
-      return reply.send(buildLabDirectoryListResponse(entries.map(labDirectoryEntryFromRecord)));
+      return reply.send(buildLabDirectoryListResponse(entries));
     }
   );
 
@@ -178,7 +162,7 @@ export function registerCaseProofLabDirectoryRoutes(
         return reply.code(404).send({ error: "not_found" });
       }
 
-      const response = buildLabDirectoryEntryResponse(labDirectoryEntryFromRecord(entry));
+      const response = buildLabDirectoryEntryResponse(entry);
       return response === null ? reply.code(404).send({ error: "not_found" }) : reply.send(response);
     }
   );

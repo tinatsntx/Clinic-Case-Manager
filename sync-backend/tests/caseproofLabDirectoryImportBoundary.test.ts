@@ -110,19 +110,11 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
   },
   {
-    modulePath: "../platform/labDirectory",
-    relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
-  },
-  {
     modulePath: "../platform/labDirectoryApiDto",
     relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
   },
   {
     modulePath: "../platform/labDirectoryApiPolicy",
-    relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
-  },
-  {
-    modulePath: "../platform/labDirectoryPersistenceContract",
     relativePath: "sync-backend/src/routes/caseProofLabDirectory.ts"
   }
 ];

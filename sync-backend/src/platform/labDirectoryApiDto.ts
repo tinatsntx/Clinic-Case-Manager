@@ -5,8 +5,13 @@ import {
   isSeamlessExchangeLabCandidate,
   labConnectionStatusSchema,
   labDirectoryEntryKindSchema,
+  type LabDirectoryEntry,
   normalizeLabDirectoryEntry
 } from "./labDirectory";
+import {
+  mapCaseProofLabDirectoryRow,
+  type CaseProofLabDirectoryPersistenceRecord
+} from "./labDirectoryPersistenceContract";
 
 const boundedApiIdentifier = z
   .string()
@@ -46,23 +51,21 @@ export interface CaseProofLabDirectoryEntryResponse {
 }
 
 export function mapLabDirectoryEntryToApiDto(entryInput: unknown): CaseProofLabDirectoryApiDto | null {
+  if (isCaseProofLabDirectoryPersistenceRecord(entryInput)) {
+    return mapDirectoryPersistenceRecordToApiDto(entryInput);
+  }
+
+  const rowMapped = mapCaseProofLabDirectoryRow(entryInput);
+  if (rowMapped.ok) {
+    return mapDirectoryPersistenceRecordToApiDto(rowMapped.value);
+  }
+
   const entry = normalizeLabDirectoryEntry(entryInput);
   if (!entry) {
     return null;
   }
 
-  const parsed = caseProofLabDirectoryApiDtoSchema.safeParse({
-    id: entry.labId,
-    entryKind: entry.entryKind,
-    displayName: entry.displayName,
-    connectionStatus: entry.connectionStatus,
-    caseProofVerificationStatus: entry.caseProofVerificationStatus,
-    manualPacketAllowed: isManualLabSelectable(entry),
-    seamlessExchangeEligible: isSeamlessExchangeLabCandidate(entry),
-    synthetic: entry.synthetic
-  });
-
-  return parsed.success ? Object.freeze({ ...parsed.data }) : null;
+  return mapDirectoryEntryToApiDto(entry);
 }
 
 export function buildLabDirectoryListResponse(entriesInput: readonly unknown[]): Readonly<CaseProofLabDirectoryListResponse> {
@@ -83,4 +86,59 @@ export function buildLabDirectoryEntryResponse(
 
 export function isSafeLabDirectoryApiDto(value: unknown): value is CaseProofLabDirectoryApiDto {
   return caseProofLabDirectoryApiDtoSchema.safeParse(value).success;
+}
+
+function mapDirectoryEntryToApiDto(entry: Readonly<LabDirectoryEntry>): CaseProofLabDirectoryApiDto | null {
+  const manualPacketAllowed = isManualLabSelectable(entry);
+  const seamlessExchangeEligible = isSeamlessExchangeLabCandidate(entry);
+
+  const parsed = caseProofLabDirectoryApiDtoSchema.safeParse({
+    id: entry.labId,
+    entryKind: entry.entryKind,
+    displayName: entry.displayName,
+    connectionStatus: entry.connectionStatus,
+    caseProofVerificationStatus: entry.caseProofVerificationStatus,
+    manualPacketAllowed,
+    seamlessExchangeEligible,
+    synthetic: entry.synthetic
+  });
+
+  return parsed.success ? Object.freeze({ ...parsed.data }) : null;
+}
+
+function isCaseProofLabDirectoryPersistenceRecord(
+  entryInput: unknown
+): entryInput is CaseProofLabDirectoryPersistenceRecord {
+  return (
+    typeof entryInput === "object" &&
+    entryInput !== null &&
+    "rowId" in entryInput &&
+    "manualSelectable" in entryInput &&
+    "seamlessExchangeCandidate" in entryInput &&
+    "createdAt" in entryInput &&
+    "updatedAt" in entryInput
+  );
+}
+
+function mapDirectoryPersistenceRecordToApiDto(
+  record: Readonly<CaseProofLabDirectoryPersistenceRecord>
+): CaseProofLabDirectoryApiDto | null {
+  const manualPacketAllowed = typeof record.manualSelectable === "boolean" ? record.manualSelectable : false;
+  const seamlessExchangeEligible =
+    typeof record.seamlessExchangeCandidate === "boolean"
+      ? record.seamlessExchangeCandidate
+      : false;
+
+  const parsed = caseProofLabDirectoryApiDtoSchema.safeParse({
+    id: record.labId,
+    entryKind: record.entryKind,
+    displayName: record.displayName,
+    connectionStatus: record.connectionStatus,
+    caseProofVerificationStatus: record.caseProofVerificationStatus,
+    manualPacketAllowed,
+    seamlessExchangeEligible,
+    synthetic: record.synthetic
+  });
+
+  return parsed.success ? Object.freeze({ ...parsed.data }) : null;
 }

@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 130 route-level sanitized draft server fact-derivation proof in the current working tree, pending guarded-push commit.
+- Latest local-verified slice in this working tree: Slice 131 lab-directory route DTO mapper boundary cleanup in the current working tree, pending guarded-push commit.
 - Latest GitHub CI-verified CaseProof slice commit: `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
 - Latest GitHub CI evidence: Web Sync CI run `27913965547` passed for `841bfd11f2b03b5518ce9552ba20b3354560eeb4`
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
@@ -791,6 +791,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no new route, SQL migration, Postgres query, live lookup, POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, production flag enablement, or PHI behavior.
 - Local verification passed: focused route/docs suite 8 files / 52 tests; adjacent source/server-facts guard suite 9 files / 44 tests; focused coordination/docs suite 5 files / 28 tests; lab-directory import allowlist rerun 2 files / 14 tests; backend full suite 147 files / 1325 tests; backend build; `git diff --check` with CRLF notices only; route/app no-go scan for server-facts assembler, pure preparation/preflight, draft-store write adoption, direct source-helper/lab-directory lookup calls, and operational true switches with no matches.
 
+## Slice 131 Verification Summary
+
+- Moved lab-directory persistence-record DTO mapping into `sync-backend/src/platform/labDirectoryApiDto.ts`, reusing the existing pure `mapCaseProofLabDirectoryRow` path for persistence-backed records.
+- Updated `sync-backend/src/routes/caseProofLabDirectory.ts` so the disabled/read-only lab-directory routes pass store records directly to DTO builders instead of importing lower-level lab-directory persistence contracts.
+- Updated lab-directory import and persistence boundary tests so routes stay behind the DTO path and runtime code outside platform does not consume `labDirectoryPersistenceContract` directly.
+- This cleanup adds no route, route registration, API client, UI, auth change, migration, query expansion, write path, seed data, production flag enablement, lab exchange, public/no-login link, upload/storage path, AI/model call, or PHI behavior.
+- Local verification passed: focused lab-directory DTO/route/import/persistence suite 4 files / 37 tests; earlier same-turn broader verification also passed backend full suite 147 files / 1325 tests, backend build, web full suite/build, Docker compose config, and `git diff --check` with CRLF notices only.
+- Helper review found no blocking issue and noted a future optional DTO malformed-record unit test as non-blocking hardening.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -822,4 +831,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate after Slice 130 verification is server-facts assembler adoption proof before the create-draft route calls the pure preparation contract, prepared-draft preflight, or store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate after Slice 131 verification is server-facts assembler adoption proof before the create-draft route calls the pure preparation contract, prepared-draft preflight, or store write method; dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, POST route draft persistence, and PHI behavior remain not started.

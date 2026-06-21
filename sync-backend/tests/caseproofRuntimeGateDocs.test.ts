@@ -122,10 +122,10 @@ describe("CaseProof runtime gate planning docs", () => {
   it("keeps the supporting gate docs anchored to stable policy tokens", () => {
     const runtimePlan = readRepoFile("docs/caseproof-runtime-gate-plan.md");
     expect(runtimePlan).toContain(
-      "Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, one approved read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design."
+      "Status: Phase 1 account schema, disabled account runtime gate, schema-only lab-directory migration, disabled lab-directory runtime flag, one approved disabled read-only account-scope route, one approved read-only Settings account-scope display, one approved read-only Postgres lab-directory store, one approved disabled internal lab-directory route pair, one approved read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs-only account-scoped authorization design, docs-only future schema migration design, and docs-only production migration execution design."
     );
     expect(runtimePlan).toContain(
-      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, docs/static-only authorization, future schema migration, and production migration execution design."
+      "Later runtime gates below remain **not started** except for the explicitly approved read-only account-scope endpoint and Settings display, schema-only lab-directory migration, disabled lab-directory runtime flag, read-only Postgres lab-directory store, disabled internal lab-directory routes, read-only Settings lab-directory display, test-only synthetic lab-directory acceptance smoke proof, Settings-only synthetic human-review UI proof, pure public-link contract, pure attachment/photo contract, pure AI runtime gate, pure limited pilot gate, docs/static-only authorization, future schema migration, and production migration execution design."
     );
     expect(runtimePlan).toContain("Route manifest and disabled-route proof");
     expect(runtimePlan).toContain("External exchange and send gate");
@@ -150,7 +150,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(masterGoalPrompt).toContain("pure no-login/public-link contract");
     expect(masterGoalPrompt).toContain("pure attachment/photo contract");
     expect(masterGoalPrompt).toContain("pure AI runtime gate");
-    expect(masterGoalPrompt).toContain("Limited pilot gate as the next standing-approved planning slice.");
+    expect(masterGoalPrompt).toContain("pure limited pilot gate");
+    expect(masterGoalPrompt).toContain("Verified-lab onboarding and live-lookup planning as the next standing-approved non-PHI slice.");
     expect(masterGoalPrompt).not.toContain("absent lab-directory web surfaces");
     expect(masterGoalPrompt).not.toContain("web lab-directory client/display, additional SQL migrations");
     expect(masterGoalPrompt).not.toContain("Read-only web CaseProof lab-directory display/client, but only after the exact owner approval phrase.");
@@ -208,7 +209,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("Pure no-login/public-link contract is complete");
     expect(handoff).toContain("Pure attachment/photo contract is complete");
     expect(handoff).toContain("Pure AI runtime gate is complete");
-    expect(handoff).toContain("The next implementation gate is the standing-approved limited pilot gate");
+    expect(handoff).toContain("Pure limited pilot gate is complete");
+    expect(handoff).toContain("The next implementation gate is the standing-approved verified-lab onboarding/live-lookup planning slice");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");

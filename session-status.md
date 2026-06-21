@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 85 hosted CI evidence refresh for Slice 84; the final slice report records the pushed SHA.
+- Latest local-verified slice in this working tree: Slice 86 pure limited pilot gate; the final slice report records the pushed SHA.
 - Latest GitHub CI-verified CaseProof slice commit: `be174f907b4714e2705ef27f86c22255f5cea8d3`
 - Latest GitHub CI evidence: Web Sync CI run `27893269991` passed for `be174f907b4714e2705ef27f86c22255f5cea8d3`
 - GitHub check for Slice 84: after the three-minute wait, `gh run list --commit be174f9` returned Web Sync CI run `27893269991` completed successfully.
@@ -320,8 +320,21 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 ## Current Boundary
 
-The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, pure no-login/public-link non-issuance contract, pure attachment/photo non-storage contract, and pure AI runtime non-invocation gate exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, AI prompt/response/result storage, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
+The CaseProof lab-directory backend API routes, Settings-only read-only web display/client, test-only synthetic smoke proof, Settings-only synthetic local-state human-review proof, pure no-login/public-link non-issuance contract, pure attachment/photo non-storage contract, pure AI runtime non-invocation gate, and pure limited pilot non-start gate exist. The lab-directory backend route remains disabled/unavailable when the backend flag is false. Tina has given standing approval to keep moving, including runtime behavior, but each slice must remain concrete, verified, and boundary-preserving: no bundled writes, lab exchange, actual public/no-login link issuance, production enablement, uploads/storage, AI/model calls, AI prompt/response/result storage, pilot start, active-account switching, or PHI behavior unless that slice records the operational scope and passes the relevant gates.
+
+## Slice 86 Verification Summary
+
+- Added `sync-backend/src/platform/caseProofLimitedPilotGate.ts` as a pure CaseProof limited-pilot eligibility and safety-posture gate.
+- The gate can return `eligible_draft` only for one doctor-office account, one verified active CaseProof lab, one route type, one-case cap, owner GO metadata, operational owner/evidence booleans, and complete kill criteria, but it never allows pilot start, PHI entry, writes, route enablement, feature flag enablement, lab exchange, public links, attachment storage, AI runtime, or sends.
+- Added focused contract tests, boundary tests, owner-review docs, and coordination/status guard updates.
+- Focused limited-pilot/docs guard suite passed: 4 files / 23 tests.
+- `cd sync-backend && npm test`: passed, 105 files / 1070 tests.
+- `cd sync-backend && npm run build`: passed.
+- `git diff --check`: passed with CRLF notices only.
+- CaseProof limited-pilot runtime wiring scan passed with no matches.
+- CaseProof pilot/future flag runtime scan passed with no matches.
+- Gate-source denylist scan passed with no runtime/provider/storage/PHI tokens.
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate is the standing-approved limited pilot gate.
+Continue only in verified slices. The next implementation candidate is the standing-approved verified-lab onboarding/live-lookup planning slice.

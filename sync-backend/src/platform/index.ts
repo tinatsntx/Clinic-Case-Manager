@@ -13,6 +13,7 @@ export * from "./caseProofRoutingDecision";
 export * from "./caseProofPublicLinkContract";
 export * from "./caseProofAttachmentPhotoContract";
 export * from "./caseProofAiRuntimeGate";
+export * from "./caseProofLimitedPilotGate";
 export * from "./accountPersistenceContract";
 export * from "./caseProofAccountStoreContract";
 export * from "./accountScopeSelection";

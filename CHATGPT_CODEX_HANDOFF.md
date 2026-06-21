@@ -7,13 +7,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 85 hosted CI evidence refresh for Slice 84; the final slice report records the pushed SHA.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 86 pure limited pilot gate; the final slice report records the pushed SHA.
 - Most recent audited coordination marker before this status update: `81f9d0a384531b4bc9c3870fe8d258da8ccd83c4`; a direct GitHub run lookup for that marker also returned no workflow runs.
 - Latest CI-verified CaseProof slice: Slice 84 at `be174f907b4714e2705ef27f86c22255f5cea8d3`, with Web Sync CI run `27893269991` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
-- Current action: continue the CaseProof lab-directory gate ladder after Slice 85. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, route-boundary hardening, post-route docs refresh, current-state docs/static guard refresh, coordination handoff cleanup, handoff slice-evidence refresh, Slice 65 CI-evidence refresh, Slice 66 CI-evidence refresh, Slice 67 CI-evidence refresh, Slice 68 coordination status, Slice 69 current-action guard, Slice 70 CI-evidence refresh, the owner-approved read-only web CaseProof lab-directory display/client, Slice 71 hosted CI evidence refresh, Slice 72 no-run coordination status, Slice 73 hosted CI evidence refresh, Slice 74 hosted CI evidence refresh, Slice 75 hosted CI evidence refresh, Slice 76 hosted CI evidence refresh, Slice 77 no-run status, restart-prompt current-state refresh, Tina's standing move-forward approval, test-only synthetic lab-directory acceptance smoke checks, Slice 79 coordination-token cleanup, Settings-only synthetic human-review UI proof, Slice 80 hosted CI evidence, Slice 81 coordination evidence, pure no-login/public-link contract, pure attachment/photo contract, pure AI runtime gate, and Slice 84 hosted CI evidence are complete. The next implementation gate is the standing-approved limited pilot gate.
+- Current action: continue the CaseProof lab-directory gate ladder after Slice 86. The schema-only `019_caseproof_lab_directory.sql` migration, restore-drill count coverage, schema-boundary hardening, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, platform-local read-only Postgres lab-directory store, Postgres store boundary hardening, pure lab-directory API policy contract, policy-adoption route-plan/static guards, approved disabled internal read-only backend lab-directory API routes, route-boundary hardening, post-route docs refresh, current-state docs/static guard refresh, coordination handoff cleanup, handoff slice-evidence refresh, Slice 65 CI-evidence refresh, Slice 66 CI-evidence refresh, Slice 67 CI-evidence refresh, Slice 68 coordination status, Slice 69 current-action guard, Slice 70 CI-evidence refresh, the owner-approved read-only web CaseProof lab-directory display/client, Slice 71 hosted CI evidence refresh, Slice 72 no-run coordination status, Slice 73 hosted CI evidence refresh, Slice 74 hosted CI evidence refresh, Slice 75 hosted CI evidence refresh, Slice 76 hosted CI evidence refresh, Slice 77 no-run status, restart-prompt current-state refresh, Tina's standing move-forward approval, test-only synthetic lab-directory acceptance smoke checks, Slice 79 coordination-token cleanup, Settings-only synthetic human-review UI proof, Slice 80 hosted CI evidence, Slice 81 coordination evidence, pure no-login/public-link contract, pure attachment/photo contract, pure AI runtime gate, Slice 84 hosted CI evidence, and pure limited pilot gate are complete. The next implementation gate is the standing-approved verified-lab onboarding/live-lookup planning slice.
 
 ## 2026-06-20 CaseProof Slice 80 Human-Review UI Proof
 
@@ -62,13 +62,21 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Boundary proof covers backend runtime/config, web runtime, iOS runtime, root deploy/compose files, AI proxy files, workflows, scripts, migrations, and docs so existing CDL AI extraction surfaces cannot become CaseProof AI runtime by accident.
 - Local verification passed: focused AI runtime/docs guard suite 8 files / 43 tests, backend full suite 103 files / 1058 tests, backend build, diff check, CaseProof AI runtime wiring scan, CaseProof AI runtime flag/table scan, and gate-source denylist scan.
 - Hosted proof: Web Sync CI run `27893269991` passed for `be174f907b4714e2705ef27f86c22255f5cea8d3`.
-- The next implementation gate is the standing-approved limited pilot gate.
+- Slice 86 later implemented the standing-approved limited pilot gate as a pure non-start platform contract.
 
 ## 2026-06-20 CaseProof Slice 85 CI Evidence Refresh
 
 - Slice 85 is coordination/docs only after GitHub posted hosted proof for Slice 84.
 - Web Sync CI run `27893269991` passed for `be174f907b4714e2705ef27f86c22255f5cea8d3`.
 - No runtime source, tests, routes, stores, web behavior, config, migration, production flag, write path, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, or PHI behavior changes.
+
+## 2026-06-20 CaseProof Slice 86 Limited Pilot Gate
+
+- Pure limited pilot gate is complete as a non-start platform contract in `sync-backend/src/platform/caseProofLimitedPilotGate.ts`.
+- The gate can classify a one doctor-office account, one verified active CaseProof lab, one route type, one-case-cap pilot plan as an `eligible_draft`, but every result keeps pilot start, PHI entry, writes, route enablement, feature flag enablement, lab exchange, public links, attachment storage, AI runtime, and sends false.
+- The slice adds no backend route, web client, iOS runtime behavior, UI, auth integration, config flag, migration, pilot start, PHI entry, runtime owner-GO persistence, role/MFA enforcement, backup job, log scanning job, case write, lab exchange, send path, public/no-login link, upload/storage behavior, AI/model call, production flag enablement, or PHI behavior.
+- Local verification passed: focused limited-pilot/docs guard suite 4 files / 23 tests, backend full suite 105 files / 1070 tests, backend build, diff check, CaseProof limited-pilot runtime wiring scan, CaseProof pilot/future flag runtime scan, and gate-source denylist scan.
+- The next implementation gate is the standing-approved verified-lab onboarding/live-lookup planning slice.
 
 ## 2026-06-09 Claude Loop Continuation
 

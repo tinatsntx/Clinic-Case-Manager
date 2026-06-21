@@ -338,6 +338,7 @@ Completed pure modules and docs:
 - pure CaseProof no-login/public-link contract with short-lived, single-purpose, revocable, rate-limited, metadata-audited, no-index/no-cache, no-PHI public-surface controls while still issuing no URL, token, route, write, send, storage, UI, or public access;
 - pure CaseProof attachment/photo contract with size, EXIF, malware, encryption, retention, authenticated-download, metadata-only audit, no-public-URL, and BAA-posture controls while still enabling no upload, download, storage, preview, persistence, route, write, AI processing, UI, or PHI behavior;
 - pure CaseProof AI runtime gate with metadata-only manifest eligibility, short retention, metadata-only redaction, upstream-error redaction, human-review controls, and every model invocation, route, prompt storage, response storage, result persistence, external AI, autonomous approval, case decision, sensitive-payload, UI, write, production, and PHI switch false;
+- pure CaseProof limited pilot gate with one doctor-office account, one verified active CaseProof lab, one route type, one-case cap, owner GO metadata, named operational owners, role/MFA/resource/smoke/log/backup evidence, kill criteria, and every pilot start, PHI entry, route, flag, write, lab exchange, send, public-link, attachment-storage, AI-runtime, UI, and production switch false;
 - conservative CaseProof routing decision integration.
 
 Checks:
@@ -350,7 +351,7 @@ Checks:
 
 Status:
 
-- Contract/docs/test plus the explicitly approved disabled read-only backend route, Settings-only read-only display/client, test-only synthetic acceptance smoke checks, Settings-only synthetic human-review UI proof, pure no-login/public-link contract, pure attachment/photo contract, and pure AI runtime gate are complete; standing approval keeps the limited pilot gate planning slice moving without an owner-wait pause.
+- Contract/docs/test plus the explicitly approved disabled read-only backend route, Settings-only read-only display/client, test-only synthetic acceptance smoke checks, Settings-only synthetic human-review UI proof, pure no-login/public-link contract, pure attachment/photo contract, pure AI runtime gate, and pure limited pilot gate are complete; standing approval keeps the verified-lab onboarding/live-lookup planning slice moving without an owner-wait pause.
 - No additional web client/UI beyond the approved Settings-only read-only display/client and synthetic human-review proof, auth changes, public/no-login link issuance or redemption, sending, uploads, storage, AI calls, live lab lookup, production flag enablement, or production PHI behavior are enabled. The only lab-directory runtime route is the approved disabled-by-default internal read-only backend API.
 - Inventory: `docs/caseproof-platform-contract-index.md`.
 - Discoverability barrel: `sync-backend/src/platform/index.ts`.
@@ -371,8 +372,9 @@ Runtime gate ladder status:
 10. Attachment/photo contract.
 11. AI runtime gate.
 12. Limited pilot gate.
+13. Verified-lab onboarding and live-lookup planning.
 
-Current next slice: Limited pilot gate. The human-review UI proof is complete as a Settings-only synthetic local-state surface, the no-login/public-link contract is complete as a pure advisory contract, the attachment/photo contract is complete as a pure advisory contract, and the AI runtime gate is complete as a pure non-invocation advisory contract; none of these is a route, persistence layer, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, or PHI behavior.
+Current next slice: Verified-lab onboarding and live-lookup planning. The human-review UI proof is complete as a Settings-only synthetic local-state surface, the no-login/public-link contract is complete as a pure advisory contract, the attachment/photo contract is complete as a pure advisory contract, the AI runtime gate is complete as a pure non-invocation advisory contract, and the limited pilot gate is complete as a pure non-start advisory contract; none of these is a route, persistence layer, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

@@ -83,6 +83,7 @@ describe("CaseProof external exchange request-body parser readiness", () => {
       "GET /v1/caseproof/external-exchange/drafts/:draftId` remains no-body; any body fails closed without returning a parser summary",
       "Server-derived actor, role, account scope, verified lab facts, packet-review facts, and routing facts remain authoritative",
       "Exactly one active, non-deleted account membership is still required",
+      "Valid POST bodies still fail closed before parser proof when active account scope is missing, inactive, ambiguous, invalid, or below the operator role",
       "Client-provided account, actor, role, membership, lab, linked account",
       "Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed",
       "do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content",

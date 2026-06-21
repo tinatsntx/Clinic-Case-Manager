@@ -12,18 +12,18 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 107: POST query-before-parser guard.
+Slice 108: POST active-account-before-parser guard.
 
 Commit identity:
 
 ```text
-This packet update is intended as the Slice 107 implementation commit; the implementation SHA is reported after the guarded push.
+This packet update is intended as the Slice 108 implementation commit; the implementation SHA is reported after the guarded push.
 ```
 
 Commit message:
 
 ```text
-test: guard CaseProof exchange POST query rejection
+test: guard CaseProof exchange account-scope parser gate
 ```
 
 Observed results:
@@ -84,6 +84,10 @@ Observed results:
 - Slice 107 adds explicit fail-closed coverage for enabled POST draft candidates with spoofed query metadata plus valid matching bodies.
 - POST query responses are policy-only `400 invalid_request`, omit `requestBodySchema`, do not echo query/body identifiers, and perform no account lookup, lab-directory lookup, or fetch/send behavior.
 - Slice 107 local verification passed: focused route/readiness suite 2 files / 19 tests, focused parser-proof/docs suite 7 files / 51 tests, high-risk external-exchange/production gate suite 7 files / 123 tests, backend full suite 118 files / 1166 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
+- Slice 107 direct GitHub check for `c84d669a` returned no workflow runs.
+- Slice 108 adds explicit fail-closed coverage for enabled POST draft candidates with valid matching bodies when active account scope is missing, inactive, ambiguous, invalid, or below the operator role.
+- Account-scope responses are policy-only `403`, omit `requestBodySchema`, do not echo body identifiers, and perform only `listMembershipsForUser` with no account lookup, lab-directory lookup, or fetch/send behavior.
+- Slice 108 local verification passed: focused route/readiness suite 2 files / 20 tests, focused parser-proof/docs suite 7 files / 52 tests, high-risk external-exchange/production gate suite 7 files / 124 tests, backend full suite 118 files / 1167 tests, backend build, `git diff --check` with CRLF notices only, exact Web Sync CI security scan across 332 tracked files, stale-current-language scan, and route-level no-go token scan.
 
 ## Most Recent Audited Coordination Marker
 

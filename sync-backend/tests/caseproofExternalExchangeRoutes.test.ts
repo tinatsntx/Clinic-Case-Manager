@@ -769,6 +769,102 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("rejects enabled POST bodies before parser proof when active account scope is missing or invalid", async () => {
+    const accountScopeCases = [
+      {
+        label: "no active membership",
+        memberships: [],
+        expectedStatus: "active_account_required",
+        expectedReasons: ["active_account_scope_required", "send_dispatch_forbidden"]
+      },
+      {
+        label: "inactive membership",
+        memberships: [
+          membership("acct-synthetic-doctor-office", "doctor_office", "operator", {
+            membershipStatus: "revoked",
+            active: false
+          })
+        ],
+        expectedStatus: "active_account_required",
+        expectedReasons: ["active_account_scope_required", "send_dispatch_forbidden"]
+      },
+      {
+        label: "ambiguous active memberships",
+        memberships: [membership(), membership("acct-synthetic-demo", "demo", "operator")],
+        expectedStatus: "active_account_required",
+        expectedReasons: ["active_account_scope_required", "send_dispatch_forbidden"]
+      },
+      {
+        label: "below-operator active membership",
+        memberships: [membership("acct-synthetic-doctor-office", "doctor_office", "viewer")],
+        expectedStatus: "forbidden_role",
+        expectedReasons: ["operator_role_required", "send_dispatch_forbidden"]
+      },
+      {
+        label: "invalid active membership scope",
+        memberships: [
+          membership("acct-synthetic-doctor-office", "doctor_office", "operator", {
+            userId: " "
+          })
+        ],
+        expectedStatus: "active_account_required",
+        expectedReasons: ["active_account_scope_required", "send_dispatch_forbidden"]
+      }
+    ] as const;
+
+    for (const accountScopeCase of accountScopeCases) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by CaseProof external exchange account-scope POST proof");
+      };
+      accountStore.membershipsByUser.set(actorUserId, accountScopeCase.memberships);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        fetchFn
+      });
+
+      try {
+        for (const candidate of postCandidateRoutes) {
+          const response = await app.inject({
+            method: candidate.method,
+            url: candidate.url,
+            headers: { ...operatorHeaders, "content-type": "application/json" },
+            payload: JSON.stringify(validRequestBodyForOperation(candidate.operation))
+          });
+
+          expect(response.statusCode, `${accountScopeCase.label} ${candidate.url}`).toBe(403);
+          const body = response.json() as {
+            policy: Record<string, unknown>;
+            requestBodySchema?: unknown;
+          };
+          expect(body).toMatchObject({
+            policy: {
+              status: accountScopeCase.expectedStatus,
+              httpStatus: 403,
+              routePolicyAllowed: false,
+              reasonCodes: accountScopeCase.expectedReasons
+            }
+          });
+          expect(body).not.toHaveProperty("requestBodySchema");
+          expect(response.body).not.toContain("acct-synthetic-doctor-office");
+          expect(response.body).not.toContain(actorUserId);
+          expectNoRequestBodyIdentifierEcho(response.body);
+        }
+
+        expectOnlyListMembershipLookups(accountStore, postCandidateRoutes.map(() => actorUserId));
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it("rejects enabled POST query metadata before account lookup or parser proof", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();

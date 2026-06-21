@@ -21,6 +21,7 @@ The parser proof is intentionally route-local:
 - `GET /v1/caseproof/external-exchange/drafts/:draftId` remains no-body; any body fails closed without returning a parser summary.
 - Server-derived actor, role, account scope, verified lab facts, packet-review facts, and routing facts remain authoritative.
 - Exactly one active, non-deleted account membership is still required before draft posture is evaluated.
+- Valid POST bodies still fail closed before parser proof when active account scope is missing, inactive, ambiguous, invalid, or below the operator role.
 - Client-provided account, actor, role, membership, lab, linked account, route-permission, patient, PHI, delivery, public-link, attachment, AI, dispatch, lab-acceptance, and status-write fields still fail closed.
 - Malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, write-shaped, and PHI-shaped bodies fail closed.
 - Runtime responses and errors do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, or raw body content.
@@ -40,6 +41,8 @@ The response is a sanitized parser summary:
 - safe reason codes and required controls.
 
 The sanitized parser summary intentionally omits `schemaVersion`, packet/review/routing/draft identifiers, idempotency-key values, lab-directory entry IDs, and raw body content.
+
+Slice 108 proves the parser summary is not returned when valid POST bodies reach the enabled route before a valid active account scope. Missing, inactive, ambiguous, invalid, or below-operator memberships return policy-only `403` responses with no `requestBodySchema`, no body identifier echo, no lab-directory lookup, and no fetch/send behavior.
 
 ## Explicit Non-Enablement
 

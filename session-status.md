@@ -16,10 +16,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 119 docs/status CI evidence refresh for Slice 118 complete locally; commit identity will be recorded after push.
+- Latest local-verified slice in this working tree: Slice 120 docs/static draft-write scope planning complete locally; commit identity will be recorded after push.
 - Latest GitHub CI-verified CaseProof slice commit: `de34e5365021cc5837c1423ba7b56fe51f745f18`
 - Latest GitHub CI evidence: Web Sync CI run `27908508550` passed for `de34e5365021cc5837c1423ba7b56fe51f745f18`
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
+- GitHub check for Slice 119: direct `gh run list --commit 183377cff735dd4b96e3e338950e7cbcc5d3e20d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
 - GitHub check for Slice 115: direct `gh run list --commit 498900dd4d0c50886dbc8bb7ee335e78c4a13a19 --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned Web Sync CI run `27907667338` completed successfully.
 - GitHub check for Slice 117: direct `gh run list --commit ee1505bc8981205598eb961844957701df7db31c --limit 10 --json databaseId,displayTitle,workflowName,status,conclusion,headSha,url,createdAt,updatedAt` returned Web Sync CI run `27907995670` completed successfully.
 - GitHub check for Slice 116: direct `gh run list --commit 047b56b15ce9a2fdb61c8c9fb54a4b965988286a --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned no workflow runs.
@@ -64,8 +65,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - GitHub check for Slice 71: after the three-minute wait, `gh run list --commit 9686255` returned Web Sync CI run `27887422799` completed successfully.
 - GitHub check for Slice 72: after the three-minute wait, `gh run list --commit fbbd718` returned no workflow runs; a later run-list refresh also returned no workflow runs.
 - GitHub check for Slice 70: after the three-minute wait, `gh run list --commit c6feb66` returned no workflow runs.
-- Most recent audited coordination marker before this status update: `de34e5365021cc5837c1423ba7b56fe51f745f18`
-- GitHub check for the audited coordination marker: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully.
+- Most recent audited coordination marker before this status update: `183377cff735dd4b96e3e338950e7cbcc5d3e20d`
+- GitHub check for the audited coordination marker: direct `gh run list --commit 183377cff735dd4b96e3e338950e7cbcc5d3e20d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs, so Slice 118 remains the latest CI-verified CaseProof feature slice.
 - GitHub check for Slice 69: after the three-minute wait, `gh run list --commit 5c3175a` returned no workflow runs.
 - GitHub check for Slice 68: after the three-minute wait, `gh run list --commit 4a8c69e` returned no workflow runs.
 - GitHub check for Slice 67: after the three-minute wait, `gh run list --commit 618b55b` returned no workflow runs.
@@ -691,6 +692,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Recorded hosted CI proof for Slice 118 after the no-sleep direct GitHub poll.
 - Web Sync CI run `27908508550` passed for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - This is a docs/status evidence refresh only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
+- Direct GitHub poll for `183377cff735dd4b96e3e338950e7cbcc5d3e20d` returned no workflow runs.
+
+## Slice 120 Verification Summary
+
+- Added docs/static-only external exchange draft-write scope planning in `docs/caseproof-external-exchange-draft-write-scope-plan.md` and owner-review checklist in `docs/caseproof-external-exchange-draft-write-scope-owner-review.md`.
+- Added `sync-backend/tests/caseproofExternalExchangeDraftWriteScopePlanDocs.test.ts` to prove the plan remains planning-only and runtime source stays free of prepared-draft write adoption.
+- The future write scope is limited to one synthetic metadata-only `prepared` row in `caseproof_external_exchange_drafts`; duplicate or ambiguous active prepared drafts must fail closed.
+- This slice adds no runtime source, route adoption, store write method, SQL migration, API client, UI, config, production flag enablement, request-body expansion, draft write persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
+- Local verification passed: focused Slice 120/runtime-doc/prep/index suite 5 files / 34 tests, adjacent route/store/read/prep boundary suite 8 files / 66 tests, `git diff --check` with CRLF notices only, prepared-draft write-adoption scan with no matches, and tighter credential-shaped scan with no matches.
 
 ## Slice 101 Verification Summary
 
@@ -715,4 +725,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the read-only GET draft route, pure preparation candidate contract, and Slice 119 hosted-proof refresh; draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Continue only in verified slices. The next implementation candidate remains later external-exchange behavior beyond the read-only GET draft route, pure preparation candidate contract, Slice 119 hosted-proof refresh, and Slice 120 docs/static draft-write scope planning; draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.

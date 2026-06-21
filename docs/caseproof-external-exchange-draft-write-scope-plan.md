@@ -1,0 +1,137 @@
+# CaseProof External Exchange Draft Write Scope Plan
+
+Generated: 2026-06-21
+
+Status: Draft-write scope planning only. This document defines the future prepared-draft write boundary after the pure Slice 118 preparation candidate contract, but it does not implement a write store method, POST route adoption, API client, UI, SQL migration, production flag enablement, draft write persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI/model call, pilot start, or PHI behavior.
+
+## Purpose
+
+Slice 118 proved a pure prepared-draft candidate can be evaluated from metadata-only facts: request-body schema result, strict draft request body, eligible send non-dispatch result, active source-account scope, server-derived draft context, and the pure draft persistence mapper.
+
+The next risky boundary is not dispatch or exchange. It is the first future moment where a prepared draft row might be written. This plan records what that future write is allowed to mean before any implementation exists.
+
+This planning slice answers only this static question:
+
+```text
+If a later slice writes a prepared external-exchange draft, what is the narrowest allowed scope?
+```
+
+It is not permission to write a draft now. It is not permission to confirm, cancel, dispatch, exchange, accept, hold, send, notify, expose a public link, upload/store files, call AI, enable production flags, or process PHI.
+
+## Current Runtime Boundary
+
+The current runtime boundary remains:
+
+- disabled external-exchange routes return `404` before auth and body parsing while `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`;
+- enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries after auth, operator-or-stricter role, no query metadata, exactly one active membership, and allowed route policy;
+- enabled synthetic GET draft reads are internal read-only and call only `getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)`;
+- the read-only Postgres draft store exposes only prepared-draft lookup/list methods;
+- the pure prepared-draft candidate contract is not imported by routes, app startup, services, stores, web runtime, config, migrations, production gates, or deployment files;
+- no POST route persists a draft row;
+- no store write method exists.
+
+## Future Prepared-Draft Write Scope
+
+A later prepared-draft write slice may be scoped only to creating one metadata-only `prepared` row in `caseproof_external_exchange_drafts`.
+
+The future write must be derived from:
+
+- backend-authenticated actor identity;
+- exactly one active, non-deleted account membership with operator-or-stricter role;
+- server-derived active source account scope;
+- route-policy result for the documented `POST /v1/caseproof/external-exchange/drafts` candidate;
+- route-local parser proof result for `caseproof.externalExchangeDraftRequest.v1`;
+- eligible pure external exchange/send non-dispatch result;
+- pure prepared-draft candidate result from `evaluateCaseProofExternalExchangeDraftPreparationContract`;
+- server-created draft ID;
+- server-derived idempotency-key digest, never the raw idempotency key;
+- server timestamps.
+
+The write may persist only the existing metadata row fields from the schema-only table:
+
+- `id`
+- `created_by_account_id`
+- `source_account_id`
+- `target_lab_id`
+- `target_lab_directory_entry_id`
+- `linked_caseproof_account_id`
+- `reviewed_packet_id`
+- `routing_decision_id`
+- `routing_decision_version`
+- `packet_review_version`
+- `action_class`
+- `delivery_channel`
+- `draft_state`
+- `idempotency_key_digest`
+- `synthetic`
+- `created_at`
+- `updated_at`
+- `confirmed_at`
+- `cancelled_at`
+- `deleted_at`
+
+For the first future write slice, the row must be `draft_state = prepared`, `confirmed_at = null`, `cancelled_at = null`, `deleted_at = null`, and `synthetic = true` unless a later PHI/production scope explicitly changes that posture.
+
+## Required Fail-Closed Rules
+
+Any future prepared-draft write must fail closed when:
+
+- `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false`;
+- auth is missing or actor role is below operator;
+- account scope is missing, inactive, invalid, ambiguous, duplicated, or not the source account;
+- query metadata is present;
+- the request body is missing, malformed, oversized, unsupported, risky, or PHI-shaped;
+- the body schema is not `caseproof.externalExchangeDraftRequest.v1`;
+- the route-policy result is not allowed;
+- the send non-dispatch result is ineligible;
+- the prepared-draft candidate is blocked;
+- action class, delivery channel, lab-directory entry, linked CaseProof account, routing decision, packet review, or source account values disagree across the server-derived facts;
+- an idempotency-key digest matches more than one active prepared draft;
+- an existing matching active prepared draft disagrees with the new candidate metadata;
+- the candidate attempts to store raw idempotency keys, raw request bodies, raw payloads, notes, OCR text, patient identifiers, URLs, tokens, files, attachment names, AI prompt/response fields, delivery payloads, lab responses, public-link fields, or free-form PHI.
+
+Duplicate or ambiguous active prepared drafts must not be resolved by guessing. A later implementation may return a safe blocked/conflict reason, but it must not dispatch, exchange, update terminal rows, or silently pick one row.
+
+## Explicit Non-Scope
+
+The future prepared-draft write is not:
+
+- draft confirmation;
+- draft cancellation;
+- send dispatch;
+- lab exchange;
+- status-event write;
+- lab acceptance or hold;
+- missing-info send;
+- public/no-login link issuance;
+- attachment upload, download, preview, or storage;
+- AI/model invocation;
+- AI prompt, response, or result storage;
+- web API client behavior;
+- web UI behavior;
+- account switching or account-scoped case authorization;
+- production migration execution;
+- production flag enablement;
+- pilot start;
+- production PHI entry.
+
+Those remain separate tracked gates.
+
+## Required Later Proof Before Implementation
+
+Before any later slice implements prepared-draft writes, it must prove:
+
+1. Disabled `404` still happens before auth and body parsing while the external-exchange flag is false.
+2. Query metadata still fails before account lookup and before parser proof.
+3. Active account scope still fails before parser proof when missing, inactive, ambiguous, invalid, or below operator.
+4. Valid metadata-only bodies from the wrong documented body class still fail closed.
+5. Hostile, risky, unsupported, and PHI-shaped bodies still fail closed without echoing body content.
+6. The write method reads and writes only `caseproof_external_exchange_drafts`.
+7. The write method uses an explicit column list and returns minimized metadata only.
+8. The write method reuses the pure mapper and validates the mapped row before returning.
+9. Duplicate or ambiguous active prepared drafts fail closed.
+10. No route, service, API client, UI, config, production gate, deployment file, or script gains dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior.
+
+## Static Guard
+
+`sync-backend/tests/caseproofExternalExchangeDraftWriteScopePlanDocs.test.ts` proves this plan and owner-review checklist exist, preserve the current no-write runtime boundary, define only the narrow future prepared-draft write scope, and keep runtime source free of a prepared-draft write method or POST persistence adoption.

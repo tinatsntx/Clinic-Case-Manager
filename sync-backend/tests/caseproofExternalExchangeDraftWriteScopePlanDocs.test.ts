@@ -1,0 +1,246 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const planDoc = "docs/caseproof-external-exchange-draft-write-scope-plan.md";
+const ownerReviewDoc = "docs/caseproof-external-exchange-draft-write-scope-owner-review.md";
+const approvedReadOnlyDraftStoreRuntimeConsumers = [
+  "sync-backend/src/app.ts",
+  "sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts",
+  "sync-backend/src/routes/caseProofExternalExchange.ts"
+];
+
+function pathFor(relativePath: string): string {
+  return resolve(repoRoot, relativePath);
+}
+
+function readRepoFile(relativePath: string): string {
+  return readFileSync(pathFor(relativePath), "utf8");
+}
+
+function relativeRepoPath(absolutePath: string): string {
+  return relative(repoRoot, absolutePath).split(sep).join("/");
+}
+
+function sourceFilesUnder(
+  relativeDir: string,
+  extensions = [".ts", ".tsx", ".mjs", ".js", ".json", ".yml", ".yaml", ".swift"]
+): string[] {
+  const root = pathFor(relativeDir);
+  const files: string[] = [];
+
+  function visit(dir: string): void {
+    for (const entry of readdirSync(dir).sort()) {
+      const fullPath = join(dir, entry);
+      const stat = statSync(fullPath);
+
+      if (stat.isDirectory()) {
+        visit(fullPath);
+      } else if (extensions.some((extension) => entry.endsWith(extension))) {
+        files.push(relativeRepoPath(fullPath));
+      }
+    }
+  }
+
+  if (existsSync(root)) {
+    visit(root);
+  }
+
+  return files;
+}
+
+function matchingFiles(files: readonly string[], pattern: RegExp): string[] {
+  return files.filter((file) => pattern.test(readRepoFile(file))).sort();
+}
+
+describe("CaseProof external exchange draft-write scope planning docs", () => {
+  it("keeps the draft-write scope planning and owner-review documents present", () => {
+    expect(existsSync(pathFor(planDoc))).toBe(true);
+    expect(existsSync(pathFor(ownerReviewDoc))).toBe(true);
+  });
+
+  it("defines docs/static planning without approving draft writes", () => {
+    const plan = readRepoFile(planDoc);
+
+    expect(plan).toContain("Draft-write scope planning only");
+    expect(plan).toContain("does not implement a write store method, POST route adoption");
+    expect(plan).toContain("It is not permission to write a draft now");
+    expect(plan).toContain("not permission to confirm, cancel, dispatch, exchange, accept, hold, send");
+    expect(plan).toContain("no store write method exists");
+  });
+
+  it("pins the current no-write runtime boundary", () => {
+    const plan = readRepoFile(planDoc);
+
+    expect(plan).toContain("disabled external-exchange routes return `404` before auth and body parsing");
+    expect(plan).toContain("enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries");
+    expect(plan).toContain("enabled synthetic GET draft reads are internal read-only");
+    expect(plan).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
+    expect(plan).toContain("the read-only Postgres draft store exposes only prepared-draft lookup/list methods");
+    expect(plan).toContain("the pure prepared-draft candidate contract is not imported by routes");
+    expect(plan).toContain("no POST route persists a draft row");
+  });
+
+  it("limits the future write to one metadata-only prepared row", () => {
+    const plan = readRepoFile(planDoc);
+
+    expect(plan).toContain("creating one metadata-only `prepared` row in `caseproof_external_exchange_drafts`");
+    expect(plan).toContain("backend-authenticated actor identity");
+    expect(plan).toContain("exactly one active, non-deleted account membership with operator-or-stricter role");
+    expect(plan).toContain("route-local parser proof result for `caseproof.externalExchangeDraftRequest.v1`");
+    expect(plan).toContain("eligible pure external exchange/send non-dispatch result");
+    expect(plan).toContain("pure prepared-draft candidate result from `evaluateCaseProofExternalExchangeDraftPreparationContract`");
+    expect(plan).toContain("server-derived idempotency-key digest, never the raw idempotency key");
+    expect(plan).toContain("`draft_state = prepared`, `confirmed_at = null`, `cancelled_at = null`, `deleted_at = null`, and `synthetic = true`");
+  });
+
+  it("pins the allowed future row fields to the existing metadata schema", () => {
+    const plan = readRepoFile(planDoc);
+
+    for (const field of [
+      "id",
+      "created_by_account_id",
+      "source_account_id",
+      "target_lab_id",
+      "target_lab_directory_entry_id",
+      "linked_caseproof_account_id",
+      "reviewed_packet_id",
+      "routing_decision_id",
+      "routing_decision_version",
+      "packet_review_version",
+      "action_class",
+      "delivery_channel",
+      "draft_state",
+      "idempotency_key_digest",
+      "synthetic",
+      "created_at",
+      "updated_at",
+      "confirmed_at",
+      "cancelled_at",
+      "deleted_at"
+    ]) {
+      expect(plan).toContain(`- \`${field}\``);
+    }
+  });
+
+  it("requires duplicate, mismatch, and unsafe payload fail-closed behavior", () => {
+    const plan = readRepoFile(planDoc);
+
+    for (const required of [
+      "query metadata is present",
+      "request body is missing, malformed, oversized, unsupported, risky, or PHI-shaped",
+      "body schema is not `caseproof.externalExchangeDraftRequest.v1`",
+      "send non-dispatch result is ineligible",
+      "prepared-draft candidate is blocked",
+      "action class, delivery channel, lab-directory entry, linked CaseProof account, routing decision, packet review, or source account values disagree",
+      "idempotency-key digest matches more than one active prepared draft",
+      "existing matching active prepared draft disagrees with the new candidate metadata",
+      "raw idempotency keys, raw request bodies, raw payloads, notes, OCR text, patient identifiers, URLs, tokens, files, attachment names, AI prompt/response fields, delivery payloads, lab responses, public-link fields, or free-form PHI"
+    ]) {
+      expect(plan).toContain(required);
+    }
+  });
+
+  it("keeps confirmation, cancellation, dispatch, exchange, and PHI out of scope", () => {
+    const plan = readRepoFile(planDoc);
+    const ownerReview = readRepoFile(ownerReviewDoc);
+
+    for (const forbiddenScope of [
+      "draft confirmation",
+      "draft cancellation",
+      "send dispatch",
+      "lab exchange",
+      "status-event write",
+      "lab acceptance or hold",
+      "missing-info send",
+      "public/no-login link issuance",
+      "attachment upload, download, preview, or storage",
+      "AI/model invocation",
+      "web API client behavior",
+      "web UI behavior",
+      "production flag enablement",
+      "production PHI entry"
+    ]) {
+      expect(plan).toContain(forbiddenScope);
+    }
+
+    expect(ownerReview).toContain("does not approve runtime writes");
+    expect(ownerReview).toContain("Confirm the current runtime remains no-write for POST draft candidates");
+    expect(ownerReview).toContain("Confirm the future write scope is limited to `caseproof_external_exchange_drafts`");
+    expect(ownerReview).toContain("Confirm the future write may create only `prepared` rows at the first implementation gate");
+    expect(ownerReview).toContain("This review does not approve");
+  });
+
+  it("requires later implementation proof before any prepared-draft write exists", () => {
+    const plan = readRepoFile(planDoc);
+
+    for (const required of [
+      "Disabled `404` still happens before auth and body parsing",
+      "Query metadata still fails before account lookup and before parser proof",
+      "Active account scope still fails before parser proof",
+      "Valid metadata-only bodies from the wrong documented body class still fail closed",
+      "Hostile, risky, unsupported, and PHI-shaped bodies still fail closed",
+      "write method reads and writes only `caseproof_external_exchange_drafts`",
+      "explicit column list",
+      "reuses the pure mapper",
+      "Duplicate or ambiguous active prepared drafts fail closed",
+      "No route, service, API client, UI, config, production gate, deployment file, or script gains dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior"
+    ]) {
+      expect(plan).toContain(required);
+    }
+  });
+
+  it("updates coordinating docs without claiming runtime write behavior", () => {
+    expect(readRepoFile("docs/caseproof-runtime-gate-plan.md")).toContain(
+      "docs-only external exchange draft-write scope planning"
+    );
+    expect(readRepoFile("docs/caseproof-platform-roadmap.md")).toContain(
+      "Draft-write scope planning is complete as docs/static guard only"
+    );
+    expect(readRepoFile("docs/vision-goal-loop-status.md")).toContain("Slice 120 status note");
+    expect(readRepoFile("MASTER_GOAL_PROMPT.md")).toContain("Slice 120 update");
+    expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Slice 120 Draft Write Scope Planning");
+  });
+
+  it("keeps runtime files free of prepared-draft write adoption", () => {
+    const runtimeFiles = [
+      "render.yaml",
+      "docker-compose.web-sync.yml",
+      "sync-backend/src/app.ts",
+      "sync-backend/src/server.ts",
+      "sync-backend/src/config.ts",
+      "sync-backend/.env.example",
+      "web/src/api/client.ts",
+      "web/src/routes/routes.ts",
+      "project.yml",
+      ...sourceFilesUnder("sync-backend/src/routes"),
+      ...sourceFilesUnder("sync-backend/src/services"),
+      ...sourceFilesUnder("sync-backend/src/auth"),
+      ...sourceFilesUnder("sync-backend/src/admin"),
+      ...sourceFilesUnder("sync-backend/src/db").filter((file) => !file.startsWith("sync-backend/src/db/migrations/")),
+      ...sourceFilesUnder("sync-backend/src/platform"),
+      ...sourceFilesUnder("web/src").filter((file) => !file.startsWith("web/src/test/")),
+      ...sourceFilesUnder("ai-proxy"),
+      ...sourceFilesUnder("scripts", [".ts", ".js", ".mjs"]).filter(
+        (file) => file !== "scripts/web-sync-db-restore-drill.mjs"
+      ),
+      ...sourceFilesUnder("deploy", [".yml", ".yaml", ".json", ".ts", ".js", ".mjs"]),
+      ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"])
+    ];
+
+    expect(
+      matchingFiles(
+        runtimeFiles,
+        /caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore/u
+      )
+    ).toEqual(approvedReadOnlyDraftStoreRuntimeConsumers);
+    expect(
+      matchingFiles(
+        runtimeFiles,
+        /createPreparedDraft|insertPreparedDraft|persistPreparedDraft|writePreparedDraft|draftWriteScope|caseProofExternalExchangeDraftWrite|INSERT\s+INTO\s+caseproof_external_exchange_drafts|UPDATE\s+caseproof_external_exchange_drafts|DELETE\s+FROM\s+caseproof_external_exchange_drafts|draftWritePersistenceAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
+      )
+    ).toEqual([]);
+  });
+});

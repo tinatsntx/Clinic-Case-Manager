@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 119: record hosted CI evidence for Slice 118.
+Slice 120: external exchange draft-write scope planning.
 
 Commit identity:
 
@@ -23,18 +23,18 @@ will be recorded after push
 Commit message:
 
 ```text
-docs: record CaseProof Slice 118 CI evidence
+docs: plan CaseProof draft write scope
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 118 after the no-sleep direct GitHub poll.
-- Direct GitHub run proof: Web Sync CI run `27908508550` passed for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
-- This is a docs/status evidence refresh only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, request-body parsing, lab exchange, public/no-login link, upload/storage path, AI/model call, send path, production flag enablement, or PHI behavior.
-- Added a pure prepared-draft candidate contract for external exchange draft preparation planning.
-- The contract validates only synthetic metadata-only candidate facts from the request-body schema result, strict draft request body, eligible send non-dispatch result, active source-account scope, server-derived draft context, and the pure draft persistence mapper.
-- It blocks confirmation/cancellation/no-body schemas, ineligible send results, unsupported send-only action classes, action/channel/scope/lab-directory/linkage mismatches, raw idempotency-key echo, unsafe metadata fields, non-synthetic candidates, invalid IDs, and invalid timestamps.
-- This slice adds no POST route adoption, store method, draft write persistence, dispatch, lab exchange, status event, lab acceptance, API client, UI, public/no-login link, attachment storage, AI/model call, production flag enablement, pilot start, or PHI behavior.
+- Added docs/static-only prepared-draft write scope planning in `docs/caseproof-external-exchange-draft-write-scope-plan.md` and owner-review checklist in `docs/caseproof-external-exchange-draft-write-scope-owner-review.md`.
+- Added `sync-backend/tests/caseproofExternalExchangeDraftWriteScopePlanDocs.test.ts` to prove the plan remains planning-only and runtime source stays free of prepared-draft write adoption.
+- The future write scope is limited to one synthetic metadata-only `prepared` row in `caseproof_external_exchange_drafts`, derived from backend auth, exactly one active source-account membership, route policy, route-local parser proof, eligible send non-dispatch result, pure preparation candidate, server draft ID, idempotency-key digest, and server timestamps.
+- Duplicate or ambiguous active prepared drafts must fail closed; no guessing, dispatch, exchange, terminal-row updates, or silent row selection is allowed.
+- This slice adds no runtime source, route adoption, store write method, SQL migration, API client, UI, config, production flag enablement, request-body expansion, draft write persistence, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior.
+- Local verification passed: focused Slice 120/runtime-doc/prep/index suite 5 files / 34 tests, adjacent route/store/read/prep boundary suite 8 files / 66 tests, `git diff --check` with CRLF notices only, prepared-draft write-adoption scan with no matches, and tighter credential-shaped scan with no matches.
+- Slice 119 pushed commit `183377cff735dd4b96e3e338950e7cbcc5d3e20d`; direct GitHub poll for that commit returned no workflow runs.
 - Slice 118 hosted proof: Web Sync CI run `27908508550` passed for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - Slice 117 hosted proof: Web Sync CI run `27907995670` passed for `ee1505bc8981205598eb961844957701df7db31c`.
 - Local verification passed: focused prep/platform/runtime-doc suite 4 files / 24 tests, broader external-exchange guard suite 7 files / 49 tests, backend full suite 128 files / 1230 tests, backend build, backend audit, web full suite 19 files / 256 tests, web audit, web build, Docker compose config, `git diff --check` with CRLF notices only, runtime adoption/switch scans with no matches, pure-contract SQL scan with no matches, and three helper-agent read-only reviews.
@@ -125,10 +125,10 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-de34e5365021cc5837c1423ba7b56fe51f745f18
+183377cff735dd4b96e3e338950e7cbcc5d3e20d
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27908508550` passed. Slice 118 is now the latest CI-verified CaseProof feature slice in this packet update.
+Direct GitHub run lookup for that marker returned no workflow runs. Slice 118 remains the latest CI-verified CaseProof feature slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
@@ -211,6 +211,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate: later external-exchange behavior beyond the read-only GET draft route and pure preparation candidate contract; draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
+Next active candidate: later external-exchange behavior beyond the read-only GET draft route, pure preparation candidate contract, and docs/static draft-write scope planning; draft writes, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, and PHI behavior remain not started.
 
 Standing approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

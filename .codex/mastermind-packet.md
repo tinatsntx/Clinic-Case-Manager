@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 209: Settings-only CaseProof packet handoff route-choice summary.
+Slice 210: Settings-only CaseProof packet handoff route-review summary.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof packet route choices
+feat: show CaseProof packet route reviews
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff route-choice summary with packet route choice, staff note route choice, delivery route choice, exchange route choice, and production route choice rows.
-- Reused the pure local synthetic workflow helper and added packet-handoff-route-choice summary, Settings render, read-only/no-storage/no-control/no-PHI, and defensive-copy coverage.
-- Recorded hosted CI proof for Slice 208: Web Sync CI run `27968391042` passed for `39093eeddf4c8899155b209cec9ada8e2efd3c51`.
+- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff route-review summary with packet route review, staff note route review, delivery route review, exchange route review, and production route review rows.
+- Reused the pure local synthetic workflow helper and added packet-handoff-route-review summary, Settings render, read-only/no-storage/no-control/no-PHI, and defensive-copy coverage.
+- Recorded hosted CI proof for Slice 209: Web Sync CI run `27969120415` passed for `cd6dc613d1359c9ae8a8f1ac4b2d74c4f8ce8619`.
 - This slice adds no backend route, API client method, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused web demo workflow/App suite 2 files / 120 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Local verification passed: focused web demo workflow/App suite 2 files / 121 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Slice 209 added a read-only packet handoff route-choice summary with packet route choice, staff note route choice, delivery route choice, exchange route choice, and production route choice rows.
 - Slice 208 added a read-only packet handoff route-blocker summary with packet route blocker check, staff note route blocker, delivery route blocker, exchange route blocker, and production route blocker rows.
 - Slice 207 added a read-only packet handoff readiness-to-route summary with packet route readiness, staff note route readiness, delivery route readiness, exchange route readiness, and production route readiness rows.
 - Slice 206 added a read-only packet handoff outcome summary with packet outcome check, staff note outcome, delivery outcome, exchange outcome, and production outcome rows.
@@ -225,32 +226,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-39093eeddf4c8899155b209cec9ada8e2efd3c51
+cd6dc613d1359c9ae8a8f1ac4b2d74c4f8ce8619
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27968391042` completed successfully. Slice 208 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27969120415` completed successfully. Slice 209 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 208: Settings-only CaseProof packet handoff route-blocker summary.
+Slice 209: Settings-only CaseProof packet handoff route-choice summary.
 
 Commit pushed to `origin/main`:
 
 ```text
-39093eeddf4c8899155b209cec9ada8e2efd3c51
+cd6dc613d1359c9ae8a8f1ac4b2d74c4f8ce8619
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof packet route blockers
+feat: show CaseProof packet route choices
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27968391042` passed for `39093eeddf4c8899155b209cec9ada8e2efd3c51`.
-- Slice 208 local verification before push passed: focused web demo workflow/App suite 2 files / 119 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
-- This proves the Slice 208 Settings-only CaseProof packet handoff route-blocker summary on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27969120415` passed for `cd6dc613d1359c9ae8a8f1ac4b2d74c4f8ce8619`.
+- Slice 209 local verification before push passed: focused web demo workflow/App suite 2 files / 120 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
+- This proves the Slice 209 Settings-only CaseProof packet handoff route-choice summary on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 ## Historical Earlier Local-Verified Reference
 
@@ -306,6 +307,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 209 should keep visible local/dev CaseProof product progress moving, preferably by showing a read-only synthetic packet handoff route-review summary, without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
+Next active candidate after Slice 210 should keep visible local/dev CaseProof product progress moving, preferably by showing a read-only synthetic packet handoff route-confirmation summary, without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -82,6 +82,14 @@ export interface CaseProofDemoPacketHandoffBoundaryItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffGuardrailItem {
+  key: string;
+  guardrail: string;
+  statusLabel: string;
+  evidence: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -150,6 +158,13 @@ export interface CaseProofDemoPacketReleaseReadinessSummary {
 }
 
 export interface CaseProofDemoPacketHandoffBoundarySummary {
+  total: number;
+  clear: number;
+  review: number;
+  blocked: number;
+}
+
+export interface CaseProofDemoPacketHandoffGuardrailSummary {
   total: number;
   clear: number;
   review: number;
@@ -458,6 +473,51 @@ const syntheticPacketHandoffBoundary: readonly CaseProofDemoPacketHandoffBoundar
   )
 ]);
 
+const syntheticPacketHandoffGuardrails: readonly CaseProofDemoPacketHandoffGuardrailItem[] = Object.freeze([
+  packetHandoffGuardrailItem(
+    "synthetic-demo-safe",
+    "Synthetic/demo-safe only",
+    "Clear",
+    "Uses synthetic handoff checks only.",
+    "good"
+  ),
+  packetHandoffGuardrailItem(
+    "read-only",
+    "Read-only",
+    "Clear",
+    "Displays guardrail status without controls.",
+    "good"
+  ),
+  packetHandoffGuardrailItem(
+    "route-creation",
+    "Route creation",
+    "Blocked",
+    "No backend route or API method is added.",
+    "neutral"
+  ),
+  packetHandoffGuardrailItem(
+    "write-path",
+    "Write path",
+    "Blocked",
+    "No persistence or storage path is available.",
+    "neutral"
+  ),
+  packetHandoffGuardrailItem(
+    "external-transfer",
+    "External transfer",
+    "Blocked",
+    "No send path, public link, lab exchange, or external transfer is available.",
+    "neutral"
+  ),
+  packetHandoffGuardrailItem(
+    "runtime-expansion",
+    "Runtime expansion",
+    "Blocked",
+    "No file intake, model review, production enablement, or account switching is available.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -511,6 +571,10 @@ export function getSyntheticCaseProofDemoPacketReleaseReadiness(): CaseProofDemo
 
 export function getSyntheticCaseProofDemoPacketHandoffBoundary(): CaseProofDemoPacketHandoffBoundaryItem[] {
   return syntheticPacketHandoffBoundary.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffGuardrails(): CaseProofDemoPacketHandoffGuardrailItem[] {
+  return syntheticPacketHandoffGuardrails.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -628,6 +692,19 @@ export function summarizeCaseProofDemoPacketHandoffBoundary(
   };
 }
 
+export function summarizeCaseProofDemoPacketHandoffGuardrails(
+  guardrails: CaseProofDemoPacketHandoffGuardrailItem[]
+): CaseProofDemoPacketHandoffGuardrailSummary {
+  const clear = guardrails.filter((item) => item.tone === "good").length;
+  const review = guardrails.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: guardrails.length,
+    clear,
+    review,
+    blocked: guardrails.length - clear - review
+  };
+}
+
 function step(
   key: string,
   label: string,
@@ -738,6 +815,22 @@ function packetHandoffBoundaryItem(
     boundary,
     statusLabel,
     guardrail,
+    tone
+  });
+}
+
+function packetHandoffGuardrailItem(
+  key: string,
+  guardrail: string,
+  statusLabel: string,
+  evidence: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffGuardrailItem {
+  return Object.freeze({
+    key,
+    guardrail,
+    statusLabel,
+    evidence,
     tone
   });
 }

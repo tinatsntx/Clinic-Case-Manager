@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketHandoffBoundary,
+  getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
   getSyntheticCaseProofDemoPacketReadinessRollup,
@@ -11,6 +12,7 @@ import {
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
+  summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
   summarizeCaseProofDemoPacketReadinessRollup,
@@ -58,11 +60,12 @@ describe("CaseProof demo workflow preview", () => {
       overview: getSyntheticCaseProofDemoPacketOverview(),
       rollup: getSyntheticCaseProofDemoPacketReadinessRollup(),
       releaseReadiness: getSyntheticCaseProofDemoPacketReleaseReadiness(),
-      handoffBoundary: getSyntheticCaseProofDemoPacketHandoffBoundary()
+      handoffBoundary: getSyntheticCaseProofDemoPacketHandoffBoundary(),
+      handoffGuardrails: getSyntheticCaseProofDemoPacketHandoffGuardrails()
     });
 
     expect(serialized).not.toMatch(
-      /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
+      /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI|apiClient|formControl|actionControl|accountScopedFiltering/iu
     );
   });
 
@@ -235,6 +238,30 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff guardrail rows", () => {
+    const handoffGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails();
+
+    expect(handoffGuardrails.map((item) => item.key)).toEqual([
+      "synthetic-demo-safe",
+      "read-only",
+      "route-creation",
+      "write-path",
+      "external-transfer",
+      "runtime-expansion"
+    ]);
+    expect(handoffGuardrails.find((item) => item.key === "external-transfer")).toMatchObject({
+      guardrail: "External transfer",
+      statusLabel: "Blocked",
+      tone: "neutral"
+    });
+    expect(summarizeCaseProofDemoPacketHandoffGuardrails(handoffGuardrails)).toEqual({
+      total: 6,
+      clear: 2,
+      review: 0,
+      blocked: 4
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -295,5 +322,10 @@ describe("CaseProof demo workflow preview", () => {
     handoffBoundary[0] = { ...handoffBoundary[0], boundary: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketHandoffBoundary()[0]?.boundary).toBe("Packet snapshot");
+
+    const handoffGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails();
+    handoffGuardrails[0] = { ...handoffGuardrails[0], guardrail: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketHandoffGuardrails()[0]?.guardrail).toBe("Synthetic/demo-safe only");
   });
 });

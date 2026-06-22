@@ -446,8 +446,9 @@ Runtime gate ladder status:
 51. Route-level read-only/synthetic prepared-row post-write readback proof through the existing GET draft seam.
 52. Hosted CI evidence refresh for the prepared-row post-write readback proof.
 53. Prepared-draft transaction-connection hardening for the existing create-draft prepared-row write path.
+54. Narrow idempotency digest lookup for create-draft preflight, preserving ambiguous active prepared drafts as fail-closed.
 
-Current next slice: prepared-draft transaction-connection hardening is complete for the existing create-draft prepared-row write path. Next safe work must be separately scoped after that hardening and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader POST draft persistence, terminal draft writes, or PHI behavior.
+Current next slice: narrow idempotency digest lookup is complete for create-draft preflight. Next safe work must be separately scoped after that hardening and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader POST draft persistence, terminal draft writes, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

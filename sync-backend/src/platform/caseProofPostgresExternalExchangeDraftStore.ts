@@ -23,6 +23,19 @@ type CaseProofExternalExchangeDraftStoreClient =
   | CaseProofExternalExchangeDraftStoreQueryClient
   | CaseProofExternalExchangeDraftStoreConnectionProvider;
 
+export class CaseProofExternalExchangeDraftIdempotencyAmbiguityError extends Error {
+  constructor() {
+    super("Ambiguous active CaseProof external exchange prepared drafts for idempotency digest");
+    this.name = "CaseProofExternalExchangeDraftIdempotencyAmbiguityError";
+  }
+}
+
+export function isCaseProofExternalExchangeDraftIdempotencyAmbiguityError(
+  error: unknown
+): error is CaseProofExternalExchangeDraftIdempotencyAmbiguityError {
+  return error instanceof CaseProofExternalExchangeDraftIdempotencyAmbiguityError;
+}
+
 export interface CaseProofExternalExchangeDraftReadStore {
   getPreparedDraftById(
     sourceAccountId: string,
@@ -247,11 +260,19 @@ export class PostgresCaseProofExternalExchangeDraftStore
       [sourceAccountId, idempotencyKeyDigest]
     );
 
-    if (result.rows.length !== 1) {
+    if (result.rows.length === 0) {
       return null;
     }
 
-    return mapPreparedDraftRow(result.rows[0], sourceAccountId);
+    const records = mapActivePreparedDraftRows(result.rows, sourceAccountId);
+    if (records === null) {
+      return null;
+    }
+    if (records.length > 1) {
+      throw new CaseProofExternalExchangeDraftIdempotencyAmbiguityError();
+    }
+
+    return records[0];
   }
 
   async listPreparedDraftsForSourceAccount(

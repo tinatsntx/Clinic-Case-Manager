@@ -47,11 +47,12 @@ import {
   evaluateCaseProofExternalExchangeDraftWriteReadinessContract,
   type CaseProofExternalExchangeDraftWriteReadinessResult
 } from "../platform/caseProofExternalExchangeDraftWriteReadinessContract";
-import type {
-  CaseProofExternalExchangeDraftReadStore,
-  CaseProofExternalExchangeDraftWriteStore,
-  CaseProofExternalExchangePreparedDraftWriteCandidate,
-  CaseProofExternalExchangePreparedDraftWriteResult
+import {
+  isCaseProofExternalExchangeDraftIdempotencyAmbiguityError,
+  type CaseProofExternalExchangeDraftReadStore,
+  type CaseProofExternalExchangeDraftWriteStore,
+  type CaseProofExternalExchangePreparedDraftWriteCandidate,
+  type CaseProofExternalExchangePreparedDraftWriteResult
 } from "../platform/caseProofPostgresExternalExchangeDraftStore";
 import {
   evaluateCaseProofExternalExchangeRoutePolicy,
@@ -679,26 +680,20 @@ async function lookupPreparedDraftIdempotencyDigest(
   }
 
   try {
-    const preparedDrafts = await draftReadStore.listPreparedDraftsForSourceAccount(sourceAccountId);
-    const matches = preparedDrafts.filter(
-      (draft) =>
-        draft.idempotencyKeyDigest === idempotencyKeyDigest &&
-        draft.draftState === "prepared" &&
-        draft.active &&
-        !draft.deleted &&
-        draft.deletedAt === null
+    const preparedDraft = await draftReadStore.findPreparedDraftByIdempotencyDigest(
+      sourceAccountId,
+      idempotencyKeyDigest
     );
 
-    if (matches.length === 0) {
+    if (!preparedDraft) {
       return Object.freeze({ status: "no_active_match", existingPreparedDraft: null });
     }
 
-    if (matches.length === 1) {
-      return Object.freeze({ status: "one_active_match", existingPreparedDraft: matches[0] });
+    return Object.freeze({ status: "one_active_match", existingPreparedDraft: preparedDraft });
+  } catch (error) {
+    if (isCaseProofExternalExchangeDraftIdempotencyAmbiguityError(error)) {
+      return Object.freeze({ status: "ambiguous_active_match", existingPreparedDraft: null });
     }
-
-    return Object.freeze({ status: "ambiguous_active_match", existingPreparedDraft: null });
-  } catch {
     return null;
   }
 }

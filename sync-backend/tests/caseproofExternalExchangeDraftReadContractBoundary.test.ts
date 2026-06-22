@@ -108,9 +108,10 @@ describe("CaseProof external exchange draft read contract boundary", () => {
     expect(routeSource).toContain("CaseProofExternalExchangeDraftReadStore");
     expect(routeSource).toContain("CaseProofExternalExchangeDraftWriteStore");
     expect(routeSource).not.toMatch(/reply\.code\([^)]*\)\.send\(\s*(?:draftRecord|.*draftRecord)/u);
-    expect(routeSource).not.toMatch(/\bfindPreparedDraftByIdempotencyDigest\b/u);
     expect(routeSource).toContain("getPreparedDraftById(");
-    expect(routeSource).toContain("listPreparedDraftsForSourceAccount(sourceAccountId)");
+    expect(routeSource).toContain("context.activeAccountScope.accountId");
+    expect(routeSource).toContain("context.requestedDraftId");
+    expect(routeSource).toContain("findPreparedDraftByIdempotencyDigest");
     expect(appSource).toMatch(/PostgresCaseProofExternalExchangeDraftStore|CaseProofExternalExchangeDraftWriteStore/u);
     expect(appSource).toContain("config.caseProofExternalExchangeEnabled && config.databaseUrl");
   });

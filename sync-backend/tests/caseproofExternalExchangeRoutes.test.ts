@@ -21,10 +21,11 @@ import {
   mapCaseProofExternalExchangeDraftRow,
   type CaseProofExternalExchangeDraftPersistenceRecord
 } from "../src/platform/caseProofExternalExchangeDraftPersistenceContract";
-import type {
-  CaseProofExternalExchangeDraftWriteStore,
-  CaseProofExternalExchangePreparedDraftWriteCandidate,
-  CaseProofExternalExchangePreparedDraftWriteResult
+import {
+  CaseProofExternalExchangeDraftIdempotencyAmbiguityError,
+  type CaseProofExternalExchangeDraftWriteStore,
+  type CaseProofExternalExchangePreparedDraftWriteCandidate,
+  type CaseProofExternalExchangePreparedDraftWriteResult
 } from "../src/platform/caseProofPostgresExternalExchangeDraftStore";
 import { buildSyntheticVerifiedCaseProofLabRow } from "./helpers/caseproofLabDirectoryFixtures";
 
@@ -188,6 +189,7 @@ class FakeCaseProofLabDirectoryStore implements CaseProofLabDirectoryStore {
 
 class FakeCaseProofExternalExchangeDraftStore implements CaseProofExternalExchangeDraftWriteStore {
   readonly detailLookups: Array<[string, string]> = [];
+  readonly digestLookups: Array<[string, string]> = [];
   readonly listLookups: string[] = [];
   readonly writeCandidates: CaseProofExternalExchangePreparedDraftWriteCandidate[] = [];
   private readonly persistedDrafts: CaseProofExternalExchangeDraftPersistenceRecord[] = [];
@@ -224,10 +226,28 @@ class FakeCaseProofExternalExchangeDraftStore implements CaseProofExternalExchan
   }
 
   async findPreparedDraftByIdempotencyDigest(
-    _sourceAccountId: string,
-    _idempotencyKeyDigest: string
+    sourceAccountId: string,
+    idempotencyKeyDigest: string
   ): Promise<CaseProofExternalExchangeDraftPersistenceRecord | null> {
-    throw new Error("GET draft route must not use idempotency digest lookup");
+    this.digestLookups.push([sourceAccountId, idempotencyKeyDigest]);
+    const next = this.queuedLists.shift() ?? this.persistedDrafts;
+    if (next instanceof Error) {
+      throw next;
+    }
+
+    const matches = next.filter(
+      (draft) =>
+        draft.sourceAccountId === sourceAccountId &&
+        draft.idempotencyKeyDigest === idempotencyKeyDigest &&
+        draft.draftState === "prepared" &&
+        draft.active &&
+        !draft.deleted &&
+        draft.deletedAt === null
+    );
+    if (matches.length > 1) {
+      throw new CaseProofExternalExchangeDraftIdempotencyAmbiguityError();
+    }
+    return matches[0] ?? null;
   }
 
   async listPreparedDraftsForSourceAccount(
@@ -433,6 +453,13 @@ function expectOnlyDraftDetailLookups(
   lookups: Array<[string, string]>
 ): void {
   expect(store.detailLookups).toEqual(lookups);
+}
+
+function expectOnlyDraftDigestLookups(
+  store: FakeCaseProofExternalExchangeDraftStore,
+  lookups: Array<[string, string]>
+): void {
+  expect(store.digestLookups).toEqual(lookups);
 }
 
 function expectOnlyDraftListLookups(
@@ -1548,7 +1575,8 @@ describe("CaseProof external exchange disabled routes", () => {
       expectOnlyListMembershipLookups(accountStore, [actorUserId, actorUserId]);
       expectNoLabDirectoryLookups(labDirectoryStore);
       expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft"]);
-      expectOnlyDraftListLookups(draftStore, [activeAccountId]);
+      expectOnlyDraftDigestLookups(draftStore, [[activeAccountId, preparedDraftIdempotencyDigest]]);
+      expectOnlyDraftListLookups(draftStore, []);
       expectOnlyDraftDetailLookups(draftStore, [[activeAccountId, "draft-synthetic-prepared"]]);
       expectOnlyDraftStoreWrites(draftStore, [activeAccountId]);
       expect(fetchCalls).toBe(0);
@@ -2341,7 +2369,8 @@ describe("CaseProof external exchange disabled routes", () => {
       expectOnlyListMembershipLookups(accountStore, postCandidateRoutes.map(() => actorUserId));
       expectNoLabDirectoryLookups(labDirectoryStore);
       expectOnlyDraftDetailLookups(draftStore, []);
-      expectOnlyDraftListLookups(draftStore, [activeAccountId]);
+      expectOnlyDraftDigestLookups(draftStore, [[activeAccountId, preparedDraftIdempotencyDigest]]);
+      expectOnlyDraftListLookups(draftStore, []);
       expectOnlyDraftStoreWrites(draftStore, [activeAccountId]);
       expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft"]);
       expect(fetchCalls).toBe(0);
@@ -2413,7 +2442,8 @@ describe("CaseProof external exchange disabled routes", () => {
       expect(response.body).not.toContain(preparedDraftIdempotencyDigest);
       expectOnlyListMembershipLookups(accountStore, [actorUserId]);
       expectOnlyDraftDetailLookups(draftStore, []);
-      expectOnlyDraftListLookups(draftStore, [activeAccountId]);
+      expectOnlyDraftDigestLookups(draftStore, [[activeAccountId, preparedDraftIdempotencyDigest]]);
+      expectOnlyDraftListLookups(draftStore, []);
       expectNoDraftStoreWrites(draftStore);
       expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft"]);
     } finally {
@@ -2499,7 +2529,11 @@ describe("CaseProof external exchange disabled routes", () => {
       expect(second.body).not.toContain(preparedDraftIdempotencyDigest);
       expectOnlyListMembershipLookups(accountStore, [actorUserId, actorUserId]);
       expectOnlyDraftDetailLookups(draftStore, []);
-      expectOnlyDraftListLookups(draftStore, [activeAccountId, activeAccountId]);
+      expectOnlyDraftDigestLookups(draftStore, [
+        [activeAccountId, preparedDraftIdempotencyDigest],
+        [activeAccountId, preparedDraftIdempotencyDigest]
+      ]);
+      expectOnlyDraftListLookups(draftStore, []);
       expectOnlyDraftStoreWrites(draftStore, [activeAccountId, activeAccountId]);
       expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft", "create_draft"]);
     } finally {
@@ -3044,7 +3078,9 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftPreparationContract");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftPreflightContract");
     expect(routeSource).toContain("sanitizeDraftPreflightResult");
-    expect(routeSource).toContain("listPreparedDraftsForSourceAccount(sourceAccountId)");
+    expect(routeSource).toContain("findPreparedDraftByIdempotencyDigest");
+    expect(routeSource).toContain("isCaseProofExternalExchangeDraftIdempotencyAmbiguityError");
+    expect(routeSource).not.toContain("listPreparedDraftsForSourceAccount(sourceAccountId)");
     expect(routeSource).toContain("requestBodyParserProofHandler");
     expect(routeSource).toContain("requestBodyPolicyByRequest");
     expect(routeSource).toContain("requestBodyContextByRequest");

@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 138: harden prepared-draft Postgres transaction connection.
+Slice 139: narrow prepared-draft idempotency digest lookup.
 
 Commit identity:
 
@@ -23,17 +23,16 @@ current commit containing this packet
 Commit message:
 
 ```text
-fix: harden CaseProof prepared draft transaction
+fix: narrow CaseProof prepared draft digest lookup
 ```
 
 Observed results:
 
-- Hardened the existing create-draft prepared-row write path so `createPreparedDraftIfAbsent` uses one leased Postgres client when the injected client exposes `connect()`.
-- `BEGIN`, `pg_advisory_xact_lock`, active prepared-draft lookup, insert, `COMMIT`, and `ROLLBACK` now run on that same client, with release in `finally`.
-- Query-only test fakes remain supported, and the public store prototype remains unchanged.
-- Updated store tests, static boundary guards, `.env.example`, persistence/write-scope docs, contract index, roadmap, master prompt, vision status, handoff, session status, and this packet.
+- Updated create-draft preflight to use `findPreparedDraftByIdempotencyDigest(activeAccountScope.accountId, idempotencyDigest)` instead of listing all prepared drafts for the source account and filtering in route code.
+- Updated the Postgres draft store so duplicate or ambiguous active digest matches throw a typed `CaseProofExternalExchangeDraftIdempotencyAmbiguityError`.
+- The route maps that typed ambiguity error to the existing fail-closed `ambiguous_active_match` preflight summary, preserving the pure preflight contract's no-match/one-match/ambiguous distinction.
 - This slice adds no new route, API client, UI, migration, confirm/cancel write, dispatch, lab exchange, status-event write, public/no-login link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
-- Local verification passed: focused store/boundary pair 2 files / 19 tests; broader focused external-exchange/docs bundle 7 files / 64 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; targeted route/app/store no-go scan with only existing helper/reason-code/redaction-token strings.
+- Local verification passed: focused route/store/docs guard bundle 7 files / 65 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; targeted route/app/store no-go scan with only existing helper/reason-code/redaction-token/raw-body strings.
 - Slice 137 hosted proof: Web Sync CI run `27922679697` passed for `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`.
 - Slice 136 hosted proof: Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`.
 - Slice 135 hosted proof: Web Sync CI run `27922087261` passed for `8abc44fa4d88bf3c485ea194628e9a5963a5abef`.
@@ -211,6 +210,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 138 verification must be separately scoped after prepared-draft transaction-connection hardening. Do not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Next active candidate after Slice 139 verification must be separately scoped after narrow idempotency digest lookup hardening. Do not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

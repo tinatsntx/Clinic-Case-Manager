@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 138 prepared-draft transaction-connection hardening.
+- Latest local-verified slice in this working tree: Slice 139 narrow idempotency digest lookup for create-draft preflight.
 - Latest GitHub CI-verified CaseProof slice commit: `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`
 - Latest GitHub CI evidence: Web Sync CI run `27922679697` passed for `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`
 - GitHub check for Slice 137: direct `gh run list --commit 34fbd297ea39d892d7fbed9b8ad46e13eac9674a --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922679697` completed successfully.
@@ -825,7 +825,7 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 ## Slice 134 Verification Summary
 
 - Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so valid create-draft parser-proof responses can internally consume the pure prepared-draft preflight/idempotency contract after sanitized draft preparation.
-- The route derives a read-side active prepared-draft digest lookup through `listPreparedDraftsForSourceAccount(activeAccountScope.accountId)`, filters by the server-derived digest, and fails closed on duplicate or ambiguous active prepared drafts.
+- The route derives a read-side active prepared-draft digest lookup through `findPreparedDraftByIdempotencyDigest(activeAccountScope.accountId, idempotencyDigest)`, preserving duplicate or ambiguous active prepared drafts as fail-closed preflight summaries.
 - The route returns only minimized `draftPreflight` metadata and omits the new prepared-draft candidate, existing prepared draft, idempotency digest, raw idempotency key, account IDs, user IDs, routing IDs, packet IDs, lab IDs, and PHI-shaped fields.
 - Updated route, boundary, runtime-gate, write-scope, parser-proof, platform-index, and coordination docs so preflight is route-consumed only as sanitized metadata while `createPreparedDraftIfAbsent`, source helpers, lab-directory store lookups, SQL, fetch/send, public links, attachments, AI/model calls, production enablement, and PHI behavior remain absent.
 - This slice adds no new route, API client, UI, auth change, config, migration, Postgres query, POST route draft persistence, route write path, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, or PHI behavior.
@@ -867,6 +867,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no new route, API client, UI, migration, confirm/cancel write, dispatch, lab exchange, status-event write, public/no-login link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
 - Local verification passed: focused store/boundary pair 2 files / 19 tests; broader focused external-exchange/docs bundle 7 files / 64 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; targeted route/app/store no-go scan with only existing helper/reason-code/redaction-token strings.
 
+## Slice 139 Verification Summary
+
+- Updated `sync-backend/src/routes/caseProofExternalExchange.ts` so create-draft preflight uses `findPreparedDraftByIdempotencyDigest(activeAccountScope.accountId, idempotencyDigest)` instead of listing all prepared drafts for the source account and filtering in route code.
+- Updated `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` so duplicate or ambiguous active digest matches throw a typed `CaseProofExternalExchangeDraftIdempotencyAmbiguityError`.
+- The route maps that typed ambiguity error to the existing fail-closed `ambiguous_active_match` preflight lookup summary, preserving the pure preflight contract's no-match/one-match/ambiguous distinction.
+- Updated route/store/read-boundary tests and the preflight docs/handoff/status docs to record the narrower read-side lookup.
+- This slice adds no new route, API client, UI, migration, confirm/cancel write, dispatch, lab exchange, status-event write, public/no-login link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
+- Local verification passed: focused route/store/docs guard bundle 7 files / 65 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; targeted route/app/store no-go scan with only existing helper/reason-code/redaction-token/raw-body strings.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -898,4 +907,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Slice 138 has hardened the existing prepared-draft create transaction to use one leased Postgres client when a pool is injected. The next implementation candidate must be separately scoped after this hardening and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Continue only in verified slices. Slice 139 has narrowed create-draft preflight idempotency lookup while preserving ambiguous active prepared drafts as fail-closed. The next implementation candidate must be separately scoped after this hardening and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.

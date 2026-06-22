@@ -3,6 +3,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  CaseProofExternalExchangeDraftIdempotencyAmbiguityError,
   PostgresCaseProofExternalExchangeDraftStore,
   type CaseProofExternalExchangePreparedDraftWriteCandidate,
   type CaseProofExternalExchangeDraftStoreConnectionProvider,
@@ -445,7 +446,7 @@ describe("Postgres CaseProof external exchange draft store", () => {
     await expect(store.getPreparedDraftById(sourceAccountId, "draft-ambiguous")).resolves.toBeNull();
   });
 
-  it("finds prepared drafts by metadata-only idempotency digest and fails closed on ambiguity", async () => {
+  it("finds prepared drafts by metadata-only idempotency digest and signals ambiguity", async () => {
     const pool = new QueueingPool([
       [draftRow()],
       [],
@@ -464,7 +465,7 @@ describe("Postgres CaseProof external exchange draft store", () => {
     ).resolves.toBeNull();
     await expect(
       store.findPreparedDraftByIdempotencyDigest(sourceAccountId, "digest:duplicate")
-    ).resolves.toBeNull();
+    ).rejects.toBeInstanceOf(CaseProofExternalExchangeDraftIdempotencyAmbiguityError);
 
     const query = normalizedSql(pool.queries[0].text);
     expect(query).toContain("source_account_id = $1");

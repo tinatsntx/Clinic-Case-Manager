@@ -4497,6 +4497,33 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps the read-draft GET store slot limited to account-scoped detail reads", () => {
+    const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
+    const readHandlerMatch = routeSource.match(
+      /function readDraftHandler\([\s\S]*?\n\}\r?\n\r?\nexport function registerCaseProofExternalExchangeRoutes/u
+    );
+    expect(readHandlerMatch).not.toBeNull();
+    const readHandlerSource = readHandlerMatch?.[0] ?? "";
+
+    expect(routeSource.match(/readDraftHandler\(config,\s*draftStore\)/gu)?.length).toBe(1);
+    expect(readHandlerSource).toContain(
+      "draftReadStore.getPreparedDraftById(\n          context.activeAccountScope.accountId,\n          context.requestedDraftId\n        )"
+    );
+    expect(readHandlerSource).toContain("draftReadContextByRequest.delete(request)");
+    expect(readHandlerSource).toContain("evaluateCaseProofExternalExchangeDraftReadContract");
+    expect(readHandlerSource).toContain("sendDraftRead(reply, context.policy, draftRead)");
+    expect(readHandlerSource).not.toMatch(
+      /\b(?:findPreparedDraftByIdempotencyDigest|listPreparedDraftsForSourceAccount|createPreparedDraftIfAbsent|transitionPreparedDraftToTerminalState|getDraftSourceFacts|draftSourceRetriever|requestBodyParserProofHandler)\b/u
+    );
+    expect(readHandlerSource).not.toMatch(
+      /\b(?:getLabDirectoryEntryById|listLabDirectoryEntriesForAccount|listSelectableLabDirectoryEntriesForAccount)\b/u
+    );
+    expect(readHandlerSource).not.toMatch(
+      /\b(?:fetch|sendDispatch|labExchange|statusEventWrite|labAcceptance|publicUrl|signedUrl|upload|download|fileBytes|OpenAI|AI_PROXY|model|prompt|ocr|patient|providerPayload)\b/u
+    );
+    expect(readHandlerSource).not.toMatch(/\b(?:INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|SELECT)\s+/u);
+  });
+
   it("keeps the route-local parser proof static shape narrow", () => {
     const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
     const appSource = readRepoFile("sync-backend/src/app.ts");

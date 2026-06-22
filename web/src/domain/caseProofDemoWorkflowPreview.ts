@@ -434,6 +434,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryRowItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteSummaryColumnItem {
+  key: string;
+  routeSummaryColumnArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -839,6 +847,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryTableSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteSummaryRowSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteSummaryColumnSummary {
   total: number;
   visible: number;
   open: number;
@@ -2842,6 +2858,45 @@ const syntheticPacketHandoffRouteSummaryRows: readonly CaseProofDemoPacketHandof
     )
   ]);
 
+const syntheticPacketHandoffRouteSummaryColumns: readonly CaseProofDemoPacketHandoffRouteSummaryColumnItem[] =
+  Object.freeze([
+    packetHandoffRouteSummaryColumnItem(
+      "packet-route-summary-column",
+      "Packet route-summary-column preview",
+      "Visible",
+      "Synthetic packet route-summary-column context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "good"
+    ),
+    packetHandoffRouteSummaryColumnItem(
+      "staff-note-route-summary-column",
+      "Staff note route-summary-column preview",
+      "Open item",
+      "Synthetic staff note remains the open route-summary-column preview item.",
+      "warn"
+    ),
+    packetHandoffRouteSummaryColumnItem(
+      "delivery-route-summary-column",
+      "Delivery route-summary-column preview",
+      "Parked",
+      "Delivery route-summary-column context stays parked in this demo.",
+      "neutral"
+    ),
+    packetHandoffRouteSummaryColumnItem(
+      "exchange-route-summary-column",
+      "Exchange route-summary-column preview",
+      "Parked",
+      "Exchange route-summary-column context stays parked in this demo.",
+      "neutral"
+    ),
+    packetHandoffRouteSummaryColumnItem(
+      "production-route-summary-column",
+      "Production route-summary-column preview",
+      "Outside demo",
+      "Production route-summary-column context remains outside this synthetic Settings preview.",
+      "neutral"
+    )
+  ]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -3071,6 +3126,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryTables(): Case
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryRows(): CaseProofDemoPacketHandoffRouteSummaryRowItem[] {
   return syntheticPacketHandoffRouteSummaryRows.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryColumns(): CaseProofDemoPacketHandoffRouteSummaryColumnItem[] {
+  return syntheticPacketHandoffRouteSummaryColumns.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -3816,6 +3875,21 @@ export function summarizeCaseProofDemoPacketHandoffRouteSummaryRows(
     visible,
     open,
     parked: rows.length - visible - open - outsideDemo,
+    outsideDemo
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteSummaryColumns(
+  columns: CaseProofDemoPacketHandoffRouteSummaryColumnItem[]
+): CaseProofDemoPacketHandoffRouteSummaryColumnSummary {
+  const visible = columns.filter((item) => item.statusLabel === "Visible").length;
+  const open = columns.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = columns.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: columns.length,
+    visible,
+    open,
+    parked: columns.length - visible - open - outsideDemo,
     outsideDemo
   };
 }
@@ -4632,6 +4706,22 @@ function packetHandoffRouteSummaryRowItem(
   return Object.freeze({
     key,
     routeSummaryRowArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteSummaryColumnItem(
+  key: string,
+  routeSummaryColumnArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteSummaryColumnItem {
+  return Object.freeze({
+    key,
+    routeSummaryColumnArea,
     statusLabel,
     detail,
     tone

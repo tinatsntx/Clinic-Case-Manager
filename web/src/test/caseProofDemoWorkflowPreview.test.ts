@@ -40,6 +40,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryTables,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryRows,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryColumns,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -93,6 +94,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryStacks,
   summarizeCaseProofDemoPacketHandoffRouteSummaryTables,
   summarizeCaseProofDemoPacketHandoffRouteSummaryRows,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryColumns,
   summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
   summarizeCaseProofDemoPacketHandoffRouteSummaryBoards,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -190,7 +192,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryStacks: getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks(),
       handoffRouteSummaryLists: getSyntheticCaseProofDemoPacketHandoffRouteSummaryLists(),
       handoffRouteSummaryTables: getSyntheticCaseProofDemoPacketHandoffRouteSummaryTables(),
-      handoffRouteSummaryRows: getSyntheticCaseProofDemoPacketHandoffRouteSummaryRows()
+      handoffRouteSummaryRows: getSyntheticCaseProofDemoPacketHandoffRouteSummaryRows(),
+      handoffRouteSummaryColumns: getSyntheticCaseProofDemoPacketHandoffRouteSummaryColumns()
     });
 
     expect(serialized).not.toMatch(
@@ -1622,6 +1625,38 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-column rows", () => {
+    const handoffRouteSummaryColumns = getSyntheticCaseProofDemoPacketHandoffRouteSummaryColumns();
+
+    expect(handoffRouteSummaryColumns.map((item) => item.key)).toEqual([
+      "packet-route-summary-column",
+      "staff-note-route-summary-column",
+      "delivery-route-summary-column",
+      "exchange-route-summary-column",
+      "production-route-summary-column"
+    ]);
+    expect(handoffRouteSummaryColumns.find((item) => item.key === "staff-note-route-summary-column")).toMatchObject({
+      routeSummaryColumnArea: "Staff note route-summary-column preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-column preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryColumns.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-column context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-column preview item.",
+      "Delivery route-summary-column context stays parked in this demo.",
+      "Exchange route-summary-column context stays parked in this demo.",
+      "Production route-summary-column context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryColumns(handoffRouteSummaryColumns)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1999,6 +2034,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryRows()[0]?.routeSummaryRowArea).toBe(
       "Packet route-summary-row preview"
+    );
+    const handoffRouteSummaryColumns = getSyntheticCaseProofDemoPacketHandoffRouteSummaryColumns();
+    handoffRouteSummaryColumns[0] = {
+      ...handoffRouteSummaryColumns[0],
+      routeSummaryColumnArea: "Mutated route-summary-column"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryColumns()[0]?.routeSummaryColumnArea).toBe(
+      "Packet route-summary-column preview"
     );
   });
 });

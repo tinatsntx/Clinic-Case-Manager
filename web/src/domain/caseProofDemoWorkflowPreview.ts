@@ -154,6 +154,14 @@ export interface CaseProofDemoPacketHandoffRouteBlockerItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteChoiceItem {
+  key: string;
+  choiceArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -285,6 +293,13 @@ export interface CaseProofDemoPacketHandoffReadinessToRouteSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteBlockerSummary {
+  total: number;
+  clear: number;
+  review: number;
+  blocked: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteChoiceSummary {
   total: number;
   clear: number;
   review: number;
@@ -942,6 +957,44 @@ const syntheticPacketHandoffRouteBlockers: readonly CaseProofDemoPacketHandoffRo
   )
 ]);
 
+const syntheticPacketHandoffRouteChoices: readonly CaseProofDemoPacketHandoffRouteChoiceItem[] = Object.freeze([
+  packetHandoffRouteChoiceItem(
+    "packet-route-choice",
+    "Packet route choice",
+    "Clear",
+    "Synthetic packet has a route-choice summary available for review.",
+    "good"
+  ),
+  packetHandoffRouteChoiceItem(
+    "staff-note-route-choice",
+    "Staff note route choice",
+    "Needs review",
+    "Synthetic staff note remains the open route-choice item.",
+    "warn"
+  ),
+  packetHandoffRouteChoiceItem(
+    "delivery-route-choice",
+    "Delivery route choice",
+    "Blocked",
+    "Delivery route choice stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteChoiceItem(
+    "exchange-route-choice",
+    "Exchange route choice",
+    "Blocked",
+    "Exchange route choice stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteChoiceItem(
+    "production-route-choice",
+    "Production route choice",
+    "Blocked",
+    "Production route choice remains outside this demo.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -1031,6 +1084,10 @@ export function getSyntheticCaseProofDemoPacketHandoffReadinessToRoute(): CasePr
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteBlockers(): CaseProofDemoPacketHandoffRouteBlockerItem[] {
   return syntheticPacketHandoffRouteBlockers.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteChoices(): CaseProofDemoPacketHandoffRouteChoiceItem[] {
+  return syntheticPacketHandoffRouteChoices.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -1262,6 +1319,19 @@ export function summarizeCaseProofDemoPacketHandoffRouteBlockers(
     clear,
     review,
     blocked: blockers.length - clear - review
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteChoices(
+  choices: CaseProofDemoPacketHandoffRouteChoiceItem[]
+): CaseProofDemoPacketHandoffRouteChoiceSummary {
+  const clear = choices.filter((item) => item.tone === "good").length;
+  const review = choices.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: choices.length,
+    clear,
+    review,
+    blocked: choices.length - clear - review
   };
 }
 
@@ -1517,6 +1587,22 @@ function packetHandoffRouteBlockerItem(
   return Object.freeze({
     key,
     blockerArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteChoiceItem(
+  key: string,
+  choiceArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteChoiceItem {
+  return Object.freeze({
+    key,
+    choiceArea,
     statusLabel,
     detail,
     tone

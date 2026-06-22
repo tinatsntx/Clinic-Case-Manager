@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 136: read-only/synthetic prepared-row post-write readback proof.
+Slice 137: record hosted CI evidence for Slice 136.
 
 Commit identity:
 
@@ -23,18 +23,16 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: add CaseProof prepared draft readback proof
+docs: record CaseProof Slice 136 CI evidence
 ```
 
 Observed results:
 
-- Added route-level test coverage proving the synthetic create-draft POST route can write one metadata-only prepared row and read it back only through the existing read-only internal GET draft seam.
-- The POST response still returns only sanitized `draftWrite` metadata and does not return a draft ID, draft payload, account IDs, routing IDs, packet IDs, lab IDs, idempotency digests, raw idempotency keys, or PHI-shaped fields.
-- The GET response returns only sanitized `policy` plus `draftRead` metadata and the minimized prepared-draft DTO fields: `draftId`, `actionClass`, `deliveryChannel`, `draftState`, `synthetic`, `createdAt`, and `updatedAt`.
-- Confirm and cancel POST routes remain parser-only and receive no write-capable store. The post-write readback uses only the existing read-only GET seam.
-- Updated runtime-gate, request-body schema, contract-index, read-contract, write-scope, roadmap/status, handoff, and coordination docs so Slice 136 is a readback proof, not a dispatch or exchange step.
-- This slice adds no new route, API client, UI, auth change, config, migration, route SQL, direct source-helper call, lab-directory store lookup, confirm/cancel write, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, or PHI behavior.
-- Local verification passed: focused route/docs guard bundle 6 files / 56 tests; backend full suite 147 files / 1328 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; route/app no-go scan for fetch/send/public-link/attachment/AI/PHI tokens with no matches; and route/app SQL scan with only the existing CORS method string.
+- Recorded hosted CI proof for Slice 136 after the direct GitHub poll.
+- Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`.
+- This slice is docs/status evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, or PHI behavior.
+- Local verification passed: focused coordination/docs guard bundle 5 files / 35 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
+- Slice 136 hosted proof: Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`.
 - Slice 135 hosted proof: Web Sync CI run `27922087261` passed for `8abc44fa4d88bf3c485ea194628e9a5963a5abef`.
 - Slice 134 hosted proof: Web Sync CI run `27921371246` passed for `ad7dbd5bff3432e4e0468980442ef1949211b168`.
 - Slice 124 hosted proof: Web Sync CI run `27913965547` passed for `841bfd11f2b03b5518ce9552ba20b3354560eeb4`.
@@ -129,32 +127,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-8abc44fa4d88bf3c485ea194628e9a5963a5abef
+39c9da007c376374f6cd344bee6cfb3cafafc8f8
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27922087261` completed successfully. Slice 135 is the latest CI-verified CaseProof feature slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27922547206` completed successfully. Slice 136 is the latest CI-verified CaseProof feature slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 135: read-only/synthetic create-draft prepared-row route write proof.
+Slice 136: read-only/synthetic prepared-row post-write readback proof.
 
 Commit pushed to `origin/main`:
 
 ```text
-8abc44fa4d88bf3c485ea194628e9a5963a5abef
+39c9da007c376374f6cd344bee6cfb3cafafc8f8
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof prepared draft route write proof
+test: add CaseProof prepared draft readback proof
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27922087261` passed for `8abc44fa4d88bf3c485ea194628e9a5963a5abef`.
-- Focused Slice 135 route/write suite and adjacent guard bundles passed locally before push.
-- Backend full suite: 147 files, 1327 tests passed.
+- Direct GitHub run proof: Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`.
+- Focused Slice 136 route/readback docs guard bundle passed locally before push.
+- Backend full suite: 147 files, 1328 tests passed.
 - Backend build passed.
 
 ## Previous Local-Verified Slice
@@ -211,6 +209,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 136 verification must be separately scoped after the post-write readback proof. Do not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, or PHI behavior.
+Next active candidate after Slice 137 verification must be separately scoped after the post-write readback proof and hosted CI evidence refresh. Do not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

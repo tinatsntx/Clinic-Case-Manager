@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 136 read-only/synthetic prepared-row post-write readback proof.
-- Latest GitHub CI-verified CaseProof slice commit: `8abc44fa4d88bf3c485ea194628e9a5963a5abef`
-- Latest GitHub CI evidence: Web Sync CI run `27922087261` passed for `8abc44fa4d88bf3c485ea194628e9a5963a5abef`
+- Latest local-verified slice in this working tree: Slice 137 hosted CI evidence refresh for Slice 136.
+- Latest GitHub CI-verified CaseProof slice commit: `39c9da007c376374f6cd344bee6cfb3cafafc8f8`
+- Latest GitHub CI evidence: Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`
+- GitHub check for Slice 136: direct `gh run list --commit 39c9da007c376374f6cd344bee6cfb3cafafc8f8 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922547206` completed successfully.
 - GitHub check for Slice 135: direct `gh run list --commit 8abc44fa4d88bf3c485ea194628e9a5963a5abef --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922087261` completed successfully.
 - GitHub check for Slice 134: direct `gh run list --commit ad7dbd5bff3432e4e0468980442ef1949211b168 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27921371246` completed successfully.
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
@@ -849,6 +850,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no new route, API client, UI, auth change, config, migration, route SQL, direct source-helper call, lab-directory store lookup, confirm/cancel write, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, or PHI behavior.
 - Local verification passed: focused route/docs guard bundle 6 files / 56 tests; backend full suite 147 files / 1328 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; route/app no-go scan for fetch/send/public-link/attachment/AI/PHI tokens with no matches; and route/app SQL scan with only the existing CORS method string.
 
+## Slice 137 Verification Summary
+
+- Recorded hosted CI proof for Slice 136 after the direct GitHub poll.
+- Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`.
+- This slice is docs/status evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, or PHI behavior.
+- Local verification passed: focused coordination/docs guard bundle 5 files / 35 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -880,4 +888,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Slice 136 has completed the narrow create-draft POST prepared-row post-write readback proof. The next implementation candidate must be separately scoped after this proof and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 137 has recorded hosted CI evidence for the Slice 136 prepared-row post-write readback proof. The next implementation candidate must be separately scoped after this proof and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, or PHI behavior.

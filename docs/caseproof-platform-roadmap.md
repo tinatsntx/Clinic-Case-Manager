@@ -370,7 +370,7 @@ Completed pure modules and docs:
 - route-level metadata-only draft server fact-source plan adoption that names backend-owned derivation families for routing, packet review, read-only verified lab lookup, and server draft context without calling actual source helpers or adding live lookup;
 - route-level sanitized draft server fact-derivation proof that derives source facts through the pure contract after injected backend source retrieval, strips derived fact payloads from the response, and still does not call the server-facts assembler, pure preparation/preflight, or store writes;
 - route-level sanitized create-draft prepared-row write proof that calls `createPreparedDraftIfAbsent` only after sanitized prepared-draft preflight, returns only `draftWrite` metadata, keeps confirm/cancel parser-only, and still adds no dispatch, lab exchange, status write, public link, attachment, AI, production flag, broader POST draft persistence, or PHI behavior;
-- route-level read-only/synthetic prepared-row post-write readback proof showing the created prepared row is observable only through the existing internal GET draft seam as minimized `policy` plus `draftRead`, with no new route, confirm/cancel write, dispatch, lab exchange, status write, public link, attachment, AI, production flag, broader POST draft persistence, or PHI behavior;
+- route-level read-only/synthetic prepared-row post-write readback proof showing the created prepared row is observable only through the existing internal GET draft seam as minimized `policy` plus `draftRead`, with Web Sync CI proof and no new route, confirm/cancel write, dispatch, lab exchange, status write, public link, attachment, AI, production flag, broader POST draft persistence, or PHI behavior;
 - conservative CaseProof routing decision integration.
 
 Checks:
@@ -444,8 +444,9 @@ Runtime gate ladder status:
 49. Route-level sanitized draft server fact-derivation proof for backend-owned source facts.
 50. Route-level sanitized create-draft prepared-row write proof after prepared-draft preflight.
 51. Route-level read-only/synthetic prepared-row post-write readback proof through the existing GET draft seam.
+52. Hosted CI evidence refresh for the prepared-row post-write readback proof.
 
-Current next slice: the prepared-row post-write readback proof is complete. Next safe work must be separately scoped after that proof and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader POST draft persistence, or PHI behavior.
+Current next slice: the prepared-row post-write readback proof and hosted CI evidence refresh are complete. Next safe work must be separately scoped after that proof and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader POST draft persistence, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

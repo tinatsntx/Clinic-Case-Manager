@@ -250,6 +250,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryDecisionItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteSummaryStaffReviewItem {
+  key: string;
+  routeSummaryStaffReviewArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -471,6 +479,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryVerdictSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteSummaryDecisionSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteSummaryStaffReviewSummary {
   total: number;
   visible: number;
   open: number;
@@ -1585,6 +1601,44 @@ const syntheticPacketHandoffRouteSummaryDecisions: readonly CaseProofDemoPacketH
   )
 ]);
 
+const syntheticPacketHandoffRouteSummaryStaffReviews: readonly CaseProofDemoPacketHandoffRouteSummaryStaffReviewItem[] = Object.freeze([
+  packetHandoffRouteSummaryStaffReviewItem(
+    "packet-route-summary-staff-review",
+    "Packet route-summary-staff-review preview",
+    "Visible",
+    "Synthetic packet route-summary-staff-review context is visible for staff review; Settings does not approve routing or start handoff work.",
+    "good"
+  ),
+  packetHandoffRouteSummaryStaffReviewItem(
+    "staff-note-route-summary-staff-review",
+    "Staff note route-summary-staff-review preview",
+    "Open item",
+    "Synthetic staff note remains the open route-summary-staff-review preview item.",
+    "warn"
+  ),
+  packetHandoffRouteSummaryStaffReviewItem(
+    "delivery-route-summary-staff-review",
+    "Delivery route-summary-staff-review preview",
+    "Parked",
+    "Delivery route-summary-staff-review context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryStaffReviewItem(
+    "exchange-route-summary-staff-review",
+    "Exchange route-summary-staff-review preview",
+    "Parked",
+    "Exchange route-summary-staff-review context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryStaffReviewItem(
+    "production-route-summary-staff-review",
+    "Production route-summary-staff-review preview",
+    "Outside demo",
+    "Production route-summary-staff-review context remains outside this synthetic Settings preview.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -1722,6 +1776,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryVerdicts(): Ca
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryDecisions(): CaseProofDemoPacketHandoffRouteSummaryDecisionItem[] {
   return syntheticPacketHandoffRouteSummaryDecisions.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews(): CaseProofDemoPacketHandoffRouteSummaryStaffReviewItem[] {
+  return syntheticPacketHandoffRouteSummaryStaffReviews.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -2122,6 +2180,21 @@ export function summarizeCaseProofDemoPacketHandoffRouteSummaryDecisions(
     visible,
     open,
     parked: decisions.length - visible - open - outsideDemo,
+    outsideDemo
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews(
+  staffReviews: CaseProofDemoPacketHandoffRouteSummaryStaffReviewItem[]
+): CaseProofDemoPacketHandoffRouteSummaryStaffReviewSummary {
+  const visible = staffReviews.filter((item) => item.statusLabel === "Visible").length;
+  const open = staffReviews.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = staffReviews.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: staffReviews.length,
+    visible,
+    open,
+    parked: staffReviews.length - visible - open - outsideDemo,
     outsideDemo
   };
 }
@@ -2570,6 +2643,22 @@ function packetHandoffRouteSummaryDecisionItem(
   return Object.freeze({
     key,
     routeSummaryDecisionArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteSummaryStaffReviewItem(
+  key: string,
+  routeSummaryStaffReviewArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteSummaryStaffReviewItem {
+  return Object.freeze({
+    key,
+    routeSummaryStaffReviewArea,
     statusLabel,
     detail,
     tone

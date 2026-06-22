@@ -36,6 +36,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions,
   getSyntheticCaseProofDemoPacketHandoffRouteSummarySnapshots,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -85,6 +86,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryResolutions,
   summarizeCaseProofDemoPacketHandoffRouteSummarySnapshots,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStates,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryStacks,
   summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
   summarizeCaseProofDemoPacketHandoffRouteSummaryBoards,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -178,7 +180,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryBoards: getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards(),
       handoffRouteSummaryGrids: getSyntheticCaseProofDemoPacketHandoffRouteSummaryGrids(),
       handoffRouteSummaryPanels: getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels(),
-      handoffRouteSummaryLayouts: getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts()
+      handoffRouteSummaryLayouts: getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts(),
+      handoffRouteSummaryStacks: getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks()
     });
 
     expect(serialized).not.toMatch(
@@ -1482,6 +1485,38 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-stack rows", () => {
+    const handoffRouteSummaryStacks = getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks();
+
+    expect(handoffRouteSummaryStacks.map((item) => item.key)).toEqual([
+      "packet-route-summary-stack",
+      "staff-note-route-summary-stack",
+      "delivery-route-summary-stack",
+      "exchange-route-summary-stack",
+      "production-route-summary-stack"
+    ]);
+    expect(handoffRouteSummaryStacks.find((item) => item.key === "staff-note-route-summary-stack")).toMatchObject({
+      routeSummaryStackArea: "Staff note route-summary-stack preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-stack preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryStacks.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-stack context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-stack preview item.",
+      "Delivery route-summary-stack context stays parked in this demo.",
+      "Exchange route-summary-stack context stays parked in this demo.",
+      "Production route-summary-stack context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryStacks(handoffRouteSummaryStacks)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1827,6 +1862,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts()[0]?.routeSummaryLayoutArea).toBe(
       "Packet route-summary-layout preview"
+    );
+    const handoffRouteSummaryStacks = getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks();
+    handoffRouteSummaryStacks[0] = {
+      ...handoffRouteSummaryStacks[0],
+      routeSummaryStackArea: "Mutated route-summary-stack"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks()[0]?.routeSummaryStackArea).toBe(
+      "Packet route-summary-stack preview"
     );
   });
 });

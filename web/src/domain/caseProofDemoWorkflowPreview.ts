@@ -130,6 +130,14 @@ export interface CaseProofDemoPacketHandoffCompletionItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffOutcomeItem {
+  key: string;
+  outcomeArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -240,6 +248,13 @@ export interface CaseProofDemoPacketHandoffExceptionSummary {
 }
 
 export interface CaseProofDemoPacketHandoffCompletionSummary {
+  total: number;
+  clear: number;
+  review: number;
+  blocked: number;
+}
+
+export interface CaseProofDemoPacketHandoffOutcomeSummary {
   total: number;
   clear: number;
   review: number;
@@ -783,6 +798,44 @@ const syntheticPacketHandoffCompletions: readonly CaseProofDemoPacketHandoffComp
   )
 ]);
 
+const syntheticPacketHandoffOutcomes: readonly CaseProofDemoPacketHandoffOutcomeItem[] = Object.freeze([
+  packetHandoffOutcomeItem(
+    "packet-outcome-check",
+    "Packet outcome check",
+    "Clear",
+    "Synthetic packet has an outcome summary available for review.",
+    "good"
+  ),
+  packetHandoffOutcomeItem(
+    "staff-note-outcome",
+    "Staff note outcome",
+    "Needs review",
+    "Synthetic staff note remains the open outcome item.",
+    "warn"
+  ),
+  packetHandoffOutcomeItem(
+    "delivery-outcome",
+    "Delivery outcome",
+    "Blocked",
+    "Delivery outcome stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffOutcomeItem(
+    "exchange-outcome",
+    "Exchange outcome",
+    "Blocked",
+    "Exchange outcome stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffOutcomeItem(
+    "production-outcome",
+    "Production outcome",
+    "Blocked",
+    "Production outcome remains outside this demo.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -860,6 +913,10 @@ export function getSyntheticCaseProofDemoPacketHandoffExceptions(): CaseProofDem
 
 export function getSyntheticCaseProofDemoPacketHandoffCompletions(): CaseProofDemoPacketHandoffCompletionItem[] {
   return syntheticPacketHandoffCompletions.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffOutcomes(): CaseProofDemoPacketHandoffOutcomeItem[] {
+  return syntheticPacketHandoffOutcomes.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -1052,6 +1109,19 @@ export function summarizeCaseProofDemoPacketHandoffCompletions(
     clear,
     review,
     blocked: completions.length - clear - review
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffOutcomes(
+  outcomes: CaseProofDemoPacketHandoffOutcomeItem[]
+): CaseProofDemoPacketHandoffOutcomeSummary {
+  const clear = outcomes.filter((item) => item.tone === "good").length;
+  const review = outcomes.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: outcomes.length,
+    clear,
+    review,
+    blocked: outcomes.length - clear - review
   };
 }
 
@@ -1259,6 +1329,22 @@ function packetHandoffCompletionItem(
   return Object.freeze({
     key,
     completionArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffOutcomeItem(
+  key: string,
+  outcomeArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffOutcomeItem {
+  return Object.freeze({
+    key,
+    outcomeArea,
     statusLabel,
     detail,
     tone

@@ -3,6 +3,7 @@ import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoPacketHandoffBlockers,
+  getSyntheticCaseProofDemoPacketHandoffDependencies,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
@@ -14,6 +15,7 @@ import {
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoPacketHandoffBlockers,
+  summarizeCaseProofDemoPacketHandoffDependencies,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
@@ -64,7 +66,8 @@ describe("CaseProof demo workflow preview", () => {
       releaseReadiness: getSyntheticCaseProofDemoPacketReleaseReadiness(),
       handoffBoundary: getSyntheticCaseProofDemoPacketHandoffBoundary(),
       handoffGuardrails: getSyntheticCaseProofDemoPacketHandoffGuardrails(),
-      handoffBlockers: getSyntheticCaseProofDemoPacketHandoffBlockers()
+      handoffBlockers: getSyntheticCaseProofDemoPacketHandoffBlockers(),
+      handoffDependencies: getSyntheticCaseProofDemoPacketHandoffDependencies()
     });
 
     expect(serialized).not.toMatch(
@@ -288,6 +291,29 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff dependency rows", () => {
+    const handoffDependencies = getSyntheticCaseProofDemoPacketHandoffDependencies();
+
+    expect(handoffDependencies.map((item) => item.key)).toEqual([
+      "packet-preview",
+      "staff-review",
+      "delivery-control",
+      "exchange-path",
+      "production-release"
+    ]);
+    expect(handoffDependencies.find((item) => item.key === "staff-review")).toMatchObject({
+      dependency: "Staff review",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketHandoffDependencies(handoffDependencies)).toEqual({
+      total: 5,
+      clear: 1,
+      review: 1,
+      blocked: 3
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -358,5 +384,10 @@ describe("CaseProof demo workflow preview", () => {
     handoffBlockers[0] = { ...handoffBlockers[0], blocker: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketHandoffBlockers()[0]?.blocker).toBe("Packet visible");
+
+    const handoffDependencies = getSyntheticCaseProofDemoPacketHandoffDependencies();
+    handoffDependencies[0] = { ...handoffDependencies[0], dependency: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketHandoffDependencies()[0]?.dependency).toBe("Packet preview");
   });
 });

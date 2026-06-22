@@ -7,6 +7,7 @@ import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoPacketHandoffBlockers,
+  getSyntheticCaseProofDemoPacketHandoffDependencies,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
@@ -18,6 +19,7 @@ import {
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoPacketHandoffBlockers,
+  summarizeCaseProofDemoPacketHandoffDependencies,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
@@ -150,6 +152,11 @@ export function SettingsPage({
   const demoPacketHandoffBlockerSummary = useMemo(
     () => summarizeCaseProofDemoPacketHandoffBlockers(demoPacketHandoffBlockers),
     [demoPacketHandoffBlockers]
+  );
+  const demoPacketHandoffDependencies = useMemo(() => getSyntheticCaseProofDemoPacketHandoffDependencies(), []);
+  const demoPacketHandoffDependencySummary = useMemo(
+    () => summarizeCaseProofDemoPacketHandoffDependencies(demoPacketHandoffDependencies),
+    [demoPacketHandoffDependencies]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -850,6 +857,41 @@ export function SettingsPage({
                     <td>{item.blocker}</td>
                     <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
                     <td>{item.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet handoff dependency summary">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet handoff dependency summary</h2>
+            <span>
+              {demoPacketHandoffDependencySummary.clear} clear, {demoPacketHandoffDependencySummary.review} needs review,{" "}
+              {demoPacketHandoffDependencySummary.blocked} blocked
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Dependency</th>
+                  <th>Dependency status</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketHandoffDependencies.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.dependency}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.detail}</td>
                   </tr>
                 ))}
               </tbody>

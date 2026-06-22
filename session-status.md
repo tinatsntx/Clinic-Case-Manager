@@ -16,10 +16,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 160 source-retriever failure/partial-source containment hardening.
-- Latest GitHub CI-verified CaseProof slice commit: `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`
-- Latest GitHub CI evidence: Web Sync CI run `27933399863` passed for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`
+- Latest local-verified slice in this working tree: Slice 161 hosted CI evidence refresh for Slice 160.
+- Latest GitHub CI-verified CaseProof slice commit: `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`
+- Latest GitHub CI evidence: Web Sync CI run `27934209334` passed for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
+- GitHub check for Slice 160: direct `gh run watch 27934209334 --exit-status --interval 10` returned Web Sync CI run `27934209334` completed successfully for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
 - GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
 - GitHub check for Slice 155: direct `gh run watch 27932334214 --exit-status --interval 10` returned Web Sync CI run `27932334214` completed successfully for `50531fe1359ba983c3dbf5d22a4389351f799bbc`.
 - GitHub check for Slice 154: direct `gh run watch 27932183380 --exit-status --interval 10` returned Web Sync CI run `27932183380` completed successfully for `c2cec41c88c295d63f864ebdd416273c694f04db`.
@@ -1080,6 +1081,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, or additional terminal draft writes.
 - Local verification passed: focused route suite 1 file / 26 tests.
 
+## Slice 161 Verification Summary
+
+- Recorded hosted CI proof for Slice 160 after watching the direct GitHub run.
+- Web Sync CI run `27934209334` passed for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
+- Refreshed `CHATGPT_CODEX_HANDOFF.md`, `.codex/mastermind-packet.md`, this status file, `docs/vision-goal-loop-status.md`, `docs/caseproof-platform-roadmap.md`, and `MASTER_GOAL_PROMPT.md` so Slice 160 is the latest GitHub CI-verified CaseProof slice.
+- This is docs/static coordination evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+
 ## Next Action
 
-Continue only in verified slices. Slice 160 hardens source-retriever failure containment without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 161 records hosted CI evidence for Slice 160 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

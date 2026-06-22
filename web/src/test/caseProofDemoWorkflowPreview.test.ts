@@ -18,6 +18,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteReadinessReviews,
   getSyntheticCaseProofDemoPacketHandoffRouteReviews,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryCards,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryDecisions,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryDetails,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions,
@@ -54,6 +55,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteReadinessReviews,
   summarizeCaseProofDemoPacketHandoffRouteReviews,
   summarizeCaseProofDemoPacketHandoffRouteSummaryCards,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryClosures,
   summarizeCaseProofDemoPacketHandoffRouteSummaryDecisions,
   summarizeCaseProofDemoPacketHandoffRouteSummaryDetails,
   summarizeCaseProofDemoPacketHandoffRouteSummaryAttentions,
@@ -139,7 +141,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryWatchlists: getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists(),
       handoffRouteSummaryAttentions: getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions(),
       handoffRouteSummaryEscalations: getSyntheticCaseProofDemoPacketHandoffRouteSummaryEscalations(),
-      handoffRouteSummaryResolutions: getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions()
+      handoffRouteSummaryResolutions: getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions(),
+      handoffRouteSummaryClosures: getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures()
     });
 
     expect(serialized).not.toMatch(
@@ -1013,6 +1016,40 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-closure rows", () => {
+    const handoffRouteSummaryClosures = getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures();
+
+    expect(handoffRouteSummaryClosures.map((item) => item.key)).toEqual([
+      "packet-route-summary-closure",
+      "staff-note-route-summary-closure",
+      "delivery-route-summary-closure",
+      "exchange-route-summary-closure",
+      "production-route-summary-closure"
+    ]);
+    expect(
+      handoffRouteSummaryClosures.find((item) => item.key === "staff-note-route-summary-closure")
+    ).toMatchObject({
+      routeSummaryClosureArea: "Staff note route-summary-closure preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-closure preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryClosures.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-closure context is visible for staff review; Settings does not close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-closure preview item.",
+      "Delivery route-summary-closure context stays parked in this demo.",
+      "Exchange route-summary-closure context stays parked in this demo.",
+      "Production route-summary-closure context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryClosures(handoffRouteSummaryClosures)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1254,6 +1291,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions()[0]?.routeSummaryResolutionArea).toBe(
       "Packet route-summary-resolution preview"
+    );
+    const handoffRouteSummaryClosures = getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures();
+    handoffRouteSummaryClosures[0] = {
+      ...handoffRouteSummaryClosures[0],
+      routeSummaryClosureArea: "Mutated route-summary-closure"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures()[0]?.routeSummaryClosureArea).toBe(
+      "Packet route-summary-closure preview"
     );
   });
 });

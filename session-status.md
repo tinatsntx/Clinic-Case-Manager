@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 156 terminal write fail-closed boundary hardening.
-- Latest GitHub CI-verified CaseProof slice commit: `50531fe1359ba983c3dbf5d22a4389351f799bbc`
-- Latest GitHub CI evidence: Web Sync CI run `27932334214` passed for `50531fe1359ba983c3dbf5d22a4389351f799bbc`
+- Latest local-verified slice in this working tree: Slice 157 hosted CI evidence refresh for Slice 156.
+- Latest GitHub CI-verified CaseProof slice commit: `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`
+- Latest GitHub CI evidence: Web Sync CI run `27932672390` passed for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`
+- GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
 - GitHub check for Slice 155: direct `gh run watch 27932334214 --exit-status --interval 10` returned Web Sync CI run `27932334214` completed successfully for `50531fe1359ba983c3dbf5d22a4389351f799bbc`.
 - GitHub check for Slice 154: direct `gh run watch 27932183380 --exit-status --interval 10` returned Web Sync CI run `27932183380` completed successfully for `c2cec41c88c295d63f864ebdd416273c694f04db`.
 - GitHub check for Slice 153: direct `gh run watch 27931960611 --exit-status --interval 10` returned Web Sync CI run `27931960611` completed successfully for `ce0925e37db1ff722642398c45d2273abc1569f6`.
@@ -1047,6 +1048,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route/store suite 2 files / 39 tests.
 
+## Slice 157 Verification Summary
+
+- Recorded hosted CI proof for Slice 156 after watching the direct GitHub run.
+- Web Sync CI run `27932672390` passed for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
+- Refreshed `CHATGPT_CODEX_HANDOFF.md`, `.codex/mastermind-packet.md`, this status file, `docs/vision-goal-loop-status.md`, `docs/caseproof-platform-roadmap.md`, and `MASTER_GOAL_PROMPT.md` so Slice 156 is the latest GitHub CI-verified CaseProof slice.
+- This is docs/static coordination evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 156 hardens terminal write fail-closed boundaries without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 157 records hosted CI evidence for Slice 156 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

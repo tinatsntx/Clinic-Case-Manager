@@ -202,6 +202,14 @@ export interface CaseProofDemoPacketHandoffRouteFinalCheckItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteSummaryCardItem {
+  key: string;
+  routeSummaryCardArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -375,6 +383,14 @@ export interface CaseProofDemoPacketHandoffRoutePreflightSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteFinalCheckSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteSummaryCardSummary {
   total: number;
   visible: number;
   open: number;
@@ -1261,6 +1277,44 @@ const syntheticPacketHandoffRouteFinalChecks: readonly CaseProofDemoPacketHandof
   )
 ]);
 
+const syntheticPacketHandoffRouteSummaryCards: readonly CaseProofDemoPacketHandoffRouteSummaryCardItem[] = Object.freeze([
+  packetHandoffRouteSummaryCardItem(
+    "packet-route-summary-card",
+    "Packet route-summary-card preview",
+    "Visible",
+    "Synthetic packet summary-card context is visible for staff review; Settings does not start routing or handoff work.",
+    "good"
+  ),
+  packetHandoffRouteSummaryCardItem(
+    "staff-note-route-summary-card",
+    "Staff note route-summary-card preview",
+    "Open item",
+    "Synthetic staff note remains the open summary-card preview item.",
+    "warn"
+  ),
+  packetHandoffRouteSummaryCardItem(
+    "delivery-route-summary-card",
+    "Delivery route-summary-card preview",
+    "Parked",
+    "Delivery summary-card context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryCardItem(
+    "exchange-route-summary-card",
+    "Exchange route-summary-card preview",
+    "Parked",
+    "Exchange summary-card context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryCardItem(
+    "production-route-summary-card",
+    "Production route-summary-card preview",
+    "Outside demo",
+    "Production summary-card context remains outside this synthetic Settings preview.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -1374,6 +1428,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRoutePreflights(): CasePro
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteFinalChecks(): CaseProofDemoPacketHandoffRouteFinalCheckItem[] {
   return syntheticPacketHandoffRouteFinalChecks.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryCards(): CaseProofDemoPacketHandoffRouteSummaryCardItem[] {
+  return syntheticPacketHandoffRouteSummaryCards.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -1684,6 +1742,21 @@ export function summarizeCaseProofDemoPacketHandoffRouteFinalChecks(
     visible,
     open,
     parked: checks.length - visible - open - outsideDemo,
+    outsideDemo
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteSummaryCards(
+  cards: CaseProofDemoPacketHandoffRouteSummaryCardItem[]
+): CaseProofDemoPacketHandoffRouteSummaryCardSummary {
+  const visible = cards.filter((item) => item.statusLabel === "Visible").length;
+  const open = cards.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = cards.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: cards.length,
+    visible,
+    open,
+    parked: cards.length - visible - open - outsideDemo,
     outsideDemo
   };
 }
@@ -2036,6 +2109,22 @@ function packetHandoffRouteFinalCheckItem(
   return Object.freeze({
     key,
     routeFinalCheckArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteSummaryCardItem(
+  key: string,
+  routeSummaryCardArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteSummaryCardItem {
+  return Object.freeze({
+    key,
+    routeSummaryCardArea,
     statusLabel,
     detail,
     tone

@@ -927,6 +927,33 @@ const exactDraftWriteResponseKeys = [
   "reasonCodes"
 ] as const;
 
+const exactTerminalTransitionReadinessResponseKeys = [
+  "status",
+  "requiredRole",
+  "requestedTransition",
+  "terminalTransitionReadinessAllowed",
+  "preparedDraftReadAvailable",
+  "terminalTransitionContractCallAllowed",
+  "terminalTransitionStoreCallAllowed",
+  "terminalTransitionWriteAllowed",
+  "metadataOnlyReadiness",
+  "rawIdempotencyKeyIncluded",
+  "draftWritePersistenceAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "requiredControls",
+  "reasonCodes"
+] as const;
+
 const exactDraftServerFactSourcePlanKeys = [
   "source",
   "backendOwned",
@@ -1726,6 +1753,7 @@ describe("CaseProof external exchange disabled routes", () => {
           draftPreparation?: Record<string, unknown>;
           draftPreflight?: Record<string, unknown>;
           draftWrite?: Record<string, unknown>;
+          terminalTransitionReadiness?: Record<string, unknown>;
         };
         expectExactObjectKeys(
           body,
@@ -1744,7 +1772,7 @@ describe("CaseProof external exchange disabled routes", () => {
                 "policy",
                 "requestBodySchema"
               ]
-            : ["policy", "requestBodySchema"]
+            : ["policy", "requestBodySchema", "terminalTransitionReadiness"]
         );
         expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
         expectExactObjectKeys(body.requestBodySchema, exactSanitizedRequestBodySchemaResponseKeys);
@@ -2348,6 +2376,64 @@ describe("CaseProof external exchange disabled routes", () => {
           expect(body.draftWrite).not.toHaveProperty("draftId");
           expect(response.body).not.toContain(preparedDraftIdempotencyDigest);
         } else {
+          expect(body.terminalTransitionReadiness).toBeDefined();
+          expectExactObjectKeys(
+            body.terminalTransitionReadiness ?? {},
+            exactTerminalTransitionReadinessResponseKeys
+          );
+          expect(body.terminalTransitionReadiness).toMatchObject({
+            status: "prepared_draft_read_required",
+            requiredRole: "operator_or_stricter",
+            requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+            terminalTransitionReadinessAllowed: true,
+            preparedDraftReadAvailable: false,
+            terminalTransitionContractCallAllowed: false,
+            terminalTransitionStoreCallAllowed: false,
+            terminalTransitionWriteAllowed: false,
+            metadataOnlyReadiness: true,
+            rawIdempotencyKeyIncluded: false,
+            draftWritePersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          });
+          expect(body.terminalTransitionReadiness?.requiredControls).toEqual([
+            "route_policy_required",
+            "request_body_schema_required",
+            "existing_prepared_draft_read_required",
+            "pure_terminal_transition_contract_required",
+            "terminal_transition_store_write_not_called_by_route",
+            "metadata_only_readiness",
+            "no_autosend",
+            "disabled_by_default"
+          ]);
+          expect(body.terminalTransitionReadiness?.reasonCodes).toEqual(
+            expect.arrayContaining([
+              "prepared_draft_read_required",
+              "terminal_transition_contract_not_called",
+              "terminal_transition_store_write_not_called",
+              "metadata_only_terminal_transition_readiness",
+              "terminal_transition_write_forbidden",
+              "draft_write_forbidden",
+              "send_dispatch_forbidden",
+              "lab_exchange_forbidden",
+              "status_event_write_forbidden",
+              "lab_acceptance_write_forbidden",
+              "writes_forbidden",
+              "public_link_forbidden",
+              "attachment_storage_forbidden",
+              "ai_runtime_forbidden",
+              "production_phi_entry_not_allowed"
+            ])
+          );
           expect(body).not.toHaveProperty("draftWriteReadiness");
           expect(body).not.toHaveProperty("draftPreparationHandoff");
           expect(body).not.toHaveProperty("draftAssembly");

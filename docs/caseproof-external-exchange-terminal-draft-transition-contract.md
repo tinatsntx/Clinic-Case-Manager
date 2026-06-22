@@ -76,7 +76,7 @@ Missing, ambiguous, foreign, deleted, terminal, mismatched, non-prepared, and st
 
 The contract is exported from the platform barrel for discoverability and tests only. It is not consumed by routes, app startup, stores, services, auth, admin code, web code, iOS code, scripts, deployment files, or production gates.
 
-confirm and cancel POST routes remain parser-only and receive no write-capable store. No route, store method, SQL update, API client, UI, config, migration, dispatch, lab exchange, status-event write, public link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior is approved by this contract.
+confirm and cancel POST routes remain write-free parser-proof routes. They may expose separate metadata-only terminal transition readiness, but they receive no write-capable store and do not call this terminal transition evaluator. No route, store method, SQL update, API client, UI, config, migration, dispatch, lab exchange, status-event write, public link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior is approved by this contract.
 
 ## Verification
 

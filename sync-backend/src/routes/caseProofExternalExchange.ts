@@ -48,6 +48,10 @@ import {
   type CaseProofExternalExchangeDraftWriteReadinessResult
 } from "../platform/caseProofExternalExchangeDraftWriteReadinessContract";
 import {
+  evaluateCaseProofExternalExchangeTerminalDraftTransitionReadinessContract,
+  type CaseProofExternalExchangeTerminalDraftTransitionReadinessResult
+} from "../platform/caseProofExternalExchangeTerminalDraftTransitionReadinessContract";
+import {
   isCaseProofExternalExchangeDraftIdempotencyAmbiguityError,
   type CaseProofExternalExchangeDraftReadStore,
   type CaseProofExternalExchangeDraftWriteStore,
@@ -284,6 +288,17 @@ function shouldIncludeDraftPreflight(
   requestBodySchema: SanitizedRequestBodySchemaResult
 ): boolean {
   return shouldIncludeDraftWriteReadiness(policy, requestBodySchema);
+}
+
+function shouldIncludeTerminalTransitionReadiness(
+  policy: CaseProofExternalExchangeRoutePolicyResult,
+  requestBodySchema: SanitizedRequestBodySchemaResult
+): boolean {
+  return (
+    policy.method === "POST" &&
+    (policy.operation === "confirm_draft" || policy.operation === "cancel_draft") &&
+    requestBodySchema.requestBodySchemaAllowed === true
+  );
 }
 
 type SanitizedRequestBodySchemaResult = Omit<CaseProofExternalExchangeRequestBodyResult, "schemaVersion">;
@@ -794,6 +809,7 @@ function requestBodyParserProofHandler(
       draftPreparation?: SanitizedDraftPreparationResult;
       draftPreflight?: SanitizedDraftPreflightResult;
       draftWrite?: SanitizedPreparedDraftWriteResult;
+      terminalTransitionReadiness?: CaseProofExternalExchangeTerminalDraftTransitionReadinessResult;
     } = {
       policy: routePolicy,
       requestBodySchema
@@ -925,6 +941,14 @@ function requestBodyParserProofHandler(
         exchangeSendContractResult: draftServerFactsResult?.exchangeSendContractResult ?? null,
         serverDraftContext: draftServerFactsResult?.serverDraftContext ?? null
       });
+    }
+
+    if (shouldIncludeTerminalTransitionReadiness(routePolicy, requestBodySchema)) {
+      response.terminalTransitionReadiness =
+        evaluateCaseProofExternalExchangeTerminalDraftTransitionReadinessContract({
+          routePolicy,
+          requestBodySchemaResult: rawRequestBodySchema
+        });
     }
 
     return reply.code(httpStatus).send(response);

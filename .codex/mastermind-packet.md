@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 142: pure terminal draft transition contract.
+Slice 143: route-level terminal transition readiness proof.
 
 Commit identity:
 
@@ -23,20 +23,22 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: add CaseProof terminal transition contract
+feat: add CaseProof terminal transition readiness
 ```
 
 Observed results:
 
-- Added a pure metadata-only terminal draft transition contract for future confirm/cancel eligibility on existing prepared drafts.
-- Added platform and boundary tests proving the contract is route-unconsumed, write-free, and blocks wrong body class, missing/foreign/deleted/already terminal/non-prepared drafts, stale draft versions, raw idempotency keys, unsafe metadata, and PHI-shaped fields.
-- Recorded hosted CI proof for Slice 141 after the direct GitHub poll.
+- Added a route-level metadata-only terminal transition readiness contract for confirm/cancel parser-proof responses.
+- Confirm/cancel parser-proof responses now expose exact sanitized `policy`, `requestBodySchema`, and `terminalTransitionReadiness` metadata while create-draft response shape stays on the existing draft metadata path.
+- Readiness reports that an existing prepared-draft read and pure terminal transition evaluation remain required; routes call no prepared-draft read, no pure terminal transition evaluator, no write-capable confirm/cancel store, no terminal store method, and no SQL update.
+- Recorded hosted CI proof for Slice 142 after the direct GitHub poll.
+- Slice 142 hosted proof: Web Sync CI run `27924107421` passed for `0e022163b9e648c89c7d8627e2ebd255db51820e`.
 - Slice 141 hosted proof: Web Sync CI run `27923712193` passed for `93f123ca28200a02b91c542cf825f7fab97eae8e`.
 - Slice 140 hosted proof: Web Sync CI run `27923381341` passed for `7bb3830376828023275511eed9f8a31b00858226`.
 - Slice 139 hosted proof: Web Sync CI run `27923212876` passed for `28eaeb10ed997983aef817474b721808d035aa30`.
 - Slice 138 hosted proof: Web Sync CI run `27922979011` passed for `7e90f77cae92a93fdff41796dc5d1ec8289c776b`.
-- This slice is pure/unwired contract work only and adds no route adoption, store method, SQL update, migration, API client, UI, config, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
-- Local verification passed: focused terminal-transition contract/runtime-doc suite 5 files / 30 tests; backend full suite 150 files / 1349 tests; backend build; `git diff --check` with CRLF notices only; terminal-transition write/store SQL scan with no matches; terminal-transition runtime consumer scan with no matches.
+- This slice adds no prepared-draft read, terminal transition evaluator route call, write-capable confirm/cancel store, terminal store method, SQL update, migration, API client, UI, config, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
+- Local verification passed: focused terminal-transition readiness/runtime-doc suite 7 files / 50 tests; backend full suite 152 files / 1357 tests; backend build; `git diff --check` with CRLF notices only; terminal-transition write/store SQL scan with no matches; pure terminal transition evaluator route-adoption scan with no matches; route handler shape check confirming only create-draft receives the write-capable store; token-shaped sensitive-pattern scan with no matches.
 - Slice 137 hosted proof: Web Sync CI run `27922679697` passed for `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`.
 - Slice 136 hosted proof: Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`.
 - Slice 135 hosted proof: Web Sync CI run `27922087261` passed for `8abc44fa4d88bf3c485ea194628e9a5963a5abef`.

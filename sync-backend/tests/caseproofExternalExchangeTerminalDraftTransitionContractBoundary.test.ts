@@ -93,7 +93,7 @@ describe("CaseProof external exchange terminal draft transition contract boundar
     expect(
       matchingFiles(
         runtimeFiles(),
-        /caseProofExternalExchangeTerminalDraftTransitionContract|CaseProofExternalExchangeTerminalDraftTransition|evaluateCaseProofExternalExchangeTerminalDraftTransitionContract/u
+        /caseProofExternalExchangeTerminalDraftTransitionContract|CaseProofExternalExchangeTerminalDraftTransition(?!Readiness)|evaluateCaseProofExternalExchangeTerminalDraftTransitionContract/u
       )
     ).toEqual([]);
   });
@@ -138,7 +138,7 @@ describe("CaseProof external exchange terminal draft transition contract boundar
     expect(doc).toContain("Pure metadata-only terminal draft transition contract");
     expect(doc).toContain("route-unconsumed");
     expect(doc).toContain("terminalTransitionWriteAllowed: false");
-    expect(doc).toContain("confirm and cancel POST routes remain parser-only");
+    expect(doc).toContain("confirm and cancel POST routes remain write-free parser-proof routes");
     expect(doc).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
     expect(doc).toContain("No route, store method, SQL update, API client, UI");
     expect(index).toContain("caseProofExternalExchangeTerminalDraftTransitionContract");

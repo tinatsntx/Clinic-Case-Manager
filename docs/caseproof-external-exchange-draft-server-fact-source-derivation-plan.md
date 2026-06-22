@@ -5,7 +5,9 @@ create-draft parser-proof response consume `caseProofExternalExchangeDraftServer
 as a minimized `draftServerFactSources` marker that pins the backend-owned source families
 required before the create-draft route may consume the pure server-facts assembler. A later
 slice now also wires the pure source-derivation contract into the same route as sanitized
-`draftServerFactDerivation` metadata after injected backend source retrieval.
+`draftServerFactDerivation` metadata after injected backend source retrieval. Later route slices now add
+one sanitized create-draft POST prepared-row persistence proof after server facts, preparation, and
+prepared-draft preflight have all passed.
 
 The source-plan contract is consumed only by `sync-backend/src/routes/caseProofExternalExchange.ts`
 for valid create-draft parser-proof responses. It still does not call `decideCaseProofRouting`,

@@ -102,7 +102,8 @@ describe("CaseProof external exchange draft-write readiness boundary", () => {
       /(?:from|require|import)\s*\(?["'][^"']*(?:routes|app|server|config|db|database|postgres|auth|services|admin|web|storage|upload|migrations)/iu
     );
     expect(contract).not.toMatch(/fetch\(|Fastify|express|router|app\.|DATABASE_URL|Pool|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|randomUUID|crypto|localStorage|sessionStorage|window|document/u);
-    expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(route).toContain("createPreparedDraftIfAbsent(candidate)");
+    expect(route).toContain("draftStore?: CaseProofExternalExchangeDraftWriteStore");
     expect(route).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
   });
 
@@ -122,7 +123,7 @@ describe("CaseProof external exchange draft-write readiness boundary", () => {
     expect(index).toContain("caseProofExternalExchangeDraftWriteReadinessContract");
     expect(index).toContain("route-level server-derived draft-write context/readiness only");
     expect(plan).toContain("route-level server-derived draft-write context/readiness only");
-    expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
-    expect(plan).toContain("metadata-only readiness; no route write behavior");
+    expect(plan).toContain("the create-draft POST route may call `createPreparedDraftIfAbsent` only after sanitized prepared-draft preflight");
+    expect(plan).toContain("metadata-only readiness remains separate from the later sanitized `draftWrite` result");
   });
 });

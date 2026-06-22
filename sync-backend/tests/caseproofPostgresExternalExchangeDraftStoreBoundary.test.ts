@@ -118,12 +118,13 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
         "caseProofPostgresExternalExchangeDraftStore",
         "PostgresCaseProofExternalExchangeDraftStore",
         "CaseProofExternalExchangeDraftReadStore",
+        "CaseProofExternalExchangeDraftWriteStore",
         "caseproof_external_exchange_drafts"
       ])
     ).toEqual([
       {
         relativePath: "sync-backend/src/app.ts",
-        token: "CaseProofExternalExchangeDraftReadStore"
+        token: "CaseProofExternalExchangeDraftWriteStore"
       },
       {
         relativePath: "sync-backend/src/app.ts",
@@ -136,6 +137,10 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
       {
         relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts",
         token: "CaseProofExternalExchangeDraftReadStore"
+      },
+      {
+        relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts",
+        token: "CaseProofExternalExchangeDraftWriteStore"
       },
       {
         relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts",
@@ -194,12 +199,13 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
     expect(platformIndex).not.toMatch(/caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore/u);
   });
 
-  it("documents the store boundary without approving route writes or exchange behavior", () => {
+  it("documents the store boundary without approving confirm/cancel writes or exchange behavior", () => {
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-persistence-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
     expect(doc).toContain("Postgres draft store");
-    expect(doc).toContain("store remains wired into app startup and the internal read-only GET draft route only");
+    expect(doc).toContain("store remains wired into app startup, the internal read-only GET draft route, and the create-draft POST route only after sanitized prepared-draft preflight");
+    expect(doc).toContain("confirm/cancel routes receive no write-capable store");
     expect(doc).toContain("store-level prepared-draft create method");
     expect(index).toContain("Postgres external exchange draft store");
     expect(index).toContain("not exported through this pure barrel");

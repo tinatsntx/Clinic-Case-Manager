@@ -107,7 +107,8 @@ describe("CaseProof external exchange draft server-facts boundary", () => {
     expect(route).toMatch(/caseProofExternalExchangeDraftServerFactsContract|evaluateCaseProofExternalExchangeDraftServerFactsContract/u);
     expect(route).toMatch(/caseProofExternalExchangeDraftPreparationContract\b|evaluateCaseProofExternalExchangeDraftPreparationContract/u);
     expect(route).toMatch(/caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u);
-    expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(route).toContain("createPreparedDraftIfAbsent(candidate)");
+    expect(route).toContain("draftStore?: CaseProofExternalExchangeDraftWriteStore");
     expect(route).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
   });
 
@@ -119,8 +120,8 @@ describe("CaseProof external exchange draft server-facts boundary", () => {
     expect(index).toContain("caseProofExternalExchangeDraftServerFactsContract");
     expect(index).toContain("metadata-only draft server-facts proof");
     expect(plan).toContain("draft server-facts contract");
-    expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
-    expect(contractDoc).toContain("no POST route draft persistence");
+    expect(plan).toContain("the create-draft POST route may call `createPreparedDraftIfAbsent` only after sanitized prepared-draft preflight");
+    expect(contractDoc).toContain("one sanitized create-draft POST prepared-row persistence proof");
     expect(contractDoc).toContain("feed internal server facts to sanitized draft preparation");
     expect(contractDoc).toContain("no prepared-draft preflight write path");
   });

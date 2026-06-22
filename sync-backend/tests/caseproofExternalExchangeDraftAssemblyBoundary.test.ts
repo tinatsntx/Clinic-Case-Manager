@@ -104,7 +104,8 @@ describe("CaseProof external exchange draft assembly boundary", () => {
     expect(contract).not.toMatch(/fetch\(|Fastify|express|router|app\.|DATABASE_URL|Pool|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|randomUUID|crypto|localStorage|sessionStorage|window|document/u);
     expect(route).toMatch(/caseProofExternalExchangeDraftPreparationContract\b|evaluateCaseProofExternalExchangeDraftPreparationContract/u);
     expect(route).toMatch(/caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u);
-    expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(route).toContain("createPreparedDraftIfAbsent(candidate)");
+    expect(route).toContain("draftStore?: CaseProofExternalExchangeDraftWriteStore");
     expect(route).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
   });
 
@@ -115,6 +116,6 @@ describe("CaseProof external exchange draft assembly boundary", () => {
     expect(index).toContain("caseProofExternalExchangeDraftAssemblyContract");
     expect(index).toContain("route-level draft assembly proof");
     expect(plan).toContain("route-level draft assembly proof");
-    expect(plan).toContain("no POST route draft persistence");
+    expect(plan).toContain("one sanitized create-draft POST prepared-row persistence proof");
   });
 });

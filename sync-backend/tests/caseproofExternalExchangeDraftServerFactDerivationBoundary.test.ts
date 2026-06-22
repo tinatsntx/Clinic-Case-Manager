@@ -142,7 +142,8 @@ describe("CaseProof external exchange draft server fact-derivation boundary", ()
     expect(route).toMatch(
       /caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
     );
-    expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(route).toContain("createPreparedDraftIfAbsent(candidate)");
+    expect(route).toContain("draftStore?: CaseProofExternalExchangeDraftWriteStore");
   });
 
   it("keeps operational switches, PHI-shaped behavior, and production enablement unavailable", () => {

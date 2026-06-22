@@ -289,16 +289,14 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("External exchange/send route-manifest and disabled-route planning is complete");
     expect(handoff).toContain("pure external exchange/send route-policy contract");
     expect(handoff).toContain("enabled synthetic metadata-only route policy adoption is complete");
-    expect(handoff).toContain("route-local request-body parser proof, read-only internal GET draft route, pure preparation candidate contract, draft-write scope planning, prepared-draft preflight/idempotency contract, isolated Postgres prepared-draft create proof, route-level draft-write readiness, draft-preparation handoff, draft assembly, server-facts readiness, source planning, source derivation, sanitized server-facts assembly, lab-directory DTO cleanup, route-level sanitized draft-preparation proof, and route-level sanitized prepared-draft preflight proof are complete");
+    expect(handoff).toContain("route-local request-body parser proof, read-only internal GET draft route, pure preparation candidate contract, draft-write scope planning, prepared-draft preflight/idempotency contract, isolated Postgres prepared-draft create proof, route-level draft-write readiness, draft-preparation handoff, draft assembly, server-facts readiness, source planning, source derivation, sanitized server-facts assembly, lab-directory DTO cleanup, route-level sanitized draft-preparation proof, route-level sanitized prepared-draft preflight proof, and narrow create-draft POST prepared-row write proof are complete");
     expect(handoff).toContain("Slice 122 Prepared Draft Store Write Proof");
     expect(handoff).toContain("Slice 123 Draft Write Readiness Proof");
     expect(handoff).toContain("Slice 124 Draft Preparation Handoff Proof");
     expect(handoff).toContain("Slice 125 Draft Assembly Proof");
     expect(handoff).toContain("Slice 126 Draft Server-Facts Proof");
     expect(handoff).toContain("Slice 127 Draft Server-Facts Readiness Proof");
-    expect(handoff).toContain(
-      "The next implementation gate is POST route prepared-draft store-write adoption proof"
-    );
+    expect(handoff).toContain("The next implementation gate must be separately scoped");
     expect(handoff).not.toContain("Chrome coordination status: prefer Browser/Chrome control");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 61.");
     expect(handoff).not.toContain("Current action: continue the CaseProof lab-directory gate ladder after Slice 63.");

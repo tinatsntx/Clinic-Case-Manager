@@ -95,12 +95,14 @@ describe("CaseProof external exchange request-body parser readiness", () => {
       "exact top-level metadata",
       "draftWriteReadiness",
       "draftPreparationHandoff",
+      "draftWrite",
       "Unsupported external-exchange paths and unsupported methods return sanitized `404`",
       "do not echo schema versions, reviewed packet IDs, routing decision IDs, packet review versions, draft versions, idempotency keys, lab-directory entry IDs, query metadata, or raw body content",
-      "POST parser proof does not call the draft store create method",
+      "POST parser proof may call the draft store create method only from the create-draft POST route after sanitized prepared-draft preflight",
       "route-level server-derived draft-write context/readiness only",
       "route-level draft-preparation handoff proof only",
-      "No POST draft persistence, store write call, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists"
+      "Confirm/cancel POST routes remain parser-only and receive no write-capable store",
+      "No exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, public/no-login link, upload/storage path, AI/model call, pilot start, or PHI behavior exists"
     ]) {
       expect(readiness).toContain(required);
       expect(parserProof).toContain(required);

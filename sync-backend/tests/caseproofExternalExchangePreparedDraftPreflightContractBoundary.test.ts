@@ -117,17 +117,20 @@ describe("CaseProof external exchange prepared draft preflight contract boundary
     ).toEqual([]);
   });
 
-  it("documents the preflight as pure metadata-only idempotency readiness with no runtime write path", () => {
+  it("documents the preflight as pure metadata-only idempotency readiness before the sanitized write proof", () => {
     const doc = readRepoFile("docs/caseproof-external-exchange-prepared-draft-preflight-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
     expect(doc).toContain("Pure prepared-draft preflight/idempotency contract");
-    expect(doc).toContain("does not create, insert, update, persist, confirm, cancel, dispatch, or exchange a draft");
+    expect(doc).toContain("single sanitized `draftWrite` result");
+    expect(doc).toContain("does not confirm, cancel, dispatch, or exchange a draft");
     expect(doc).toContain("distinguishes `no_active_match`, `one_active_match`, and `ambiguous_active_match`");
     expect(doc).toContain("identical retry returns the existing metadata-only prepared draft");
+    expect(doc).toContain("create-draft POST route may call the Postgres store method only after this preflight allows the write");
+    expect(doc).toContain("confirm/cancel routes receive no write-capable store");
     expect(doc).toContain("draftWritePersistenceAllowed: false");
     expect(doc).toContain("productionPhiEntryAllowed: false");
     expect(index).toContain("caseProofExternalExchangePreparedDraftPreflightContract");
-    expect(index).toContain("pure prepared-draft preflight/idempotency contract");
+    expect(index).toContain("prepared-draft preflight/idempotency contract");
   });
 });

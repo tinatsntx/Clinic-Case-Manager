@@ -117,14 +117,15 @@ describe("CaseProof external exchange draft persistence contract boundary", () =
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-persistence-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(doc).toContain("Pure draft persistence contract with schema-only SQL migration, read-only route adoption, and isolated Postgres prepared-draft create proof");
+    expect(doc).toContain("Pure draft persistence contract with schema-only SQL migration, read-only GET route adoption, isolated Postgres prepared-draft create proof, and narrow create-draft POST route adoption proof");
     expect(doc).toContain("schema-only SQL migration");
     expect(doc).toContain("Postgres draft store");
-    expect(doc).toContain("store remains wired into app startup and the internal read-only GET draft route only");
+    expect(doc).toContain("store remains wired into app startup, the internal read-only GET draft route, and the create-draft POST route only after sanitized prepared-draft preflight");
+    expect(doc).toContain("confirm/cancel routes receive no write-capable store");
     expect(doc).toContain("store-level prepared-draft create method");
     expect(doc).toContain("draftPersistenceAllowed: false");
     expect(doc).toContain("no dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior");
     expect(index).toContain("external exchange draft persistence contract");
-    expect(index).toContain("Read-only GET draft route only");
+    expect(index).toContain("Read-only GET draft route plus create-draft POST write proof");
   });
 });

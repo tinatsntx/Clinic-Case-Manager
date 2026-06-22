@@ -108,7 +108,8 @@ describe("CaseProof external exchange draft server-facts readiness boundary", ()
     expect(route).toMatch(
       /caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
     );
-    expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(route).toContain("createPreparedDraftIfAbsent(candidate)");
+    expect(route).toContain("draftStore?: CaseProofExternalExchangeDraftWriteStore");
   });
 
   it("does not add SQL, delivery, public links, attachments, AI, or PHI surfaces", () => {
@@ -134,6 +135,6 @@ describe("CaseProof external exchange draft server-facts readiness boundary", ()
     expect(index).toContain("caseProofExternalExchangeDraftServerFactsReadinessContract");
     expect(plan).toContain("route-level draft server-facts readiness proof");
     expect(plan).toContain("The server-facts assembler contract is route-consumed only for metadata assembly");
-    expect(plan).toContain("no POST route draft persistence");
+    expect(plan).toContain("one sanitized create-draft POST prepared-row persistence proof");
   });
 });

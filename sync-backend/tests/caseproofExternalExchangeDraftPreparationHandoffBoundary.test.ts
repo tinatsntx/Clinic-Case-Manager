@@ -117,7 +117,8 @@ describe("CaseProof external exchange draft preparation handoff boundary", () =>
       /(?:from|require|import)\s*\(?["'][^"']*(?:routes|app|server|config|db|database|postgres|auth|services|admin|web|storage|upload|migrations)/iu
     );
     expect(contract).not.toMatch(/fetch\(|Fastify|express|router|app\.|DATABASE_URL|Pool|SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|randomUUID|crypto|localStorage|sessionStorage|window|document/u);
-    expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(route).toContain("createPreparedDraftIfAbsent(candidate)");
+    expect(route).toContain("draftStore?: CaseProofExternalExchangeDraftWriteStore");
     expect(route).not.toMatch(/\b(?:SELECT|INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\s+/iu);
   });
 
@@ -127,6 +128,6 @@ describe("CaseProof external exchange draft preparation handoff boundary", () =>
 
     expect(index).toContain("caseProofExternalExchangeDraftPreparationHandoffContract");
     expect(plan).toContain("route-level draft-preparation handoff proof");
-    expect(plan).toContain("no POST route draft persistence");
+    expect(plan).toContain("one sanitized create-draft POST prepared-row persistence proof");
   });
 });

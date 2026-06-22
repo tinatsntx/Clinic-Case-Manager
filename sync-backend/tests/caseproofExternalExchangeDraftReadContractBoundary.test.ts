@@ -92,10 +92,7 @@ describe("CaseProof external exchange draft read contract boundary", () => {
         runtimeFiles(),
         /caseProofExternalExchangeDraftReadContract|CaseProofExternalExchangeDraftRead|evaluateCaseProofExternalExchangeDraftReadContract|caseProofExternalExchangeDraftReadDtoSchema/u
       )
-    ).toEqual([
-      "sync-backend/src/app.ts",
-      "sync-backend/src/routes/caseProofExternalExchange.ts"
-    ]);
+    ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
   it("keeps the GET draft route adopted only as a read-only metadata response", () => {
@@ -105,15 +102,16 @@ describe("CaseProof external exchange draft read contract boundary", () => {
     expect(routeSource).toMatch(/app\.get\(\s*"\/v1\/caseproof\/external-exchange\/drafts\/:draftId"/u);
     expect(routeSource).toContain('routePolicyGate(config, accountStore, "read_draft", "GET", "none", {');
     expect(routeSource).toContain("handoffAllowedNoBody: true");
-    expect(routeSource).toContain("readDraftHandler(config, draftReadStore)");
+    expect(routeSource).toContain("readDraftHandler(config, draftStore)");
     expect(routeSource).toContain("draftReadContextByRequest");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeDraftReadContract");
     expect(routeSource).toContain("CaseProofExternalExchangeDraftReadStore");
+    expect(routeSource).toContain("CaseProofExternalExchangeDraftWriteStore");
     expect(routeSource).not.toMatch(/reply\.code\([^)]*\)\.send\(\s*(?:draftRecord|.*draftRecord)/u);
     expect(routeSource).not.toMatch(/\bfindPreparedDraftByIdempotencyDigest\b/u);
     expect(routeSource).toContain("getPreparedDraftById(");
     expect(routeSource).toContain("listPreparedDraftsForSourceAccount(sourceAccountId)");
-    expect(appSource).toMatch(/PostgresCaseProofExternalExchangeDraftStore|CaseProofExternalExchangeDraftReadStore/u);
+    expect(appSource).toMatch(/PostgresCaseProofExternalExchangeDraftStore|CaseProofExternalExchangeDraftWriteStore/u);
     expect(appSource).toContain("config.caseProofExternalExchangeEnabled && config.databaseUrl");
   });
 

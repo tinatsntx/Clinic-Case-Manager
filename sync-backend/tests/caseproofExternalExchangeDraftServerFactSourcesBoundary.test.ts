@@ -118,7 +118,8 @@ describe("CaseProof external exchange draft server fact-source boundary", () => 
     expect(route).toMatch(
       /caseProofExternalExchangePreparedDraftPreflightContract|evaluateCaseProofExternalExchangeDraftPreflightContract/u
     );
-    expect(route).not.toMatch(/createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u);
+    expect(route).toContain("createPreparedDraftIfAbsent(candidate)");
+    expect(route).toContain("draftStore?: CaseProofExternalExchangeDraftWriteStore");
   });
 
   it("documents source derivation as backend-owned planning without runtime behavior", () => {
@@ -131,6 +132,6 @@ describe("CaseProof external exchange draft server fact-source boundary", () => 
     expect(plan).toContain("approved read-only lab-directory store");
     expect(plan).toContain("server-generated draft context");
     expect(plan).toContain("route-level source-plan adoption");
-    expect(plan).toContain("no POST route draft persistence");
+    expect(plan).toContain("one sanitized create-draft POST prepared-row persistence proof");
   });
 });

@@ -70,29 +70,29 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDoc))).toBe(true);
   });
 
-  it("defines the store-level write proof without approving POST route writes", () => {
+  it("defines the store-level write proof and the narrow POST route adoption proof", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("Draft-write scope planning plus isolated store-level create proof");
-    expect(plan).toContain("route-level server-derived draft-write context/readiness only");
+    expect(plan).toContain("Draft-write scope planning plus isolated store-level create proof and narrow create-draft POST adoption proof");
+    expect(plan).toContain("route-level server-derived draft-write context/readiness");
     expect(plan).toContain("route-level draft-preparation handoff proof");
     expect(plan).toContain("route-level draft assembly proof");
     expect(plan).toContain("route-level draft server-facts readiness proof");
     expect(plan).toContain("route-level sanitized draft server fact-derivation proof");
     expect(plan).toContain("implements `createPreparedDraftIfAbsent`");
-    expect(plan).toContain("does not implement POST route write adoption");
-    expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
-    expect(plan).toContain("permission only for the isolated store method");
-    expect(plan).toContain("not permission for POST routes to persist drafts");
+    expect(plan).toContain("implements only the create-draft POST route write adoption proof");
+    expect(plan).toContain("calls `createPreparedDraftIfAbsent` from the create-draft POST route only after sanitized prepared-draft preflight");
+    expect(plan).toContain("permission only for the isolated store method and the single post-preflight route call");
+    expect(plan).toContain("not permission for confirm/cancel route writes");
   });
 
-  it("pins the current no-write runtime boundary", () => {
+  it("pins the current one-write runtime boundary", () => {
     const plan = readRepoFile(planDoc);
 
     expect(plan).toContain("disabled external-exchange routes return `404` before auth and body parsing");
-    expect(plan).toContain("enabled synthetic POST draft candidates return only sanitized route-policy and parser summaries");
-    expect(plan).toContain("metadata-only readiness; no route write behavior");
-    expect(plan).toContain("metadata-only readiness, metadata-only draft-preparation handoff proof, metadata-only draft assembly proof, metadata-only draft server-facts readiness proof, metadata-only draft server fact-source plan proof, sanitized `draftServerFactDerivation` proof, sanitized `draftServerFacts` proof, sanitized `draftPreparation` proof, and sanitized `draftPreflight` proof");
+    expect(plan).toContain("enabled synthetic POST create-draft requests can return one sanitized `draftWrite` result after preflight");
+    expect(plan).toContain("metadata-only readiness remains separate from the later sanitized `draftWrite` result");
+    expect(plan).toContain("metadata-only readiness, metadata-only draft-preparation handoff proof, metadata-only draft assembly proof, metadata-only draft server-facts readiness proof, metadata-only draft server fact-source plan proof, sanitized `draftServerFactDerivation` proof, sanitized `draftServerFacts` proof, sanitized `draftPreparation` proof, sanitized `draftPreflight` proof, and sanitized `draftWrite` proof");
     expect(plan).toContain("enabled synthetic GET draft reads are internal read-only");
     expect(plan).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
     expect(plan).toContain("the Postgres draft store exposes prepared-draft lookup/list methods and the isolated `createPreparedDraftIfAbsent` method");
@@ -106,9 +106,9 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("the pure draft server-facts contract is route-consumed only for sanitized metadata assembly");
     expect(plan).toContain("the pure draft preparation contract is route-consumed only for sanitized metadata proof");
     expect(plan).toContain("the prepared-draft preflight contract is route-consumed only for sanitized `draftPreflight` metadata");
-    expect(plan).toContain("no POST route persists a draft row");
-    expect(plan).toContain("no POST route draft persistence exists");
-    expect(plan).toContain("no route, service, API client, UI, production gate, deployment file, or script calls the store write method");
+    expect(plan).toContain("only the create-draft POST route may persist one metadata-only prepared draft row after preflight");
+    expect(plan).toContain("confirm and cancel POST routes remain parser-only and receive no write-capable store");
+    expect(plan).toContain("no service, API client, UI, production gate, deployment file, or script calls the store write method");
   });
 
   it("limits the future write to one metadata-only prepared row", () => {
@@ -200,9 +200,9 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
       expect(plan).toContain(forbiddenScope);
     }
 
-    expect(ownerReview).toContain("does not approve POST route adoption");
-    expect(ownerReview).toContain("Confirm the current runtime remains no-write for POST draft candidates");
-    expect(ownerReview).toContain("Confirm no POST route calls `createPreparedDraftIfAbsent`");
+    expect(ownerReview).toContain("approves only the create-draft POST route adoption proof");
+    expect(ownerReview).toContain("Confirm confirm/cancel POST draft candidates remain no-write");
+    expect(ownerReview).toContain("Confirm only the create-draft POST route calls `createPreparedDraftIfAbsent` after sanitized prepared-draft preflight");
     expect(ownerReview).toContain("Confirm route-level draft-write readiness is metadata-only");
     expect(ownerReview).toContain("Confirm route-level draft assembly proof is metadata-only");
     expect(ownerReview).toContain("Confirm the store write scope is limited to `caseproof_external_exchange_drafts`");
@@ -237,18 +237,18 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("`caseProofExternalExchangeDraftPreparationHandoffContract` satisfies only the route-level draft-preparation handoff proof");
     expect(plan).toContain("`caseProofExternalExchangeDraftAssemblyContract` satisfies only the route-level draft assembly proof");
     expect(plan).toContain("draft server-facts contract");
-    expect(plan).toContain("The contract is consumed only by the external-exchange route for sanitized metadata assembly and does not create POST route draft persistence");
+    expect(plan).toContain("The contract is consumed only by the external-exchange route for sanitized metadata assembly before the later `draftWrite` proof");
     expect(plan).toContain("`caseProofExternalExchangeDraftServerFactsReadinessContract` satisfies only the route-level source-identification step");
     expect(plan).toContain("The server-facts assembler contract is route-consumed only for metadata assembly");
     expect(plan).toContain("`caseProofExternalExchangeDraftServerFactDerivationContract` satisfies only the backend-owned source-fact derivation proof");
     expect(plan).toContain("returns minimized `draftServerFactDerivation` metadata");
     expect(plan).toContain("`caseProofExternalExchangeDraftPreparationContract` is route-consumed only after sanitized server-facts assembly");
     expect(plan).toContain("omits the prepared-draft candidate payload");
-    expect(plan).toContain("does not call `createPreparedDraftIfAbsent` from POST routes");
-    expect(plan).toContain("POST route draft-write adoption remains not started");
+    expect(plan).toContain("the create-draft POST route may call `createPreparedDraftIfAbsent` only after sanitized prepared-draft preflight");
+    expect(plan).toContain("POST route draft-write adoption is limited to sanitized prepared-row creation only");
   });
 
-  it("updates coordinating docs without claiming runtime write behavior", () => {
+  it("updates coordinating docs with the narrow runtime write behavior", () => {
     expect(readRepoFile("docs/caseproof-runtime-gate-plan.md")).toContain(
       "store-level prepared-draft create proof"
     );
@@ -260,7 +260,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(readRepoFile("CHATGPT_CODEX_HANDOFF.md")).toContain("Slice 122 Prepared Draft Store Write Proof");
   });
 
-  it("keeps runtime files free of prepared-draft write adoption", () => {
+  it("keeps prepared-draft write adoption limited to the route/store seam", () => {
     const runtimeFiles = [
       "render.yaml",
       "docker-compose.web-sync.yml",
@@ -307,7 +307,13 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(
       matchingFiles(
         nonStoreRuntimeFiles,
-        /createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore|INSERT\s+INTO\s+caseproof_external_exchange_drafts|UPDATE\s+caseproof_external_exchange_drafts|DELETE\s+FROM\s+caseproof_external_exchange_drafts|draftWritePersistenceAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
+        /createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u
+      )
+    ).toEqual(["sync-backend/src/app.ts", "sync-backend/src/routes/caseProofExternalExchange.ts"]);
+    expect(
+      matchingFiles(
+        nonStoreRuntimeFiles,
+        /INSERT\s+INTO\s+caseproof_external_exchange_drafts|UPDATE\s+caseproof_external_exchange_drafts|DELETE\s+FROM\s+caseproof_external_exchange_drafts|draftWritePersistenceAllowed:\s*true|draftPersistenceAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|writesAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
       )
     ).toEqual([]);
   });

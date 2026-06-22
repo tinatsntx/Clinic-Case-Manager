@@ -290,6 +290,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryEscalationItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteSummaryResolutionItem {
+  key: string;
+  routeSummaryResolutionArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -551,6 +559,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryAttentionSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteSummaryEscalationSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteSummaryResolutionSummary {
   total: number;
   visible: number;
   open: number;
@@ -1855,6 +1871,44 @@ const syntheticPacketHandoffRouteSummaryEscalations: readonly CaseProofDemoPacke
   )
 ]);
 
+const syntheticPacketHandoffRouteSummaryResolutions: readonly CaseProofDemoPacketHandoffRouteSummaryResolutionItem[] = Object.freeze([
+  packetHandoffRouteSummaryResolutionItem(
+    "packet-route-summary-resolution",
+    "Packet route-summary-resolution preview",
+    "Visible",
+    "Synthetic packet route-summary-resolution context is visible for staff review; Settings does not resolve, close, or write status.",
+    "good"
+  ),
+  packetHandoffRouteSummaryResolutionItem(
+    "staff-note-route-summary-resolution",
+    "Staff note route-summary-resolution preview",
+    "Open item",
+    "Synthetic staff note remains the open route-summary-resolution preview item.",
+    "warn"
+  ),
+  packetHandoffRouteSummaryResolutionItem(
+    "delivery-route-summary-resolution",
+    "Delivery route-summary-resolution preview",
+    "Parked",
+    "Delivery route-summary-resolution context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryResolutionItem(
+    "exchange-route-summary-resolution",
+    "Exchange route-summary-resolution preview",
+    "Parked",
+    "Exchange route-summary-resolution context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryResolutionItem(
+    "production-route-summary-resolution",
+    "Production route-summary-resolution preview",
+    "Outside demo",
+    "Production route-summary-resolution context remains outside this synthetic Settings preview.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -2012,6 +2066,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions(): 
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryEscalations(): CaseProofDemoPacketHandoffRouteSummaryEscalationItem[] {
   return syntheticPacketHandoffRouteSummaryEscalations.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions(): CaseProofDemoPacketHandoffRouteSummaryResolutionItem[] {
+  return syntheticPacketHandoffRouteSummaryResolutions.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -2487,6 +2545,21 @@ export function summarizeCaseProofDemoPacketHandoffRouteSummaryEscalations(
     visible,
     open,
     parked: escalations.length - visible - open - outsideDemo,
+    outsideDemo
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteSummaryResolutions(
+  resolutions: CaseProofDemoPacketHandoffRouteSummaryResolutionItem[]
+): CaseProofDemoPacketHandoffRouteSummaryResolutionSummary {
+  const visible = resolutions.filter((item) => item.statusLabel === "Visible").length;
+  const open = resolutions.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = resolutions.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: resolutions.length,
+    visible,
+    open,
+    parked: resolutions.length - visible - open - outsideDemo,
     outsideDemo
   };
 }
@@ -3015,6 +3088,22 @@ function packetHandoffRouteSummaryEscalationItem(
   return Object.freeze({
     key,
     routeSummaryEscalationArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteSummaryResolutionItem(
+  key: string,
+  routeSummaryResolutionArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteSummaryResolutionItem {
+  return Object.freeze({
+    key,
+    routeSummaryResolutionArea,
     statusLabel,
     detail,
     tone

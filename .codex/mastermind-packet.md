@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 175: terminal-route denied-request pre-parser boundary hardening.
+Slice 176: external-exchange route-registration tuple static hardening.
 
 Commit identity:
 
@@ -23,15 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: harden CaseProof terminal denial isolation
+test: pin CaseProof exchange route tuples
 ```
 
 Observed results:
 
-- Added route-level coverage proving denied enabled confirm/cancel POST requests with valid terminal bodies stay before request-body parser, terminal transition readiness/evaluator/write, draft-store reads/writes, and source-retriever access.
-- The proof injects throwing draft-store and source-retriever fakes and confirms denied terminal responses expose no `requestBodySchema`, `draftRead`, `draftWrite`, terminal slots, source slots, requested draft ID, actor ID, account ID, fetch call, lab-directory lookup, dispatch, lab exchange, status write, public link, attachment, AI, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Recorded hosted CI proof for Slice 175: Web Sync CI run `27945721668` passed for `a017303c10b9d1f3855d5f152a95e4dc7e7dac4e`.
+- Added a static route-registration tuple guard proving the external-exchange Fastify registration still exposes exactly four routes and pins each path to its operation, method, body class, `routePolicyGate`, and narrow handler argument shape.
+- The guard locks create-draft to the prepared-draft write handler, read-draft to the read-only handler, and confirm/cancel to terminal handlers with the terminal write store slot while blocking swapped terminal body classes or handler shapes.
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused route suite 1 file / 37 tests.
+- Local verification passed: focused route suite 1 file / 38 tests.
+- Slice 175 added route-level coverage proving denied enabled confirm/cancel POST requests with valid terminal bodies stay before request-body parser, terminal transition readiness/evaluator/write, draft-store reads/writes, and source-retriever access.
 - Recorded hosted CI proof for Slice 174: Web Sync CI run `27945214367` passed for `6fca447f2759bad466b4bbd74c5cb919a388014b`.
 - Slice 173 recorded hosted CI proof for Slice 171: Web Sync CI run `27944495022` passed for `70e79dc319f170d4c77fcfafb4b004638ca356cd`.
 - Slice 172 added route-level coverage proving invalid enabled confirm/cancel POST draft IDs with encoded unsafe characters stay before request-body parser, terminal transition readiness/evaluator/write, draft-store reads/writes, and source-retriever access.
@@ -271,6 +273,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 175 terminal-route denied-request pre-parser boundary hardening must remain separately scoped. Candidate selection should prefer another narrow external-exchange boundary proof or docs/status evidence refresh, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 176 external-exchange route-registration tuple static hardening must remain separately scoped. Candidate selection should prefer another narrow external-exchange boundary proof or docs/status evidence refresh, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

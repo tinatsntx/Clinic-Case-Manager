@@ -5517,6 +5517,67 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(readHandlerSource).not.toMatch(/\b(?:INSERT|UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT|SELECT)\s+/u);
   });
 
+  it("keeps external-exchange route registration tuples pinned to their narrow handlers", () => {
+    const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
+    const registrationMatch = routeSource.match(/export function registerCaseProofExternalExchangeRoutes[\s\S]*?\n\}/u);
+    expect(registrationMatch).not.toBeNull();
+    const registrationSource = registrationMatch?.[0] ?? "";
+    const routeBlocks = Array.from(
+      registrationSource.matchAll(/\bapp\.(?<method>get|post)\(\s*"(?<path>[^"]+)"(?<body>[\s\S]*?)\n  \);/gu)
+    ).map((match) => ({
+      method: match.groups?.method ?? "",
+      path: match.groups?.path ?? "",
+      body: match.groups?.body ?? ""
+    }));
+
+    expect(routeBlocks.map(({ method, path }) => ({ method, path }))).toEqual([
+      { method: "post", path: "/v1/caseproof/external-exchange/drafts" },
+      { method: "get", path: "/v1/caseproof/external-exchange/drafts/:draftId" },
+      { method: "post", path: "/v1/caseproof/external-exchange/drafts/:draftId/confirm" },
+      { method: "post", path: "/v1/caseproof/external-exchange/drafts/:draftId/cancel" }
+    ]);
+
+    const expectations = [
+      {
+        label: "create draft",
+        policy: 'routePolicyGate(config, accountStore, "create_draft", "POST", "metadata_only_draft_request")',
+        handler: "requestBodyParserProofHandler(draftSourceRetriever, draftStore)"
+      },
+      {
+        label: "read draft",
+        policy: 'routePolicyGate(config, accountStore, "read_draft", "GET", "none",',
+        handler: "readDraftHandler(config, draftStore)",
+        extra: "handoffAllowedNoBody: true"
+      },
+      {
+        label: "confirm draft",
+        policy:
+          'routePolicyGate(config, accountStore, "confirm_draft", "POST", "metadata_only_staff_confirmation")',
+        handler: "requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)"
+      },
+      {
+        label: "cancel draft",
+        policy: 'routePolicyGate(config, accountStore, "cancel_draft", "POST", "metadata_only_cancellation")',
+        handler: "requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)"
+      }
+    ] as const;
+
+    for (const [index, expectation] of expectations.entries()) {
+      const routeBlock = routeBlocks[index];
+      expect(routeBlock?.body, expectation.label).toContain("onRequest:");
+      expect(routeBlock?.body, expectation.label).toContain(expectation.policy);
+      expect(routeBlock?.body, expectation.label).toContain(expectation.handler);
+      if ("extra" in expectation) {
+        expect(routeBlock?.body, expectation.label).toContain(expectation.extra);
+      }
+    }
+
+    expect(routeBlocks[0]?.body).not.toContain("undefined, draftStore");
+    expect(routeBlocks[1]?.body).not.toContain("requestBodyParserProofHandler");
+    expect(routeBlocks[2]?.body).not.toContain("metadata_only_cancellation");
+    expect(routeBlocks[3]?.body).not.toContain("metadata_only_staff_confirmation");
+  });
+
   it("keeps the route-local parser proof static shape narrow", () => {
     const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
     const appSource = readRepoFile("sync-backend/src/app.ts");

@@ -194,6 +194,14 @@ export interface CaseProofDemoPacketHandoffRoutePreflightItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteFinalCheckItem {
+  key: string;
+  routeFinalCheckArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -364,6 +372,14 @@ export interface CaseProofDemoPacketHandoffRoutePreflightSummary {
   ready: number;
   review: number;
   parked: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteFinalCheckSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
 }
 
 const syntheticSteps: readonly CaseProofDemoWorkflowStep[] = Object.freeze([
@@ -1207,6 +1223,44 @@ const syntheticPacketHandoffRoutePreflights: readonly CaseProofDemoPacketHandoff
   )
 ]);
 
+const syntheticPacketHandoffRouteFinalChecks: readonly CaseProofDemoPacketHandoffRouteFinalCheckItem[] = Object.freeze([
+  packetHandoffRouteFinalCheckItem(
+    "packet-route-final-check",
+    "Packet route-final-check preview",
+    "Visible",
+    "Synthetic packet final-check context is visible for staff review; Settings does not start routing or handoff work.",
+    "good"
+  ),
+  packetHandoffRouteFinalCheckItem(
+    "staff-note-route-final-check",
+    "Staff note route-final-check preview",
+    "Open item",
+    "Synthetic staff note remains the open final-check preview item.",
+    "warn"
+  ),
+  packetHandoffRouteFinalCheckItem(
+    "delivery-route-final-check",
+    "Delivery route-final-check preview",
+    "Parked",
+    "Delivery final-check context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteFinalCheckItem(
+    "exchange-route-final-check",
+    "Exchange route-final-check preview",
+    "Parked",
+    "Exchange final-check context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteFinalCheckItem(
+    "production-route-final-check",
+    "Production route-final-check preview",
+    "Outside demo",
+    "Production final-check context remains outside this synthetic Settings preview.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -1316,6 +1370,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteReadinessReviews(): C
 
 export function getSyntheticCaseProofDemoPacketHandoffRoutePreflights(): CaseProofDemoPacketHandoffRoutePreflightItem[] {
   return syntheticPacketHandoffRoutePreflights.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteFinalChecks(): CaseProofDemoPacketHandoffRouteFinalCheckItem[] {
+  return syntheticPacketHandoffRouteFinalChecks.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -1612,6 +1670,21 @@ export function summarizeCaseProofDemoPacketHandoffRoutePreflights(
     ready,
     review,
     parked: preflights.length - ready - review
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteFinalChecks(
+  checks: CaseProofDemoPacketHandoffRouteFinalCheckItem[]
+): CaseProofDemoPacketHandoffRouteFinalCheckSummary {
+  const visible = checks.filter((item) => item.statusLabel === "Visible").length;
+  const open = checks.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = checks.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: checks.length,
+    visible,
+    open,
+    parked: checks.length - visible - open - outsideDemo,
+    outsideDemo
   };
 }
 
@@ -1947,6 +2020,22 @@ function packetHandoffRoutePreflightItem(
   return Object.freeze({
     key,
     routePreflightArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteFinalCheckItem(
+  key: string,
+  routeFinalCheckArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteFinalCheckItem {
+  return Object.freeze({
+    key,
+    routeFinalCheckArea,
     statusLabel,
     detail,
     tone

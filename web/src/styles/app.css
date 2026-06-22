@@ -2803,6 +2803,7 @@ label.ai-filled {
 
 .settings-account-scope-table,
 .settings-lab-directory-table,
+.settings-demo-workflow-table,
 .settings-human-review-table {
   width: 100%;
   min-width: 720px;
@@ -2814,6 +2815,8 @@ label.ai-filled {
 .settings-account-scope-table td,
 .settings-lab-directory-table th,
 .settings-lab-directory-table td,
+.settings-demo-workflow-table th,
+.settings-demo-workflow-table td,
 .settings-human-review-table th,
 .settings-human-review-table td {
   padding: 9px 10px;
@@ -2824,6 +2827,7 @@ label.ai-filled {
 
 .settings-account-scope-table th,
 .settings-lab-directory-table th,
+.settings-demo-workflow-table th,
 .settings-human-review-table th {
   color: var(--ccm-secondary-text);
   font-size: 0.78rem;
@@ -2832,12 +2836,14 @@ label.ai-filled {
 
 .settings-account-scope-table tbody tr:last-child td,
 .settings-lab-directory-table tbody tr:last-child td,
+.settings-demo-workflow-table tbody tr:last-child td,
 .settings-human-review-table tbody tr:last-child td {
   border-bottom: none;
 }
 
 .settings-account-scope-table code,
 .settings-lab-directory-table code,
+.settings-demo-workflow-table code,
 .settings-human-review-table code {
   background: var(--ccm-selected-field);
   border-radius: 4px;
@@ -2848,9 +2854,20 @@ label.ai-filled {
 
 .settings-account-scope-preview,
 .settings-lab-directory-preview,
+.settings-demo-workflow-preview,
 .settings-human-review-preview {
   display: grid;
   gap: 12px;
+}
+
+.settings-demo-workflow-table {
+  min-width: 560px;
+}
+
+.settings-demo-workflow-summary {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1fr;
 }
 
 .settings-human-review-table {
@@ -2890,6 +2907,7 @@ label.ai-filled {
 }
 
 @media (min-width: 760px) {
+  .settings-demo-workflow-summary,
   .settings-human-review-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

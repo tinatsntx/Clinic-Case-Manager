@@ -7,7 +7,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 188 Settings-only CaseProof readiness panel.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 189 Settings-only CaseProof demo workflow view.
 - Most recent audited coordination marker before this status update: `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`; direct GitHub run lookup returned Web Sync CI run `27954242378` completed successfully.
 - Latest CI-verified CaseProof slice: Slice 184 at `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`, with Web Sync CI run `27954242378` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
@@ -61,8 +61,17 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 98 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
 - Slice 97 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
-- Current action: prioritize visible local/dev CaseProof product progress after Slice 188. The next safe target should be a synthetic demo workflow view showing a case packet moving toward lab readiness, still without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
+- Slice 188 GitHub check note: Web Sync CI run `27956242093` failed only in backend static guards because Settings display copy contained concrete CaseProof route literals; Slice 189 removes those literals from Settings and keeps endpoint strings confined to the approved API client/backend route files.
+- Current action: prioritize visible local/dev CaseProof product progress after Slice 189. The Settings-only synthetic demo workflow view showing a case packet moving toward lab readiness is complete; the next safe target should extend that into a read-only readiness/checklist view, still without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
 - Historical external-exchange checkpoints remain complete and recorded, including External exchange/send planning is complete, Pure external exchange/send non-dispatch contract is complete, the disabled external exchange/send runtime flag scaffold, External exchange/send route-manifest and disabled-route planning is complete, pure external exchange/send route-policy contract, and enabled synthetic metadata-only route policy adoption is complete.
+
+## 2026-06-22 CaseProof Slice 189 Settings-Only Demo Workflow
+
+- Added a Settings-only synthetic CaseProof demo workflow view showing clinic capture, completeness review, lab route, and lab-readiness status for a demo packet.
+- Added a pure local synthetic workflow preview helper and tests proving defensive copies plus no raw payload, storage, upload, AI/model, or PHI-shaped fields.
+- Updated the Settings readiness copy to avoid concrete route literals in UI display text, fixing the Slice 188 Web Sync CI backend static guard failure while preserving the approved API client endpoint boundary.
+- This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused web demo workflow/App suite 2 files / 101 tests, web production build, focused Web Sync CI backend static-regression suite 7 files / 55 tests, and backend full suite 153 files / 1391 tests.
 
 ## 2026-06-21 CaseProof Slice 134 Prepared-Draft Preflight Route Proof
 

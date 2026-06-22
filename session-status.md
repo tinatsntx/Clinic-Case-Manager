@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 188 Settings-only CaseProof readiness panel.
+- Latest local-verified slice in this working tree: Slice 189 Settings-only CaseProof demo workflow view.
 - Latest GitHub CI-verified CaseProof slice commit: `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`
 - Latest GitHub CI evidence: Web Sync CI run `27954242378` passed for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`
 - GitHub check for Slice 184: direct `gh run list --commit 8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8 --limit 5 --json databaseId,workflowName,status,conclusion,url,createdAt,updatedAt` returned Web Sync CI run `27954242378` completed successfully for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`.
@@ -1301,7 +1301,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Added a read-only CaseProof readiness panel in Settings that derives backend connectivity, account-scope route status, lab-directory route status, feature-flag availability, synthetic demo-data readiness, and the next setup action from existing app health and existing read-only CaseProof client calls.
 - The panel adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused web App suite 1 file / 97 tests and web production build.
+- GitHub Web Sync CI run `27956242093` failed only in the backend static guard because Settings display copy contained concrete CaseProof route literals; Slice 189 removes those route literals from Settings and keeps endpoint strings confined to approved API client/backend route files.
+
+## Slice 189 Verification Summary
+
+- Added a Settings-only synthetic CaseProof demo workflow view that makes the product direction visible: a synthetic packet moves through clinic capture, completeness review, lab route, and lab-readiness statuses.
+- Added `web/src/domain/caseProofDemoWorkflowPreview.ts` as a pure local synthetic preview helper and `web/src/test/caseProofDemoWorkflowPreview.test.ts` for clone/safety coverage.
+- The Settings view renders only demo-safe packet/account/lab/route labels and statuses; it adds no actions, links, form controls, storage, route navigation, additional API calls, raw payloads, uploads, AI/model behavior, writes, production enablement, or PHI behavior.
+- Local verification passed: focused web demo workflow/App suite 2 files / 101 tests, web production build, focused Web Sync CI backend static-regression suite 7 files / 55 tests, and backend full suite 153 files / 1391 tests.
 
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should be a synthetic CaseProof demo workflow view that remains Settings-only or otherwise local/dev bounded, read-only, no writes, no sending, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should extend the synthetic CaseProof workflow into a read-only readiness/checklist view that remains Settings-only or otherwise local/dev bounded, read-only, no writes, no sending, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, and no PHI behavior.

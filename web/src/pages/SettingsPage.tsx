@@ -4,6 +4,10 @@ import { StatusPill } from "../components/StatusPill";
 import { webConfig } from "../config";
 import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import {
+  getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoWorkflowPreview
+} from "../domain/caseProofDemoWorkflowPreview";
+import {
   caseProofHumanReviewDecisionOptions,
   formatCaseProofHumanReviewDecisionSummary,
   getSyntheticCaseProofHumanReviewPreview,
@@ -70,6 +74,11 @@ export function SettingsPage({
   const apiBaseHost = new URL(webConfig.apiBaseUrl).host;
   const authModeLabel = webConfig.authMode === "oidc" ? "OIDC" : "Token";
   const overrideCount = Object.keys(turnaroundSettings.caseTypeOverrides).length;
+  const demoWorkflowPreview = useMemo(() => getSyntheticCaseProofDemoWorkflowPreview(), []);
+  const demoWorkflowSummary = useMemo(
+    () => summarizeCaseProofDemoWorkflowPreview(demoWorkflowPreview),
+    [demoWorkflowPreview]
+  );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
     () => summarizeCaseProofHumanReviewPreview(humanReviewPreview),
@@ -96,7 +105,7 @@ export function SettingsPage({
             label: "Account-scope route",
             status: "Disabled",
             tone: "neutral",
-            detail: "GET /v1/caseproof/account-scopes returned no display data."
+            detail: "The account-scope probe returned no display data."
           }
         : caseProofAccountScopes.length === 0
           ? {
@@ -131,7 +140,7 @@ export function SettingsPage({
                 label: "Lab-directory route",
                 status: "Disabled",
                 tone: "neutral",
-                detail: "GET /v1/caseproof/lab-directory returned no display data."
+                detail: "The lab-directory probe returned no display data."
               }
             : caseProofLabDirectoryEntries.length === 0
               ? {
@@ -238,7 +247,7 @@ export function SettingsPage({
     if (caseProofLabDirectoryEntries.length === 0 || !caseProofLabDirectoryEntries.some((entry) => entry.synthetic)) {
       return "Load synthetic lab directory rows for a visible demo.";
     }
-    return "Open a synthetic CaseProof demo workflow next; exchange and sending remain disabled.";
+    return "Review the synthetic workflow below; exchange and sending remain disabled.";
   }, [backendConnected, caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError]);
 
   useEffect(() => {
@@ -349,6 +358,56 @@ export function SettingsPage({
         <div className="settings-readiness-next" role="status">
           <span className="settings-label">Next setup action:</span>
           <span>{readinessNextAction}</span>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof demo workflow">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof demo workflow</h2>
+            <span>{demoWorkflowSummary.ready} ready, {demoWorkflowSummary.attention} needs review</span>
+          </div>
+          <StatusPill tone={demoWorkflowPreview.readinessTone}>{demoWorkflowPreview.readinessLabel}</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="settings-demo-workflow-summary" role="group" aria-label="CaseProof demo workflow summary">
+            <div className="settings-info-row">
+              <span className="settings-label">Packet:</span>
+              <code>{demoWorkflowPreview.packetLabel}</code>
+            </div>
+            <div className="settings-info-row">
+              <span className="settings-label">Account:</span>
+              <span>{demoWorkflowPreview.accountLabel}</span>
+            </div>
+            <div className="settings-info-row">
+              <span className="settings-label">Lab:</span>
+              <span>{demoWorkflowPreview.labLabel}</span>
+            </div>
+            <div className="settings-info-row">
+              <span className="settings-label">Route:</span>
+              <span>{demoWorkflowPreview.routeLabel}</span>
+            </div>
+          </div>
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>Status</th>
+                  <th>What this proves</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoWorkflowPreview.steps.map((step) => (
+                  <tr key={step.key}>
+                    <td>{step.label}</td>
+                    <td><StatusPill tone={step.tone}>{step.statusLabel}</StatusPill></td>
+                    <td>{step.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 

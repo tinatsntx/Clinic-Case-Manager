@@ -2367,7 +2367,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessRegion).getByText("1 synthetic lab entry available for local/dev display.")).toBeInTheDocument();
     expect(within(readinessRegion).getByText("Next setup action:")).toBeInTheDocument();
     expect(
-      within(readinessRegion).getByText("Open a synthetic CaseProof demo workflow next; exchange and sending remain disabled.")
+      within(readinessRegion).getByText("Review the synthetic workflow below; exchange and sending remain disabled.")
     ).toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
@@ -2390,7 +2390,7 @@ describe("Clinic Case Manager web app", () => {
 
     expect(within(readinessRegion).getByText("Account-scope route")).toBeInTheDocument();
     expect(within(readinessRegion).getByText("Disabled")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("GET /v1/caseproof/account-scopes returned no display data.")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("The account-scope probe returned no display data.")).toBeInTheDocument();
     expect(within(readinessRegion).getByText("Lab-directory route")).toBeInTheDocument();
     expect(within(readinessRegion).getByText("No entries")).toBeInTheDocument();
     expect(within(readinessRegion).getByText("The read-only route responded, but no lab rows are visible for this account.")).toBeInTheDocument();
@@ -2542,6 +2542,83 @@ describe("Clinic Case Manager web app", () => {
     const labDirectoryRegion = await screen.findByRole("region", { name: "CaseProof lab directory" });
     expect(within(labDirectoryRegion).getByText("CaseProof lab directory could not be loaded.")).toBeInTheDocument();
     expect(screen.queryByText("raw-payload-do-not-render")).not.toBeInTheDocument();
+  });
+
+  it("renders a Settings-only synthetic CaseProof demo workflow without actions, persistence, or extra APIs", async () => {
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const initialLocation = window.location.href;
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const workflowRegion = await screen.findByRole("region", { name: "CaseProof demo workflow" });
+    await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+
+    expect(within(workflowRegion).getByRole("heading", { name: "CaseProof demo workflow" })).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("2 ready, 2 needs review")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Demo readiness only")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("SYN-WORKFLOW-001")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Synthetic Doctor Office")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Synthetic Ready Lab")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Universal packet preview")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Clinic capture")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Draft packet")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Completeness review")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Needs staff review")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Lab route")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Manual packet candidate")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Lab readiness")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Blocked before send")).toBeInTheDocument();
+
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
+    expect(apiCallCountsFor(api)).toEqual({
+      listCaseProofAccountScopes: 1,
+      listCaseProofLabDirectoryEntries: 1,
+      listCases: 1,
+      getCase: 0,
+      createCase: 0,
+      updateCase: 0,
+      deleteCase: 0,
+      syncSince: 0,
+      auditForCase: 0,
+      listSyncConflictAudit: 0,
+      listDoctorContacts: 1,
+      listPendingReviews: 0,
+      listPatients: 0,
+      createPatient: 0,
+      updatePatient: 0,
+      deletePatient: 0,
+      listTaskItems: 0,
+      createTaskItem: 0,
+      updateTaskItem: 0,
+      deleteTaskItem: 0,
+      listOperationalAssets: 0,
+      exportBackendData: 0,
+      extractCaseFields: 0,
+      aiExtractAvailable: 0
+    });
+    expect(window.location.href).toBe(initialLocation);
+    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet/i.test(String(key)))).toBe(false);
+    expect(within(workflowRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(workflowRegion.textContent).not.toMatch(
+      /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
+    );
+
+    storageSet.mockRestore();
+    storageRemove.mockRestore();
   });
 
   it("renders synthetic CaseProof human-review proof without actions, persistence, or extra APIs", async () => {

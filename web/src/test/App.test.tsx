@@ -2971,6 +2971,29 @@ describe("Clinic Case Manager web app", () => {
     expect(within(packetHandoffReadinessToRouteRegion).getByText("Exchange route remains parked in this demo.")).toBeInTheDocument();
     expect(within(packetHandoffReadinessToRouteRegion).getByText("Production route readiness")).toBeInTheDocument();
     expect(within(packetHandoffReadinessToRouteRegion).getByText("Production route remains outside this demo.")).toBeInTheDocument();
+    const packetHandoffRouteBlockerRegion = await screen.findByRole("region", {
+      name: "CaseProof packet handoff route-blocker summary"
+    });
+    expect(
+      within(packetHandoffRouteBlockerRegion).getByRole("heading", {
+        name: "CaseProof packet handoff route-blocker summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("1 clear, 1 needs review, 3 blocked")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Read-only")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Packet route blocker check")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Clear")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Synthetic packet has no route blocker in this demo.")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Staff note route blocker")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Needs review")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Synthetic staff note remains the open route blocker.")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Delivery route blocker")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getAllByText("Blocked")).toHaveLength(3);
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Delivery route blocker stays parked in this demo.")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Exchange route blocker")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Exchange route blocker stays parked in this demo.")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Production route blocker")).toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).getByText("Production route blocker remains outside this demo.")).toBeInTheDocument();
 
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
@@ -3002,8 +3025,8 @@ describe("Clinic Case Manager web app", () => {
       aiExtractAvailable: 0
     });
     expect(window.location.href).toBe(initialLocation);
-    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness/i.test(`${String(key)} ${String(value)}`))).toBe(false);
-    expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness/i.test(String(key)))).toBe(false);
+    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness|route-blocker/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness|route-blocker/i.test(String(key)))).toBe(false);
     expect(within(workflowRegion).queryByRole("button")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("textbox")).not.toBeInTheDocument();
@@ -3094,6 +3117,11 @@ describe("Clinic Case Manager web app", () => {
     expect(within(packetHandoffReadinessToRouteRegion).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(packetHandoffReadinessToRouteRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(packetHandoffReadinessToRouteRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteBlockerRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(workflowRegion.textContent).not.toMatch(
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
@@ -3146,6 +3174,9 @@ describe("Clinic Case Manager web app", () => {
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
     expect(packetHandoffReadinessToRouteRegion.textContent).not.toMatch(
+      /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
+    );
+    expect(packetHandoffRouteBlockerRegion.textContent).not.toMatch(
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
 

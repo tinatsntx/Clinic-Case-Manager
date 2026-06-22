@@ -10,6 +10,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffOutcomes,
   getSyntheticCaseProofDemoPacketHandoffReadinessToRoute,
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
+  getSyntheticCaseProofDemoPacketHandoffRouteBlockers,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
   getSyntheticCaseProofDemoPacketReadinessRollup,
@@ -27,6 +28,7 @@ import {
   summarizeCaseProofDemoPacketHandoffOutcomes,
   summarizeCaseProofDemoPacketHandoffReadinessToRoute,
   summarizeCaseProofDemoPacketHandoffReviewStates,
+  summarizeCaseProofDemoPacketHandoffRouteBlockers,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
   summarizeCaseProofDemoPacketReadinessRollup,
@@ -82,7 +84,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffExceptions: getSyntheticCaseProofDemoPacketHandoffExceptions(),
       handoffCompletions: getSyntheticCaseProofDemoPacketHandoffCompletions(),
       handoffOutcomes: getSyntheticCaseProofDemoPacketHandoffOutcomes(),
-      handoffReadinessToRoute: getSyntheticCaseProofDemoPacketHandoffReadinessToRoute()
+      handoffReadinessToRoute: getSyntheticCaseProofDemoPacketHandoffReadinessToRoute(),
+      handoffRouteBlockers: getSyntheticCaseProofDemoPacketHandoffRouteBlockers()
     });
 
     expect(serialized).not.toMatch(
@@ -444,6 +447,29 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-blocker rows", () => {
+    const handoffRouteBlockers = getSyntheticCaseProofDemoPacketHandoffRouteBlockers();
+
+    expect(handoffRouteBlockers.map((item) => item.key)).toEqual([
+      "packet-route-blocker-check",
+      "staff-note-route-blocker",
+      "delivery-route-blocker",
+      "exchange-route-blocker",
+      "production-route-blocker"
+    ]);
+    expect(handoffRouteBlockers.find((item) => item.key === "staff-note-route-blocker")).toMatchObject({
+      blockerArea: "Staff note route blocker",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketHandoffRouteBlockers(handoffRouteBlockers)).toEqual({
+      total: 5,
+      clear: 1,
+      review: 1,
+      blocked: 3
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -545,6 +571,13 @@ describe("CaseProof demo workflow preview", () => {
 
     expect(getSyntheticCaseProofDemoPacketHandoffReadinessToRoute()[0]?.readinessArea).toBe(
       "Packet route readiness"
+    );
+
+    const handoffRouteBlockers = getSyntheticCaseProofDemoPacketHandoffRouteBlockers();
+    handoffRouteBlockers[0] = { ...handoffRouteBlockers[0], blockerArea: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteBlockers()[0]?.blockerArea).toBe(
+      "Packet route blocker check"
     );
   });
 });

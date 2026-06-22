@@ -4573,6 +4573,7 @@ describe("CaseProof external exchange disabled routes", () => {
 
   it("returns sanitized blocked terminal-write metadata without returning draft data", async () => {
     const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
     const draftStore = new FakeCaseProofExternalExchangeDraftStore(
       [draftRecord({ id: "draft:synthetic" }), draftRecord({ id: "draft:synthetic" })],
       [],
@@ -4582,11 +4583,22 @@ describe("CaseProof external exchange disabled routes", () => {
         { status: "blocked", draft: null }
       ]
     );
+    const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+      new Error("blocked terminal write proof must not call source retriever")
+    ]);
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by blocked terminal write proof");
+    };
     accountStore.membershipsByUser.set(actorUserId, [membership(activeAccountId, "demo")]);
     const app = buildApp({
       config: testConfig({ caseProofExternalExchangeEnabled: true }),
       caseProofAccountStore: accountStore,
-      caseProofExternalExchangeDraftStore: draftStore
+      caseProofLabDirectoryStore: labDirectoryStore,
+      caseProofExternalExchangeDraftStore: draftStore,
+      caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+      fetchFn
     });
 
     try {
@@ -4662,12 +4674,14 @@ describe("CaseProof external exchange disabled routes", () => {
         expect(body).not.toHaveProperty("draftRead");
         expect(body).not.toHaveProperty("draftWrite");
         expect(response.body).not.toContain("acct-synthetic-doctor-office");
+        expect(response.body).not.toContain(actorUserId);
         expect(response.body).not.toContain("draft:synthetic");
         expect(response.body).not.toContain("digest:synthetic-idempotency");
         expectNoRequestBodyIdentifierEcho(response.body);
       }
 
       expectOnlyListMembershipLookups(accountStore, [actorUserId, actorUserId]);
+      expectNoLabDirectoryLookups(labDirectoryStore);
       expectOnlyDraftDetailLookups(draftStore, [
         [activeAccountId, "draft:synthetic"],
         [activeAccountId, "draft:synthetic"]
@@ -4675,6 +4689,7 @@ describe("CaseProof external exchange disabled routes", () => {
       expectOnlyDraftDigestLookups(draftStore, []);
       expectOnlyDraftListLookups(draftStore, []);
       expectNoDraftStoreWrites(draftStore);
+      expectOnlyDraftSourceRetrievals(draftSourceRetriever, []);
       expectOnlyTerminalDraftWrites(draftStore, [
         {
           sourceAccountId: activeAccountId,
@@ -4689,6 +4704,7 @@ describe("CaseProof external exchange disabled routes", () => {
           toDraftState: "cancelled"
         }
       ]);
+      expect(fetchCalls).toBe(0);
     } finally {
       await app.close();
     }

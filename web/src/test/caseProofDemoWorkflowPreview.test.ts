@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getSyntheticCaseProofDemoPacketDetails,
+  getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
   getSyntheticCaseProofDemoPacketReadinessRollup,
@@ -9,6 +10,7 @@ import {
   getSyntheticCaseProofDemoPacketTimeline,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
   summarizeCaseProofDemoPacketReadinessRollup,
@@ -55,7 +57,8 @@ describe("CaseProof demo workflow preview", () => {
       timeline: getSyntheticCaseProofDemoPacketTimeline(),
       overview: getSyntheticCaseProofDemoPacketOverview(),
       rollup: getSyntheticCaseProofDemoPacketReadinessRollup(),
-      releaseReadiness: getSyntheticCaseProofDemoPacketReleaseReadiness()
+      releaseReadiness: getSyntheticCaseProofDemoPacketReleaseReadiness(),
+      handoffBoundary: getSyntheticCaseProofDemoPacketHandoffBoundary()
     });
 
     expect(serialized).not.toMatch(
@@ -210,6 +213,28 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff boundary rows", () => {
+    const handoffBoundary = getSyntheticCaseProofDemoPacketHandoffBoundary();
+
+    expect(handoffBoundary.map((item) => item.key)).toEqual([
+      "packet-snapshot",
+      "review-note",
+      "delivery-channel",
+      "operational-handoff"
+    ]);
+    expect(handoffBoundary.find((item) => item.key === "review-note")).toMatchObject({
+      boundary: "Review note",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketHandoffBoundary(handoffBoundary)).toEqual({
+      total: 4,
+      clear: 1,
+      review: 1,
+      blocked: 2
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -265,5 +290,10 @@ describe("CaseProof demo workflow preview", () => {
     releaseReadiness[0] = { ...releaseReadiness[0], gate: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketReleaseReadiness()[0]?.gate).toBe("Packet review");
+
+    const handoffBoundary = getSyntheticCaseProofDemoPacketHandoffBoundary();
+    handoffBoundary[0] = { ...handoffBoundary[0], boundary: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketHandoffBoundary()[0]?.boundary).toBe("Packet snapshot");
   });
 });

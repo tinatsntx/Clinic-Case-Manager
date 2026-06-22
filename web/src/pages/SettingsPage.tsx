@@ -5,6 +5,7 @@ import { webConfig } from "../config";
 import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import {
   getSyntheticCaseProofDemoPacketDetails,
+  getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
   getSyntheticCaseProofDemoPacketReadinessRollup,
@@ -13,6 +14,7 @@ import {
   getSyntheticCaseProofDemoPacketTimeline,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
   summarizeCaseProofDemoPacketReadinessRollup,
@@ -129,6 +131,11 @@ export function SettingsPage({
   const demoPacketReleaseReadinessSummary = useMemo(
     () => summarizeCaseProofDemoPacketReleaseReadiness(demoPacketReleaseReadiness),
     [demoPacketReleaseReadiness]
+  );
+  const demoPacketHandoffBoundary = useMemo(() => getSyntheticCaseProofDemoPacketHandoffBoundary(), []);
+  const demoPacketHandoffBoundarySummary = useMemo(
+    () => summarizeCaseProofDemoPacketHandoffBoundary(demoPacketHandoffBoundary),
+    [demoPacketHandoffBoundary]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -724,6 +731,41 @@ export function SettingsPage({
                     <td>{item.gate}</td>
                     <td><StatusPill tone={item.tone}>{item.readinessLabel}</StatusPill></td>
                     <td>{item.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet handoff boundary summary">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet handoff boundary summary</h2>
+            <span>
+              {demoPacketHandoffBoundarySummary.clear} clear, {demoPacketHandoffBoundarySummary.review} needs review,{" "}
+              {demoPacketHandoffBoundarySummary.blocked} blocked
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Boundary</th>
+                  <th>Handoff status</th>
+                  <th>Guardrail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketHandoffBoundary.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.boundary}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.guardrail}</td>
                   </tr>
                 ))}
               </tbody>

@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 197: Settings-only CaseProof packet release-readiness summary.
+Slice 198: Settings-only CaseProof packet handoff boundary summary.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof packet release readiness
+feat: show CaseProof packet handoff boundary
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic demo workflow into a read-only packet release-readiness summary showing packet review, staff note, lab exchange, and production release gates.
-- The packet release-readiness summary uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, or sensitive-data-shaped fields.
-- Recorded hosted CI proof for Slice 196: Web Sync CI run `27960170238` passed for `c871e89d1292e3d52de9fa0718b39abe67e3c4f1`.
+- Extended the Settings-only synthetic demo workflow into a read-only packet handoff boundary summary showing packet snapshot, review note, delivery channel, and operational handoff guardrails.
+- The packet handoff boundary summary uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, send behavior, public links, or sensitive-data-shaped fields.
+- Recorded hosted CI proof for Slice 197: Web Sync CI run `27960682230` passed for `fd2cd8c5ae921c6eeaed7ee5c1c10ed36c4cca4a`.
 - This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused web demo workflow/App suite 2 files / 109 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Local verification passed: focused web demo workflow/App suite 2 files / 110 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Slice 197 added a read-only packet release-readiness summary with packet review, staff note, lab exchange, and production release gate rows.
 - Slice 196 added a read-only packet readiness rollup with packet basics, staff review, lab route, and release gate rows.
 - Slice 195 added a read-only packet overview summary with packet mode, review state, route mode, and readiness rows.
 - Slice 194 added a read-only packet progress timeline showing capture, review, route preview, and ready-check milestones.

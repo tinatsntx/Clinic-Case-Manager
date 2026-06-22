@@ -16,9 +16,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 164 read-route store-slot boundary hardening.
-- Latest GitHub CI-verified CaseProof slice commit: `c3dbe851f4628212a426619a07d03c5e42896b96`
-- Latest GitHub CI evidence: Web Sync CI run `27935062829` passed for `c3dbe851f4628212a426619a07d03c5e42896b96`
+- Latest local-verified slice in this working tree: Slice 165 read-route response-surface boundary hardening.
+- Latest GitHub CI-verified CaseProof slice commit: `d2babbe151c47e132051b00e154c2f30a919e1fc`
+- Latest GitHub CI evidence: Web Sync CI run `27935292189` passed for `d2babbe151c47e132051b00e154c2f30a919e1fc`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
 - GitHub check for Slice 160: direct `gh run watch 27934209334 --exit-status --interval 10` returned Web Sync CI run `27934209334` completed successfully for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
 - GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
@@ -1112,6 +1112,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 29 tests.
 
+## Slice 165 Verification Summary
+
+- Recorded hosted CI proof for Slice 164: Web Sync CI run `27935292189` passed for `d2babbe151c47e132051b00e154c2f30a919e1fc`.
+- Added route-level coverage proving successful and missing enabled read-draft GET responses expose only top-level `policy` plus `draftRead`.
+- The guard blocks POST parser/write/source/terminal response slots including `requestBodySchema`, `draftWriteReadiness`, `draftPreparationHandoff`, `draftAssembly`, `draftServerFactsReadiness`, `draftServerFactSources`, `draftServerFactDerivation`, `draftServerFacts`, `draftPreparation`, `draftPreflight`, `draftWrite`, `terminalTransitionReadiness`, `terminalTransition`, and `terminalTransitionWrite`.
+- The proof confirms only account-scoped detail lookups occur, with no lab-directory lookup, digest lookup, list lookup, draft write, terminal write, fetch/send behavior, dispatch, lab exchange, status write, public link, attachment, AI, production flag enablement, broader POST route persistence, broader terminal behavior, or PHI behavior.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 30 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 164 hardens the read-draft GET store slot without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 165 hardens the read-draft GET response surface without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

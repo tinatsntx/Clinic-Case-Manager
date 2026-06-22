@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 140: hosted CI evidence refresh for Slice 139.
+Slice 141: terminal draft transition scope plan.
 
 Commit identity:
 
@@ -23,16 +23,19 @@ current commit containing this packet
 Commit message:
 
 ```text
-docs: record CaseProof Slice 139 CI evidence
+docs: plan CaseProof terminal draft transitions
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 139 after the direct GitHub poll.
+- Added docs/static terminal draft transition scope planning for future metadata-only confirm/cancel transitions on existing prepared drafts.
+- Added a static guard proving confirm/cancel POST routes remain parser-only and receive no write-capable store, while route/store runtime sources still have no terminal transition methods or terminal-row updates.
+- Recorded hosted CI proof for Slice 140 after the direct GitHub poll.
+- Slice 140 hosted proof: Web Sync CI run `27923381341` passed for `7bb3830376828023275511eed9f8a31b00858226`.
 - Slice 139 hosted proof: Web Sync CI run `27923212876` passed for `28eaeb10ed997983aef817474b721808d035aa30`.
 - Slice 138 hosted proof: Web Sync CI run `27922979011` passed for `7e90f77cae92a93fdff41796dc5d1ec8289c776b`.
-- This slice is docs/status evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
-- Local verification passed: focused runtime/docs guard 1 file / 7 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line credential/secret-pattern scan with no matches.
+- This slice is docs/static planning only and adds no runtime source route change, store method, migration, API client, UI, config, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
+- Local verification passed: focused terminal-transition docs guard 1 file / 7 tests; focused runtime/docs/route guard bundle 4 files / 45 tests; backend full suite 148 files / 1337 tests; backend build; `git diff --check` with CRLF notices only; terminal-transition runtime no-go scan with no matches; route handler shape scan showing one write-capable create-draft handler, one read handler, and two parser-only confirm/cancel handlers; changed-line credential assignment scan with no matches; runtime changed-line PHI token scan with no matches.
 - Slice 137 hosted proof: Web Sync CI run `27922679697` passed for `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`.
 - Slice 136 hosted proof: Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`.
 - Slice 135 hosted proof: Web Sync CI run `27922087261` passed for `8abc44fa4d88bf3c485ea194628e9a5963a5abef`.
@@ -129,32 +132,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-28eaeb10ed997983aef817474b721808d035aa30
+7bb3830376828023275511eed9f8a31b00858226
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27923212876` completed successfully. Slice 139 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27923381341` completed successfully. Slice 140 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 139: narrow prepared-draft idempotency digest lookup.
+Slice 140: hosted CI evidence refresh for Slice 139.
 
 Commit pushed to `origin/main`:
 
 ```text
-28eaeb10ed997983aef817474b721808d035aa30
+7bb3830376828023275511eed9f8a31b00858226
 ```
 
 Commit message:
 
 ```text
-fix: narrow CaseProof prepared draft digest lookup
+docs: record CaseProof Slice 139 CI evidence
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27923212876` passed for `28eaeb10ed997983aef817474b721808d035aa30`.
-- Slice 139 local verification before push passed: focused route/store/docs guard bundle 7 files / 65 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; targeted route/app/store no-go scan with only existing helper/reason-code/redaction-token/raw-body strings.
-- This proves the narrow prepared-draft idempotency digest lookup on hosted Web Sync CI; no later runtime behavior is active.
+- Direct GitHub run proof: Web Sync CI run `27923381341` passed for `7bb3830376828023275511eed9f8a31b00858226`.
+- Slice 140 local verification before push passed: focused runtime/docs guard 1 file / 7 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line credential/secret-pattern scan with no matches.
+- This proves the hosted CI evidence refresh for Slice 139 on hosted Web Sync CI; no later runtime behavior is active.
 
 ## Previous Local-Verified Slice
 

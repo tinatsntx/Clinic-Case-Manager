@@ -3,10 +3,12 @@ import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketRequirements,
+  getSyntheticCaseProofDemoPacketTimeline,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketRequirements,
+  summarizeCaseProofDemoPacketTimeline,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
@@ -43,7 +45,8 @@ describe("CaseProof demo workflow preview", () => {
       checklist: getSyntheticCaseProofDemoWorkflowChecklist(),
       details: getSyntheticCaseProofDemoPacketDetails(),
       requirements: getSyntheticCaseProofDemoPacketRequirements(),
-      nextSteps: getSyntheticCaseProofDemoPacketNextSteps()
+      nextSteps: getSyntheticCaseProofDemoPacketNextSteps(),
+      timeline: getSyntheticCaseProofDemoPacketTimeline()
     });
 
     expect(serialized).not.toMatch(
@@ -125,6 +128,23 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet progress timeline rows", () => {
+    const timeline = getSyntheticCaseProofDemoPacketTimeline();
+
+    expect(timeline.map((item) => item.key)).toEqual(["captured", "review", "route-preview", "ready-check"]);
+    expect(timeline.find((item) => item.key === "review")).toMatchObject({
+      milestone: "Review",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketTimeline(timeline)).toEqual({
+      total: 4,
+      complete: 1,
+      review: 1,
+      waiting: 2
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -160,5 +180,10 @@ describe("CaseProof demo workflow preview", () => {
     nextSteps[0] = { ...nextSteps[0], item: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketNextSteps()[0]?.item).toBe("Basics captured");
+
+    const timeline = getSyntheticCaseProofDemoPacketTimeline();
+    timeline[0] = { ...timeline[0], milestone: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketTimeline()[0]?.milestone).toBe("Capture");
   });
 });

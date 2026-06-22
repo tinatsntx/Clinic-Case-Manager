@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 193: Settings-only CaseProof packet next-step summary.
+Slice 194: Settings-only CaseProof packet progress timeline.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof packet next steps in settings
+feat: show CaseProof packet timeline in settings
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic demo workflow into a read-only packet next-step summary showing basics captured, staff note, lab preview, and release lock rows.
-- The packet next-step summary uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, or sensitive-data-shaped fields.
-- Recorded hosted CI proof for Slice 192: Web Sync CI run `27958363535` passed for `b0e18152c8143fb12df47e7ab4736c8d2753bc7a`.
+- Extended the Settings-only synthetic demo workflow into a read-only packet progress timeline showing capture, review, route preview, and ready-check milestones.
+- The packet progress timeline uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, or sensitive-data-shaped fields.
+- Recorded hosted CI proof for Slice 193: Web Sync CI run `27958717622` passed for `c46b60014a6312f00f0c4986b5decaa3d0a6c14c`.
 - This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused web demo workflow/App suite 2 files / 105 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Local verification passed: focused web demo workflow/App suite 2 files / 106 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Slice 193 added a read-only packet next-step summary with basics captured, staff note, lab preview, and release lock rows.
 - Slice 192 added read-only packet requirement rows with material choice, return window, review note, and release check.
 - Slice 191 added a read-only packet detail preview with demo packet stage, requirement set, lab path, and open item.
 - Slice 190 added a read-only synthetic readiness checklist with demo requirements, status, owner, and boundary notes.
@@ -209,32 +210,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-b0e18152c8143fb12df47e7ab4736c8d2753bc7a
+c46b60014a6312f00f0c4986b5decaa3d0a6c14c
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27958363535` completed successfully. Slice 192 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27958717622` completed successfully. Slice 193 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 192: Settings-only CaseProof packet requirement rows.
+Slice 193: Settings-only CaseProof packet next-step summary.
 
 Commit pushed to `origin/main`:
 
 ```text
-b0e18152c8143fb12df47e7ab4736c8d2753bc7a
+c46b60014a6312f00f0c4986b5decaa3d0a6c14c
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof packet requirements in settings
+feat: show CaseProof packet next steps in settings
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27958363535` passed for `b0e18152c8143fb12df47e7ab4736c8d2753bc7a`.
-- Slice 192 local verification before push passed: focused web demo workflow/App suite 2 files / 104 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
-- This proves the Slice 192 Settings-only packet requirement rows on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27958717622` passed for `c46b60014a6312f00f0c4986b5decaa3d0a6c14c`.
+- Slice 193 local verification before push passed: focused web demo workflow/App suite 2 files / 105 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
+- This proves the Slice 193 Settings-only packet next-step summary on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 ## Historical Earlier Local-Verified Reference
 
@@ -290,6 +291,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 193 should keep visible local/dev CaseProof product progress moving, preferably by showing a read-only synthetic packet progress timeline, without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
+Next active candidate after Slice 194 should keep visible local/dev CaseProof product progress moving, preferably by showing a read-only synthetic packet overview summary, without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

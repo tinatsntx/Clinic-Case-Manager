@@ -42,6 +42,14 @@ export interface CaseProofDemoPacketNextStep {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketTimelineItem {
+  key: string;
+  milestone: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -79,6 +87,13 @@ export interface CaseProofDemoPacketNextStepSummary {
   clear: number;
   review: number;
   parked: number;
+}
+
+export interface CaseProofDemoPacketTimelineSummary {
+  total: number;
+  complete: number;
+  review: number;
+  waiting: number;
 }
 
 const syntheticSteps: readonly CaseProofDemoWorkflowStep[] = Object.freeze([
@@ -228,6 +243,37 @@ const syntheticPacketNextSteps: readonly CaseProofDemoPacketNextStep[] = Object.
   )
 ]);
 
+const syntheticPacketTimeline: readonly CaseProofDemoPacketTimelineItem[] = Object.freeze([
+  packetTimelineItem(
+    "captured",
+    "Capture",
+    "Complete",
+    "Demo basics are gathered into the packet preview.",
+    "good"
+  ),
+  packetTimelineItem(
+    "review",
+    "Review",
+    "Needs review",
+    "Synthetic staff note is still open.",
+    "warn"
+  ),
+  packetTimelineItem(
+    "route-preview",
+    "Route preview",
+    "Waiting",
+    "Demo lab route stays in preview mode.",
+    "neutral"
+  ),
+  packetTimelineItem(
+    "ready-check",
+    "Ready check",
+    "Waiting",
+    "Readiness waits for the review row to clear.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -261,6 +307,10 @@ export function getSyntheticCaseProofDemoPacketRequirements(): CaseProofDemoPack
 
 export function getSyntheticCaseProofDemoPacketNextSteps(): CaseProofDemoPacketNextStep[] {
   return syntheticPacketNextSteps.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketTimeline(): CaseProofDemoPacketTimelineItem[] {
+  return syntheticPacketTimeline.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -313,6 +363,19 @@ export function summarizeCaseProofDemoPacketNextSteps(
   };
 }
 
+export function summarizeCaseProofDemoPacketTimeline(
+  timeline: CaseProofDemoPacketTimelineItem[]
+): CaseProofDemoPacketTimelineSummary {
+  const complete = timeline.filter((item) => item.tone === "good").length;
+  const review = timeline.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: timeline.length,
+    complete,
+    review,
+    waiting: timeline.length - complete - review
+  };
+}
+
 function step(
   key: string,
   label: string,
@@ -343,6 +406,22 @@ function packetNextStep(
     statusLabel,
     ownerLabel,
     nextStep,
+    tone
+  });
+}
+
+function packetTimelineItem(
+  key: string,
+  milestone: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketTimelineItem {
+  return Object.freeze({
+    key,
+    milestone,
+    statusLabel,
+    detail,
     tone
   });
 }

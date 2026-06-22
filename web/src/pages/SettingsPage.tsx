@@ -7,10 +7,12 @@ import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketRequirements,
+  getSyntheticCaseProofDemoPacketTimeline,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketRequirements,
+  summarizeCaseProofDemoPacketTimeline,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
@@ -101,6 +103,11 @@ export function SettingsPage({
   const demoPacketNextStepSummary = useMemo(
     () => summarizeCaseProofDemoPacketNextSteps(demoPacketNextSteps),
     [demoPacketNextSteps]
+  );
+  const demoPacketTimeline = useMemo(() => getSyntheticCaseProofDemoPacketTimeline(), []);
+  const demoPacketTimelineSummary = useMemo(
+    () => summarizeCaseProofDemoPacketTimeline(demoPacketTimeline),
+    [demoPacketTimeline]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -556,6 +563,41 @@ export function SettingsPage({
                     <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
                     <td>{item.ownerLabel}</td>
                     <td>{item.nextStep}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet progress timeline">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet progress timeline</h2>
+            <span>
+              {demoPacketTimelineSummary.complete} complete, {demoPacketTimelineSummary.review} needs review,{" "}
+              {demoPacketTimelineSummary.waiting} waiting
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Milestone</th>
+                  <th>Status</th>
+                  <th>Progress note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketTimeline.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.milestone}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.detail}</td>
                   </tr>
                 ))}
               </tbody>

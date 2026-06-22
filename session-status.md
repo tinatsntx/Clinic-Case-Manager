@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 147 hosted CI evidence refresh for Slice 146.
+- Latest local-verified slice in this working tree: Slice 148 terminal draft transition write-scope planning.
 - Latest GitHub CI-verified CaseProof slice commit: `ed4b58af152f5f806deb2f0ad9c81f27e5ef3161`
 - Latest GitHub CI evidence: Web Sync CI run `27929609868` passed for `ed4b58af152f5f806deb2f0ad9c81f27e5ef3161`
 - GitHub check for Slice 146: direct `gh run view 27929609868 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27929609868` completed successfully.
@@ -947,6 +947,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no runtime source, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, terminal draft write, or PHI behavior.
 - Local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests; backend full suite 152 files / 1359 tests; backend build; Docker compose config; `git diff --check` with CRLF notices only; stale CI/current-slice scan with no matches; tightened docs/status sensitive-pattern scan with no matches.
 
+## Slice 148 Verification Summary
+
+- Added docs/static-only terminal draft transition write-scope planning in `docs/caseproof-external-exchange-terminal-draft-transition-write-scope-plan.md` and owner-review checklist in `docs/caseproof-external-exchange-terminal-draft-transition-write-scope-owner-review.md`.
+- Added `sync-backend/tests/caseproofExternalExchangeTerminalDraftTransitionWriteScopePlanDocs.test.ts` to prove the docs exist, define only a future one-row terminal transition write boundary, and keep runtime sources free of terminal write methods, terminal SQL updates, dispatch, lab exchange, status-event writes, public links, attachments, AI/model calls, production flag enablement, terminal draft writes, and PHI behavior.
+- This slice adds no runtime route adoption, store method, SQL update, migration, API client, UI, config, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, terminal draft write, or PHI behavior.
+- Local verification passed: focused Slice 148/runtime-doc guard suite 2 files / 14 tests; backend full suite 153 files / 1366 tests; backend build; Docker compose config; `git diff --check` with CRLF notices only; terminal write/store SQL no-go scans with no matches; tightened docs/status sensitive-pattern scan with no matches.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -978,4 +985,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Slice 147 has recorded hosted CI evidence for Slice 146 at `ed4b58af152f5f806deb2f0ad9c81f27e5ef3161` via Web Sync CI run `27929609868`. The next implementation candidate must be separately scoped and must not bundle terminal store methods, terminal SQL updates, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Continue only in verified slices. Slice 148 has added terminal draft transition write-scope planning only, while Slice 146 has hosted CI evidence at `ed4b58af152f5f806deb2f0ad9c81f27e5ef3161` via Web Sync CI run `27929609868`. The next implementation candidate must be separately scoped and must not bundle terminal store methods, terminal SQL updates, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.

@@ -306,6 +306,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryClosureItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteSummaryRecapItem {
+  key: string;
+  routeSummaryRecapArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -583,6 +591,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryResolutionSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteSummaryClosureSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteSummaryRecapSummary {
   total: number;
   visible: number;
   open: number;
@@ -1963,6 +1979,44 @@ const syntheticPacketHandoffRouteSummaryClosures: readonly CaseProofDemoPacketHa
   )
 ]);
 
+const syntheticPacketHandoffRouteSummaryRecaps: readonly CaseProofDemoPacketHandoffRouteSummaryRecapItem[] = Object.freeze([
+  packetHandoffRouteSummaryRecapItem(
+    "packet-route-summary-recap",
+    "Packet route-summary-recap preview",
+    "Visible",
+    "Synthetic packet route-summary-recap context is visible for staff review; Settings does not send, close, archive, or write status.",
+    "good"
+  ),
+  packetHandoffRouteSummaryRecapItem(
+    "staff-note-route-summary-recap",
+    "Staff note route-summary-recap preview",
+    "Open item",
+    "Synthetic staff note remains the open route-summary-recap preview item.",
+    "warn"
+  ),
+  packetHandoffRouteSummaryRecapItem(
+    "delivery-route-summary-recap",
+    "Delivery route-summary-recap preview",
+    "Parked",
+    "Delivery route-summary-recap context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryRecapItem(
+    "exchange-route-summary-recap",
+    "Exchange route-summary-recap preview",
+    "Parked",
+    "Exchange route-summary-recap context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryRecapItem(
+    "production-route-summary-recap",
+    "Production route-summary-recap preview",
+    "Outside demo",
+    "Production route-summary-recap context remains outside this synthetic Settings preview.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -2128,6 +2182,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions():
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures(): CaseProofDemoPacketHandoffRouteSummaryClosureItem[] {
   return syntheticPacketHandoffRouteSummaryClosures.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryRecaps(): CaseProofDemoPacketHandoffRouteSummaryRecapItem[] {
+  return syntheticPacketHandoffRouteSummaryRecaps.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -2633,6 +2691,21 @@ export function summarizeCaseProofDemoPacketHandoffRouteSummaryClosures(
     visible,
     open,
     parked: closures.length - visible - open - outsideDemo,
+    outsideDemo
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteSummaryRecaps(
+  recaps: CaseProofDemoPacketHandoffRouteSummaryRecapItem[]
+): CaseProofDemoPacketHandoffRouteSummaryRecapSummary {
+  const visible = recaps.filter((item) => item.statusLabel === "Visible").length;
+  const open = recaps.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = recaps.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: recaps.length,
+    visible,
+    open,
+    parked: recaps.length - visible - open - outsideDemo,
     outsideDemo
   };
 }
@@ -3193,6 +3266,22 @@ function packetHandoffRouteSummaryClosureItem(
   return Object.freeze({
     key,
     routeSummaryClosureArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteSummaryRecapItem(
+  key: string,
+  routeSummaryRecapArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteSummaryRecapItem {
+  return Object.freeze({
+    key,
+    routeSummaryRecapArea,
     statusLabel,
     detail,
     tone

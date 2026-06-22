@@ -4,6 +4,7 @@ import {
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
   getSyntheticCaseProofDemoPacketReadinessRollup,
+  getSyntheticCaseProofDemoPacketReleaseReadiness,
   getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoPacketTimeline,
   getSyntheticCaseProofDemoWorkflowChecklist,
@@ -11,6 +12,7 @@ import {
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
   summarizeCaseProofDemoPacketReadinessRollup,
+  summarizeCaseProofDemoPacketReleaseReadiness,
   summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoPacketTimeline,
   summarizeCaseProofDemoWorkflowChecklist,
@@ -52,7 +54,8 @@ describe("CaseProof demo workflow preview", () => {
       nextSteps: getSyntheticCaseProofDemoPacketNextSteps(),
       timeline: getSyntheticCaseProofDemoPacketTimeline(),
       overview: getSyntheticCaseProofDemoPacketOverview(),
-      rollup: getSyntheticCaseProofDemoPacketReadinessRollup()
+      rollup: getSyntheticCaseProofDemoPacketReadinessRollup(),
+      releaseReadiness: getSyntheticCaseProofDemoPacketReleaseReadiness()
     });
 
     expect(serialized).not.toMatch(
@@ -185,6 +188,28 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet release-readiness rows", () => {
+    const releaseReadiness = getSyntheticCaseProofDemoPacketReleaseReadiness();
+
+    expect(releaseReadiness.map((item) => item.key)).toEqual([
+      "packet-review",
+      "staff-note",
+      "lab-exchange",
+      "production-release"
+    ]);
+    expect(releaseReadiness.find((item) => item.key === "staff-note")).toMatchObject({
+      gate: "Staff note",
+      readinessLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketReleaseReadiness(releaseReadiness)).toEqual({
+      total: 4,
+      clear: 1,
+      review: 1,
+      locked: 2
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -235,5 +260,10 @@ describe("CaseProof demo workflow preview", () => {
     rollup[0] = { ...rollup[0], checkpoint: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketReadinessRollup()[0]?.checkpoint).toBe("Packet basics");
+
+    const releaseReadiness = getSyntheticCaseProofDemoPacketReleaseReadiness();
+    releaseReadiness[0] = { ...releaseReadiness[0], gate: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketReleaseReadiness()[0]?.gate).toBe("Packet review");
   });
 });

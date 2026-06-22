@@ -2184,6 +2184,111 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps invalid read-draft GET draft IDs isolated from draft store lookups", async () => {
+    const invalidDraftIdCases = [
+      {
+        label: "encoded space",
+        url: "/v1/caseproof/external-exchange/drafts/draft%20synthetic",
+        forbiddenEchoes: ["draft synthetic", "draft%20synthetic"]
+      },
+      {
+        label: "encoded percent",
+        url: "/v1/caseproof/external-exchange/drafts/draft%25synthetic",
+        forbiddenEchoes: ["draft%synthetic", "draft%25synthetic"]
+      },
+      {
+        label: "encoded slash",
+        url: "/v1/caseproof/external-exchange/drafts/..%2Fbad",
+        forbiddenEchoes: ["../bad", "..%2Fbad"]
+      }
+    ] as const;
+
+    for (const invalidDraftIdCase of invalidDraftIdCases) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      const draftStore = new FakeCaseProofExternalExchangeDraftStore([
+        new Error("invalid read-draft GET draft ID must not call draft store")
+      ]);
+      const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+        new Error("invalid read-draft GET draft ID must not call source retriever")
+      ]);
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by invalid CaseProof read-draft GET draft ID");
+      };
+      accountStore.membershipsByUser.set(actorUserId, [membership()]);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        caseProofExternalExchangeDraftStore: draftStore,
+        caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+        fetchFn
+      });
+
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: invalidDraftIdCase.url,
+          headers: operatorHeaders
+        });
+
+        expect(response.statusCode, invalidDraftIdCase.label).toBe(400);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+        } & Record<string, unknown>;
+        expectExactObjectKeys(body, ["policy"]);
+        expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
+        expect(body.policy, invalidDraftIdCase.label).toMatchObject({
+          status: "invalid_request",
+          httpStatus: 400,
+          operation: "read_draft",
+          method: "GET",
+          routePolicyAllowed: false,
+          reasonCodes: ["draft_id_invalid", "send_dispatch_forbidden"]
+        });
+        for (const slot of [
+          "requestBodySchema",
+          "draftRead",
+          "draftWriteReadiness",
+          "draftPreparationHandoff",
+          "draftAssembly",
+          "draftServerFactsReadiness",
+          "draftServerFactSources",
+          "draftServerFactDerivation",
+          "draftServerFacts",
+          "draftPreparation",
+          "draftPreflight",
+          "draftWrite",
+          "terminalTransitionReadiness",
+          "terminalTransition",
+          "terminalTransitionWrite"
+        ]) {
+          expect(body, invalidDraftIdCase.label).not.toHaveProperty(slot);
+          expect(response.body, invalidDraftIdCase.label).not.toContain(`"${slot}"`);
+        }
+        for (const forbidden of invalidDraftIdCase.forbiddenEchoes) {
+          expect(response.body, invalidDraftIdCase.label).not.toContain(forbidden);
+        }
+        expect(response.body, invalidDraftIdCase.label).not.toContain(activeAccountId);
+        expect(response.body, invalidDraftIdCase.label).not.toContain(actorUserId);
+        expectNoRequestBodyIdentifierEcho(response.body);
+        expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expectOnlyDraftSourceRetrievals(draftSourceRetriever, []);
+        expectOnlyDraftDetailLookups(draftStore, []);
+        expectOnlyDraftDigestLookups(draftStore, []);
+        expectOnlyDraftListLookups(draftStore, []);
+        expectNoDraftStoreWrites(draftStore);
+        expectNoTerminalDraftWrites(draftStore);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it("reads back a prepared row created by create-draft through the existing read-only GET seam", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();

@@ -1866,6 +1866,99 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps read-draft GET hidden-row misses opaque for foreign, deleted, or terminal prepared rows", async () => {
+    const hiddenRowCases = [
+      { label: "foreign source account row", draftId: "draft-synthetic-foreign" },
+      { label: "deleted prepared row", draftId: "draft-synthetic-deleted" },
+      { label: "terminal prepared row", draftId: "draft-synthetic-terminal" }
+    ] as const;
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    const draftStore = new FakeCaseProofExternalExchangeDraftStore(hiddenRowCases.map(() => null));
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by CaseProof read-draft hidden-row route proof");
+    };
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      caseProofExternalExchangeDraftStore: draftStore,
+      fetchFn
+    });
+
+    try {
+      for (const readCase of hiddenRowCases) {
+        const response = await app.inject({
+          method: "GET",
+          url: `/v1/caseproof/external-exchange/drafts/${readCase.draftId}`,
+          headers: operatorHeaders
+        });
+
+        expect(response.statusCode, readCase.label).toBe(404);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+          draftRead: Record<string, unknown>;
+        };
+        expectExactObjectKeys(body, ["policy", "draftRead"]);
+        expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
+        expectExactObjectKeys(body.draftRead, exactDraftReadResponseKeys);
+        expect(body).toMatchObject({
+          policy: {
+            status: "allowed_metadata_only",
+            httpStatus: 200,
+            operation: "read_draft",
+            method: "GET",
+            routePolicyAllowed: true
+          },
+          draftRead: {
+            status: "not_found_or_ambiguous",
+            httpStatus: 404,
+            draft: null,
+            draftReadResponseAllowed: false,
+            metadataOnlyResponse: true,
+            rawPayloadIncluded: false,
+            draftWritePersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false,
+            reasonCodes: ["draft_not_found_or_ambiguous"]
+          }
+        });
+        expect(response.body).not.toContain(readCase.draftId);
+        expect(response.body).not.toContain(readCase.label);
+        expectNoDraftReadSensitiveEcho(response.body);
+      }
+
+      expectOnlyListMembershipLookups(
+        accountStore,
+        hiddenRowCases.map(() => actorUserId)
+      );
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expectOnlyDraftDetailLookups(
+        draftStore,
+        hiddenRowCases.map((readCase) => [activeAccountId, readCase.draftId])
+      );
+      expectOnlyDraftDigestLookups(draftStore, []);
+      expectOnlyDraftListLookups(draftStore, []);
+      expectNoDraftStoreWrites(draftStore);
+      expectNoTerminalDraftWrites(draftStore);
+      expect(fetchCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("fails closed before routing derivation when enabled create-draft lacks a source retriever", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();

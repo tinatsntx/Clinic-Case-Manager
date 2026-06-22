@@ -44,6 +44,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStacks,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryTables,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryRows,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStatuses,
@@ -96,6 +97,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryStates,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStacks,
   summarizeCaseProofDemoPacketHandoffRouteSummaryTables,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryRows,
   summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStatuses,
@@ -530,6 +532,14 @@ export function SettingsPage({
   const demoPacketHandoffRouteSummaryTableSummary = useMemo(
     () => summarizeCaseProofDemoPacketHandoffRouteSummaryTables(demoPacketHandoffRouteSummaryTables),
     [demoPacketHandoffRouteSummaryTables]
+  );
+  const demoPacketHandoffRouteSummaryRows = useMemo(
+    () => getSyntheticCaseProofDemoPacketHandoffRouteSummaryRows(),
+    []
+  );
+  const demoPacketHandoffRouteSummaryRowSummary = useMemo(
+    () => summarizeCaseProofDemoPacketHandoffRouteSummaryRows(demoPacketHandoffRouteSummaryRows),
+    [demoPacketHandoffRouteSummaryRows]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -2799,6 +2809,43 @@ export function SettingsPage({
                 {demoPacketHandoffRouteSummaryTables.map((item) => (
                   <tr key={item.key}>
                     <td>{item.routeSummaryTableArea}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet handoff route-summary-row preview summary">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet handoff route-summary-row preview summary</h2>
+            <span>
+              {demoPacketHandoffRouteSummaryRowSummary.visible} visible,{" "}
+              {demoPacketHandoffRouteSummaryRowSummary.open} open item,{" "}
+              {demoPacketHandoffRouteSummaryRowSummary.parked} parked,{" "}
+              {demoPacketHandoffRouteSummaryRowSummary.outsideDemo} outside demo
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Route-summary-row preview area</th>
+                  <th>Route-summary-row preview status</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketHandoffRouteSummaryRows.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.routeSummaryRowArea}</td>
                     <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
                     <td>{item.detail}</td>
                   </tr>

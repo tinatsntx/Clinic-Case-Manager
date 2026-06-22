@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 212 Settings-only CaseProof packet handoff route-readiness review preview summary.
-- Latest GitHub CI-verified CaseProof slice commit: `c8fe46ab2ef42bc76533e166e17fb61dc0faaa6e`
-- Latest GitHub CI evidence: Web Sync CI run `27969892285` passed for `c8fe46ab2ef42bc76533e166e17fb61dc0faaa6e`
+- Latest local-verified slice in this working tree: Slice 213 Settings-only CaseProof packet handoff route-preflight preview summary.
+- Latest GitHub CI-verified CaseProof slice commit: `2a092f26bbfb1337fe6b0137adad03331db3a2dc`
+- Latest GitHub CI evidence: Web Sync CI run `27970775886` passed for `2a092f26bbfb1337fe6b0137adad03331db3a2dc`
+- GitHub check for Slice 212: direct `gh run list --commit 2a092f26bbfb1337fe6b0137adad03331db3a2dc --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27970775886` completed successfully.
 - GitHub check for Slice 211: direct `gh run list --commit c8fe46ab2ef42bc76533e166e17fb61dc0faaa6e --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27969892285` completed successfully.
 - GitHub check for Slice 210: direct `gh run list --commit 3d515a59b9069e83eec4ffe6c90dd4203590fc9a --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27969516879` completed successfully.
 - GitHub check for Slice 209: direct `gh run list --commit cd6dc613d1359c9ae8a8f1ac4b2d74c4f8ce8619 --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27969120415` completed successfully.
@@ -120,8 +121,8 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 - GitHub check for Slice 71: after the three-minute wait, `gh run list --commit 9686255` returned Web Sync CI run `27887422799` completed successfully.
 - GitHub check for Slice 72: after the three-minute wait, `gh run list --commit fbbd718` returned no workflow runs; a later run-list refresh also returned no workflow runs.
 - GitHub check for Slice 70: after the three-minute wait, `gh run list --commit c6feb66` returned no workflow runs.
-- Most recent audited coordination marker before this status update: `c8fe46ab2ef42bc76533e166e17fb61dc0faaa6e`
-- GitHub check for the audited coordination marker: direct `gh run list --commit c8fe46ab2ef42bc76533e166e17fb61dc0faaa6e --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27969892285` completed successfully, so Slice 211 is the latest CI-verified CaseProof feature slice.
+- Most recent audited coordination marker before this status update: `2a092f26bbfb1337fe6b0137adad03331db3a2dc`
+- GitHub check for the audited coordination marker: direct `gh run list --commit 2a092f26bbfb1337fe6b0137adad03331db3a2dc --limit 10 --json databaseId,displayTitle,headSha,status,conclusion,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27970775886` completed successfully, so Slice 212 is the latest CI-verified CaseProof feature slice.
 - GitHub check for Slice 69: after the three-minute wait, `gh run list --commit 5c3175a` returned no workflow runs.
 - GitHub check for Slice 68: after the three-minute wait, `gh run list --commit 4a8c69e` returned no workflow runs.
 - GitHub check for Slice 67: after the three-minute wait, `gh run list --commit 618b55b` returned no workflow runs.
@@ -1516,7 +1517,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Reused the pure local synthetic workflow helper and added packet-handoff-route-readiness-review preview summary/defensive-copy coverage plus App-level display, no-control, no-storage, no-extra-API, and sensitive-field boundary coverage.
 - The packet handoff route-readiness review preview summary is display-only and adds no backend route, API client method, API call, action control, link, form control, storage, URL state, write path, sending, lab exchange, upload/storage behavior, public link, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, or PHI behavior.
 - Local verification passed: focused web demo workflow/App suite 2 files / 123 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, `git diff --check`, changed-line sensitive-pattern scans, and stale current-marker scan.
+- Hosted verification passed: Web Sync CI run `27970775886` passed for `2a092f26bbfb1337fe6b0137adad03331db3a2dc`.
+
+## Slice 213 Verification Summary
+
+- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff route-preflight preview summary with packet route-preflight preview, staff note route-preflight preview, delivery route-preflight preview, exchange route-preflight preview, and production route-preflight preview rows.
+- Reused the pure local synthetic workflow helper and added packet-handoff-route-preflight preview summary/defensive-copy coverage plus App-level display, no-control, no-storage, no-extra-API, and sensitive-field boundary coverage.
+- The packet handoff route-preflight preview summary is display-only and adds no backend route, API client method, API call, action control, link, form control, storage, URL state, write path, sending, lab exchange, upload/storage behavior, public link, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, or PHI behavior.
+- Local verification passed: focused web demo workflow/App suite 2 files / 124 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, `git diff --check`, changed-line sensitive-pattern scans, and stale current-marker scan.
 
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should show a read-only synthetic packet handoff route-preflight summary that remains Settings-only or otherwise local/dev bounded, read-only, no writes, no sending, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should show a read-only synthetic packet handoff route-final-check preview summary that remains Settings-only or otherwise local/dev bounded, read-only, no writes, no sending, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, and no PHI behavior.

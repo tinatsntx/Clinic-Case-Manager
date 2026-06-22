@@ -186,6 +186,14 @@ export interface CaseProofDemoPacketHandoffRouteReadinessReviewItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRoutePreflightItem {
+  key: string;
+  routePreflightArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -345,6 +353,13 @@ export interface CaseProofDemoPacketHandoffRouteConfirmationSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteReadinessReviewSummary {
+  total: number;
+  ready: number;
+  review: number;
+  parked: number;
+}
+
+export interface CaseProofDemoPacketHandoffRoutePreflightSummary {
   total: number;
   ready: number;
   review: number;
@@ -1154,6 +1169,44 @@ const syntheticPacketHandoffRouteReadinessReviews: readonly CaseProofDemoPacketH
   )
 ]);
 
+const syntheticPacketHandoffRoutePreflights: readonly CaseProofDemoPacketHandoffRoutePreflightItem[] = Object.freeze([
+  packetHandoffRoutePreflightItem(
+    "packet-route-preflight",
+    "Packet route-preflight preview",
+    "Ready",
+    "Synthetic packet preflight is available for staff review; no handoff starts from Settings.",
+    "good"
+  ),
+  packetHandoffRoutePreflightItem(
+    "staff-note-route-preflight",
+    "Staff note route-preflight preview",
+    "Review needed",
+    "Synthetic staff note remains the open route-preflight item.",
+    "warn"
+  ),
+  packetHandoffRoutePreflightItem(
+    "delivery-route-preflight",
+    "Delivery route-preflight preview",
+    "Parked",
+    "Delivery route-preflight stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRoutePreflightItem(
+    "exchange-route-preflight",
+    "Exchange route-preflight preview",
+    "Parked",
+    "Exchange route-preflight stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRoutePreflightItem(
+    "production-route-preflight",
+    "Production route-preflight preview",
+    "Parked",
+    "Production route-preflight remains outside this demo.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -1259,6 +1312,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteConfirmations(): Case
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteReadinessReviews(): CaseProofDemoPacketHandoffRouteReadinessReviewItem[] {
   return syntheticPacketHandoffRouteReadinessReviews.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRoutePreflights(): CaseProofDemoPacketHandoffRoutePreflightItem[] {
+  return syntheticPacketHandoffRoutePreflights.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -1542,6 +1599,19 @@ export function summarizeCaseProofDemoPacketHandoffRouteReadinessReviews(
     ready,
     review,
     parked: reviews.length - ready - review
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRoutePreflights(
+  preflights: CaseProofDemoPacketHandoffRoutePreflightItem[]
+): CaseProofDemoPacketHandoffRoutePreflightSummary {
+  const ready = preflights.filter((item) => item.tone === "good").length;
+  const review = preflights.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: preflights.length,
+    ready,
+    review,
+    parked: preflights.length - ready - review
   };
 }
 
@@ -1861,6 +1931,22 @@ function packetHandoffRouteReadinessReviewItem(
   return Object.freeze({
     key,
     routeReadinessReviewArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRoutePreflightItem(
+  key: string,
+  routePreflightArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRoutePreflightItem {
+  return Object.freeze({
+    key,
+    routePreflightArea,
     statusLabel,
     detail,
     tone

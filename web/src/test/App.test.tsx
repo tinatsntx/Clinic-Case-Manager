@@ -4183,6 +4183,72 @@ describe("Clinic Case Manager web app", () => {
         "Production route-summary-brief context remains outside this synthetic Settings preview."
       )
     ).toBeInTheDocument();
+    const packetHandoffRouteSummaryDigestRegion = await screen.findByRole("region", {
+      name: "CaseProof packet handoff route-summary-digest preview summary"
+    });
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByRole("heading", {
+        name: "CaseProof packet handoff route-summary-digest preview summary"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).getByText("Read-only")).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByRole("columnheader", {
+        name: "Route-summary-digest preview area"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByRole("columnheader", {
+        name: "Route-summary-digest preview status"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText("Packet route-summary-digest preview")
+    ).toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).getByText("Visible")).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText(
+        "Synthetic packet route-summary-digest context is visible for staff review; Settings does not send, close, archive, or write status."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText("Staff note route-summary-digest preview")
+    ).toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).getByText("Open item")).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText(
+        "Synthetic staff note remains the open route-summary-digest preview item."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText("Delivery route-summary-digest preview")
+    ).toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).getAllByText("Parked")).toHaveLength(2);
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText(
+        "Delivery route-summary-digest context stays parked in this demo."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText("Exchange route-summary-digest preview")
+    ).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText(
+        "Exchange route-summary-digest context stays parked in this demo."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText("Production route-summary-digest preview")
+    ).toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).getByText("Outside demo")).toBeInTheDocument();
+    expect(
+      within(packetHandoffRouteSummaryDigestRegion).getByText(
+        "Production route-summary-digest context remains outside this synthetic Settings preview."
+      )
+    ).toBeInTheDocument();
 
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
@@ -4214,8 +4280,8 @@ describe("Clinic Case Manager web app", () => {
       aiExtractAvailable: 0
     });
     expect(window.location.href).toBe(initialLocation);
-    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness|route-readiness-review|route-blocker|route-choice|route-review|route-confirmation|route-preflight|route-final-check|route-summary-card|route-summary-detail|route-summary-note|route-summary-status|route-summary-verdict|route-summary-decision|route-summary-staff-review|route-summary-follow-up|route-summary-watchlist|route-summary-attention|route-summary-escalation|route-summary-resolution|route-summary-closure|route-summary-recap|route-summary-readout|route-summary-brief/i.test(`${String(key)} ${String(value)}`))).toBe(false);
-    expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness|route-readiness-review|route-blocker|route-choice|route-review|route-confirmation|route-preflight|route-final-check|route-summary-card|route-summary-detail|route-summary-note|route-summary-status|route-summary-verdict|route-summary-decision|route-summary-staff-review|route-summary-follow-up|route-summary-watchlist|route-summary-attention|route-summary-escalation|route-summary-resolution|route-summary-closure|route-summary-recap|route-summary-readout|route-summary-brief/i.test(String(key)))).toBe(false);
+    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness|route-readiness-review|route-blocker|route-choice|route-review|route-confirmation|route-preflight|route-final-check|route-summary-card|route-summary-detail|route-summary-note|route-summary-status|route-summary-verdict|route-summary-decision|route-summary-staff-review|route-summary-follow-up|route-summary-watchlist|route-summary-attention|route-summary-escalation|route-summary-resolution|route-summary-closure|route-summary-recap|route-summary-readout|route-summary-brief|route-summary-digest/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion|outcome|readiness-to-route|route-readiness|route-readiness-review|route-blocker|route-choice|route-review|route-confirmation|route-preflight|route-final-check|route-summary-card|route-summary-detail|route-summary-note|route-summary-status|route-summary-verdict|route-summary-decision|route-summary-staff-review|route-summary-follow-up|route-summary-watchlist|route-summary-attention|route-summary-escalation|route-summary-resolution|route-summary-closure|route-summary-recap|route-summary-readout|route-summary-brief|route-summary-digest/i.test(String(key)))).toBe(false);
     expect(within(workflowRegion).queryByRole("button")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("textbox")).not.toBeInTheDocument();
@@ -4575,6 +4641,18 @@ describe("Clinic Case Manager web app", () => {
     expect(within(packetHandoffRouteSummaryBriefRegion).queryByRole("slider")).not.toBeInTheDocument();
     expect(within(packetHandoffRouteSummaryBriefRegion).queryByRole("spinbutton")).not.toBeInTheDocument();
     expect(within(packetHandoffRouteSummaryBriefRegion).queryByRole("switch")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("listbox")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("menuitem")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("slider")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(within(packetHandoffRouteSummaryDigestRegion).queryByRole("switch")).not.toBeInTheDocument();
     expect(workflowRegion.textContent).not.toMatch(
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
@@ -4696,6 +4774,9 @@ describe("Clinic Case Manager web app", () => {
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
     expect(packetHandoffRouteSummaryBriefRegion.textContent).not.toMatch(
+      /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
+    );
+    expect(packetHandoffRouteSummaryDigestRegion.textContent).not.toMatch(
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
 

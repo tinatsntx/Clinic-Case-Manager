@@ -142,6 +142,10 @@ describe("CaseProof external exchange terminal draft transition write-scope plan
 
   it("proves confirm and cancel routes receive only the terminal write store", () => {
     const source = readRepoFile(routePath);
+    const createSnippet = routeRegistrationSnippet(
+      source,
+      "/v1/caseproof/external-exchange/drafts"
+    );
     const confirmSnippet = routeRegistrationSnippet(
       source,
       "/v1/caseproof/external-exchange/drafts/:draftId/confirm"
@@ -151,15 +155,33 @@ describe("CaseProof external exchange terminal draft transition write-scope plan
       "/v1/caseproof/external-exchange/drafts/:draftId/cancel"
     );
 
+    expect(createSnippet).toContain("requestBodyParserProofHandler(draftSourceRetriever, draftStore)");
     expect(confirmSnippet).toContain("requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)");
     expect(cancelSnippet).toContain("requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)");
+    expect(source.match(/requestBodyParserProofHandler\(draftSourceRetriever,\s*draftStore\)/gu)?.length).toBe(1);
+    expect(source.match(/requestBodyParserProofHandler\(draftSourceRetriever,\s*undefined,\s*draftStore\)/gu)?.length).toBe(2);
+
+    for (const forbidden of [
+      "terminalTransition",
+      "transitionPreparedDraftToTerminalState",
+      "terminalDraftStore",
+      "confirmed_at",
+      "cancelled_at"
+    ]) {
+      expect(createSnippet).not.toContain(forbidden);
+    }
 
     expect(confirmSnippet).not.toContain("createPreparedDraftIfAbsent");
     expect(cancelSnippet).not.toContain("createPreparedDraftIfAbsent");
 
     for (const forbidden of [
+      "draftPreflight",
+      "draftWrite",
+      "createPreparedDraftFromPreflight",
       "confirmPreparedDraft",
       "cancelPreparedDraft",
+      "applyTerminalDraftTransition",
+      "transitionPreparedDraft",
       "UPDATE caseproof_external_exchange_drafts",
       "confirmed_at",
       "cancelled_at",

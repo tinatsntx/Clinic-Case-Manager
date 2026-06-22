@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 153 hosted CI evidence refresh for Slice 152.
-- Latest GitHub CI-verified CaseProof slice commit: `f5d1894b50e236e275524dd19d47078ba0685ce5`
-- Latest GitHub CI evidence: Web Sync CI run `27931697585` passed for `f5d1894b50e236e275524dd19d47078ba0685ce5`
+- Latest local-verified slice in this working tree: Slice 154 terminal write route-slot boundary hardening.
+- Latest GitHub CI-verified CaseProof slice commit: `ce0925e37db1ff722642398c45d2273abc1569f6`
+- Latest GitHub CI evidence: Web Sync CI run `27931960611` passed for `ce0925e37db1ff722642398c45d2273abc1569f6`
+- GitHub check for Slice 153: direct `gh run watch 27931960611 --exit-status --interval 10` returned Web Sync CI run `27931960611` completed successfully for `ce0925e37db1ff722642398c45d2273abc1569f6`.
 - GitHub check for Slice 152: direct `gh run view 27931697585 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27931697585` completed successfully for `f5d1894b50e236e275524dd19d47078ba0685ce5`.
 - GitHub check for Slice 151: direct `gh run view 27931458628 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27931458628` completed successfully for `d75fef1486ef0376379575466168ff53a459588b`.
 - GitHub check for Slice 150: direct `gh run view 27931195354 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27931195354` completed successfully for `edb5e9024cc3f7ba32cbb7e9654ac517fb7eb9f7`.
@@ -1018,6 +1019,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This is docs/static coordination evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests; `git diff --check` with CRLF notices only; changed-line credential/token scan with no matches.
 
+## Slice 154 Verification Summary
+
+- Recorded hosted CI proof for Slice 153 after watching the direct GitHub run.
+- Web Sync CI run `27931960611` passed for `ce0925e37db1ff722642398c45d2273abc1569f6`.
+- Added focused terminal write route-slot boundary hardening in `sync-backend/tests/caseproofExternalExchangeTerminalDraftTransitionWriteScopePlanDocs.test.ts`.
+- The static guard now proves create-draft receives the prepared-write store slot exactly once, confirm/cancel receive only the terminal-write slot exactly twice, create-draft lacks terminal write symbols, and confirm/cancel lack draft-preflight/write helpers, generic terminal write helpers, direct terminal SQL, terminal timestamps, and terminal state symbols.
+- This is test/docs/status hardening only and adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused terminal-write-scope/runtime-doc guard bundle 2 files / 14 tests; `git diff --check` with CRLF notices only; changed-line credential/token scan with no matches.
+
 ## Next Action
 
-Continue only in verified slices. Slice 153 records hosted CI evidence for Slice 152 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 154 hardens terminal write route-slot boundaries without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

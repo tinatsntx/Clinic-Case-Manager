@@ -16,9 +16,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 167 read-route source-retriever isolation hardening.
-- Latest GitHub CI-verified CaseProof slice commit: `fe93ebd9b1ffcc49abd0dbdf6ed5c39dcfb52b71`
-- Latest GitHub CI evidence: Web Sync CI run `27935854081` passed for `fe93ebd9b1ffcc49abd0dbdf6ed5c39dcfb52b71`
+- Latest local-verified slice in this working tree: Slice 168 read-route denied-request pre-store boundary hardening.
+- Latest GitHub CI-verified CaseProof slice commit: `950671a553b9d784b99dc0df2c7afa134d9aa2b7`
+- Latest GitHub CI evidence: Web Sync CI run `27936209256` passed for `950671a553b9d784b99dc0df2c7afa134d9aa2b7`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
 - GitHub check for Slice 160: direct `gh run watch 27934209334 --exit-status --interval 10` returned Web Sync CI run `27934209334` completed successfully for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
 - GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
@@ -1138,6 +1138,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 32 tests.
 
+## Slice 168 Verification Summary
+
+- Recorded hosted CI proof for Slice 167: Web Sync CI run `27936209256` passed for `950671a553b9d784b99dc0df2c7afa134d9aa2b7`.
+- Added route-level coverage proving denied enabled read-draft GET requests stay before draft-store and source-retriever access for unauthenticated, viewer, missing membership, inactive membership, ambiguous active membership, below-operator membership, and invalid account-scope cases.
+- The proof injects throwing draft-store and source-retriever fakes and confirms denied responses expose no `draftRead`, POST parser/write/source slots, terminal slots, requested draft ID, actor ID, account ID, lab-directory lookup, draft detail/digest/list lookup, draft write, terminal write, source retriever call, fetch call, dispatch, lab exchange, status write, public link, attachment, AI, production flag enablement, broader POST route persistence, broader terminal behavior, or PHI behavior.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 33 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 167 hardens read-draft GET source-retriever isolation without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 168 hardens read-draft GET denied-request pre-store boundaries without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

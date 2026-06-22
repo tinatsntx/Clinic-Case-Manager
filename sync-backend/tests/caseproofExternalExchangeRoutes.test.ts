@@ -1908,6 +1908,173 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps denied read-draft GET requests isolated from draft store lookups", async () => {
+    const deniedReadCases = [
+      {
+        label: "unauthenticated request",
+        configOverrides: {
+          devAuthEnabled: false,
+          syncApiToken: "synthetic-token-with-enough-length"
+        },
+        headers: {},
+        memberships: null,
+        expectedStatusCode: 401,
+        expectedPolicyStatuses: ["unauthenticated"],
+        expectedMembershipLookups: []
+      },
+      {
+        label: "viewer actor",
+        configOverrides: {},
+        headers: {
+          "x-dev-user": actorUserId,
+          "x-dev-role": "viewer"
+        },
+        memberships: null,
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: [],
+        expectedMembershipLookups: []
+      },
+      {
+        label: "no active membership",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["active_account_required"],
+        expectedMembershipLookups: [actorUserId]
+      },
+      {
+        label: "inactive membership",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [
+          membership("acct-synthetic-doctor-office", "doctor_office", "operator", {
+            membershipStatus: "revoked",
+            active: false
+          })
+        ],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["active_account_required"],
+        expectedMembershipLookups: [actorUserId]
+      },
+      {
+        label: "ambiguous active memberships",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [membership(), membership("acct-synthetic-demo", "demo", "operator")],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["active_account_required"],
+        expectedMembershipLookups: [actorUserId]
+      },
+      {
+        label: "below-operator membership",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [membership("acct-synthetic-doctor-office", "doctor_office", "viewer")],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["forbidden_role"],
+        expectedMembershipLookups: [actorUserId]
+      },
+      {
+        label: "invalid active membership scope",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [
+          membership("acct-synthetic-doctor-office", "doctor_office", "operator", {
+            userId: " "
+          })
+        ],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["active_account_required"],
+        expectedMembershipLookups: [actorUserId]
+      }
+    ] as const;
+
+    for (const deniedReadCase of deniedReadCases) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      const draftStore = new FakeCaseProofExternalExchangeDraftStore([
+        new Error("denied read-draft GET must not call draft store")
+      ]);
+      const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+        new Error("denied read-draft GET must not call source retriever")
+      ]);
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by denied CaseProof read-draft GET");
+      };
+      if (deniedReadCase.memberships !== null) {
+        accountStore.membershipsByUser.set(actorUserId, [...deniedReadCase.memberships]);
+      }
+      const app = buildApp({
+        config: testConfig({
+          caseProofExternalExchangeEnabled: true,
+          ...deniedReadCase.configOverrides
+        }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        caseProofExternalExchangeDraftStore: draftStore,
+        caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+        fetchFn
+      });
+
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: "/v1/caseproof/external-exchange/drafts/draft:synthetic",
+          headers: deniedReadCase.headers
+        });
+
+        expect(response.statusCode, deniedReadCase.label).toBe(deniedReadCase.expectedStatusCode);
+        const body = response.json() as Record<string, unknown>;
+        if (deniedReadCase.expectedPolicyStatuses.length === 0) {
+          expect(body, deniedReadCase.label).toEqual({ error: "insufficient_role" });
+        } else {
+          expect(body, deniedReadCase.label).toHaveProperty("policy");
+          const policy = body.policy as { status?: string; routePolicyAllowed?: boolean };
+          expect(deniedReadCase.expectedPolicyStatuses, deniedReadCase.label).toContain(policy.status);
+          expect(policy.routePolicyAllowed, deniedReadCase.label).toBe(false);
+        }
+        expect(body, deniedReadCase.label).not.toHaveProperty("draftRead");
+        for (const slot of [
+          "requestBodySchema",
+          "draftWriteReadiness",
+          "draftPreparationHandoff",
+          "draftAssembly",
+          "draftServerFactsReadiness",
+          "draftServerFactSources",
+          "draftServerFactDerivation",
+          "draftServerFacts",
+          "draftPreparation",
+          "draftPreflight",
+          "draftWrite",
+          "terminalTransitionReadiness",
+          "terminalTransition",
+          "terminalTransitionWrite"
+        ]) {
+          expect(body, deniedReadCase.label).not.toHaveProperty(slot);
+          expect(response.body, deniedReadCase.label).not.toContain(`"${slot}"`);
+        }
+        expect(response.body, deniedReadCase.label).not.toContain(activeAccountId);
+        expect(response.body, deniedReadCase.label).not.toContain(actorUserId);
+        expect(response.body, deniedReadCase.label).not.toContain("draft:synthetic");
+        expectNoRequestBodyIdentifierEcho(response.body);
+        expectOnlyListMembershipLookups(accountStore, [...deniedReadCase.expectedMembershipLookups]);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expectOnlyDraftSourceRetrievals(draftSourceRetriever, []);
+        expectOnlyDraftDetailLookups(draftStore, []);
+        expectOnlyDraftDigestLookups(draftStore, []);
+        expectOnlyDraftListLookups(draftStore, []);
+        expectNoDraftStoreWrites(draftStore);
+        expectNoTerminalDraftWrites(draftStore);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it("reads back a prepared row created by create-draft through the existing read-only GET seam", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();

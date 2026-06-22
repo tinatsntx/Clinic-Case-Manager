@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 165: read-route response-surface boundary hardening.
+Slice 166: read-route DTO minimization boundary hardening.
 
 Commit identity:
 
@@ -23,16 +23,16 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: harden CaseProof read-draft response surface
+test: harden CaseProof read-draft DTO minimization
 ```
 
 Observed results:
 
-- Added route-level coverage proving successful and missing enabled read-draft GET responses expose only top-level `policy` plus `draftRead`.
-- The read-route response-surface guard blocks POST parser/write/source/terminal response slots including request-body schema, draft-preparation/preflight/write/server-facts metadata, and terminal transition metadata, while confirming no lab-directory lookup, digest/list lookup, draft write, terminal write, or fetch/send behavior.
-- Local verification passed: focused route suite 1 file / 30 tests.
-- This Slice 165 package adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Recorded hosted CI proof for Slice 164: Web Sync CI run `27935292189` passed for `d2babbe151c47e132051b00e154c2f30a919e1fc`.
+- Added explicit route-level coverage proving successful enabled read-draft GET responses reduce the full persistence record to the minimized draft DTO.
+- The read-route DTO minimization guard requires the nested `draftRead.draft` object to contain only `draftId`, `actionClass`, `deliveryChannel`, `draftState`, `synthetic`, `createdAt`, and `updatedAt`, while blocking raw account/lab/routing/idempotency/deleted/terminal persistence fields.
+- Local verification passed: focused route suite 1 file / 31 tests.
+- This Slice 166 package adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Recorded hosted CI proof for Slice 165: Web Sync CI run `27935575280` passed for `351c368e13924509250bec2fce1c98ba89179575`.
 - Slice 160 added route-level coverage proving injected create-draft source retriever throw/null results, missing lab-directory row, missing server draft context, foreign-account lab row, and raw idempotency key echo as digest all return sanitized blocked metadata before preflight writes.
 - Slice 160 local verification passed: focused route/runtime-doc suite 2 files / 33 tests; adjacent derivation contract suite 2 files / 10 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
 - Recorded hosted CI proof for Slice 158: Web Sync CI run `27933399863` passed for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
@@ -268,6 +268,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 165 read-route response-surface boundary hardening must remain separately scoped. Candidate selection should prefer another narrow external-exchange boundary proof or docs/status evidence refresh, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 166 read-route DTO minimization boundary hardening must remain separately scoped. Candidate selection should prefer another narrow external-exchange boundary proof or docs/status evidence refresh, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

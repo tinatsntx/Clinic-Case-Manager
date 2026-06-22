@@ -1732,6 +1732,93 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps read-draft GET DTO minimized away from raw persistence fields", async () => {
+    const forbiddenDraftFields = [
+      "createdByAccountId",
+      "sourceAccountId",
+      "targetLabId",
+      "targetLabDirectoryEntryId",
+      "linkedCaseProofAccountId",
+      "reviewedPacketId",
+      "routingDecisionId",
+      "routingDecisionVersion",
+      "packetReviewVersion",
+      "idempotencyKeyDigest",
+      "confirmedAt",
+      "cancelledAt",
+      "deletedAt",
+      "deleted",
+      "active",
+      "created_by_account_id",
+      "source_account_id",
+      "target_lab_id",
+      "target_lab_directory_entry_id",
+      "linked_caseproof_account_id",
+      "reviewed_packet_id",
+      "routing_decision_id",
+      "routing_decision_version",
+      "packet_review_version",
+      "idempotency_key_digest",
+      "confirmed_at",
+      "cancelled_at",
+      "deleted_at"
+    ] as const;
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    const draftStore = new FakeCaseProofExternalExchangeDraftStore([draftRecord()]);
+    accountStore.membershipsByUser.set(actorUserId, [membership()]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      caseProofExternalExchangeDraftStore: draftStore
+    });
+
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic",
+        headers: operatorHeaders
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json() as {
+        policy: Record<string, unknown>;
+        draftRead: Record<string, unknown> & { draft?: Record<string, unknown> | null };
+      };
+      expectExactObjectKeys(body, ["policy", "draftRead"]);
+      expectExactObjectKeys(body.draftRead, exactDraftReadResponseKeys);
+      expect(body.draftRead.draft).not.toBeNull();
+      if (body.draftRead.draft === null || body.draftRead.draft === undefined) {
+        throw new Error("Expected draft read DTO.");
+      }
+      expectExactObjectKeys(body.draftRead.draft, exactDraftReadDtoKeys);
+      expect(body.draftRead.draft).toEqual({
+        draftId: "draft:synthetic",
+        actionClass: "caseproof_packet_submission",
+        deliveryChannel: "caseproof_internal",
+        draftState: "prepared",
+        synthetic: true,
+        createdAt: now,
+        updatedAt: later
+      });
+      for (const field of forbiddenDraftFields) {
+        expect(body.draftRead.draft, field).not.toHaveProperty(field);
+        expect(response.body, field).not.toContain(`"${field}"`);
+      }
+      expectNoDraftReadSensitiveEcho(response.body);
+      expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expectOnlyDraftDetailLookups(draftStore, [[activeAccountId, "draft:synthetic"]]);
+      expectOnlyDraftDigestLookups(draftStore, []);
+      expectOnlyDraftListLookups(draftStore, []);
+      expectNoDraftStoreWrites(draftStore);
+      expectNoTerminalDraftWrites(draftStore);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("reads back a prepared row created by create-draft through the existing read-only GET seam", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();

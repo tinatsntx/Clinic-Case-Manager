@@ -29,6 +29,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryGrids,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryNotes,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryOverviews,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryRecaps,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryReadouts,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions,
@@ -76,6 +77,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryGrids,
   summarizeCaseProofDemoPacketHandoffRouteSummaryNotes,
   summarizeCaseProofDemoPacketHandoffRouteSummaryOverviews,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryPanels,
   summarizeCaseProofDemoPacketHandoffRouteSummaryRecaps,
   summarizeCaseProofDemoPacketHandoffRouteSummaryReadouts,
   summarizeCaseProofDemoPacketHandoffRouteSummaryResolutions,
@@ -172,7 +174,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryStates: getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates(),
       handoffRouteSummaryQueues: getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues(),
       handoffRouteSummaryBoards: getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards(),
-      handoffRouteSummaryGrids: getSyntheticCaseProofDemoPacketHandoffRouteSummaryGrids()
+      handoffRouteSummaryGrids: getSyntheticCaseProofDemoPacketHandoffRouteSummaryGrids(),
+      handoffRouteSummaryPanels: getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels()
     });
 
     expect(serialized).not.toMatch(
@@ -1412,6 +1415,38 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-panel rows", () => {
+    const handoffRouteSummaryPanels = getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels();
+
+    expect(handoffRouteSummaryPanels.map((item) => item.key)).toEqual([
+      "packet-route-summary-panel",
+      "staff-note-route-summary-panel",
+      "delivery-route-summary-panel",
+      "exchange-route-summary-panel",
+      "production-route-summary-panel"
+    ]);
+    expect(handoffRouteSummaryPanels.find((item) => item.key === "staff-note-route-summary-panel")).toMatchObject({
+      routeSummaryPanelArea: "Staff note route-summary-panel preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-panel preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryPanels.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-panel context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-panel preview item.",
+      "Delivery route-summary-panel context stays parked in this demo.",
+      "Exchange route-summary-panel context stays parked in this demo.",
+      "Production route-summary-panel context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryPanels(handoffRouteSummaryPanels)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1741,6 +1776,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryGrids()[0]?.routeSummaryGridArea).toBe(
       "Packet route-summary-grid preview"
+    );
+    const handoffRouteSummaryPanels = getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels();
+    handoffRouteSummaryPanels[0] = {
+      ...handoffRouteSummaryPanels[0],
+      routeSummaryPanelArea: "Mutated route-summary-panel"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels()[0]?.routeSummaryPanelArea).toBe(
+      "Packet route-summary-panel preview"
     );
   });
 });

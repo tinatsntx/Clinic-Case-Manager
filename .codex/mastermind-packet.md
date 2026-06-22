@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 206: Settings-only CaseProof packet handoff outcome summary.
+Slice 207: Settings-only CaseProof packet handoff readiness-to-route summary.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof packet handoff outcome
+feat: show CaseProof packet route readiness
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff outcome summary with packet outcome check, staff note outcome, delivery outcome, exchange outcome, and production outcome rows.
-- Reused the pure local synthetic workflow helper and added packet-handoff-outcome summary, Settings render, read-only/no-storage/no-control/no-PHI, and defensive-copy coverage.
-- Recorded hosted CI proof for Slice 205: Web Sync CI run `27967215835` passed for `5146d7d35fb9dd7be8dd671d2848fca8d4951abe`.
+- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff readiness-to-route summary with packet route readiness, staff note route readiness, delivery route readiness, exchange route readiness, and production route readiness rows.
+- Reused the pure local synthetic workflow helper and added packet-handoff-readiness-to-route summary, Settings render, read-only/no-storage/no-control/no-PHI, and defensive-copy coverage.
+- Recorded hosted CI proof for Slice 206: Web Sync CI run `27967593596` passed for `590e7286fc1d06cf3b843fcf4875fbad54e887bc`.
 - This slice adds no backend route, API client method, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused web demo workflow/App suite 2 files / 117 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Local verification passed: focused web demo workflow/App suite 2 files / 118 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Slice 206 added a read-only packet handoff outcome summary with packet outcome check, staff note outcome, delivery outcome, exchange outcome, and production outcome rows.
 - Slice 205 added a read-only packet handoff completion summary with packet completion check, staff note completion, delivery completion, exchange completion, and production completion rows.
 - Slice 204 added an at-a-glance read-only dashboard at the top of the Settings CaseProof readiness section showing CaseProof status, backend connectivity, account-scope route, lab-directory route, feature flags, synthetic demo data, enabled read-only surfaces, disabled safeguards, and next setup action.
 - Slice 203 added a read-only packet handoff exception summary with packet exception check, staff note exception, delivery exception, exchange exception, and production exception rows.
@@ -222,32 +223,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-5146d7d35fb9dd7be8dd671d2848fca8d4951abe
+590e7286fc1d06cf3b843fcf4875fbad54e887bc
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27967215835` completed successfully. Slice 205 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27967593596` completed successfully. Slice 206 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 205: Settings-only CaseProof packet handoff completion summary.
+Slice 206: Settings-only CaseProof packet handoff outcome summary.
 
 Commit pushed to `origin/main`:
 
 ```text
-5146d7d35fb9dd7be8dd671d2848fca8d4951abe
+590e7286fc1d06cf3b843fcf4875fbad54e887bc
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof packet handoff completion
+feat: show CaseProof packet handoff outcome
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27967215835` passed for `5146d7d35fb9dd7be8dd671d2848fca8d4951abe`.
-- Slice 205 local verification before push passed: focused web demo workflow/App suite 2 files / 116 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
-- This proves the Slice 205 Settings-only CaseProof packet handoff completion summary on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27967593596` passed for `590e7286fc1d06cf3b843fcf4875fbad54e887bc`.
+- Slice 206 local verification before push passed: focused web demo workflow/App suite 2 files / 117 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
+- This proves the Slice 206 Settings-only CaseProof packet handoff outcome summary on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 ## Historical Earlier Local-Verified Reference
 

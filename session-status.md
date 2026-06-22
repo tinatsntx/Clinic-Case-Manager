@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 182 terminal write exception containment proof.
-- Latest GitHub CI-verified CaseProof slice commit: `73a725aa115cf5732cf00fe1f97a9d416dd49e6e`
-- Latest GitHub CI evidence: Web Sync CI run `27953292636` passed for `73a725aa115cf5732cf00fe1f97a9d416dd49e6e`
+- Latest local-verified slice in this working tree: Slice 183 changed-idempotency terminal retry fail-closed proof.
+- Latest GitHub CI-verified CaseProof slice commit: `bb7acf29367996bd6c495cd5668c3593d24e2b03`
+- Latest GitHub CI evidence: Web Sync CI run `27953672451` passed for `bb7acf29367996bd6c495cd5668c3593d24e2b03`
+- GitHub check for Slice 182: direct `gh run list --commit bb7acf29367996bd6c495cd5668c3593d24e2b03 --limit 5 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27953672451` completed successfully for `bb7acf29367996bd6c495cd5668c3593d24e2b03`.
 - GitHub check for Slice 181: direct `gh run list --commit 73a725aa115cf5732cf00fe1f97a9d416dd49e6e --limit 5 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27953292636` completed successfully for `73a725aa115cf5732cf00fe1f97a9d416dd49e6e`.
 - GitHub check for Slice 180: direct `gh run view 27952742989 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27952742989` completed successfully for `fd6f75c872239a22ebb9af20e74d83601e99a22a`.
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
@@ -1252,6 +1253,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes beyond the attempted synthetic terminal-write failure path, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 42 tests.
 
+## Slice 183 Verification Summary
+
+- Recorded hosted CI proof for Slice 182: Web Sync CI run `27953672451` passed for `bb7acf29367996bd6c495cd5668c3593d24e2b03`.
+- Added confirm/cancel route coverage proving retries with the same draft/version but a changed idempotency key fail closed after the first terminal transition.
+- The proof confirms the changed-key retry returns the same opaque prepared-draft-read-required/not-found-or-ambiguous surface, performs no second terminal write, and leaks no raw idempotency key, digest, draft ID, account ID, actor ID, draft payload, or terminal payload.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 43 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 182 locks thrown terminal-write failures to the sanitized blocked terminal-write surface without exception leakage, source, lab, fetch, draft-write, response, or store-surface widening. A helper identified the next narrow candidate: changed-idempotency retries after a terminal transition. The next implementation candidate must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 183 locks changed-idempotency terminal retries to the same fail-closed no-second-terminal-write surface after a terminal transition. The next implementation candidate must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

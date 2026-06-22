@@ -2975,6 +2975,124 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("does not attempt terminal writes when terminal transition metadata is stale", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const draftStore = new FakeCaseProofExternalExchangeDraftStore([
+      draftRecord({ id: "draft:synthetic" }),
+      draftRecord({ id: "draft:synthetic" })
+    ]);
+    accountStore.membershipsByUser.set(actorUserId, [membership(activeAccountId, "demo")]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofExternalExchangeDraftStore: draftStore
+    });
+
+    try {
+      for (const candidate of postCandidateRoutes.filter(
+        (route) => route.operation === "confirm_draft" || route.operation === "cancel_draft"
+      )) {
+        const response = await app.inject({
+          method: candidate.method,
+          url: candidate.url,
+          headers: { ...operatorHeaders, "content-type": "application/json" },
+          payload: JSON.stringify(validRequestBodyForOperation(candidate.operation))
+        });
+
+        expect(response.statusCode, candidate.url).toBe(200);
+        const body = response.json() as {
+          terminalTransitionReadiness?: Record<string, unknown>;
+          terminalTransition?: Record<string, unknown>;
+        };
+
+        expectExactObjectKeys(body, [
+          "policy",
+          "requestBodySchema",
+          "terminalTransitionReadiness",
+          "terminalTransition"
+        ]);
+        expectExactObjectKeys(
+          body.terminalTransitionReadiness ?? {},
+          exactTerminalTransitionReadinessResponseKeys
+        );
+        expect(body.terminalTransitionReadiness).toMatchObject({
+          status: "terminal_transition_contract_required",
+          requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+          terminalTransitionReadinessAllowed: true,
+          preparedDraftReadAvailable: true,
+          terminalTransitionContractCallAllowed: false,
+          terminalTransitionStoreCallAllowed: false,
+          terminalTransitionWriteAllowed: false,
+          metadataOnlyReadiness: true,
+          rawIdempotencyKeyIncluded: false,
+          draftWritePersistenceAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false,
+          routeEnablementAllowed: false,
+          featureFlagEnablementAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false
+        });
+        expectExactObjectKeys(body.terminalTransition ?? {}, exactTerminalTransitionResponseKeys);
+        expect(body.terminalTransition).toMatchObject({
+          status: "blocked",
+          requiredRole: "operator_or_stricter",
+          requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+          terminalTransitionContractCallAllowed: true,
+          terminalTransitionCandidateAllowed: false,
+          terminalTransitionStoreCallAllowed: false,
+          terminalTransitionWriteAllowed: false,
+          metadataOnlyTransition: true,
+          transitionPayloadReturned: false,
+          rawIdempotencyKeyIncluded: false,
+          draftWritePersistenceAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false,
+          routeEnablementAllowed: false,
+          featureFlagEnablementAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false
+        });
+        expect(body.terminalTransition?.reasonCodes).toEqual([
+          "draft_version_mismatch",
+          "terminal_write_forbidden"
+        ]);
+        expect(body.terminalTransition).not.toHaveProperty("transition");
+        expect(body.terminalTransition).not.toHaveProperty("draftId");
+        expect(body.terminalTransition).not.toHaveProperty("idempotencyKeyDigest");
+        expect(body).not.toHaveProperty("terminalTransitionWrite");
+        expect(body).not.toHaveProperty("draftRead");
+        expect(body).not.toHaveProperty("draftWrite");
+        expect(response.body).not.toContain("acct-synthetic-doctor-office");
+        expect(response.body).not.toContain("draft:synthetic");
+        expect(response.body).not.toContain("digest:synthetic-idempotency");
+        expectNoRequestBodyIdentifierEcho(response.body);
+      }
+
+      expectOnlyListMembershipLookups(accountStore, [actorUserId, actorUserId]);
+      expectOnlyDraftDetailLookups(draftStore, [
+        [activeAccountId, "draft:synthetic"],
+        [activeAccountId, "draft:synthetic"]
+      ]);
+      expectOnlyDraftDigestLookups(draftStore, []);
+      expectOnlyDraftListLookups(draftStore, []);
+      expectNoDraftStoreWrites(draftStore);
+      expectNoTerminalDraftWrites(draftStore);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("fails closed in draft preflight when the read-only idempotency lookup is ambiguous", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const draftStore = new FakeCaseProofExternalExchangeDraftStore([], [

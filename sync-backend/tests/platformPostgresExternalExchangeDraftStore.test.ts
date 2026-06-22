@@ -436,6 +436,21 @@ describe("Postgres CaseProof external exchange draft store", () => {
     ).resolves.toMatchObject({ status: "blocked", draft: null });
     expect(normalizedSql(lastQuery(stalePool))).toBe("ROLLBACK");
 
+    const foreignAccountPool = new QueueingPool([[], []]);
+    const foreignAccountStore = new PostgresCaseProofExternalExchangeDraftStore(foreignAccountPool);
+
+    await expect(
+      foreignAccountStore.transitionPreparedDraftToTerminalState(terminalCandidate({ sourceAccountId: foreignAccountId }))
+    ).resolves.toMatchObject({ status: "blocked", draft: null });
+    expect(foreignAccountPool.queries[1].values).toEqual([
+      foreignAccountId,
+      "draft-synthetic-caseproof",
+      "confirmed",
+      later,
+      now
+    ]);
+    expect(normalizedSql(lastQuery(foreignAccountPool))).toBe("ROLLBACK");
+
     const ambiguousPool = new QueueingPool([
       [],
       [

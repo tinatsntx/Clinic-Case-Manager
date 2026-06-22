@@ -2890,6 +2890,31 @@ describe("Clinic Case Manager web app", () => {
     expect(within(packetHandoffExceptionRegion).getByText("Exchange exception stays parked in this demo.")).toBeInTheDocument();
     expect(within(packetHandoffExceptionRegion).getByText("Production exception")).toBeInTheDocument();
     expect(within(packetHandoffExceptionRegion).getByText("Production exception remains outside this demo.")).toBeInTheDocument();
+    const packetHandoffCompletionRegion = await screen.findByRole("region", {
+      name: "CaseProof packet handoff completion summary"
+    });
+    expect(
+      within(packetHandoffCompletionRegion).getByRole("heading", {
+        name: "CaseProof packet handoff completion summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("1 clear, 1 needs review, 3 blocked")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Read-only")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Packet completion check")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Clear")).toBeInTheDocument();
+    expect(
+      within(packetHandoffCompletionRegion).getByText("Synthetic packet has the visible completion check in this demo.")
+    ).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Staff note completion")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Needs review")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Synthetic staff note remains the open completion item.")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Delivery completion")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getAllByText("Blocked")).toHaveLength(3);
+    expect(within(packetHandoffCompletionRegion).getByText("Delivery completion stays parked in this demo.")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Exchange completion")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Exchange completion stays parked in this demo.")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Production completion")).toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).getByText("Production completion remains outside this demo.")).toBeInTheDocument();
 
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
@@ -2921,8 +2946,8 @@ describe("Clinic Case Manager web app", () => {
       aiExtractAvailable: 0
     });
     expect(window.location.href).toBe(initialLocation);
-    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception/i.test(`${String(key)} ${String(value)}`))).toBe(false);
-    expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception/i.test(String(key)))).toBe(false);
+    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet|checklist|requirement|next|timeline|overview|rollup|release|handoff|boundary|guardrail|blocker|dependency|review-state|exception|completion/i.test(String(key)))).toBe(false);
     expect(within(workflowRegion).queryByRole("button")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("textbox")).not.toBeInTheDocument();
@@ -2998,6 +3023,11 @@ describe("Clinic Case Manager web app", () => {
     expect(within(packetHandoffExceptionRegion).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(packetHandoffExceptionRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(packetHandoffExceptionRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(packetHandoffCompletionRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(workflowRegion.textContent).not.toMatch(
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
@@ -3041,6 +3071,9 @@ describe("Clinic Case Manager web app", () => {
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
     expect(packetHandoffExceptionRegion.textContent).not.toMatch(
+      /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
+    );
+    expect(packetHandoffCompletionRegion.textContent).not.toMatch(
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
 

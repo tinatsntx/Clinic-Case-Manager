@@ -3,6 +3,7 @@ import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoPacketHandoffBlockers,
+  getSyntheticCaseProofDemoPacketHandoffCompletions,
   getSyntheticCaseProofDemoPacketHandoffDependencies,
   getSyntheticCaseProofDemoPacketHandoffExceptions,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
@@ -17,6 +18,7 @@ import {
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoPacketHandoffBlockers,
+  summarizeCaseProofDemoPacketHandoffCompletions,
   summarizeCaseProofDemoPacketHandoffDependencies,
   summarizeCaseProofDemoPacketHandoffExceptions,
   summarizeCaseProofDemoPacketHandoffGuardrails,
@@ -73,7 +75,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffBlockers: getSyntheticCaseProofDemoPacketHandoffBlockers(),
       handoffDependencies: getSyntheticCaseProofDemoPacketHandoffDependencies(),
       handoffReviewStates: getSyntheticCaseProofDemoPacketHandoffReviewStates(),
-      handoffExceptions: getSyntheticCaseProofDemoPacketHandoffExceptions()
+      handoffExceptions: getSyntheticCaseProofDemoPacketHandoffExceptions(),
+      handoffCompletions: getSyntheticCaseProofDemoPacketHandoffCompletions()
     });
 
     expect(serialized).not.toMatch(
@@ -366,6 +369,29 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff completion rows", () => {
+    const handoffCompletions = getSyntheticCaseProofDemoPacketHandoffCompletions();
+
+    expect(handoffCompletions.map((item) => item.key)).toEqual([
+      "packet-completion-check",
+      "staff-note-completion",
+      "delivery-completion",
+      "exchange-completion",
+      "production-completion"
+    ]);
+    expect(handoffCompletions.find((item) => item.key === "staff-note-completion")).toMatchObject({
+      completionArea: "Staff note completion",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketHandoffCompletions(handoffCompletions)).toEqual({
+      total: 5,
+      clear: 1,
+      review: 1,
+      blocked: 3
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -451,5 +477,10 @@ describe("CaseProof demo workflow preview", () => {
     handoffExceptions[0] = { ...handoffExceptions[0], exceptionArea: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketHandoffExceptions()[0]?.exceptionArea).toBe("Packet exception check");
+
+    const handoffCompletions = getSyntheticCaseProofDemoPacketHandoffCompletions();
+    handoffCompletions[0] = { ...handoffCompletions[0], completionArea: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketHandoffCompletions()[0]?.completionArea).toBe("Packet completion check");
   });
 });

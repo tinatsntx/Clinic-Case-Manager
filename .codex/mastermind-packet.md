@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 183: changed-idempotency terminal retry fail-closed proof.
+Slice 184: changed-key divergent terminal retry fail-closed proof.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: guard CaseProof changed-key terminal retries
+test: guard CaseProof changed-key divergent retries
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 182: Web Sync CI run `27953672451` passed for `bb7acf29367996bd6c495cd5668c3593d24e2b03`.
-- Added confirm/cancel route coverage proving retries with the same draft/version but a changed idempotency key fail closed after the first terminal transition.
-- The proof confirms the changed-key retry returns the same opaque prepared-draft-read-required/not-found-or-ambiguous surface, performs no second terminal write, and leaks no raw idempotency key, digest, draft ID, account ID, actor ID, draft payload, or terminal payload.
+- Recorded hosted CI proof for Slice 183: Web Sync CI run `27953957819` passed for `2ada39d8edf4b8cac50f33688172ee0c951d8ecd`.
+- Added confirm-then-cancel and cancel-then-confirm route coverage proving retries with a changed idempotency key fail closed after the first terminal transition.
+- The proof confirms the changed-key divergent retry returns the same opaque prepared-draft-read-required/not-found-or-ambiguous surface, performs no second terminal write, and leaks no old/new raw idempotency key, digest, draft ID, account ID, actor ID, draft payload, or terminal payload.
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused route suite 1 file / 43 tests.
+- Local verification passed: focused route suite 1 file / 44 tests.
+- Slice 183 added confirm/cancel route coverage proving retries with the same draft/version but a changed idempotency key fail closed after the first terminal transition.
 - Slice 182 added confirm/cancel route coverage proving thrown terminal store write failures are caught and returned only as sanitized blocked terminal-write metadata.
 - Slice 181 added confirm/cancel route coverage proving exact same terminal retries after an initial blocked terminal store outcome keep the same sanitized blocked terminal-write surface.
 - Slice 180 hardened divergent-intent terminal retry route coverage to require exact `terminalTransitionReadiness` keys and fail-closed readiness reason codes.
@@ -199,32 +200,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-bb7acf29367996bd6c495cd5668c3593d24e2b03
+2ada39d8edf4b8cac50f33688172ee0c951d8ecd
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27953672451` completed successfully. Slice 182 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27953957819` completed successfully. Slice 183 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 182: terminal write exception containment proof.
+Slice 183: changed-idempotency terminal retry fail-closed proof.
 
 Commit pushed to `origin/main`:
 
 ```text
-bb7acf29367996bd6c495cd5668c3593d24e2b03
+2ada39d8edf4b8cac50f33688172ee0c951d8ecd
 ```
 
 Commit message:
 
 ```text
-test: contain CaseProof terminal write exceptions
+test: guard CaseProof changed-key terminal retries
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27953672451` passed for `bb7acf29367996bd6c495cd5668c3593d24e2b03`.
-- Slice 182 local verification before push passed: focused route/docs suite 2 files / 49 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan matched only existing handoff safety text.
-- This proves the Slice 182 terminal write exception containment guard on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes beyond the attempted synthetic terminal-write failure path, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27953957819` passed for `2ada39d8edf4b8cac50f33688172ee0c951d8ecd`.
+- Slice 183 local verification before push passed: focused route/docs suite 2 files / 50 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan matched only existing handoff safety text.
+- This proves the Slice 183 changed-idempotency terminal retry fail-closed guard on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 ## Historical Earlier Local-Verified Reference
 
@@ -280,6 +281,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 183 changed-idempotency terminal retry fail-closed proof must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 184 changed-key divergent terminal retry fail-closed proof must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

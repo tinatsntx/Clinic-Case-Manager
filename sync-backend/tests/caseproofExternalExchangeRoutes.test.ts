@@ -2435,6 +2435,192 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps denied terminal POST requests isolated before request parsing or draft store lookups", async () => {
+    const terminalRoutes = candidateRoutes.filter(
+      (route) => route.operation === "confirm_draft" || route.operation === "cancel_draft"
+    );
+    const deniedTerminalCases = [
+      {
+        label: "unauthenticated",
+        configOverrides: {
+          devAuthEnabled: false,
+          syncApiToken: "synthetic-token-with-enough-length"
+        },
+        headers: {},
+        memberships: null,
+        expectedStatusCode: 401,
+        expectedPolicyStatuses: ["unauthenticated"],
+        expectedMembershipLookups: [] as string[]
+      },
+      {
+        label: "viewer actor",
+        configOverrides: {},
+        headers: {
+          "x-dev-user": actorUserId,
+          "x-dev-role": "viewer"
+        },
+        memberships: null,
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: [] as string[],
+        expectedMembershipLookups: [] as string[]
+      },
+      {
+        label: "no active membership",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["active_account_required"],
+        expectedMembershipLookups: [actorUserId]
+      },
+      {
+        label: "inactive membership",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [
+          membership("acct-synthetic-doctor-office", "doctor_office", "operator", {
+            membershipStatus: "revoked",
+            active: false
+          })
+        ],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["active_account_required"],
+        expectedMembershipLookups: [actorUserId]
+      },
+      {
+        label: "ambiguous active memberships",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [membership(), membership("acct-synthetic-demo", "demo", "operator")],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["active_account_required"],
+        expectedMembershipLookups: [actorUserId]
+      },
+      {
+        label: "below-operator membership",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [membership("acct-synthetic-doctor-office", "doctor_office", "viewer")],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["forbidden_role"],
+        expectedMembershipLookups: [actorUserId]
+      },
+      {
+        label: "invalid active membership scope",
+        configOverrides: {},
+        headers: operatorHeaders,
+        memberships: [
+          membership("acct-synthetic-doctor-office", "doctor_office", "operator", {
+            userId: " "
+          })
+        ],
+        expectedStatusCode: 403,
+        expectedPolicyStatuses: ["active_account_required"],
+        expectedMembershipLookups: [actorUserId]
+      }
+    ] as const;
+
+    for (const deniedTerminalCase of deniedTerminalCases) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      const draftStore = new FakeCaseProofExternalExchangeDraftStore([
+        new Error("denied terminal POST must not call draft store")
+      ]);
+      const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+        new Error("denied terminal POST must not call source retriever")
+      ]);
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by denied CaseProof terminal POST");
+      };
+      if (deniedTerminalCase.memberships !== null) {
+        accountStore.membershipsByUser.set(actorUserId, [...deniedTerminalCase.memberships]);
+      }
+      const app = buildApp({
+        config: testConfig({
+          caseProofExternalExchangeEnabled: true,
+          ...deniedTerminalCase.configOverrides
+        }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        caseProofExternalExchangeDraftStore: draftStore,
+        caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+        fetchFn
+      });
+
+      try {
+        for (const candidate of terminalRoutes) {
+          const response = await app.inject({
+            method: candidate.method,
+            url: candidate.url,
+            headers: { ...deniedTerminalCase.headers, "content-type": "application/json" },
+            payload: JSON.stringify(validRequestBodyForOperation(candidate.operation))
+          });
+
+          expect(response.statusCode, `${deniedTerminalCase.label} ${candidate.url}`).toBe(
+            deniedTerminalCase.expectedStatusCode
+          );
+          const body = response.json() as Record<string, unknown>;
+          if (deniedTerminalCase.expectedPolicyStatuses.length === 0) {
+            expect(body, `${deniedTerminalCase.label} ${candidate.url}`).toEqual({
+              error: "insufficient_role"
+            });
+          } else {
+            expectExactObjectKeys(body, ["policy"]);
+            expectExactObjectKeys(body.policy as Record<string, unknown>, exactPolicyResponseKeys);
+            const policy = body.policy as { status?: string };
+            expect(deniedTerminalCase.expectedPolicyStatuses, `${deniedTerminalCase.label} ${candidate.url}`).toContain(
+              policy.status
+            );
+            expect(body.policy, `${deniedTerminalCase.label} ${candidate.url}`).toMatchObject({
+              routePolicyAllowed: false
+            });
+          }
+          for (const slot of [
+            "requestBodySchema",
+            "draftRead",
+            "draftWriteReadiness",
+            "draftPreparationHandoff",
+            "draftAssembly",
+            "draftServerFactsReadiness",
+            "draftServerFactSources",
+            "draftServerFactDerivation",
+            "draftServerFacts",
+            "draftPreparation",
+            "draftPreflight",
+            "draftWrite",
+            "terminalTransitionReadiness",
+            "terminalTransition",
+            "terminalTransitionWrite"
+          ]) {
+            expect(body, `${deniedTerminalCase.label} ${candidate.url}`).not.toHaveProperty(slot);
+            expect(response.body, `${deniedTerminalCase.label} ${candidate.url}`).not.toContain(`"${slot}"`);
+          }
+          expect(response.body, `${deniedTerminalCase.label} ${candidate.url}`).not.toContain(activeAccountId);
+          expect(response.body, `${deniedTerminalCase.label} ${candidate.url}`).not.toContain(actorUserId);
+          expect(response.body, `${deniedTerminalCase.label} ${candidate.url}`).not.toContain("draft:synthetic");
+          expectNoRequestBodyIdentifierEcho(response.body);
+        }
+
+        expectOnlyListMembershipLookups(
+          accountStore,
+          terminalRoutes.flatMap(() => [...deniedTerminalCase.expectedMembershipLookups])
+        );
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expectOnlyDraftSourceRetrievals(draftSourceRetriever, []);
+        expectOnlyDraftDetailLookups(draftStore, []);
+        expectOnlyDraftDigestLookups(draftStore, []);
+        expectOnlyDraftListLookups(draftStore, []);
+        expectNoDraftStoreWrites(draftStore);
+        expectNoTerminalDraftWrites(draftStore);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it("reads back a prepared row created by create-draft through the existing read-only GET seam", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();

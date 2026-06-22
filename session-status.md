@@ -16,9 +16,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 174 hosted CI evidence refresh for Slice 172.
-- Latest GitHub CI-verified CaseProof slice commit: `c5720d40a67ebc54ec1d025b5a665d4af0607dda`
-- Latest GitHub CI evidence: Web Sync CI run `27944819291` passed for `c5720d40a67ebc54ec1d025b5a665d4af0607dda`
+- Latest local-verified slice in this working tree: Slice 175 terminal-route denied-request pre-parser boundary hardening.
+- Latest GitHub CI-verified CaseProof slice commit: `6fca447f2759bad466b4bbd74c5cb919a388014b`
+- Latest GitHub CI evidence: Web Sync CI run `27945214367` passed for `6fca447f2759bad466b4bbd74c5cb919a388014b`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
 - GitHub check for Slice 160: direct `gh run watch 27934209334 --exit-status --interval 10` returned Web Sync CI run `27934209334` completed successfully for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
 - GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
@@ -1187,6 +1187,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This docs/status evidence refresh adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused runtime-gate docs suite 1 file / 7 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
 
+## Slice 175 Verification Summary
+
+- Added route-level coverage proving denied enabled confirm/cancel POST requests with valid terminal bodies stay before request-body parser, terminal transition readiness/evaluator/write, draft-store reads/writes, and source-retriever access.
+- The proof injects throwing draft-store and source-retriever fakes and confirms denied terminal responses expose no `requestBodySchema`, `draftRead`, `draftWrite`, terminal slots, source slots, requested draft ID, actor ID, account ID, fetch call, lab-directory lookup, dispatch, lab exchange, status write, public link, attachment, AI, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 37 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 174 records hosted CI evidence for Slice 172 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 175 locks denied terminal POST requests before parser/store/source/terminal side effects. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

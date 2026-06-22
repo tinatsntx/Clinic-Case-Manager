@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 185: terminal read-store failure containment proof.
+Slice 186: terminal write candidate digest-only/server-timed guard.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: guard CaseProof terminal read failures
+test: guard CaseProof terminal write candidates
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 184: Web Sync CI run `27954242378` passed for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`.
-- Added confirm/cancel route coverage proving thrown prepared-draft read-store failures fail closed before terminal writes.
-- The proof confirms the read failure returns the same opaque prepared-draft-read-required/not-found-or-ambiguous surface, performs no terminal write, and leaks no store exception text, draft ID, account ID, actor ID, digest, draft payload, or terminal payload.
+- Started from pushed Slice 185 commit `a19fbfd4e2fe1dfc34d3bbef033082674087319d`; immediate GitHub run lookup returned no runs yet.
+- Hardened the successful confirm/cancel terminal write route proof so captured write candidates are digest-only, version-bound, and server-timed.
+- The proof confirms terminal write candidates contain only source account, draft ID, requested transition, terminal state, draft version, idempotency digest, terminal timestamp, and synthetic flag; raw idempotency keys, client draft timestamps as terminal times, draft payloads, terminal payloads, dispatch, lab exchange, status writes, public links, attachments, AI/model calls, production flag enablement, broader terminal behavior, additional terminal draft writes, and PHI behavior remain absent.
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route/docs suite 2 files / 52 tests.
+- Slice 185 added confirm/cancel route coverage proving thrown prepared-draft read-store failures fail closed before terminal writes.
 - Slice 184 added confirm-then-cancel and cancel-then-confirm route coverage proving retries with a changed idempotency key fail closed after the first terminal transition.
 - Slice 183 added confirm/cancel route coverage proving retries with the same draft/version but a changed idempotency key fail closed after the first terminal transition.
 - Slice 182 added confirm/cancel route coverage proving thrown terminal store write failures are caught and returned only as sanitized blocked terminal-write metadata.
@@ -282,6 +283,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 185 terminal read-store failure containment proof must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 186 terminal write candidate digest-only/server-timed guard must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

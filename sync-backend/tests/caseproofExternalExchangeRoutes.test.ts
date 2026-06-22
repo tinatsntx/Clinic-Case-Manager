@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,6 +42,10 @@ const operatorHeaders = {
   "x-dev-user": actorUserId,
   "x-dev-role": "operator"
 };
+
+function expectedIdempotencyDigest(idempotencyKey: string): string {
+  return `digest:${createHash("sha256").update(idempotencyKey, "utf8").digest("base64url")}`;
+}
 
 const candidateRoutes = [
   {
@@ -4368,11 +4373,12 @@ describe("CaseProof external exchange disabled routes", () => {
       caseProofAccountStore: accountStore,
       caseProofExternalExchangeDraftStore: draftStore
     });
+    const terminalRoutes = postCandidateRoutes.filter(
+      (route) => route.operation === "confirm_draft" || route.operation === "cancel_draft"
+    );
 
     try {
-      for (const candidate of postCandidateRoutes.filter(
-        (route) => route.operation === "confirm_draft" || route.operation === "cancel_draft"
-      )) {
+      for (const candidate of terminalRoutes) {
         const payload = {
           ...validRequestBodyForOperation(candidate.operation),
           draftVersion: later
@@ -4566,6 +4572,52 @@ describe("CaseProof external exchange disabled routes", () => {
           toDraftState: "cancelled"
         }
       ]);
+      const terminalWriteCandidates = draftStore.terminalWriteCandidates;
+      const terminalCandidateExpectations = [
+        {
+          operation: "confirm_draft" as const,
+          requestedTransition: "confirm",
+          toDraftState: "confirmed"
+        },
+        {
+          operation: "cancel_draft" as const,
+          requestedTransition: "cancel",
+          toDraftState: "cancelled"
+        }
+      ];
+      expect(terminalWriteCandidates).toHaveLength(terminalCandidateExpectations.length);
+      for (const [index, expectation] of terminalCandidateExpectations.entries()) {
+        const writeCandidate = terminalWriteCandidates[index];
+        expect(writeCandidate).toBeDefined();
+        if (writeCandidate === undefined) {
+          throw new Error("Expected terminal write candidate to be captured");
+        }
+        const requestBody = validRequestBodyForOperation(expectation.operation);
+        expectExactObjectKeys(writeCandidate as unknown as Record<string, unknown>, [
+          "sourceAccountId",
+          "draftId",
+          "requestedTransition",
+          "toDraftState",
+          "draftVersion",
+          "idempotencyKeyDigest",
+          "terminalAt",
+          "synthetic"
+        ]);
+        expect(writeCandidate).toMatchObject({
+          sourceAccountId: activeAccountId,
+          draftId: "draft:synthetic",
+          requestedTransition: expectation.requestedTransition,
+          toDraftState: expectation.toDraftState,
+          draftVersion: later,
+          idempotencyKeyDigest: expectedIdempotencyDigest(requestBody.idempotencyKey),
+          synthetic: true
+        });
+        expect(writeCandidate.idempotencyKeyDigest).toMatch(/^digest:/u);
+        expect(writeCandidate.idempotencyKeyDigest).not.toContain("idempotency:");
+        expect(writeCandidate.idempotencyKeyDigest).not.toBe(requestBody.idempotencyKey);
+        expect(Number.isNaN(Date.parse(writeCandidate.terminalAt))).toBe(false);
+        expect(writeCandidate.terminalAt).not.toBe(requestBody.draftVersion);
+      }
     } finally {
       await app.close();
     }

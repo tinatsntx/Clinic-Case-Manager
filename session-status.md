@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 185 terminal read-store failure containment proof.
+- Latest local-verified slice in this working tree: Slice 186 terminal write candidate digest-only/server-timed guard.
 - Latest GitHub CI-verified CaseProof slice commit: `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`
 - Latest GitHub CI evidence: Web Sync CI run `27954242378` passed for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`
 - GitHub check for Slice 184: direct `gh run list --commit 8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8 --limit 5 --json databaseId,workflowName,status,conclusion,url,createdAt,updatedAt` returned Web Sync CI run `27954242378` completed successfully for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`.
@@ -1279,6 +1279,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route/docs suite 2 files / 52 tests.
 
+## Slice 186 Verification Summary
+
+- Started from pushed Slice 185 commit `a19fbfd4e2fe1dfc34d3bbef033082674087319d`; immediate GitHub run lookup returned no runs yet.
+- Hardened successful confirm/cancel terminal write route coverage so captured write candidates stay digest-only, version-bound, and server-timed.
+- The proof confirms terminal write candidates contain only source account, draft ID, requested transition, terminal state, draft version, idempotency digest, terminal timestamp, and synthetic flag; raw idempotency keys, client draft timestamps as terminal times, draft payloads, terminal payloads, dispatch, lab exchange, status writes, public links, attachments, AI/model calls, production flag enablement, broader terminal behavior, additional terminal draft writes, and PHI behavior remain absent.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route/docs suite 2 files / 52 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 185 locks terminal read-store failures to the same fail-closed no-terminal-write surface before a terminal transition. The next implementation candidate should be the digest-only/server-timed terminal write candidate guard or another separately scoped boundary, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 186 locks successful terminal write candidates to digest-only, version-bound, server-timed metadata. The next implementation candidate must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

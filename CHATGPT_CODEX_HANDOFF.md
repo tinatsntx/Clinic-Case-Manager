@@ -7,9 +7,9 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 139 narrow idempotency digest lookup for create-draft preflight.
-- Most recent audited coordination marker before this status update: `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`; direct GitHub run lookup returned Web Sync CI run `27922679697` completed successfully.
-- Latest CI-verified CaseProof slice: Slice 137 at `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`, with Web Sync CI run `27922679697` passed.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 140 hosted CI evidence refresh for Slice 139.
+- Most recent audited coordination marker before this status update: `28eaeb10ed997983aef817474b721808d035aa30`; direct GitHub run lookup returned Web Sync CI run `27923212876` completed successfully.
+- Latest CI-verified CaseProof slice: Slice 139 at `28eaeb10ed997983aef817474b721808d035aa30`, with Web Sync CI run `27923212876` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
@@ -23,6 +23,8 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 135 direct GitHub check: `gh run list --commit 8abc44fa4d88bf3c485ea194628e9a5963a5abef --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922087261` completed successfully.
 - Slice 136 direct GitHub check: `gh run list --commit 39c9da007c376374f6cd344bee6cfb3cafafc8f8 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922547206` completed successfully.
 - Slice 137 direct GitHub check: `gh run list --commit 34fbd297ea39d892d7fbed9b8ad46e13eac9674a --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922679697` completed successfully.
+- Slice 138 direct GitHub check: `gh run list --commit 7e90f77cae92a93fdff41796dc5d1ec8289c776b --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922979011` completed successfully.
+- Slice 139 direct GitHub check: `gh run list --commit 28eaeb10ed997983aef817474b721808d035aa30 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27923212876` completed successfully.
 - Slice 115 direct GitHub check: `gh run list --commit 498900dd4d0c50886dbc8bb7ee335e78c4a13a19 --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned Web Sync CI run `27907667338` completed successfully.
 - Slice 117 direct GitHub check: `gh run list --commit ee1505bc8981205598eb961844957701df7db31c --limit 10 --json databaseId,displayTitle,workflowName,status,conclusion,headSha,url,createdAt,updatedAt` returned Web Sync CI run `27907995670` completed successfully.
 - Slice 116 direct GitHub check: `gh run list --commit 047b56b15ce9a2fdb61c8c9fb54a4b965988286a --limit 10 --json databaseId,name,status,conclusion,workflowName,headSha,event,createdAt,updatedAt,url` returned no workflow runs.
@@ -43,7 +45,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 98 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27897330089` passed for `7b99c6590203f9af03a9680ee739579b0a07fc21`.
 - Slice 97 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
-- Current action: continue the CaseProof external-exchange gate ladder after Slice 139. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, route-local request-body parser proof, read-only internal GET draft route, pure preparation candidate contract, draft-write scope planning, prepared-draft preflight/idempotency contract, isolated Postgres prepared-draft create proof, route-level draft-write readiness, draft-preparation handoff, draft assembly, server-facts readiness, source planning, source derivation, sanitized server-facts assembly, lab-directory DTO cleanup, route-level sanitized draft-preparation proof, route-level sanitized prepared-draft preflight proof, narrow create-draft POST prepared-row write proof, read-only/synthetic prepared-row post-write readback proof, hosted CI evidence for Slice 136, prepared-draft transaction-connection hardening, and narrow idempotency digest lookup are complete. The next implementation gate must be separately scoped and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+- Current action: continue the CaseProof external-exchange gate ladder after Slice 140. Verified-lab onboarding/live-lookup planning, external exchange/send planning, pure external exchange/send non-dispatch contract, the disabled external exchange/send runtime flag scaffold, external exchange/send route-manifest/disabled-route planning, route-local request-body parser proof, read-only internal GET draft route, pure preparation candidate contract, draft-write scope planning, prepared-draft preflight/idempotency contract, isolated Postgres prepared-draft create proof, route-level draft-write readiness, draft-preparation handoff, draft assembly, server-facts readiness, source planning, source derivation, sanitized server-facts assembly, lab-directory DTO cleanup, route-level sanitized draft-preparation proof, route-level sanitized prepared-draft preflight proof, narrow create-draft POST prepared-row write proof, read-only/synthetic prepared-row post-write readback proof, hosted CI evidence for Slice 136, prepared-draft transaction-connection hardening, narrow idempotency digest lookup, and hosted CI evidence for Slice 139 are complete. The next implementation gate must be separately scoped as a terminal draft transition scope plan and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
 
 ## 2026-06-21 CaseProof Slice 134 Prepared-Draft Preflight Route Proof
 
@@ -94,6 +96,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - The route maps that typed ambiguity error to the existing fail-closed `ambiguous_active_match` preflight summary, preserving no-match, one-match, and ambiguous-match semantics.
 - This is read-side minimization for the existing preflight path only. It adds no new route, API client, UI, migration, confirm/cancel write, dispatch, lab exchange, status-event write, public/no-login link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
 - Local verification passed: focused route/store/docs guard bundle 7 files / 65 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; targeted route/app/store no-go scan with only existing helper/reason-code/redaction-token/raw-body strings.
+
+## 2026-06-21 CaseProof Slice 140 CI Evidence Refresh
+
+- Recorded hosted CI proof for Slice 139 after the direct GitHub poll.
+- Web Sync CI run `27923212876` passed for `28eaeb10ed997983aef817474b721808d035aa30`.
+- Supporting hosted proof: Web Sync CI run `27922979011` passed for Slice 138 at `7e90f77cae92a93fdff41796dc5d1ec8289c776b`.
+- This is docs/status evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
+- Local verification passed: focused runtime/docs guard 1 file / 7 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line credential/secret-pattern scan with no matches.
 
 ## 2026-06-21 CaseProof Slice 115 Read-Only Draft GET Route
 

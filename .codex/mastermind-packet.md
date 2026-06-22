@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 139: narrow prepared-draft idempotency digest lookup.
+Slice 140: hosted CI evidence refresh for Slice 139.
 
 Commit identity:
 
@@ -23,16 +23,16 @@ current commit containing this packet
 Commit message:
 
 ```text
-fix: narrow CaseProof prepared draft digest lookup
+docs: record CaseProof Slice 139 CI evidence
 ```
 
 Observed results:
 
-- Updated create-draft preflight to use `findPreparedDraftByIdempotencyDigest(activeAccountScope.accountId, idempotencyDigest)` instead of listing all prepared drafts for the source account and filtering in route code.
-- Updated the Postgres draft store so duplicate or ambiguous active digest matches throw a typed `CaseProofExternalExchangeDraftIdempotencyAmbiguityError`.
-- The route maps that typed ambiguity error to the existing fail-closed `ambiguous_active_match` preflight summary, preserving the pure preflight contract's no-match/one-match/ambiguous distinction.
-- This slice adds no new route, API client, UI, migration, confirm/cancel write, dispatch, lab exchange, status-event write, public/no-login link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
-- Local verification passed: focused route/store/docs guard bundle 7 files / 65 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; targeted route/app/store no-go scan with only existing helper/reason-code/redaction-token/raw-body strings.
+- Recorded hosted CI proof for Slice 139 after the direct GitHub poll.
+- Slice 139 hosted proof: Web Sync CI run `27923212876` passed for `28eaeb10ed997983aef817474b721808d035aa30`.
+- Slice 138 hosted proof: Web Sync CI run `27922979011` passed for `7e90f77cae92a93fdff41796dc5d1ec8289c776b`.
+- This slice is docs/status evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
+- Local verification passed: focused runtime/docs guard 1 file / 7 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line credential/secret-pattern scan with no matches.
 - Slice 137 hosted proof: Web Sync CI run `27922679697` passed for `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`.
 - Slice 136 hosted proof: Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`.
 - Slice 135 hosted proof: Web Sync CI run `27922087261` passed for `8abc44fa4d88bf3c485ea194628e9a5963a5abef`.
@@ -129,32 +129,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-34fbd297ea39d892d7fbed9b8ad46e13eac9674a
+28eaeb10ed997983aef817474b721808d035aa30
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27922679697` completed successfully. Slice 137 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27923212876` completed successfully. Slice 139 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 137: hosted CI evidence refresh for Slice 136.
+Slice 139: narrow prepared-draft idempotency digest lookup.
 
 Commit pushed to `origin/main`:
 
 ```text
-34fbd297ea39d892d7fbed9b8ad46e13eac9674a
+28eaeb10ed997983aef817474b721808d035aa30
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 136 CI evidence
+fix: narrow CaseProof prepared draft digest lookup
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27922679697` passed for `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`.
-- Focused coordination/docs guard bundle passed locally before push.
-- This was docs/status evidence only for Slice 136 and added no runtime behavior.
+- Direct GitHub run proof: Web Sync CI run `27923212876` passed for `28eaeb10ed997983aef817474b721808d035aa30`.
+- Slice 139 local verification before push passed: focused route/store/docs guard bundle 7 files / 65 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; targeted route/app/store no-go scan with only existing helper/reason-code/redaction-token/raw-body strings.
+- This proves the narrow prepared-draft idempotency digest lookup on hosted Web Sync CI; no later runtime behavior is active.
 
 ## Previous Local-Verified Slice
 
@@ -210,6 +210,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 139 verification must be separately scoped after narrow idempotency digest lookup hardening. Do not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Next active candidate after Slice 140 evidence refresh must be separately scoped after narrow idempotency digest lookup hardening. Do not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

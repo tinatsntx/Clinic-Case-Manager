@@ -9,6 +9,20 @@ export interface CaseProofExternalExchangeDraftStoreQueryClient {
   query(text: string, values?: unknown[]): Promise<{ rows: QueryRow[] }>;
 }
 
+export interface CaseProofExternalExchangeDraftStoreTransactionClient
+  extends CaseProofExternalExchangeDraftStoreQueryClient {
+  release(): void;
+}
+
+export interface CaseProofExternalExchangeDraftStoreConnectionProvider
+  extends CaseProofExternalExchangeDraftStoreQueryClient {
+  connect(): Promise<CaseProofExternalExchangeDraftStoreTransactionClient>;
+}
+
+type CaseProofExternalExchangeDraftStoreClient =
+  | CaseProofExternalExchangeDraftStoreQueryClient
+  | CaseProofExternalExchangeDraftStoreConnectionProvider;
+
 export interface CaseProofExternalExchangeDraftReadStore {
   getPreparedDraftById(
     sourceAccountId: string,
@@ -89,7 +103,7 @@ const EXTERNAL_EXCHANGE_DRAFT_COLUMNS = [
 export class PostgresCaseProofExternalExchangeDraftStore
   implements CaseProofExternalExchangeDraftWriteStore
 {
-  constructor(private readonly client: CaseProofExternalExchangeDraftStoreQueryClient) {}
+  constructor(private readonly client: CaseProofExternalExchangeDraftStoreClient) {}
 
   async createPreparedDraftIfAbsent(
     candidate: CaseProofExternalExchangePreparedDraftWriteCandidate
@@ -100,14 +114,13 @@ export class PostgresCaseProofExternalExchangeDraftStore
       return writeResult("blocked", null);
     }
 
-    await this.client.query("BEGIN");
-    try {
-      await this.client.query(
+    return withTransaction(this.client, async (transactionClient) => {
+      await transactionClient.query(
         "SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))",
         [candidate.sourceAccountId, candidate.idempotencyKeyDigest]
       );
 
-      const existingRows = await this.client.query(
+      const existingRows = await transactionClient.query(
         `SELECT ${EXTERNAL_EXCHANGE_DRAFT_COLUMNS}
          FROM caseproof_external_exchange_drafts
          WHERE source_account_id = $1
@@ -119,27 +132,23 @@ export class PostgresCaseProofExternalExchangeDraftStore
       );
       const existing = mapActivePreparedDraftRows(existingRows.rows, candidate.sourceAccountId);
       if (existing === null) {
-        await this.client.query("ROLLBACK");
-        return writeResult("blocked", null);
+        return rollbackTransaction(writeResult("blocked", null));
       }
 
       if (existing.length === 1) {
         const existingDraft = existing[0];
         if (!stableMetadataMatches(existingDraft, candidate)) {
-          await this.client.query("ROLLBACK");
-          return writeResult("blocked", null);
+          return rollbackTransaction(writeResult("blocked", null));
         }
 
-        await this.client.query("COMMIT");
-        return writeResult("idempotent_existing", existingDraft);
+        return commitTransaction(writeResult("idempotent_existing", existingDraft));
       }
 
       if (existing.length > 1) {
-        await this.client.query("ROLLBACK");
-        return writeResult("blocked", null);
+        return rollbackTransaction(writeResult("blocked", null));
       }
 
-      const inserted = await this.client.query(
+      const inserted = await transactionClient.query(
         `INSERT INTO caseproof_external_exchange_drafts (
            id,
            created_by_account_id,
@@ -190,26 +199,16 @@ export class PostgresCaseProofExternalExchangeDraftStore
         ]
       );
       if (inserted.rows.length !== 1) {
-        await this.client.query("ROLLBACK");
-        return writeResult("blocked", null);
+        return rollbackTransaction(writeResult("blocked", null));
       }
 
       const insertedDraft = mapPreparedDraftRow(inserted.rows[0], candidate.sourceAccountId, candidate.draftId);
       if (!insertedDraft || !stableMetadataMatches(insertedDraft, candidate)) {
-        await this.client.query("ROLLBACK");
-        return writeResult("blocked", null);
+        return rollbackTransaction(writeResult("blocked", null));
       }
 
-      await this.client.query("COMMIT");
-      return writeResult("created", insertedDraft);
-    } catch {
-      try {
-        await this.client.query("ROLLBACK");
-      } catch {
-        // Preserve the fail-closed result even if the connection already closed the transaction.
-      }
-      return writeResult("blocked", null);
-    }
+      return commitTransaction(writeResult("created", insertedDraft));
+    }, writeResult("blocked", null));
   }
 
   async getPreparedDraftById(
@@ -279,6 +278,61 @@ export class PostgresCaseProofExternalExchangeDraftStore
         .filter((record) => !duplicateDraftIds.has(record.draftId))
         .sort(comparePreparedDrafts)
     );
+  }
+}
+
+type TransactionDecision<T> = Readonly<{
+  action: "commit" | "rollback";
+  result: T;
+}>;
+
+function commitTransaction<T>(result: T): TransactionDecision<T> {
+  return Object.freeze({ action: "commit", result });
+}
+
+function rollbackTransaction<T>(result: T): TransactionDecision<T> {
+  return Object.freeze({ action: "rollback", result });
+}
+
+function hasConnectionProvider(
+  client: CaseProofExternalExchangeDraftStoreClient
+): client is CaseProofExternalExchangeDraftStoreConnectionProvider {
+  return typeof (client as { connect?: unknown }).connect === "function";
+}
+
+async function withTransaction<T>(
+  client: CaseProofExternalExchangeDraftStoreClient,
+  work: (
+    transactionClient: CaseProofExternalExchangeDraftStoreQueryClient
+  ) => Promise<TransactionDecision<T>>,
+  failClosedResult: T
+): Promise<T> {
+  let transactionClient: CaseProofExternalExchangeDraftStoreTransactionClient | null = null;
+  let transactionStarted = false;
+
+  try {
+    transactionClient = hasConnectionProvider(client) ? await client.connect() : null;
+    const queryClient = transactionClient ?? client;
+
+    await queryClient.query("BEGIN");
+    transactionStarted = true;
+
+    const decision = await work(queryClient);
+    await queryClient.query(decision.action === "commit" ? "COMMIT" : "ROLLBACK");
+    transactionStarted = false;
+
+    return decision.result;
+  } catch {
+    if (transactionStarted) {
+      try {
+        await (transactionClient ?? client).query("ROLLBACK");
+      } catch {
+        // Preserve the fail-closed result even if the transaction is already closed.
+      }
+    }
+    return failClosedResult;
+  } finally {
+    transactionClient?.release();
   }
 }
 

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   PostgresCaseProofExternalExchangeDraftStore,
   type CaseProofExternalExchangePreparedDraftWriteCandidate,
+  type CaseProofExternalExchangeDraftStoreConnectionProvider,
   type CaseProofExternalExchangeDraftStoreQueryClient
 } from "../src/platform/caseProofPostgresExternalExchangeDraftStore";
 import {
@@ -30,6 +31,46 @@ class QueueingPool implements CaseProofExternalExchangeDraftStoreQueryClient {
       throw new Error("synthetic insert failure");
     }
     return { rows: this.queuedRows.shift() ?? [] };
+  }
+}
+
+class QueueingTransactionClient implements CaseProofExternalExchangeDraftStoreQueryClient {
+  readonly queries: { text: string; values?: unknown[] }[] = [];
+  shouldThrowOnInsert = false;
+  releaseCount = 0;
+
+  constructor(private readonly queuedRows: Record<string, unknown>[][] = []) {}
+
+  async query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+    this.queries.push({ text, values });
+    if (this.shouldThrowOnInsert && /\bINSERT\s+INTO\s+caseproof_external_exchange_drafts\b/iu.test(text)) {
+      throw new Error("synthetic insert failure");
+    }
+    return { rows: this.queuedRows.shift() ?? [] };
+  }
+
+  release(): void {
+    this.releaseCount += 1;
+  }
+}
+
+class ConnectedQueueingPool implements CaseProofExternalExchangeDraftStoreConnectionProvider {
+  readonly queries: { text: string; values?: unknown[] }[] = [];
+  readonly transactionClient: QueueingTransactionClient;
+  connectCount = 0;
+
+  constructor(queuedRows: Record<string, unknown>[][] = []) {
+    this.transactionClient = new QueueingTransactionClient(queuedRows);
+  }
+
+  async query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+    this.queries.push({ text, values });
+    throw new Error("pool.query must not be used for prepared-draft transactions");
+  }
+
+  async connect(): Promise<QueueingTransactionClient> {
+    this.connectCount += 1;
+    return this.transactionClient;
   }
 }
 
@@ -93,6 +134,11 @@ function normalizedSql(sql: string): string {
 
 function lastQuery(pool: QueueingPool): string {
   return pool.queries[pool.queries.length - 1]?.text ?? "";
+}
+
+function lastTransactionQuery(pool: ConnectedQueueingPool): string {
+  const queries = pool.transactionClient.queries;
+  return queries[queries.length - 1]?.text ?? "";
 }
 
 function collectKeys(value: unknown): string[] {
@@ -221,6 +267,49 @@ describe("Postgres CaseProof external exchange draft store", () => {
       null
     ]);
     expect(normalizedSql(pool.queries[4].text)).toBe("COMMIT");
+  });
+
+  it("uses one leased Postgres client for the prepared-draft write transaction", async () => {
+    const pool = new ConnectedQueueingPool([
+      [],
+      [],
+      [],
+      [draftRow()]
+    ]);
+    const store = new PostgresCaseProofExternalExchangeDraftStore(pool);
+
+    const result = await store.createPreparedDraftIfAbsent(writeCandidate());
+
+    expect(result.status).toBe("created");
+    expect(pool.connectCount).toBe(1);
+    expect(pool.queries).toEqual([]);
+    expect(pool.transactionClient.releaseCount).toBe(1);
+    expect(pool.transactionClient.queries.map((query) => normalizedSql(query.text))).toEqual([
+      "BEGIN",
+      "SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))",
+      expect.stringContaining("FROM caseproof_external_exchange_drafts WHERE source_account_id = $1"),
+      expect.stringContaining("INSERT INTO caseproof_external_exchange_drafts"),
+      "COMMIT"
+    ]);
+  });
+
+  it("rolls back and releases the leased client when a connected transaction fails", async () => {
+    const pool = new ConnectedQueueingPool([
+      [],
+      [],
+      []
+    ]);
+    pool.transactionClient.shouldThrowOnInsert = true;
+    const store = new PostgresCaseProofExternalExchangeDraftStore(pool);
+
+    await expect(store.createPreparedDraftIfAbsent(writeCandidate())).resolves.toMatchObject({
+      status: "blocked",
+      draft: null
+    });
+    expect(pool.connectCount).toBe(1);
+    expect(pool.queries).toEqual([]);
+    expect(pool.transactionClient.releaseCount).toBe(1);
+    expect(normalizedSql(lastTransactionQuery(pool))).toBe("ROLLBACK");
   });
 
   it("returns an idempotent existing prepared draft for identical stable metadata", async () => {
@@ -501,6 +590,8 @@ describe("Postgres CaseProof external exchange draft store", () => {
     expect(storeSource).not.toMatch(/\b(UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
     expect(storeSource).not.toMatch(/\b(CREATE|ALTER|DROP|TRUNCATE)\s+(TABLE|INDEX|SCHEMA)\b/iu);
     expect(storeSource).not.toMatch(/SELECT\s+\*/iu);
+    expect(storeSource).toContain("connect()");
+    expect(storeSource).toContain("transactionClient?.release()");
     expect(storeRuntimeMatches).toEqual([
       "sync-backend/src/app.ts",
       "sync-backend/src/routes/caseProofExternalExchange.ts"

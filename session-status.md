@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 137 hosted CI evidence refresh for Slice 136.
-- Latest GitHub CI-verified CaseProof slice commit: `39c9da007c376374f6cd344bee6cfb3cafafc8f8`
-- Latest GitHub CI evidence: Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`
+- Latest local-verified slice in this working tree: Slice 138 prepared-draft transaction-connection hardening.
+- Latest GitHub CI-verified CaseProof slice commit: `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`
+- Latest GitHub CI evidence: Web Sync CI run `27922679697` passed for `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`
+- GitHub check for Slice 137: direct `gh run list --commit 34fbd297ea39d892d7fbed9b8ad46e13eac9674a --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922679697` completed successfully.
 - GitHub check for Slice 136: direct `gh run list --commit 39c9da007c376374f6cd344bee6cfb3cafafc8f8 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922547206` completed successfully.
 - GitHub check for Slice 135: direct `gh run list --commit 8abc44fa4d88bf3c485ea194628e9a5963a5abef --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922087261` completed successfully.
 - GitHub check for Slice 134: direct `gh run list --commit ad7dbd5bff3432e4e0468980442ef1949211b168 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27921371246` completed successfully.
@@ -857,6 +858,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice is docs/status evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, or PHI behavior.
 - Local verification passed: focused coordination/docs guard bundle 5 files / 35 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
 
+## Slice 138 Verification Summary
+
+- Hardened `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts` so `createPreparedDraftIfAbsent` leases a dedicated Postgres client when the injected client exposes `connect()`.
+- The method now runs `BEGIN`, `pg_advisory_xact_lock`, active prepared-draft lookup, insert, `COMMIT`, and `ROLLBACK` on that same leased client, releases it in `finally`, and still supports query-only unit-test fakes.
+- Updated store and boundary tests to prove the connected-client path does not use `pool.query`, releases on success, rolls back and releases on insert failure, and keeps the public store prototype unchanged.
+- Updated `.env.example`, draft persistence/write-scope docs, contract index, roadmap, master prompt, vision status, handoff, session status, and the mastermind packet to record this as transaction hardening only.
+- This slice adds no new route, API client, UI, migration, confirm/cancel write, dispatch, lab exchange, status-event write, public/no-login link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
+- Local verification passed: focused store/boundary pair 2 files / 19 tests; broader focused external-exchange/docs bundle 7 files / 64 tests; backend full suite 147 files / 1330 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; targeted route/app/store no-go scan with only existing helper/reason-code/redaction-token strings.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -888,4 +898,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Slice 137 has recorded hosted CI evidence for the Slice 136 prepared-row post-write readback proof. The next implementation candidate must be separately scoped after this proof and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 138 has hardened the existing prepared-draft create transaction to use one leased Postgres client when a pool is injected. The next implementation candidate must be separately scoped after this hardening and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.

@@ -170,9 +170,12 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
     expect(storeSource).not.toMatch(/SELECT\s+\*/iu);
     expect(readCaseProofTables).toEqual(["caseproof_external_exchange_drafts"]);
     expect(storeSource).toContain("pg_advisory_xact_lock");
-    expect(storeSource).toContain('await this.client.query("BEGIN")');
-    expect(storeSource).toContain('await this.client.query("COMMIT")');
-    expect(storeSource).toContain('await this.client.query("ROLLBACK")');
+    expect(storeSource).toContain("hasConnectionProvider");
+    expect(storeSource).toContain("await client.connect()");
+    expect(storeSource).toContain('await queryClient.query("BEGIN")');
+    expect(storeSource).toContain('await queryClient.query(decision.action === "commit" ? "COMMIT" : "ROLLBACK")');
+    expect(storeSource).toContain('query("ROLLBACK")');
+    expect(storeSource).toContain("transactionClient?.release()");
   });
 
   it("keeps the store on explicit metadata columns and account-bound predicates", () => {

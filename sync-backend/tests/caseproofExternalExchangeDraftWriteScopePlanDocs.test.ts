@@ -73,7 +73,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
   it("defines the store-level write proof and the narrow POST route adoption proof", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("Draft-write scope planning plus isolated store-level create proof, narrow create-draft POST adoption proof, and read-only/synthetic post-write readback proof");
+    expect(plan).toContain("Draft-write scope planning plus isolated store-level create proof, narrow create-draft POST adoption proof, read-only/synthetic post-write readback proof, and dedicated transaction-connection hardening");
     expect(plan).toContain("route-level server-derived draft-write context/readiness");
     expect(plan).toContain("route-level draft-preparation handoff proof");
     expect(plan).toContain("route-level draft assembly proof");

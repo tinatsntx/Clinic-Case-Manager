@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 171 hosted CI evidence refresh for Slice 170.
+- Latest local-verified slice in this working tree: Slice 172 terminal-route invalid-draft-id pre-parser boundary hardening.
 - Latest GitHub CI-verified CaseProof slice commit: `db46a300e8bb34f713d548f9d7c881d5139035cb`
 - Latest GitHub CI evidence: Web Sync CI run `27936878770` passed for `db46a300e8bb34f713d548f9d7c881d5139035cb`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
@@ -1168,6 +1168,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This docs/status evidence refresh adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused runtime-gate docs suite 1 file / 7 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
 
+## Slice 172 Verification Summary
+
+- Added route-level coverage proving invalid enabled confirm/cancel POST draft IDs with encoded unsafe characters stay before request-body parser, terminal transition readiness/evaluator/write, draft-store reads/writes, and source-retriever access.
+- The proof injects throwing draft-store and source-retriever fakes and confirms invalid draft-ID responses expose only sanitized denial policy, with no `requestBodySchema`, `draftRead`, `draftWrite`, terminal slots, source slots, invalid draft ID echo, actor ID, account ID, fetch call, lab-directory lookup, dispatch, lab exchange, status write, public link, attachment, AI, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 36 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 171 records hosted CI evidence for Slice 170 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 172 hardens invalid confirm/cancel terminal draft-ID handling before parser, store, source, or terminal behavior. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

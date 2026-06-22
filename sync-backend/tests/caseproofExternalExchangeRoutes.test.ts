@@ -2289,6 +2289,152 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps invalid terminal draft IDs isolated before request parsing or draft store lookups", async () => {
+    const invalidTerminalDraftIdCases = [
+      {
+        label: "confirm encoded space",
+        operation: "confirm_draft",
+        method: "POST",
+        routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/confirm",
+        url: "/v1/caseproof/external-exchange/drafts/draft%20synthetic/confirm",
+        payload: validRequestBodiesByOperation.confirm_draft,
+        forbiddenEchoes: ["draft synthetic", "draft%20synthetic"]
+      },
+      {
+        label: "confirm encoded percent",
+        operation: "confirm_draft",
+        method: "POST",
+        routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/confirm",
+        url: "/v1/caseproof/external-exchange/drafts/draft%25synthetic/confirm",
+        payload: validRequestBodiesByOperation.confirm_draft,
+        forbiddenEchoes: ["draft%synthetic", "draft%25synthetic"]
+      },
+      {
+        label: "confirm encoded slash",
+        operation: "confirm_draft",
+        method: "POST",
+        routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/confirm",
+        url: "/v1/caseproof/external-exchange/drafts/..%2Fbad/confirm",
+        payload: validRequestBodiesByOperation.confirm_draft,
+        forbiddenEchoes: ["../bad", "..%2Fbad"]
+      },
+      {
+        label: "cancel encoded space",
+        operation: "cancel_draft",
+        method: "POST",
+        routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/cancel",
+        url: "/v1/caseproof/external-exchange/drafts/draft%20synthetic/cancel",
+        payload: validRequestBodiesByOperation.cancel_draft,
+        forbiddenEchoes: ["draft synthetic", "draft%20synthetic"]
+      },
+      {
+        label: "cancel encoded percent",
+        operation: "cancel_draft",
+        method: "POST",
+        routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/cancel",
+        url: "/v1/caseproof/external-exchange/drafts/draft%25synthetic/cancel",
+        payload: validRequestBodiesByOperation.cancel_draft,
+        forbiddenEchoes: ["draft%synthetic", "draft%25synthetic"]
+      },
+      {
+        label: "cancel encoded slash",
+        operation: "cancel_draft",
+        method: "POST",
+        routeTemplate: "/v1/caseproof/external-exchange/drafts/:draftId/cancel",
+        url: "/v1/caseproof/external-exchange/drafts/..%2Fbad/cancel",
+        payload: validRequestBodiesByOperation.cancel_draft,
+        forbiddenEchoes: ["../bad", "..%2Fbad"]
+      }
+    ] as const;
+
+    for (const invalidTerminalDraftIdCase of invalidTerminalDraftIdCases) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      const draftStore = new FakeCaseProofExternalExchangeDraftStore([
+        new Error("invalid terminal POST draft ID must not call draft store")
+      ]);
+      const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+        new Error("invalid terminal POST draft ID must not call source retriever")
+      ]);
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by invalid CaseProof terminal POST draft ID");
+      };
+      accountStore.membershipsByUser.set(actorUserId, [membership()]);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        caseProofExternalExchangeDraftStore: draftStore,
+        caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+        fetchFn
+      });
+
+      try {
+        const response = await app.inject({
+          method: invalidTerminalDraftIdCase.method,
+          url: invalidTerminalDraftIdCase.url,
+          headers: { ...operatorHeaders, "content-type": "application/json" },
+          payload: JSON.stringify(invalidTerminalDraftIdCase.payload)
+        });
+
+        expect(response.statusCode, invalidTerminalDraftIdCase.label).toBe(400);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+        } & Record<string, unknown>;
+        expectExactObjectKeys(body, ["policy"]);
+        expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
+        expect(body.policy, invalidTerminalDraftIdCase.label).toMatchObject({
+          status: "invalid_request",
+          httpStatus: 400,
+          operation: invalidTerminalDraftIdCase.operation,
+          method: invalidTerminalDraftIdCase.method,
+          routeTemplate: invalidTerminalDraftIdCase.routeTemplate,
+          routePolicyAllowed: false,
+          reasonCodes: ["draft_id_invalid", "send_dispatch_forbidden"]
+        });
+        for (const slot of [
+          "requestBodySchema",
+          "draftRead",
+          "draftWriteReadiness",
+          "draftPreparationHandoff",
+          "draftAssembly",
+          "draftServerFactsReadiness",
+          "draftServerFactSources",
+          "draftServerFactDerivation",
+          "draftServerFacts",
+          "draftPreparation",
+          "draftPreflight",
+          "draftWrite",
+          "terminalTransitionReadiness",
+          "terminalTransition",
+          "terminalTransitionWrite"
+        ]) {
+          expect(body, invalidTerminalDraftIdCase.label).not.toHaveProperty(slot);
+          expect(response.body, invalidTerminalDraftIdCase.label).not.toContain(`"${slot}"`);
+        }
+        for (const forbidden of invalidTerminalDraftIdCase.forbiddenEchoes) {
+          expect(response.body, invalidTerminalDraftIdCase.label).not.toContain(forbidden);
+        }
+        expect(response.body, invalidTerminalDraftIdCase.label).not.toContain(activeAccountId);
+        expect(response.body, invalidTerminalDraftIdCase.label).not.toContain(actorUserId);
+        expectNoRequestBodyIdentifierEcho(response.body);
+        expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expectOnlyDraftSourceRetrievals(draftSourceRetriever, []);
+        expectOnlyDraftDetailLookups(draftStore, []);
+        expectOnlyDraftDigestLookups(draftStore, []);
+        expectOnlyDraftListLookups(draftStore, []);
+        expectNoDraftStoreWrites(draftStore);
+        expectNoTerminalDraftWrites(draftStore);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it("reads back a prepared row created by create-draft through the existing read-only GET seam", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();

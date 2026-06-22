@@ -178,6 +178,14 @@ export interface CaseProofDemoPacketHandoffRouteConfirmationItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteReadinessReviewItem {
+  key: string;
+  routeReadinessReviewArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -334,6 +342,13 @@ export interface CaseProofDemoPacketHandoffRouteConfirmationSummary {
   clear: number;
   review: number;
   blocked: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteReadinessReviewSummary {
+  total: number;
+  ready: number;
+  review: number;
+  parked: number;
 }
 
 const syntheticSteps: readonly CaseProofDemoWorkflowStep[] = Object.freeze([
@@ -1101,6 +1116,44 @@ const syntheticPacketHandoffRouteConfirmations: readonly CaseProofDemoPacketHand
   )
 ]);
 
+const syntheticPacketHandoffRouteReadinessReviews: readonly CaseProofDemoPacketHandoffRouteReadinessReviewItem[] = Object.freeze([
+  packetHandoffRouteReadinessReviewItem(
+    "packet-route-readiness-review",
+    "Packet route-readiness review preview",
+    "Ready",
+    "Synthetic packet is ready for staff route-readiness review.",
+    "good"
+  ),
+  packetHandoffRouteReadinessReviewItem(
+    "staff-note-route-readiness-review",
+    "Staff note route-readiness review preview",
+    "Review needed",
+    "Synthetic staff note remains the open route-readiness review item.",
+    "warn"
+  ),
+  packetHandoffRouteReadinessReviewItem(
+    "delivery-route-readiness-review",
+    "Delivery route-readiness review preview",
+    "Parked",
+    "Delivery route-readiness review stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteReadinessReviewItem(
+    "exchange-route-readiness-review",
+    "Exchange route-readiness review preview",
+    "Parked",
+    "Exchange route-readiness review stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteReadinessReviewItem(
+    "production-route-readiness-review",
+    "Production route-readiness review preview",
+    "Parked",
+    "Production route-readiness review remains outside this demo.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -1202,6 +1255,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteReviews(): CaseProofD
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteConfirmations(): CaseProofDemoPacketHandoffRouteConfirmationItem[] {
   return syntheticPacketHandoffRouteConfirmations.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteReadinessReviews(): CaseProofDemoPacketHandoffRouteReadinessReviewItem[] {
+  return syntheticPacketHandoffRouteReadinessReviews.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -1472,6 +1529,19 @@ export function summarizeCaseProofDemoPacketHandoffRouteConfirmations(
     clear,
     review,
     blocked: confirmations.length - clear - review
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteReadinessReviews(
+  reviews: CaseProofDemoPacketHandoffRouteReadinessReviewItem[]
+): CaseProofDemoPacketHandoffRouteReadinessReviewSummary {
+  const ready = reviews.filter((item) => item.tone === "good").length;
+  const review = reviews.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: reviews.length,
+    ready,
+    review,
+    parked: reviews.length - ready - review
   };
 }
 
@@ -1775,6 +1845,22 @@ function packetHandoffRouteConfirmationItem(
   return Object.freeze({
     key,
     routeConfirmationArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteReadinessReviewItem(
+  key: string,
+  routeReadinessReviewArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteReadinessReviewItem {
+  return Object.freeze({
+    key,
+    routeReadinessReviewArea,
     statusLabel,
     detail,
     tone

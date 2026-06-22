@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 159 hosted CI evidence refresh for Slice 158.
+- Latest local-verified slice in this working tree: Slice 160 source-retriever failure/partial-source containment hardening.
 - Latest GitHub CI-verified CaseProof slice commit: `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`
 - Latest GitHub CI evidence: Web Sync CI run `27933399863` passed for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
@@ -1072,6 +1072,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This is docs/static coordination evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests; `git diff --check` with CRLF notices only; stale current-CI marker scan with no matches; changed-line sensitive-pattern scan with no matches.
 
+## Slice 160 Verification Summary
+
+- Added route-level coverage proving injected create-draft source retriever failures and partial facts fail closed before preflight writes.
+- Covered retriever throw, null result, missing lab-directory row, missing server draft context, foreign-account lab row, and raw idempotency key echo as digest.
+- The route returns sanitized blocked metadata only, omits `draftWrite`, performs no draft digest/detail/list lookup, no draft write, no terminal write, no lab-directory lookup, no fetch/send behavior, and no PHI behavior.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, or additional terminal draft writes.
+- Local verification passed: focused route suite 1 file / 26 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 159 records hosted CI evidence for Slice 158 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 160 hardens source-retriever failure containment without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

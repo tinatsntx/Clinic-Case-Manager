@@ -358,54 +358,72 @@ class FakeCaseProofExternalExchangeDraftStore implements CaseProofExternalExchan
   }
 }
 
+type FakeDraftSourceRetrievalResult =
+  | CaseProofExternalExchangeDraftSourceRetrievalResult
+  | Error
+  | null;
+
+function defaultSyntheticDraftSourceFacts(): CaseProofExternalExchangeDraftSourceRetrievalResult {
+  return {
+    casePacket: {
+      packetId: validRequestBodiesByOperation.create_draft.reviewedPacketId,
+      sourceAccountId: activeAccountId,
+      targetLabId: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
+      routingMode: "caseproof_lab",
+      patientDisplayKey: "SYNTHETIC, S0000",
+      providerName: "Synthetic Provider",
+      caseType: "Crown",
+      product: "Synthetic Zirconia",
+      tooth: "19",
+      shade: "A2",
+      requestedReturnDate: "2026-06-30T13:00:00.000Z",
+      doctorCaseId: "SYN-CASE-001",
+      requirementSummary: [
+        { requirementKey: "scan_or_impression", status: "received", waiverReason: null },
+        { requirementKey: "bite", status: "received", waiverReason: null },
+        { requirementKey: "opposing", status: "received", waiverReason: null }
+      ]
+    },
+    templateKey: "single_crown",
+    labDirectoryRow: buildSyntheticVerifiedCaseProofLabRow({
+      id: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
+      created_by_account_id: activeAccountId,
+      linked_caseproof_account_id: "acct-synthetic-caseproof-lab"
+    }),
+    serverDraftContext: {
+      draftId: "draft-synthetic-prepared",
+      targetLabDirectoryEntryId: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
+      linkedCaseProofAccountId: "acct-synthetic-caseproof-lab",
+      idempotencyKeyDigest: preparedDraftIdempotencyDigest,
+      synthetic: true,
+      createdAt: now,
+      updatedAt: later
+    },
+    ownerApprovedVaExternalExchange: false,
+    humanReviewConfirmed: true,
+    staffConfirmationRecorded: true
+  };
+}
+
 class FakeCaseProofExternalExchangeDraftSourceRetriever
   implements CaseProofExternalExchangeDraftSourceRetriever
 {
   readonly calls: CaseProofExternalExchangeDraftSourceRetrievalInput[] = [];
 
+  constructor(private readonly queuedResults: FakeDraftSourceRetrievalResult[] = []) {}
+
   async getDraftSourceFacts(
     input: CaseProofExternalExchangeDraftSourceRetrievalInput
   ): Promise<CaseProofExternalExchangeDraftSourceRetrievalResult> {
     this.calls.push(input);
-    return {
-      casePacket: {
-        packetId: validRequestBodiesByOperation.create_draft.reviewedPacketId,
-        sourceAccountId: activeAccountId,
-        targetLabId: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
-        routingMode: "caseproof_lab",
-        patientDisplayKey: "SYNTHETIC, S0000",
-        providerName: "Synthetic Provider",
-        caseType: "Crown",
-        product: "Synthetic Zirconia",
-        tooth: "19",
-        shade: "A2",
-        requestedReturnDate: "2026-06-30T13:00:00.000Z",
-        doctorCaseId: "SYN-CASE-001",
-        requirementSummary: [
-          { requirementKey: "scan_or_impression", status: "received", waiverReason: null },
-          { requirementKey: "bite", status: "received", waiverReason: null },
-          { requirementKey: "opposing", status: "received", waiverReason: null }
-        ]
-      },
-      templateKey: "single_crown",
-      labDirectoryRow: buildSyntheticVerifiedCaseProofLabRow({
-        id: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
-        created_by_account_id: activeAccountId,
-        linked_caseproof_account_id: "acct-synthetic-caseproof-lab"
-      }),
-      serverDraftContext: {
-        draftId: "draft-synthetic-prepared",
-        targetLabDirectoryEntryId: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
-        linkedCaseProofAccountId: "acct-synthetic-caseproof-lab",
-        idempotencyKeyDigest: preparedDraftIdempotencyDigest,
-        synthetic: true,
-        createdAt: now,
-        updatedAt: later
-      },
-      ownerApprovedVaExternalExchange: false,
-      humanReviewConfirmed: true,
-      staffConfirmationRecorded: true
-    };
+    const queuedResult = this.queuedResults.shift();
+    if (queuedResult instanceof Error) {
+      throw queuedResult;
+    }
+    if (queuedResult !== undefined) {
+      return queuedResult as CaseProofExternalExchangeDraftSourceRetrievalResult;
+    }
+    return defaultSyntheticDraftSourceFacts();
   }
 }
 
@@ -1954,6 +1972,327 @@ describe("CaseProof external exchange disabled routes", () => {
       expect(fetchCalls).toBe(0);
     } finally {
       await app.close();
+    }
+  });
+
+  it("contains source retriever failures and partial facts before preflight writes", async () => {
+    const sourceFailures: Array<{
+      name: string;
+      result: FakeDraftSourceRetrievalResult;
+      expectedSourceAvailability: Record<string, boolean>;
+      expectedDerivation: Record<string, boolean | string>;
+      expectedReasons: string[];
+    }> = [
+      {
+        name: "retriever throws",
+        result: new Error("synthetic source retrieval failure"),
+        expectedSourceAvailability: {
+          casePacketSourceAvailable: false,
+          requirementTemplateSourceAvailable: false,
+          labDirectoryRowSourceAvailable: false,
+          serverDraftContextSourceAvailable: false
+        },
+        expectedDerivation: {
+          routePolicyAccepted: true,
+          serverDerivedActiveAccountScopeAvailable: true,
+          draftRequestBodyAccepted: true,
+          casePacketAccepted: false,
+          trustedLabDirectoryRowAccepted: false,
+          routingDecisionDerived: false,
+          packetReviewDerived: false,
+          verifiedLabLookupDerived: false,
+          serverDraftContextDerived: false
+        },
+        expectedReasons: [
+          "invalid_requirement_template",
+          "preparation_input_facts_not_available",
+          "draft_write_forbidden"
+        ]
+      },
+      {
+        name: "retriever returns null",
+        result: null,
+        expectedSourceAvailability: {
+          casePacketSourceAvailable: false,
+          requirementTemplateSourceAvailable: false,
+          labDirectoryRowSourceAvailable: false,
+          serverDraftContextSourceAvailable: false
+        },
+        expectedDerivation: {
+          routePolicyAccepted: true,
+          serverDerivedActiveAccountScopeAvailable: true,
+          draftRequestBodyAccepted: true,
+          casePacketAccepted: false,
+          trustedLabDirectoryRowAccepted: false,
+          routingDecisionDerived: false,
+          packetReviewDerived: false,
+          verifiedLabLookupDerived: false,
+          serverDraftContextDerived: false
+        },
+        expectedReasons: [
+          "invalid_requirement_template",
+          "preparation_input_facts_not_available",
+          "draft_write_forbidden"
+        ]
+      },
+      {
+        name: "missing lab directory row",
+        result: { ...defaultSyntheticDraftSourceFacts(), labDirectoryRow: null },
+        expectedSourceAvailability: {
+          casePacketSourceAvailable: true,
+          requirementTemplateSourceAvailable: true,
+          labDirectoryRowSourceAvailable: false,
+          serverDraftContextSourceAvailable: true
+        },
+        expectedDerivation: {
+          routePolicyAccepted: true,
+          serverDerivedActiveAccountScopeAvailable: true,
+          draftRequestBodyAccepted: true,
+          casePacketAccepted: true,
+          trustedLabDirectoryRowAccepted: false,
+          routingDecisionDerived: false,
+          packetReviewDerived: false,
+          verifiedLabLookupDerived: false,
+          serverDraftContextDerived: false
+        },
+        expectedReasons: [
+          "invalid_lab_directory_row",
+          "preparation_input_facts_not_available",
+          "draft_write_forbidden"
+        ]
+      },
+      {
+        name: "missing server draft context",
+        result: { ...defaultSyntheticDraftSourceFacts(), serverDraftContext: null },
+        expectedSourceAvailability: {
+          casePacketSourceAvailable: true,
+          requirementTemplateSourceAvailable: true,
+          labDirectoryRowSourceAvailable: true,
+          serverDraftContextSourceAvailable: false
+        },
+        expectedDerivation: {
+          routePolicyAccepted: true,
+          serverDerivedActiveAccountScopeAvailable: true,
+          draftRequestBodyAccepted: true,
+          casePacketAccepted: true,
+          trustedLabDirectoryRowAccepted: true,
+          routingDecisionDerived: false,
+          packetReviewDerived: false,
+          verifiedLabLookupDerived: false,
+          serverDraftContextDerived: false
+        },
+        expectedReasons: [
+          "server_draft_context_required",
+          "preparation_input_facts_not_available",
+          "draft_write_forbidden"
+        ]
+      },
+      {
+        name: "lab row belongs to another source account",
+        result: {
+          ...defaultSyntheticDraftSourceFacts(),
+          labDirectoryRow: buildSyntheticVerifiedCaseProofLabRow({
+            id: validRequestBodiesByOperation.create_draft.targetLabDirectoryEntryId,
+            created_by_account_id: "acct-synthetic-foreign-office",
+            linked_caseproof_account_id: "acct-synthetic-caseproof-lab"
+          })
+        },
+        expectedSourceAvailability: {
+          casePacketSourceAvailable: true,
+          requirementTemplateSourceAvailable: true,
+          labDirectoryRowSourceAvailable: true,
+          serverDraftContextSourceAvailable: true
+        },
+        expectedDerivation: {
+          routePolicyAccepted: true,
+          serverDerivedActiveAccountScopeAvailable: true,
+          draftRequestBodyAccepted: true,
+          casePacketAccepted: true,
+          trustedLabDirectoryRowAccepted: false,
+          routingDecisionDerived: false,
+          packetReviewDerived: false,
+          verifiedLabLookupDerived: false,
+          serverDraftContextDerived: false
+        },
+        expectedReasons: [
+          "lab_directory_scope_mismatch",
+          "preparation_input_facts_not_available",
+          "draft_write_forbidden"
+        ]
+      },
+      {
+        name: "server context echoes raw idempotency key instead of digest",
+        result: {
+          ...defaultSyntheticDraftSourceFacts(),
+          serverDraftContext: {
+            ...defaultSyntheticDraftSourceFacts().serverDraftContext,
+            idempotencyKeyDigest: validRequestBodiesByOperation.create_draft.idempotencyKey
+          }
+        },
+        expectedSourceAvailability: {
+          casePacketSourceAvailable: true,
+          requirementTemplateSourceAvailable: true,
+          labDirectoryRowSourceAvailable: true,
+          serverDraftContextSourceAvailable: true
+        },
+        expectedDerivation: {
+          routePolicyAccepted: true,
+          serverDerivedActiveAccountScopeAvailable: true,
+          draftRequestBodyAccepted: true,
+          casePacketAccepted: true,
+          trustedLabDirectoryRowAccepted: true,
+          routingDecisionDerived: false,
+          packetReviewDerived: false,
+          verifiedLabLookupDerived: false,
+          serverDraftContextDerived: false
+        },
+        expectedReasons: [
+          "idempotency_digest_required",
+          "preparation_input_facts_not_available",
+          "draft_write_forbidden"
+        ]
+      }
+    ];
+
+    for (const sourceFailure of sourceFailures) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      const draftStore = new FakeCaseProofExternalExchangeDraftStore();
+      const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+        sourceFailure.result
+      ]);
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by CaseProof source containment proof");
+      };
+      accountStore.membershipsByUser.set(actorUserId, [membership(activeAccountId, "demo")]);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        caseProofExternalExchangeDraftStore: draftStore,
+        caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+        fetchFn
+      });
+
+      try {
+        const response = await app.inject({
+          method: "POST",
+          url: "/v1/caseproof/external-exchange/drafts",
+          headers: { ...operatorHeaders, "content-type": "application/json" },
+          payload: JSON.stringify(validRequestBodyForOperation("create_draft"))
+        });
+
+        expect(response.statusCode, sourceFailure.name).toBe(200);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+          requestBodySchema: Record<string, unknown>;
+          draftServerFactDerivation?: Record<string, unknown>;
+          draftServerFacts?: Record<string, unknown>;
+          draftPreparation?: Record<string, unknown>;
+          draftPreflight?: Record<string, unknown>;
+        };
+        expectExactObjectKeys(body, [
+          "draftAssembly",
+          "draftPreparation",
+          "draftPreparationHandoff",
+          "draftPreflight",
+          "draftServerFactDerivation",
+          "draftServerFactSources",
+          "draftServerFacts",
+          "draftServerFactsReadiness",
+          "draftWriteReadiness",
+          "policy",
+          "requestBodySchema"
+        ]);
+        expectExactObjectKeys(
+          body.draftServerFactDerivation ?? {},
+          exactDraftServerFactDerivationResponseKeys
+        );
+        expect(body.draftServerFactDerivation, sourceFailure.name).toMatchObject({
+          status: "blocked",
+          sourceRetrievalAllowed: true,
+          ...sourceFailure.expectedSourceAvailability,
+          ...sourceFailure.expectedDerivation,
+          serverFactsInputReady: false,
+          serverFactsContractCallAllowed: false,
+          routeConsumerAllowed: false,
+          preparationInputReady: false,
+          purePreparationContractCallAllowed: false,
+          preparedDraftPreflightAvailable: false,
+          preparedDraftStoreCallAllowed: false,
+          metadataOnlySourceDerivation: true,
+          rawIdempotencyKeyIncluded: false,
+          draftWritePersistenceAllowed: false,
+          draftPersistenceAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false,
+          routeEnablementAllowed: false,
+          featureFlagEnablementAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false,
+          requiredControls: [],
+          reasonCodes: sourceFailure.expectedReasons
+        });
+        expect(body.draftServerFacts).toMatchObject({
+          status: "blocked",
+          draftServerFactsAllowed: false,
+          preparationInputFactsAvailable: false,
+          purePreparationContractCallAllowed: false,
+          preparedDraftPreflightAvailable: false,
+          preparedDraftStoreCallAllowed: false,
+          rawIdempotencyKeyIncluded: false,
+          draftWritePersistenceAllowed: false,
+          writesAllowed: false
+        });
+        expectExactObjectKeys(body.draftPreparation ?? {}, exactDraftPreparationResponseKeys);
+        expect(body.draftPreparation).toMatchObject({
+          status: "blocked",
+          draftPreparationCandidateAllowed: false,
+          metadataOnlyCandidate: true,
+          rawIdempotencyKeyIncluded: false,
+          draftWritePersistenceAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false
+        });
+        expectExactObjectKeys(body.draftPreflight ?? {}, exactDraftPreflightResponseKeys);
+        expect(body.draftPreflight).toMatchObject({
+          status: "blocked",
+          preparedDraftPreflightAllowed: false,
+          newPreparedDraftCandidateAllowed: false,
+          idempotentExistingDraftAllowed: false,
+          metadataOnlyPreflight: true,
+          rawIdempotencyKeyIncluded: false,
+          draftWritePersistenceAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false
+        });
+        expect(body).not.toHaveProperty("draftWrite");
+        expectNoRequestBodyIdentifierEcho(response.body);
+        expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expectOnlyDraftDigestLookups(draftStore, []);
+        expectOnlyDraftListLookups(draftStore, []);
+        expectOnlyDraftDetailLookups(draftStore, []);
+        expectNoDraftStoreWrites(draftStore);
+        expectNoTerminalDraftWrites(draftStore);
+        expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft"]);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
     }
   });
 

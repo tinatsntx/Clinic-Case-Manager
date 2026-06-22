@@ -34,6 +34,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummarySnapshots,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStatuses,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryVerdicts,
@@ -79,6 +80,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummarySnapshots,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStates,
   summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryBoards,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStatuses,
   summarizeCaseProofDemoPacketHandoffRouteSummaryVerdicts,
@@ -166,7 +168,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummarySnapshots: getSyntheticCaseProofDemoPacketHandoffRouteSummarySnapshots(),
       handoffRouteSummaryOverviews: getSyntheticCaseProofDemoPacketHandoffRouteSummaryOverviews(),
       handoffRouteSummaryStates: getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates(),
-      handoffRouteSummaryQueues: getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues()
+      handoffRouteSummaryQueues: getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues(),
+      handoffRouteSummaryBoards: getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards()
     });
 
     expect(serialized).not.toMatch(
@@ -1340,6 +1343,40 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-board rows", () => {
+    const handoffRouteSummaryBoards = getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards();
+
+    expect(handoffRouteSummaryBoards.map((item) => item.key)).toEqual([
+      "packet-route-summary-board",
+      "staff-note-route-summary-board",
+      "delivery-route-summary-board",
+      "exchange-route-summary-board",
+      "production-route-summary-board"
+    ]);
+    expect(
+      handoffRouteSummaryBoards.find((item) => item.key === "staff-note-route-summary-board")
+    ).toMatchObject({
+      routeSummaryBoardArea: "Staff note route-summary-board preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-board preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryBoards.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-board context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-board preview item.",
+      "Delivery route-summary-board context stays parked in this demo.",
+      "Exchange route-summary-board context stays parked in this demo.",
+      "Production route-summary-board context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryBoards(handoffRouteSummaryBoards)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1653,6 +1690,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues()[0]?.routeSummaryQueueArea).toBe(
       "Packet route-summary-queue preview"
+    );
+    const handoffRouteSummaryBoards = getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards();
+    handoffRouteSummaryBoards[0] = {
+      ...handoffRouteSummaryBoards[0],
+      routeSummaryBoardArea: "Mutated route-summary-board"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards()[0]?.routeSummaryBoardArea).toBe(
+      "Packet route-summary-board preview"
     );
   });
 });

@@ -16,9 +16,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 176 external-exchange route-registration tuple static hardening.
-- Latest GitHub CI-verified CaseProof slice commit: `a017303c10b9d1f3855d5f152a95e4dc7e7dac4e`
-- Latest GitHub CI evidence: Web Sync CI run `27945721668` passed for `a017303c10b9d1f3855d5f152a95e4dc7e7dac4e`
+- Latest local-verified slice in this working tree: Slice 177 terminal same-key retry fail-closed proof.
+- Latest GitHub CI-verified CaseProof slice commit: `f66e96ed76d6f60b95880ae0ed70d806be073f40`
+- Latest GitHub CI evidence: Web Sync CI run `27946049982` passed for `f66e96ed76d6f60b95880ae0ed70d806be073f40`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
 - GitHub check for Slice 160: direct `gh run watch 27934209334 --exit-status --interval 10` returned Web Sync CI run `27934209334` completed successfully for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
 - GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
@@ -1202,6 +1202,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 38 tests.
 
+## Slice 177 Verification Summary
+
+- Recorded hosted CI proof for Slice 176: Web Sync CI run `27946049982` passed for `f66e96ed76d6f60b95880ae0ed70d806be073f40`.
+- Added route-level coverage proving an identical confirm/cancel terminal POST retry after a successful terminal transition sees no prepared row, returns opaque fail-closed metadata, and does not attempt a second terminal write.
+- The proof injects source retriever, lab-directory, and fetch sentinels and confirms the retry performs only the account-scoped detail read, with no draft write, second terminal write, source retrieval, fetch call, lab lookup, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 39 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 176 locks the external-exchange route registration tuples to the correct operation/body-class/handler shapes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 177 locks same-key terminal retries to fail closed without a second terminal write. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

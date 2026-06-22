@@ -6,11 +6,13 @@ import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSele
 import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketNextSteps,
+  getSyntheticCaseProofDemoPacketOverview,
   getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoPacketTimeline,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketNextSteps,
+  summarizeCaseProofDemoPacketOverview,
   summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoPacketTimeline,
   summarizeCaseProofDemoWorkflowChecklist,
@@ -108,6 +110,11 @@ export function SettingsPage({
   const demoPacketTimelineSummary = useMemo(
     () => summarizeCaseProofDemoPacketTimeline(demoPacketTimeline),
     [demoPacketTimeline]
+  );
+  const demoPacketOverview = useMemo(() => getSyntheticCaseProofDemoPacketOverview(), []);
+  const demoPacketOverviewSummary = useMemo(
+    () => summarizeCaseProofDemoPacketOverview(demoPacketOverview),
+    [demoPacketOverview]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -596,6 +603,41 @@ export function SettingsPage({
                 {demoPacketTimeline.map((item) => (
                   <tr key={item.key}>
                     <td>{item.milestone}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet overview summary">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet overview summary</h2>
+            <span>
+              {demoPacketOverviewSummary.clear} clear, {demoPacketOverviewSummary.review} needs review,{" "}
+              {demoPacketOverviewSummary.waiting} waiting
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Area</th>
+                  <th>Status</th>
+                  <th>Summary</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketOverview.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.area}</td>
                     <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
                     <td>{item.detail}</td>
                   </tr>

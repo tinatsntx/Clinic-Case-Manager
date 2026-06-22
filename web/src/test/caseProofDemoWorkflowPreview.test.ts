@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketNextSteps,
+  getSyntheticCaseProofDemoPacketOverview,
   getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoPacketTimeline,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketNextSteps,
+  summarizeCaseProofDemoPacketOverview,
   summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoPacketTimeline,
   summarizeCaseProofDemoWorkflowChecklist,
@@ -46,7 +48,8 @@ describe("CaseProof demo workflow preview", () => {
       details: getSyntheticCaseProofDemoPacketDetails(),
       requirements: getSyntheticCaseProofDemoPacketRequirements(),
       nextSteps: getSyntheticCaseProofDemoPacketNextSteps(),
-      timeline: getSyntheticCaseProofDemoPacketTimeline()
+      timeline: getSyntheticCaseProofDemoPacketTimeline(),
+      overview: getSyntheticCaseProofDemoPacketOverview()
     });
 
     expect(serialized).not.toMatch(
@@ -145,6 +148,23 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet overview summary rows", () => {
+    const overview = getSyntheticCaseProofDemoPacketOverview();
+
+    expect(overview.map((item) => item.key)).toEqual(["packet-mode", "review-state", "route-mode", "readiness"]);
+    expect(overview.find((item) => item.key === "review-state")).toMatchObject({
+      area: "Review state",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketOverview(overview)).toEqual({
+      total: 4,
+      clear: 1,
+      review: 1,
+      waiting: 2
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -185,5 +205,10 @@ describe("CaseProof demo workflow preview", () => {
     timeline[0] = { ...timeline[0], milestone: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketTimeline()[0]?.milestone).toBe("Capture");
+
+    const overview = getSyntheticCaseProofDemoPacketOverview();
+    overview[0] = { ...overview[0], area: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketOverview()[0]?.area).toBe("Packet mode");
   });
 });

@@ -16,9 +16,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 166 read-route DTO minimization boundary hardening.
-- Latest GitHub CI-verified CaseProof slice commit: `351c368e13924509250bec2fce1c98ba89179575`
-- Latest GitHub CI evidence: Web Sync CI run `27935575280` passed for `351c368e13924509250bec2fce1c98ba89179575`
+- Latest local-verified slice in this working tree: Slice 167 read-route source-retriever isolation hardening.
+- Latest GitHub CI-verified CaseProof slice commit: `fe93ebd9b1ffcc49abd0dbdf6ed5c39dcfb52b71`
+- Latest GitHub CI evidence: Web Sync CI run `27935854081` passed for `fe93ebd9b1ffcc49abd0dbdf6ed5c39dcfb52b71`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
 - GitHub check for Slice 160: direct `gh run watch 27934209334 --exit-status --interval 10` returned Web Sync CI run `27934209334` completed successfully for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
 - GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
@@ -1130,6 +1130,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 31 tests.
 
+## Slice 167 Verification Summary
+
+- Recorded hosted CI proof for Slice 166: Web Sync CI run `27935854081` passed for `fe93ebd9b1ffcc49abd0dbdf6ed5c39dcfb52b71`.
+- Added route-level coverage proving successful and missing enabled read-draft GET responses ignore an injected source retriever, even when that retriever would throw if called.
+- The proof confirms only account-scoped detail lookups occur, with no source retriever call, fetch call, lab-directory lookup, digest lookup, list lookup, draft write, terminal write, dispatch, lab exchange, status write, public link, attachment, AI, production flag enablement, broader POST route persistence, broader terminal behavior, or PHI behavior.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 32 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 166 hardens the read-draft GET DTO minimization boundary without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 167 hardens read-draft GET source-retriever isolation without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

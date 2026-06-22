@@ -29,6 +29,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryGrids,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryNotes,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryOverviews,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryRecaps,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryReadouts,
@@ -77,6 +78,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryGrids,
   summarizeCaseProofDemoPacketHandoffRouteSummaryNotes,
   summarizeCaseProofDemoPacketHandoffRouteSummaryOverviews,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryLayouts,
   summarizeCaseProofDemoPacketHandoffRouteSummaryPanels,
   summarizeCaseProofDemoPacketHandoffRouteSummaryRecaps,
   summarizeCaseProofDemoPacketHandoffRouteSummaryReadouts,
@@ -175,7 +177,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryQueues: getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues(),
       handoffRouteSummaryBoards: getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards(),
       handoffRouteSummaryGrids: getSyntheticCaseProofDemoPacketHandoffRouteSummaryGrids(),
-      handoffRouteSummaryPanels: getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels()
+      handoffRouteSummaryPanels: getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels(),
+      handoffRouteSummaryLayouts: getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts()
     });
 
     expect(serialized).not.toMatch(
@@ -1447,6 +1450,38 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-layout rows", () => {
+    const handoffRouteSummaryLayouts = getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts();
+
+    expect(handoffRouteSummaryLayouts.map((item) => item.key)).toEqual([
+      "packet-route-summary-layout",
+      "staff-note-route-summary-layout",
+      "delivery-route-summary-layout",
+      "exchange-route-summary-layout",
+      "production-route-summary-layout"
+    ]);
+    expect(handoffRouteSummaryLayouts.find((item) => item.key === "staff-note-route-summary-layout")).toMatchObject({
+      routeSummaryLayoutArea: "Staff note route-summary-layout preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-layout preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryLayouts.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-layout context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-layout preview item.",
+      "Delivery route-summary-layout context stays parked in this demo.",
+      "Exchange route-summary-layout context stays parked in this demo.",
+      "Production route-summary-layout context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryLayouts(handoffRouteSummaryLayouts)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1784,6 +1819,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryPanels()[0]?.routeSummaryPanelArea).toBe(
       "Packet route-summary-panel preview"
+    );
+    const handoffRouteSummaryLayouts = getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts();
+    handoffRouteSummaryLayouts[0] = {
+      ...handoffRouteSummaryLayouts[0],
+      routeSummaryLayoutArea: "Mutated route-summary-layout"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryLayouts()[0]?.routeSummaryLayoutArea).toBe(
+      "Packet route-summary-layout preview"
     );
   });
 });

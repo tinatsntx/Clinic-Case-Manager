@@ -8,6 +8,15 @@ export interface CaseProofDemoWorkflowStep {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoWorkflowChecklistItem {
+  key: string;
+  requirement: string;
+  statusLabel: string;
+  ownerLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -26,11 +35,61 @@ export interface CaseProofDemoWorkflowSummary {
   attention: number;
 }
 
+export interface CaseProofDemoWorkflowChecklistSummary {
+  total: number;
+  ready: number;
+  attention: number;
+  locked: number;
+}
+
 const syntheticSteps: readonly CaseProofDemoWorkflowStep[] = Object.freeze([
   step("capture", "Clinic capture", "Draft packet", "Synthetic case facts are gathered into a case packet.", "neutral"),
   step("review", "Completeness review", "Needs staff review", "One checklist item is still marked for human review.", "warn"),
   step("route", "Lab route", "Manual packet candidate", "The selected lab can be previewed without starting exchange.", "neutral"),
   step("ready", "Lab readiness", "Blocked before send", "The packet is not sent until review and delivery are explicitly approved.", "warn")
+]);
+
+const syntheticChecklist: readonly CaseProofDemoWorkflowChecklistItem[] = Object.freeze([
+  checklistItem(
+    "packet",
+    "Packet foundation",
+    "Ready",
+    "Office",
+    "Synthetic packet metadata is present without case details.",
+    "good"
+  ),
+  checklistItem(
+    "requirements",
+    "Required items",
+    "Needs review",
+    "Staff",
+    "One synthetic requirement still needs human review.",
+    "warn"
+  ),
+  checklistItem(
+    "route",
+    "Lab route",
+    "Ready",
+    "Office",
+    "A synthetic lab route is selected for preview only.",
+    "good"
+  ),
+  checklistItem(
+    "exchange",
+    "Exchange controls",
+    "Blocked",
+    "System",
+    "Sending and lab exchange stay blocked in this demo.",
+    "warn"
+  ),
+  checklistItem(
+    "release",
+    "Release safety",
+    "Locked",
+    "System",
+    "Release flags and sensitive-data handling remain disabled.",
+    "neutral"
+  )
 ]);
 
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
@@ -52,6 +111,10 @@ export function getSyntheticCaseProofDemoWorkflowPreview(): CaseProofDemoWorkflo
   };
 }
 
+export function getSyntheticCaseProofDemoWorkflowChecklist(): CaseProofDemoWorkflowChecklistItem[] {
+  return syntheticChecklist.map((item) => ({ ...item }));
+}
+
 export function summarizeCaseProofDemoWorkflowPreview(
   preview: CaseProofDemoWorkflowPreview
 ): CaseProofDemoWorkflowSummary {
@@ -60,6 +123,19 @@ export function summarizeCaseProofDemoWorkflowPreview(
     total: preview.steps.length,
     attention,
     ready: preview.steps.length - attention
+  };
+}
+
+export function summarizeCaseProofDemoWorkflowChecklist(
+  checklist: CaseProofDemoWorkflowChecklistItem[]
+): CaseProofDemoWorkflowChecklistSummary {
+  const ready = checklist.filter((item) => item.tone === "good").length;
+  const attention = checklist.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: checklist.length,
+    ready,
+    attention,
+    locked: checklist.length - ready - attention
   };
 }
 
@@ -74,6 +150,24 @@ function step(
     key,
     label,
     statusLabel,
+    detail,
+    tone
+  });
+}
+
+function checklistItem(
+  key: string,
+  requirement: string,
+  statusLabel: string,
+  ownerLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoWorkflowChecklistItem {
+  return Object.freeze({
+    key,
+    requirement,
+    statusLabel,
+    ownerLabel,
     detail,
     tone
   });

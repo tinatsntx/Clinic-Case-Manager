@@ -2575,6 +2575,18 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRegion).getByText("Manual packet candidate")).toBeInTheDocument();
     expect(within(workflowRegion).getByText("Lab readiness")).toBeInTheDocument();
     expect(within(workflowRegion).getByText("Blocked before send")).toBeInTheDocument();
+    const checklistRegion = await screen.findByRole("region", { name: "CaseProof readiness checklist" });
+    expect(within(checklistRegion).getByRole("heading", { name: "CaseProof readiness checklist" })).toBeInTheDocument();
+    expect(within(checklistRegion).getByText("2 ready, 2 needs review, 1 locked")).toBeInTheDocument();
+    expect(within(checklistRegion).getByText("Synthetic only")).toBeInTheDocument();
+    expect(within(checklistRegion).getByText("Packet foundation")).toBeInTheDocument();
+    expect(within(checklistRegion).getAllByText("Ready")).toHaveLength(2);
+    expect(within(checklistRegion).getByText("Required items")).toBeInTheDocument();
+    expect(within(checklistRegion).getByText("One synthetic requirement still needs human review.")).toBeInTheDocument();
+    expect(within(checklistRegion).getByText("Exchange controls")).toBeInTheDocument();
+    expect(within(checklistRegion).getByText("Sending and lab exchange stay blocked in this demo.")).toBeInTheDocument();
+    expect(within(checklistRegion).getByText("Release safety")).toBeInTheDocument();
+    expect(within(checklistRegion).getByText("Release flags and sensitive-data handling remain disabled.")).toBeInTheDocument();
 
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
@@ -2606,15 +2618,23 @@ describe("Clinic Case Manager web app", () => {
       aiExtractAvailable: 0
     });
     expect(window.location.href).toBe(initialLocation);
-    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet/i.test(`${String(key)} ${String(value)}`))).toBe(false);
-    expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet/i.test(String(key)))).toBe(false);
+    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|workflow|packet|checklist/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|workflow|packet|checklist/i.test(String(key)))).toBe(false);
     expect(within(workflowRegion).queryByRole("button")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(checklistRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(checklistRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(checklistRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(checklistRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(checklistRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(workflowRegion.textContent).not.toMatch(
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
+    );
+    expect(checklistRegion.textContent).not.toMatch(
+      /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical/iu
     );
 
     storageSet.mockRestore();

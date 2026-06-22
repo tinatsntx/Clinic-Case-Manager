@@ -4,7 +4,9 @@ import { StatusPill } from "../components/StatusPill";
 import { webConfig } from "../config";
 import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import {
+  getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
 import {
@@ -78,6 +80,11 @@ export function SettingsPage({
   const demoWorkflowSummary = useMemo(
     () => summarizeCaseProofDemoWorkflowPreview(demoWorkflowPreview),
     [demoWorkflowPreview]
+  );
+  const demoWorkflowChecklist = useMemo(() => getSyntheticCaseProofDemoWorkflowChecklist(), []);
+  const demoWorkflowChecklistSummary = useMemo(
+    () => summarizeCaseProofDemoWorkflowChecklist(demoWorkflowChecklist),
+    [demoWorkflowChecklist]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -403,6 +410,43 @@ export function SettingsPage({
                     <td>{step.label}</td>
                     <td><StatusPill tone={step.tone}>{step.statusLabel}</StatusPill></td>
                     <td>{step.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof readiness checklist">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof readiness checklist</h2>
+            <span>
+              {demoWorkflowChecklistSummary.ready} ready, {demoWorkflowChecklistSummary.attention} needs review,{" "}
+              {demoWorkflowChecklistSummary.locked} locked
+            </span>
+          </div>
+          <StatusPill tone="warn">Synthetic only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Requirement</th>
+                  <th>Status</th>
+                  <th>Owner</th>
+                  <th>Boundary</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoWorkflowChecklist.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.requirement}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.ownerLabel}</td>
+                    <td>{item.detail}</td>
                   </tr>
                 ))}
               </tbody>

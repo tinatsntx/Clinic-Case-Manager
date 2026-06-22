@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Request-body schema planning, pure metadata-only request-body schema contract, historical runtime non-adoption proof, parser-readiness guard, and route-local parser proof now exist. This document, the pure contract, and the parser proof do not add API clients, create UI, write data, create or write draft rows, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
+Status: Request-body schema planning, pure metadata-only request-body schema contract, historical runtime non-adoption proof, parser-readiness guard, and route-local parser proof now exist. The create-draft parser proof may now perform exactly one sanitized prepared-row write after sanitized preflight and prove readback through the existing GET seam. This document, the pure contract, and the parser proof do not add API clients, create UI, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior.
 
 ## Purpose
 
@@ -14,17 +14,17 @@ This answers only one static planning question:
 If a later slice defines metadata-only request-body schemas for draft preparation, what fields are allowed and what fields must fail closed?
 ```
 
-It is not permission to create drafts, write draft rows, dispatch sends, exchange cases with labs, write status events, accept lab cases, send missing-info requests, enable flags, or process PHI. Slice 104 separately permits only the sanitized parser proof in `sync-backend/src/routes/caseProofExternalExchange.ts`.
+It is not permission beyond the current create-draft prepared-row write/readback proof to create additional drafts, write other draft rows, dispatch sends, exchange cases with labs, write status events, accept lab cases, send missing-info requests, enable flags, or process PHI. Slice 104 separately permits the sanitized parser proof in `sync-backend/src/routes/caseProofExternalExchange.ts`; later slices narrowly added create-draft prepared-row write and readback proof only.
 
 ## Current Runtime Boundary
 
 The current route posture is:
 
 - `CASEPROOF_EXTERNAL_EXCHANGE_ENABLED=false` returns disabled `404` before auth and before body parsing;
-- synthetic enabled POST requests are evaluated by parser proof only after auth, operator role, no query metadata, exactly one active membership, and allowed route policy;
+- synthetic enabled POST requests are evaluated by parser proof only after auth, operator role, no query metadata, exactly one active membership, and allowed route policy, with the create-draft path allowed to write one metadata-only prepared row only after sanitized preflight;
 - valid contract-shaped POST bodies return sanitized parser summaries without echoing body identifiers;
 - any query string is rejected before account lookup without passing client query keys into policy evaluation;
-- the route reads `request.body` only in the route-local parser-proof handler, does not define body schemas, and does not write data.
+- the route reads `request.body` only in the route-local parser-proof handler, does not define body schemas, and writes only the single metadata-only prepared row approved for the create-draft path after sanitized preflight.
 
 Any later exchange implementation must preserve disabled `404` before body parsing while the flag is false.
 
@@ -151,8 +151,8 @@ Before any future behavior beyond the current route-local parser proof parses or
 - account, actor, role, lab, linked account, and permission facts are server-derived;
 - exactly one active membership is required before any draft posture is evaluated;
 - all non-dispatch contract operational switches remain false;
-- POST parser proof does not call the draft store create method; `draftWriteReadiness` is route-level server-derived draft-write context/readiness only, `draftPreparationHandoff` is route-level draft-preparation handoff proof only, `draftPreparation` and `draftPreflight` are sanitized metadata-only proofs, and the no-body internal GET draft route uses only the store read method. No POST draft persistence, store write call, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists.
+- POST parser proof calls the draft store create method only from the create-draft route after sanitized prepared-draft preflight; `draftWriteReadiness` is route-level server-derived draft-write context/readiness only, `draftPreparationHandoff` is route-level draft-preparation handoff proof only, `draftPreparation` and `draftPreflight` are sanitized metadata-only proofs, `draftWrite` is sanitized metadata-only prepared-row write proof, and the no-body internal GET draft route uses only the store read method. No confirm/cancel store write, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, broader POST draft persistence, or PHI behavior exists.
 
 ## Next Gate
 
-The pure metadata-only request-body schema contract is implemented in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`, and disabled/no-parse request-body schema runtime non-adoption proof is documented in `docs/caseproof-external-exchange-request-body-runtime-non-adoption.md`. Route-local parser proof is now limited to sanitized POST parser summaries; later draft-write behavior remains separate, write-free, UI-free, production-disabled, and PHI-free until an explicitly scoped slice changes it.
+The pure metadata-only request-body schema contract is implemented in `sync-backend/src/platform/caseProofExternalExchangeRequestBodyContract.ts`, and disabled/no-parse request-body schema runtime non-adoption proof is documented in `docs/caseproof-external-exchange-request-body-runtime-non-adoption.md`. Route-local parser proof now includes sanitized POST parser summaries plus the single create-draft prepared-row write/readback proof; later confirm/cancel writes, dispatch, exchange, status-event, UI, production flag, and PHI behavior remain separate until an explicitly scoped slice changes them.

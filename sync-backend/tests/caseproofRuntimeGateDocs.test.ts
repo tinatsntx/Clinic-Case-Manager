@@ -180,8 +180,9 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(runtimePlan).toContain("server routing decision, packet review, verified-lab lookup, and server draft-context sources");
     expect(runtimePlan).toContain("server-facts contract is route-consumed only for sanitized metadata assembly");
     expect(runtimePlan).toContain("direct route source-helper calls");
-    expect(runtimePlan).toContain("before any POST route calls the store");
-    expect(runtimePlan).toContain("No send, exchange, lab acceptance, status event, POST route draft persistence");
+    expect(runtimePlan).toContain("exactly one create-draft POST route store call after sanitized preflight");
+    expect(runtimePlan).toContain("post-write readback through the read-only GET seam");
+    expect(runtimePlan).toContain("No send, exchange, lab acceptance, status event, confirm/cancel store write");
     expect(runtimePlan).toContain("Explicit Non-Enablement");
     const roadmap = readRepoFile("docs/caseproof-platform-roadmap.md");
     expect(roadmap).toContain("approved Settings-only read-only lab directory web display/client");
@@ -289,7 +290,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("External exchange/send route-manifest and disabled-route planning is complete");
     expect(handoff).toContain("pure external exchange/send route-policy contract");
     expect(handoff).toContain("enabled synthetic metadata-only route policy adoption is complete");
-    expect(handoff).toContain("route-local request-body parser proof, read-only internal GET draft route, pure preparation candidate contract, draft-write scope planning, prepared-draft preflight/idempotency contract, isolated Postgres prepared-draft create proof, route-level draft-write readiness, draft-preparation handoff, draft assembly, server-facts readiness, source planning, source derivation, sanitized server-facts assembly, lab-directory DTO cleanup, route-level sanitized draft-preparation proof, route-level sanitized prepared-draft preflight proof, and narrow create-draft POST prepared-row write proof are complete");
+    expect(handoff).toContain("route-local request-body parser proof, read-only internal GET draft route, pure preparation candidate contract, draft-write scope planning, prepared-draft preflight/idempotency contract, isolated Postgres prepared-draft create proof, route-level draft-write readiness, draft-preparation handoff, draft assembly, server-facts readiness, source planning, source derivation, sanitized server-facts assembly, lab-directory DTO cleanup, route-level sanitized draft-preparation proof, route-level sanitized prepared-draft preflight proof, narrow create-draft POST prepared-row write proof, and read-only/synthetic prepared-row post-write readback proof are complete");
     expect(handoff).toContain("Slice 122 Prepared Draft Store Write Proof");
     expect(handoff).toContain("Slice 123 Draft Write Readiness Proof");
     expect(handoff).toContain("Slice 124 Draft Preparation Handoff Proof");

@@ -6,7 +6,7 @@ Generated: 2026-06-21
 
 Metadata-only read response contract for the internal `GET /v1/caseproof/external-exchange/drafts/:draftId` response.
 
-This slice wires only the internal GET route to the Postgres draft store read method. The store now has a separate prepared-draft create proof, but this read route does not call it. This contract does not create web or iOS UI, does not create POST route write paths, and does not enable production behavior.
+This slice wires only the internal GET route to the Postgres draft store read method. The store now has a separate prepared-draft create proof, and the create-draft POST route has a narrow prepared-row write proof. Slice 136 proves a written synthetic prepared row can be observed only by calling this existing read-only GET seam. This contract does not create web or iOS UI, does not create additional POST write paths, and does not enable production behavior.
 
 ## Response Contract
 
@@ -52,4 +52,4 @@ The contract keeps every operational switch false:
 - `aiRuntimeAllowed: false`
 - `productionPhiEntryAllowed: false`
 
-No POST route adoption beyond the existing parser proof, draft write persistence, send dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior is approved by this contract.
+No route adoption beyond the existing read-only GET seam and the separately approved create-draft prepared-row write/readback proof, send dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, broader POST draft persistence, or PHI behavior is approved by this contract.

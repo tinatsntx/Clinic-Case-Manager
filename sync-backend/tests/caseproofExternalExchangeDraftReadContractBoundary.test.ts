@@ -123,17 +123,19 @@ describe("CaseProof external exchange draft read contract boundary", () => {
     expect(contract).not.toMatch(/sourceAccountId:[^\n]*record\.sourceAccountId|createdByAccountId:[^\n]*record\.createdByAccountId|linkedCaseProofAccountId:[^\n]*record\.linkedCaseProofAccountId|idempotencyKeyDigest:[^\n]*record\.idempotencyKeyDigest|targetLabId:[^\n]*record\.targetLabId|targetLabDirectoryEntryId:[^\n]*record\.targetLabDirectoryEntryId/u);
   });
 
-  it("documents the read contract with only read-only route adoption and no draft writes", () => {
+  it("documents the read contract with only the approved read-only route and readback seam", () => {
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-read-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
     expect(doc).toContain("Metadata-only read response contract");
     expect(doc).toContain("wires only the internal GET route to the Postgres draft store read method");
-    expect(doc).toContain("separate prepared-draft create proof, but this read route does not call it");
+    expect(doc).toContain("separate prepared-draft create proof, and the create-draft POST route has a narrow prepared-row write proof");
+    expect(doc).toContain("Slice 136 proves a written synthetic prepared row can be observed only by calling this existing read-only GET seam");
     expect(doc).toContain("no source account IDs, created-by account IDs, target lab IDs, linked CaseProof account IDs, idempotency digests, routing IDs, packet IDs, raw payloads, public URLs, attachment fields, AI fields, or PHI");
     expect(doc).toContain("draftWritePersistenceAllowed: false");
     expect(doc).toContain("sendDispatchAllowed: false");
     expect(doc).toContain("productionPhiEntryAllowed: false");
+    expect(doc).toContain("broader POST draft persistence");
     expect(index).toContain("caseProofExternalExchangeDraftReadContract");
     expect(index).toContain("Read-only GET draft response");
   });

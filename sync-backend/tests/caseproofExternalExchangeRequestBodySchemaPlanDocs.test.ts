@@ -68,22 +68,25 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
       "pure metadata-only request-body schema contract, historical runtime non-adoption proof, parser-readiness guard, and route-local parser proof now exist"
     );
     expect(plan).toContain(
-      "do not add API clients, create UI, write data, create or write draft rows, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
+      "do not add API clients, create UI, dispatch sends, exchange cases with labs, create status events, accept or hold lab cases, enable production flags, issue public links, upload/store attachments, call AI, start a pilot, or create PHI behavior"
     );
     expect(plan).toContain("route-local parser proof now exist");
-    expect(plan).toContain("Slice 104 separately permits only the sanitized parser proof");
-    expect(plan).toContain("not permission to create drafts, write draft rows, dispatch sends, exchange cases with labs");
+    expect(plan).toContain("Slice 104 separately permits the sanitized parser proof");
+    expect(plan).toContain("later slices narrowly added create-draft prepared-row write and readback proof only");
+    expect(plan).toContain("not permission beyond the current create-draft prepared-row write/readback proof");
+    expect(plan).toContain("write other draft rows, dispatch sends, exchange cases with labs");
   });
 
-  it("pins current runtime behavior to sanitized parser proof only", () => {
+  it("pins current runtime behavior to sanitized parser proof plus the one create-draft write", () => {
     const plan = readRepoFile(planDoc);
 
     expect(plan).toContain("disabled `404` before auth and before body parsing");
     expect(plan).toContain("synthetic enabled POST requests are evaluated by parser proof only after auth");
+    expect(plan).toContain("create-draft path allowed to write one metadata-only prepared row only after sanitized preflight");
     expect(plan).toContain("valid contract-shaped POST bodies return sanitized parser summaries");
     expect(plan).toContain("without echoing body identifiers");
     expect(plan).toContain("any query string is rejected before account lookup without passing client query keys into policy evaluation");
-    expect(plan).toContain("reads `request.body` only in the route-local parser-proof handler, does not define body schemas, and does not write data");
+    expect(plan).toContain("reads `request.body` only in the route-local parser-proof handler, does not define body schemas, and writes only the single metadata-only prepared row approved for the create-draft path after sanitized preflight");
     expect(plan).toContain("must preserve disabled `404` before body parsing while the flag is false");
   });
 
@@ -172,10 +175,10 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     expect(plan).toContain("malformed JSON, oversized JSON, multipart, binary, attachment-shaped, public-link-shaped, AI-shaped, delivery-shaped, and PHI-shaped bodies fail closed");
     expect(plan).toContain("exactly one active membership is required");
     expect(plan).toContain("all non-dispatch contract operational switches remain false");
-    expect(plan).toContain("POST parser proof does not call the draft store create method");
+    expect(plan).toContain("POST parser proof calls the draft store create method only from the create-draft route after sanitized prepared-draft preflight");
     expect(plan).toContain("route-level server-derived draft-write context/readiness only");
     expect(plan).toContain("route-level draft-preparation handoff proof only");
-    expect(plan).toContain("No POST draft persistence, store write call, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, or PHI behavior exists");
+    expect(plan).toContain("No confirm/cancel store write, exchange store, status-event store, lab-acceptance store, queue, delivery integration, API client, UI, production flag enablement, broader POST draft persistence, or PHI behavior exists");
   });
 
   it("keeps owner-review focused on checklist and non-approval", () => {

@@ -73,7 +73,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
   it("defines the store-level write proof and the narrow POST route adoption proof", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("Draft-write scope planning plus isolated store-level create proof and narrow create-draft POST adoption proof");
+    expect(plan).toContain("Draft-write scope planning plus isolated store-level create proof, narrow create-draft POST adoption proof, and read-only/synthetic post-write readback proof");
     expect(plan).toContain("route-level server-derived draft-write context/readiness");
     expect(plan).toContain("route-level draft-preparation handoff proof");
     expect(plan).toContain("route-level draft assembly proof");
@@ -81,7 +81,9 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("route-level sanitized draft server fact-derivation proof");
     expect(plan).toContain("implements `createPreparedDraftIfAbsent`");
     expect(plan).toContain("implements only the create-draft POST route write adoption proof");
+    expect(plan).toContain("readback happens only through the existing read-only internal GET draft seam");
     expect(plan).toContain("calls `createPreparedDraftIfAbsent` from the create-draft POST route only after sanitized prepared-draft preflight");
+    expect(plan).toContain("can be read back only through `GET /v1/caseproof/external-exchange/drafts/:draftId` as minimized `policy` plus `draftRead`");
     expect(plan).toContain("permission only for the isolated store method and the single post-preflight route call");
     expect(plan).toContain("not permission for confirm/cancel route writes");
   });
@@ -107,6 +109,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(plan).toContain("the pure draft preparation contract is route-consumed only for sanitized metadata proof");
     expect(plan).toContain("the prepared-draft preflight contract is route-consumed only for sanitized `draftPreflight` metadata");
     expect(plan).toContain("only the create-draft POST route may persist one metadata-only prepared draft row after preflight");
+    expect(plan).toContain("post-write readback is limited to the existing read-only internal GET draft seam and returns only minimized `policy` plus `draftRead`");
     expect(plan).toContain("confirm and cancel POST routes remain parser-only and receive no write-capable store");
     expect(plan).toContain("no service, API client, UI, production gate, deployment file, or script calls the store write method");
   });

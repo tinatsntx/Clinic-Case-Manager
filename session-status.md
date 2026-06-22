@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 135 read-only/synthetic create-draft prepared-row route write proof.
-- Latest GitHub CI-verified CaseProof slice commit: `ad7dbd5bff3432e4e0468980442ef1949211b168`
-- Latest GitHub CI evidence: Web Sync CI run `27921371246` passed for `ad7dbd5bff3432e4e0468980442ef1949211b168`
+- Latest local-verified slice in this working tree: Slice 136 read-only/synthetic prepared-row post-write readback proof.
+- Latest GitHub CI-verified CaseProof slice commit: `8abc44fa4d88bf3c485ea194628e9a5963a5abef`
+- Latest GitHub CI evidence: Web Sync CI run `27922087261` passed for `8abc44fa4d88bf3c485ea194628e9a5963a5abef`
+- GitHub check for Slice 135: direct `gh run list --commit 8abc44fa4d88bf3c485ea194628e9a5963a5abef --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922087261` completed successfully.
 - GitHub check for Slice 134: direct `gh run list --commit ad7dbd5bff3432e4e0468980442ef1949211b168 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27921371246` completed successfully.
 - GitHub check for Slice 118: direct `gh run view 27908508550 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27908508550` completed successfully for `de34e5365021cc5837c1423ba7b56fe51f745f18`.
 - GitHub check for Slice 120: direct `gh run view 27909104586 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27909104586` completed successfully for `490a9d4f72e6afaca6ed903b421f2ccaba3a1256`.
@@ -838,6 +839,16 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no new route, API client, UI, auth change, config, migration, route SQL, direct source-helper call, lab-directory store lookup, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 20 tests; focused draft-write/docs guard bundle 13 files / 64 tests; stale boundary rerun 4 files / 17 tests; backend full suite 147 files / 1327 tests; backend build; `git diff --check` with CRLF notices only; route/app no-go scans for SQL, fetch/send/public-link/attachment/AI/PHI tokens with no matches except the existing CORS method string; changed-line sensitive-pattern scan with no matches; and route handler shape scan showing one write-capable create-draft handler, one read handler, and two parser-only confirm/cancel handlers.
 
+## Slice 136 Verification Summary
+
+- Added route-level proof that a synthetic create-draft POST write can be read back only through the existing read-only internal GET draft seam.
+- The POST response still returns only sanitized `draftWrite` metadata and does not expose a draft ID, draft payload, account IDs, routing IDs, packet IDs, lab IDs, idempotency digests, raw idempotency keys, or PHI-shaped fields.
+- The readback response returns only sanitized `policy` plus `draftRead` metadata and the minimized prepared-draft DTO fields.
+- Confirm and cancel POST routes remain parser-only and receive no write-capable store.
+- Updated route tests plus runtime-gate, request-body schema, contract-index, read-contract, write-scope, roadmap/status, handoff, and coordination docs so this is a post-write readback proof only.
+- This slice adds no new route, API client, UI, auth change, config, migration, route SQL, direct source-helper call, lab-directory store lookup, confirm/cancel write, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, or PHI behavior.
+- Local verification passed: focused route/docs guard bundle 6 files / 56 tests; backend full suite 147 files / 1328 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches; route/app no-go scan for fetch/send/public-link/attachment/AI/PHI tokens with no matches; and route/app SQL scan with only the existing CORS method string.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -869,4 +880,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Slice 135 has completed the narrow create-draft POST prepared-row write proof. The next implementation candidate must be separately scoped after this proof and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 136 has completed the narrow create-draft POST prepared-row post-write readback proof. The next implementation candidate must be separately scoped after this proof and must not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, or PHI behavior.

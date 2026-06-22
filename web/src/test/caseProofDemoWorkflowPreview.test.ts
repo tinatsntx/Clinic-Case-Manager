@@ -12,6 +12,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
   getSyntheticCaseProofDemoPacketHandoffRouteBlockers,
   getSyntheticCaseProofDemoPacketHandoffRouteChoices,
+  getSyntheticCaseProofDemoPacketHandoffRouteConfirmations,
   getSyntheticCaseProofDemoPacketHandoffRouteReviews,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
@@ -32,6 +33,7 @@ import {
   summarizeCaseProofDemoPacketHandoffReviewStates,
   summarizeCaseProofDemoPacketHandoffRouteBlockers,
   summarizeCaseProofDemoPacketHandoffRouteChoices,
+  summarizeCaseProofDemoPacketHandoffRouteConfirmations,
   summarizeCaseProofDemoPacketHandoffRouteReviews,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
@@ -91,7 +93,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffReadinessToRoute: getSyntheticCaseProofDemoPacketHandoffReadinessToRoute(),
       handoffRouteBlockers: getSyntheticCaseProofDemoPacketHandoffRouteBlockers(),
       handoffRouteChoices: getSyntheticCaseProofDemoPacketHandoffRouteChoices(),
-      handoffRouteReviews: getSyntheticCaseProofDemoPacketHandoffRouteReviews()
+      handoffRouteReviews: getSyntheticCaseProofDemoPacketHandoffRouteReviews(),
+      handoffRouteConfirmations: getSyntheticCaseProofDemoPacketHandoffRouteConfirmations()
     });
 
     expect(serialized).not.toMatch(
@@ -522,6 +525,29 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-confirmation rows", () => {
+    const handoffRouteConfirmations = getSyntheticCaseProofDemoPacketHandoffRouteConfirmations();
+
+    expect(handoffRouteConfirmations.map((item) => item.key)).toEqual([
+      "packet-route-confirmation",
+      "staff-note-route-confirmation",
+      "delivery-route-confirmation",
+      "exchange-route-confirmation",
+      "production-route-confirmation"
+    ]);
+    expect(handoffRouteConfirmations.find((item) => item.key === "staff-note-route-confirmation")).toMatchObject({
+      routeConfirmationArea: "Staff note route confirmation",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketHandoffRouteConfirmations(handoffRouteConfirmations)).toEqual({
+      total: 5,
+      clear: 1,
+      review: 1,
+      blocked: 3
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -641,5 +667,12 @@ describe("CaseProof demo workflow preview", () => {
     handoffRouteReviews[0] = { ...handoffRouteReviews[0], routeReviewArea: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketHandoffRouteReviews()[0]?.routeReviewArea).toBe("Packet route review");
+
+    const handoffRouteConfirmations = getSyntheticCaseProofDemoPacketHandoffRouteConfirmations();
+    handoffRouteConfirmations[0] = { ...handoffRouteConfirmations[0], routeConfirmationArea: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteConfirmations()[0]?.routeConfirmationArea).toBe(
+      "Packet route confirmation"
+    );
   });
 });

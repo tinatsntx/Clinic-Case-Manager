@@ -16,6 +16,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
   getSyntheticCaseProofDemoPacketHandoffRouteBlockers,
   getSyntheticCaseProofDemoPacketHandoffRouteChoices,
+  getSyntheticCaseProofDemoPacketHandoffRouteConfirmations,
   getSyntheticCaseProofDemoPacketHandoffRouteReviews,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
@@ -36,6 +37,7 @@ import {
   summarizeCaseProofDemoPacketHandoffReviewStates,
   summarizeCaseProofDemoPacketHandoffRouteBlockers,
   summarizeCaseProofDemoPacketHandoffRouteChoices,
+  summarizeCaseProofDemoPacketHandoffRouteConfirmations,
   summarizeCaseProofDemoPacketHandoffRouteReviews,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
@@ -216,6 +218,14 @@ export function SettingsPage({
   const demoPacketHandoffRouteReviewSummary = useMemo(
     () => summarizeCaseProofDemoPacketHandoffRouteReviews(demoPacketHandoffRouteReviews),
     [demoPacketHandoffRouteReviews]
+  );
+  const demoPacketHandoffRouteConfirmations = useMemo(
+    () => getSyntheticCaseProofDemoPacketHandoffRouteConfirmations(),
+    []
+  );
+  const demoPacketHandoffRouteConfirmationSummary = useMemo(
+    () => summarizeCaseProofDemoPacketHandoffRouteConfirmations(demoPacketHandoffRouteConfirmations),
+    [demoPacketHandoffRouteConfirmations]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -1304,6 +1314,42 @@ export function SettingsPage({
                 {demoPacketHandoffRouteReviews.map((item) => (
                   <tr key={item.key}>
                     <td>{item.routeReviewArea}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet handoff route-confirmation summary">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet handoff route-confirmation summary</h2>
+            <span>
+              {demoPacketHandoffRouteConfirmationSummary.clear} clear,{" "}
+              {demoPacketHandoffRouteConfirmationSummary.review} needs review,{" "}
+              {demoPacketHandoffRouteConfirmationSummary.blocked} blocked
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Confirmation area</th>
+                  <th>Confirmation status</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketHandoffRouteConfirmations.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.routeConfirmationArea}</td>
                     <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
                     <td>{item.detail}</td>
                   </tr>

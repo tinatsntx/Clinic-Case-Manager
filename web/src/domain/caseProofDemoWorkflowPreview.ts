@@ -170,6 +170,14 @@ export interface CaseProofDemoPacketHandoffRouteReviewItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteConfirmationItem {
+  key: string;
+  routeConfirmationArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -315,6 +323,13 @@ export interface CaseProofDemoPacketHandoffRouteChoiceSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteReviewSummary {
+  total: number;
+  clear: number;
+  review: number;
+  blocked: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteConfirmationSummary {
   total: number;
   clear: number;
   review: number;
@@ -1048,6 +1063,44 @@ const syntheticPacketHandoffRouteReviews: readonly CaseProofDemoPacketHandoffRou
   )
 ]);
 
+const syntheticPacketHandoffRouteConfirmations: readonly CaseProofDemoPacketHandoffRouteConfirmationItem[] = Object.freeze([
+  packetHandoffRouteConfirmationItem(
+    "packet-route-confirmation",
+    "Packet route confirmation",
+    "Clear",
+    "Synthetic packet has a route-confirmation summary ready for staff review.",
+    "good"
+  ),
+  packetHandoffRouteConfirmationItem(
+    "staff-note-route-confirmation",
+    "Staff note route confirmation",
+    "Needs review",
+    "Synthetic staff note remains the open route-confirmation item.",
+    "warn"
+  ),
+  packetHandoffRouteConfirmationItem(
+    "delivery-route-confirmation",
+    "Delivery route confirmation",
+    "Blocked",
+    "Delivery route confirmation stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteConfirmationItem(
+    "exchange-route-confirmation",
+    "Exchange route confirmation",
+    "Blocked",
+    "Exchange route confirmation stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteConfirmationItem(
+    "production-route-confirmation",
+    "Production route confirmation",
+    "Blocked",
+    "Production route confirmation remains outside this demo.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -1145,6 +1198,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteChoices(): CaseProofD
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteReviews(): CaseProofDemoPacketHandoffRouteReviewItem[] {
   return syntheticPacketHandoffRouteReviews.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteConfirmations(): CaseProofDemoPacketHandoffRouteConfirmationItem[] {
+  return syntheticPacketHandoffRouteConfirmations.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -1402,6 +1459,19 @@ export function summarizeCaseProofDemoPacketHandoffRouteReviews(
     clear,
     review,
     blocked: reviews.length - clear - review
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteConfirmations(
+  confirmations: CaseProofDemoPacketHandoffRouteConfirmationItem[]
+): CaseProofDemoPacketHandoffRouteConfirmationSummary {
+  const clear = confirmations.filter((item) => item.tone === "good").length;
+  const review = confirmations.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: confirmations.length,
+    clear,
+    review,
+    blocked: confirmations.length - clear - review
   };
 }
 
@@ -1689,6 +1759,22 @@ function packetHandoffRouteReviewItem(
   return Object.freeze({
     key,
     routeReviewArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteConfirmationItem(
+  key: string,
+  routeConfirmationArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteConfirmationItem {
+  return Object.freeze({
+    key,
+    routeConfirmationArea,
     statusLabel,
     detail,
     tone

@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 228: Settings-only CaseProof packet handoff route-summary-recap preview summary.
+Slice 229: Settings-only CaseProof packet handoff route-summary-readout preview summary.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof packet route summary recap preview
+feat: show CaseProof packet route summary readout preview
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff route-summary-recap preview summary with packet route-summary-recap preview, staff note route-summary-recap preview, delivery route-summary-recap preview, exchange route-summary-recap preview, and production route-summary-recap preview rows.
-- Reused the pure local synthetic workflow helper and added packet-handoff-route-summary-recap preview summary, Settings render, read-only/no-storage/no-control/no-PHI, and defensive-copy coverage.
-- Recorded hosted CI proof for Slice 227: Web Sync CI run `27978112025` passed for `32ed99e46903a54e612500644823e185777e7d0d`.
+- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff route-summary-readout preview summary with packet route-summary-readout preview, staff note route-summary-readout preview, delivery route-summary-readout preview, exchange route-summary-readout preview, and production route-summary-readout preview rows.
+- Reused the pure local synthetic workflow helper and added packet-handoff-route-summary-readout preview summary, Settings render, read-only/no-storage/no-control/no-PHI, and defensive-copy coverage.
+- Recorded hosted CI proof for Slice 228: Web Sync CI run `27978584920` passed for `572d3d41961e81eeaadcae345aa3472fea748f2d`.
 - This slice adds no backend route, API client method, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused web demo workflow/App suite 2 files / 139 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, `git diff --check`, changed-line sensitive-pattern scans, and stale current-marker scan.
+- Local verification passed: focused web demo workflow/App suite 2 files / 140 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, `git diff --check`, changed-line sensitive-pattern scans, and stale current-marker scan.
+- Slice 228 added a read-only packet handoff route-summary-recap preview summary with packet route-summary-recap preview, staff note route-summary-recap preview, delivery route-summary-recap preview, exchange route-summary-recap preview, and production route-summary-recap preview rows.
 - Slice 227 added a read-only packet handoff route-summary-closure preview summary with packet route-summary-closure preview, staff note route-summary-closure preview, delivery route-summary-closure preview, exchange route-summary-closure preview, and production route-summary-closure preview rows.
 - Slice 226 added a read-only packet handoff route-summary-resolution preview summary with packet route-summary-resolution preview, staff note route-summary-resolution preview, delivery route-summary-resolution preview, exchange route-summary-resolution preview, and production route-summary-resolution preview rows.
 - Slice 225 added a read-only packet handoff route-summary-escalation preview summary with packet route-summary-escalation preview, staff note route-summary-escalation preview, delivery route-summary-escalation preview, exchange route-summary-escalation preview, and production route-summary-escalation preview rows.
@@ -325,6 +326,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 228 should keep visible local/dev CaseProof product progress moving, preferably by showing a read-only synthetic packet handoff route-summary-readout preview, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 229 should keep visible local/dev CaseProof product progress moving, preferably by showing a read-only synthetic packet handoff route-summary-brief preview, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

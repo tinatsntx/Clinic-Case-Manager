@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 186: terminal write candidate digest-only/server-timed guard.
+Slice 187: successful terminal write side-effect isolation guard.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: guard CaseProof terminal write candidates
+test: guard CaseProof terminal write side effects
 ```
 
 Observed results:
 
-- Started from pushed Slice 185 commit `a19fbfd4e2fe1dfc34d3bbef033082674087319d`; immediate GitHub run lookup returned no runs yet.
-- Hardened the successful confirm/cancel terminal write route proof so captured write candidates are digest-only, version-bound, and server-timed.
-- The proof confirms terminal write candidates contain only source account, draft ID, requested transition, terminal state, draft version, idempotency digest, terminal timestamp, and synthetic flag; raw idempotency keys, client draft timestamps as terminal times, draft payloads, terminal payloads, dispatch, lab exchange, status writes, public links, attachments, AI/model calls, production flag enablement, broader terminal behavior, additional terminal draft writes, and PHI behavior remain absent.
+- Started from pushed Slice 186 commit `dd1497c6`; immediate GitHub run lookup returned no runs yet.
+- Hardened the successful confirm/cancel terminal write route proof with lab-directory, source-retriever, and fetch sentinels.
+- The proof confirms successful terminal writes still perform no lab-directory lookup, source retrieval, fetch call, draft write, digest/list lookup, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route/docs suite 2 files / 52 tests.
+- Slice 186 hardened successful confirm/cancel terminal write candidates to stay digest-only, version-bound, and server-timed.
 - Slice 185 added confirm/cancel route coverage proving thrown prepared-draft read-store failures fail closed before terminal writes.
 - Slice 184 added confirm-then-cancel and cancel-then-confirm route coverage proving retries with a changed idempotency key fail closed after the first terminal transition.
 - Slice 183 added confirm/cancel route coverage proving retries with the same draft/version but a changed idempotency key fail closed after the first terminal transition.
@@ -283,6 +284,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 186 terminal write candidate digest-only/server-timed guard must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 187 successful terminal write side-effect isolation guard must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

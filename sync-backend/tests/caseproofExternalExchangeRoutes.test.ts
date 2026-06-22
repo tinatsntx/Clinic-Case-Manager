@@ -4363,15 +4363,27 @@ describe("CaseProof external exchange disabled routes", () => {
 
   it("writes terminal confirm and cancel transitions as sanitized metadata without returning draft data", async () => {
     const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
     const draftStore = new FakeCaseProofExternalExchangeDraftStore([
       draftRecord({ id: "draft:synthetic" }),
       draftRecord({ id: "draft:synthetic" })
     ]);
+    const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+      new Error("successful terminal write proof must not call source retriever")
+    ]);
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by successful terminal write proof");
+    };
     accountStore.membershipsByUser.set(actorUserId, [membership(activeAccountId, "demo")]);
     const app = buildApp({
       config: testConfig({ caseProofExternalExchangeEnabled: true }),
       caseProofAccountStore: accountStore,
-      caseProofExternalExchangeDraftStore: draftStore
+      caseProofLabDirectoryStore: labDirectoryStore,
+      caseProofExternalExchangeDraftStore: draftStore,
+      caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+      fetchFn
     });
     const terminalRoutes = postCandidateRoutes.filter(
       (route) => route.operation === "confirm_draft" || route.operation === "cancel_draft"
@@ -4551,6 +4563,8 @@ describe("CaseProof external exchange disabled routes", () => {
       }
 
       expectOnlyListMembershipLookups(accountStore, [actorUserId, actorUserId]);
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expectOnlyDraftSourceRetrievals(draftSourceRetriever, []);
       expectOnlyDraftDetailLookups(draftStore, [
         [activeAccountId, "draft:synthetic"],
         [activeAccountId, "draft:synthetic"]
@@ -4618,6 +4632,7 @@ describe("CaseProof external exchange disabled routes", () => {
         expect(Number.isNaN(Date.parse(writeCandidate.terminalAt))).toBe(false);
         expect(writeCandidate.terminalAt).not.toBe(requestBody.draftVersion);
       }
+      expect(fetchCalls).toBe(0);
     } finally {
       await app.close();
     }

@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 154: harden terminal write route slots.
+Slice 155: record hosted CI evidence for Slice 154.
 
 Commit identity:
 
@@ -23,11 +23,15 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: harden CaseProof terminal write route slots
+docs: record CaseProof Slice 154 CI evidence
 ```
 
 Observed results:
 
+- Recorded hosted CI proof for Slice 154: Web Sync CI run `27932183380` passed for `c2cec41c88c295d63f864ebdd416273c694f04db`.
+- Refreshed coordination/status docs so Slice 154 is the latest GitHub CI-verified CaseProof slice and Slice 155 is a docs/static evidence refresh only.
+- Local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests; `git diff --check` with CRLF notices only; changed-line credential/token scan with no matches.
+- This Slice 155 package adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Recorded hosted CI proof for Slice 153: Web Sync CI run `27931960611` passed for `ce0925e37db1ff722642398c45d2273abc1569f6`.
 - Added focused static route-slot hardening proving create-draft receives the prepared-write store slot exactly once, confirm/cancel receive only the terminal-write slot exactly twice, and the terminal routes do not receive draft-preflight/write helpers, generic terminal write helpers, direct terminal SQL, or terminal timestamp/state symbols.
 - Local verification passed: focused terminal-write-scope/runtime-doc guard bundle 2 files / 14 tests; `git diff --check` with CRLF notices only; changed-line credential/token scan with no matches.
@@ -167,32 +171,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-ce0925e37db1ff722642398c45d2273abc1569f6
+c2cec41c88c295d63f864ebdd416273c694f04db
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27931960611` completed successfully. Slice 153 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27932183380` completed successfully. Slice 154 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 153: hosted CI evidence refresh for Slice 152.
+Slice 154: terminal write route-slot boundary hardening.
 
 Commit pushed to `origin/main`:
 
 ```text
-ce0925e37db1ff722642398c45d2273abc1569f6
+c2cec41c88c295d63f864ebdd416273c694f04db
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 152 CI evidence
+test: harden CaseProof terminal write route slots
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27931960611` passed for `ce0925e37db1ff722642398c45d2273abc1569f6`.
-- Slice 153 local verification before push passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests; `git diff --check` with CRLF notices only; changed-line credential/token scan with no matches.
-- This proves the Slice 153 hosted CI evidence refresh on hosted Web Sync CI; it adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27932183380` passed for `c2cec41c88c295d63f864ebdd416273c694f04db`.
+- Slice 154 local verification before push passed: focused terminal-write-scope/runtime-doc guard bundle 2 files / 14 tests; `git diff --check` with CRLF notices only; changed-line credential/token scan with no matches.
+- This proves the Slice 154 terminal write route-slot boundary hardening on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 ## Previous Local-Verified Slice
 
@@ -248,6 +252,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 154 terminal write route-slot hardening must remain separately scoped. Do not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 155 hosted CI evidence refresh must remain separately scoped. Do not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

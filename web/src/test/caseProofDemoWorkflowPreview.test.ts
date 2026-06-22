@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoWorkflowChecklist,
@@ -35,7 +36,8 @@ describe("CaseProof demo workflow preview", () => {
   it("does not expose raw payload, storage, AI, upload, or PHI-shaped fields", () => {
     const serialized = JSON.stringify({
       preview: getSyntheticCaseProofDemoWorkflowPreview(),
-      checklist: getSyntheticCaseProofDemoWorkflowChecklist()
+      checklist: getSyntheticCaseProofDemoWorkflowChecklist(),
+      details: getSyntheticCaseProofDemoPacketDetails()
     });
 
     expect(serialized).not.toMatch(
@@ -61,6 +63,16 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet detail preview rows", () => {
+    const details = getSyntheticCaseProofDemoPacketDetails();
+
+    expect(details.map((item) => item.key)).toEqual(["packet-stage", "requirement-set", "lab-path", "open-item"]);
+    expect(details.find((item) => item.key === "open-item")).toMatchObject({
+      label: "Open item",
+      value: "Staff review needed"
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -81,5 +93,10 @@ describe("CaseProof demo workflow preview", () => {
     checklist[0] = { ...checklist[0], requirement: "Mutated" };
 
     expect(getSyntheticCaseProofDemoWorkflowChecklist()[0]?.requirement).toBe("Packet foundation");
+
+    const details = getSyntheticCaseProofDemoPacketDetails();
+    details[0] = { ...details[0], value: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketDetails()[0]?.value).toBe("Draft review");
   });
 });

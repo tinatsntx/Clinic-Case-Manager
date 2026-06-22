@@ -17,6 +17,13 @@ export interface CaseProofDemoWorkflowChecklistItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketDetailItem {
+  key: string;
+  label: string;
+  value: string;
+  detail: string;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -45,7 +52,7 @@ export interface CaseProofDemoWorkflowChecklistSummary {
 const syntheticSteps: readonly CaseProofDemoWorkflowStep[] = Object.freeze([
   step("capture", "Clinic capture", "Draft packet", "Synthetic case facts are gathered into a case packet.", "neutral"),
   step("review", "Completeness review", "Needs staff review", "One checklist item is still marked for human review.", "warn"),
-  step("route", "Lab route", "Manual packet candidate", "The selected lab can be previewed without starting exchange.", "neutral"),
+  step("route", "Lab route", "Manual packet candidate", "The selected lab can be previewed without starting handoff.", "neutral"),
   step("ready", "Lab readiness", "Blocked before send", "The packet is not sent until review and delivery are explicitly approved.", "warn")
 ]);
 
@@ -92,6 +99,33 @@ const syntheticChecklist: readonly CaseProofDemoWorkflowChecklistItem[] = Object
   )
 ]);
 
+const syntheticPacketDetails: readonly CaseProofDemoPacketDetailItem[] = Object.freeze([
+  packetDetail(
+    "packet-stage",
+    "Packet stage",
+    "Draft review",
+    "The packet is visible for local/dev review only."
+  ),
+  packetDetail(
+    "requirement-set",
+    "Requirement set",
+    "Demo requirements",
+    "The demo includes material choice, return-window preference, and readiness review."
+  ),
+  packetDetail(
+    "lab-path",
+    "Lab path",
+    "Manual packet preview",
+    "The route can be inspected without starting handoff."
+  ),
+  packetDetail(
+    "open-item",
+    "Open item",
+    "Staff review needed",
+    "One synthetic requirement remains intentionally unresolved."
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -113,6 +147,10 @@ export function getSyntheticCaseProofDemoWorkflowPreview(): CaseProofDemoWorkflo
 
 export function getSyntheticCaseProofDemoWorkflowChecklist(): CaseProofDemoWorkflowChecklistItem[] {
   return syntheticChecklist.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketDetails(): CaseProofDemoPacketDetailItem[] {
+  return syntheticPacketDetails.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -170,5 +208,14 @@ function checklistItem(
     ownerLabel,
     detail,
     tone
+  });
+}
+
+function packetDetail(key: string, label: string, value: string, detail: string): CaseProofDemoPacketDetailItem {
+  return Object.freeze({
+    key,
+    label,
+    value,
+    detail
   });
 }

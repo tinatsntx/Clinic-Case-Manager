@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 190: Settings-only CaseProof readiness checklist.
+Slice 191: Settings-only CaseProof packet detail preview.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof readiness checklist in settings
+feat: show CaseProof packet detail preview in settings
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic demo workflow into a read-only readiness checklist showing demo requirements, status, owner, and boundary notes.
-- The checklist uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw payloads, uploads, AI/model behavior, or sensitive-data-shaped fields.
-- Recorded hosted CI proof for Slice 189: Web Sync CI run `27956886845` passed for `89c48810117a5b053e9f50709b00cd112d60e514`.
+- Extended the Settings-only synthetic demo workflow into a read-only packet detail preview showing demo packet stage, requirement set, lab path, and open item.
+- The packet detail preview uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, or sensitive-data-shaped fields.
+- Recorded hosted CI proof for Slice 190: Web Sync CI run `27957386015` passed for `71365ccfde6ef1314c3bd34257e958622c5d3d0d`.
 - This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused web demo workflow/App suite 2 files / 102 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Local verification passed: focused web demo workflow/App suite 2 files / 103 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Slice 190 added a read-only synthetic readiness checklist with demo requirements, status, owner, and boundary notes.
 - Slice 189 added a Settings-only synthetic demo workflow view showing a case packet moving from clinic capture toward lab readiness, and fixed the Slice 188 route-literal static guard failure.
 - Slice 188 added a read-only readiness panel showing backend connectivity, account-scope route status, lab-directory route status, feature-flag availability, synthetic demo-data readiness, and the next setup action.
 - Slice 187 hardened successful confirm/cancel terminal writes away from lab-directory, source-retriever, fetch, draft-write, digest/list, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, and PHI behavior.
@@ -287,6 +288,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 190 should keep visible local/dev CaseProof product progress moving, preferably by showing a read-only synthetic case-packet detail preview, without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
+Next active candidate after Slice 191 should keep visible local/dev CaseProof product progress moving, preferably by showing read-only synthetic packet requirement rows, without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

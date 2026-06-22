@@ -4,6 +4,7 @@ import { StatusPill } from "../components/StatusPill";
 import { webConfig } from "../config";
 import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import {
+  getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoWorkflowChecklist,
@@ -86,6 +87,7 @@ export function SettingsPage({
     () => summarizeCaseProofDemoWorkflowChecklist(demoWorkflowChecklist),
     [demoWorkflowChecklist]
   );
+  const demoPacketDetails = useMemo(() => getSyntheticCaseProofDemoPacketDetails(), []);
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
     () => summarizeCaseProofHumanReviewPreview(humanReviewPreview),
@@ -452,6 +454,25 @@ export function SettingsPage({
               </tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet detail preview">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet detail preview</h2>
+            <span>{demoPacketDetails.length} synthetic details</span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-summary" role="group" aria-label="CaseProof packet detail summary">
+          {demoPacketDetails.map((item) => (
+            <div className="settings-info-row" key={item.key}>
+              <span className="settings-label">{item.label}:</span>
+              <span>{item.value}</span>
+              <span>{item.detail}</span>
+            </div>
+          ))}
         </div>
       </section>
 

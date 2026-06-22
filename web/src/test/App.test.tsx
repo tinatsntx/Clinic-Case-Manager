@@ -2587,6 +2587,18 @@ describe("Clinic Case Manager web app", () => {
     expect(within(checklistRegion).getByText("Sending and lab exchange stay blocked in this demo.")).toBeInTheDocument();
     expect(within(checklistRegion).getByText("Release safety")).toBeInTheDocument();
     expect(within(checklistRegion).getByText("Release flags and sensitive-data handling remain disabled.")).toBeInTheDocument();
+    const packetDetailRegion = await screen.findByRole("region", { name: "CaseProof packet detail preview" });
+    expect(within(packetDetailRegion).getByRole("heading", { name: "CaseProof packet detail preview" })).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("4 synthetic details")).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("Read-only")).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("Packet stage:")).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("Draft review")).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("Requirement set:")).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("Demo requirements")).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("Lab path:")).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("Manual packet preview")).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("Open item:")).toBeInTheDocument();
+    expect(within(packetDetailRegion).getByText("Staff review needed")).toBeInTheDocument();
 
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1);
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
@@ -2630,10 +2642,18 @@ describe("Clinic Case Manager web app", () => {
     expect(within(checklistRegion).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(checklistRegion).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(checklistRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(packetDetailRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(packetDetailRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(packetDetailRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(packetDetailRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(packetDetailRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(workflowRegion.textContent).not.toMatch(
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical|PHI/iu
     );
     expect(checklistRegion.textContent).not.toMatch(
+      /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical/iu
+    );
+    expect(packetDetailRegion.textContent).not.toMatch(
       /patientData|caseData|attachmentData|ocrText|aiResult|rawDbRow|storageRef|base64|payload|upload|modelCall|diagnosis|treatment|clinical/iu
     );
 

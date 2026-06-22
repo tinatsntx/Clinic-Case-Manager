@@ -11,7 +11,8 @@ import {
 
 export const caseProofExternalExchangeTerminalDraftTransitionReadinessStatusSchema = z.enum([
   "blocked",
-  "prepared_draft_read_required"
+  "prepared_draft_read_required",
+  "terminal_transition_contract_required"
 ]);
 
 export const caseProofExternalExchangeTerminalDraftTransitionReadinessControlSchema = z.enum([
@@ -31,6 +32,7 @@ export const caseProofExternalExchangeTerminalDraftTransitionReadinessReasonCode
   "terminal_transition_route_required",
   "request_body_schema_not_allowed",
   "prepared_draft_read_required",
+  "prepared_draft_read_available",
   "terminal_transition_contract_not_called",
   "terminal_transition_store_write_not_called",
   "metadata_only_terminal_transition_readiness",
@@ -57,7 +59,7 @@ export const caseProofExternalExchangeTerminalDraftTransitionReadinessResultSche
     requiredRole: z.literal("operator_or_stricter"),
     requestedTransition: z.union([z.literal("confirm"), z.literal("cancel")]).nullable(),
     terminalTransitionReadinessAllowed: z.boolean(),
-    preparedDraftReadAvailable: z.literal(false),
+    preparedDraftReadAvailable: z.boolean(),
     terminalTransitionContractCallAllowed: z.literal(false),
     terminalTransitionStoreCallAllowed: z.literal(false),
     terminalTransitionWriteAllowed: z.literal(false),
@@ -94,7 +96,7 @@ export type CaseProofExternalExchangeTerminalDraftTransitionReadinessResult = Re
   requiredRole: "operator_or_stricter";
   requestedTransition: "confirm" | "cancel" | null;
   terminalTransitionReadinessAllowed: boolean;
-  preparedDraftReadAvailable: false;
+  preparedDraftReadAvailable: boolean;
   terminalTransitionContractCallAllowed: false;
   terminalTransitionStoreCallAllowed: false;
   terminalTransitionWriteAllowed: false;
@@ -119,9 +121,10 @@ export type CaseProofExternalExchangeTerminalDraftTransitionReadinessResult = Re
 export interface CaseProofExternalExchangeTerminalDraftTransitionReadinessInput {
   routePolicy: CaseProofExternalExchangeRoutePolicyResult;
   requestBodySchemaResult: CaseProofExternalExchangeRequestBodyResult;
+  preparedDraftReadAvailable?: boolean;
 }
 
-const allowedInputKeys = Object.freeze(["requestBodySchemaResult", "routePolicy"]);
+const allowedInputKeys = Object.freeze(["preparedDraftReadAvailable", "requestBodySchemaResult", "routePolicy"]);
 
 const requiredControls = Object.freeze([
   "route_policy_required",
@@ -135,7 +138,6 @@ const requiredControls = Object.freeze([
 ] satisfies CaseProofExternalExchangeTerminalDraftTransitionReadinessControl[]);
 
 const invariantReasonCodes = Object.freeze([
-  "prepared_draft_read_required",
   "terminal_transition_contract_not_called",
   "terminal_transition_store_write_not_called",
   "metadata_only_terminal_transition_readiness",
@@ -219,11 +221,11 @@ export function evaluateCaseProofExternalExchangeTerminalDraftTransitionReadines
   input: unknown
 ): CaseProofExternalExchangeTerminalDraftTransitionReadinessResult {
   if (!isRecord(input)) {
-    return result(null, false, ["invalid_request", "terminal_transition_write_forbidden"]);
+    return result(null, false, false, ["invalid_request", "terminal_transition_write_forbidden"]);
   }
 
   if (hasForbiddenBoundaryKey(input)) {
-    return result(null, false, [
+    return result(null, false, false, [
       "invalid_request",
       "raw_idempotency_key_forbidden",
       "terminal_transition_write_forbidden"
@@ -231,7 +233,7 @@ export function evaluateCaseProofExternalExchangeTerminalDraftTransitionReadines
   }
 
   if (hasUnexpectedKeys(input)) {
-    return result(null, false, ["invalid_request", "terminal_transition_write_forbidden"]);
+    return result(null, false, false, ["invalid_request", "terminal_transition_write_forbidden"]);
   }
 
   const routePolicy = caseProofExternalExchangeRoutePolicyResultSchema.safeParse(input.routePolicy);
@@ -240,7 +242,7 @@ export function evaluateCaseProofExternalExchangeTerminalDraftTransitionReadines
     routePolicy.data.status !== "allowed_metadata_only" ||
     routePolicy.data.routePolicyAllowed !== true
   ) {
-    return result(null, false, ["route_policy_not_allowed", "terminal_transition_write_forbidden"]);
+    return result(null, false, false, ["route_policy_not_allowed", "terminal_transition_write_forbidden"]);
   }
 
   const requestedTransition = transitionFromRouteOperation(routePolicy.data.operation);
@@ -249,7 +251,7 @@ export function evaluateCaseProofExternalExchangeTerminalDraftTransitionReadines
     routePolicy.data.method !== "POST" ||
     routePolicy.data.bodyClass !== expectedBodyClass(routePolicy.data.operation)
   ) {
-    return result(null, false, ["terminal_transition_route_required", "terminal_transition_write_forbidden"]);
+    return result(null, false, false, ["terminal_transition_route_required", "terminal_transition_write_forbidden"]);
   }
 
   const requestBodySchemaResult = caseProofExternalExchangeRequestBodyResultSchema.safeParse(
@@ -262,13 +264,18 @@ export function evaluateCaseProofExternalExchangeTerminalDraftTransitionReadines
     requestBodySchemaResult.data.bodyClass !== expectedBodyClass(routePolicy.data.operation) ||
     requestBodySchemaResult.data.requestBodySchemaAllowed !== true
   ) {
-    return result(requestedTransition, false, [
+    return result(requestedTransition, false, false, [
       "request_body_schema_not_allowed",
       "terminal_transition_write_forbidden"
     ]);
   }
 
-  return result(requestedTransition, true, invariantReasonCodes);
+  const preparedDraftReadAvailable = input.preparedDraftReadAvailable === true;
+
+  return result(requestedTransition, true, preparedDraftReadAvailable, [
+    preparedDraftReadAvailable ? "prepared_draft_read_available" : "prepared_draft_read_required",
+    ...invariantReasonCodes
+  ]);
 }
 
 export function isSafeCaseProofExternalExchangeTerminalDraftTransitionReadinessResult(
@@ -280,14 +287,19 @@ export function isSafeCaseProofExternalExchangeTerminalDraftTransitionReadinessR
 function result(
   requestedTransition: "confirm" | "cancel" | null,
   terminalTransitionReadinessAllowed: boolean,
+  preparedDraftReadAvailable: boolean,
   reasonCodes: readonly CaseProofExternalExchangeTerminalDraftTransitionReadinessReasonCode[]
 ): CaseProofExternalExchangeTerminalDraftTransitionReadinessResult {
   return Object.freeze({
-    status: terminalTransitionReadinessAllowed ? "prepared_draft_read_required" : "blocked",
+    status: terminalTransitionReadinessAllowed
+      ? preparedDraftReadAvailable
+        ? "terminal_transition_contract_required"
+        : "prepared_draft_read_required"
+      : "blocked",
     requiredRole: "operator_or_stricter",
     requestedTransition,
     terminalTransitionReadinessAllowed,
-    preparedDraftReadAvailable: false,
+    preparedDraftReadAvailable,
     terminalTransitionContractCallAllowed: false,
     terminalTransitionStoreCallAllowed: false,
     terminalTransitionWriteAllowed: false,

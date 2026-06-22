@@ -134,14 +134,12 @@ describe("CaseProof external exchange terminal draft transition scope planning d
     );
 
     expect(source.match(/requestBodyParserProofHandler\(draftSourceRetriever,\s*draftStore\)/gu)?.length).toBe(1);
-    expect(source.match(/requestBodyParserProofHandler\(draftSourceRetriever\)/gu)?.length).toBe(2);
-    expect(confirmSnippet).toContain("requestBodyParserProofHandler(draftSourceRetriever)");
-    expect(cancelSnippet).toContain("requestBodyParserProofHandler(draftSourceRetriever)");
+    expect(source.match(/requestBodyParserProofHandler\(draftSourceRetriever,\s*undefined,\s*draftStore\)/gu)?.length).toBe(2);
+    expect(confirmSnippet).toContain("requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)");
+    expect(cancelSnippet).toContain("requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)");
 
     for (const forbidden of [
-      "draftStore",
       "createPreparedDraftIfAbsent",
-      "getPreparedDraftById",
       "draftWrite",
       "confirmed_at",
       "cancelled_at",

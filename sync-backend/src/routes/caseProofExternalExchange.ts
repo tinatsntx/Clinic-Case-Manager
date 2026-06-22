@@ -114,6 +114,7 @@ type DraftReadContext = Readonly<{
 type RequestBodyParserContext = Readonly<{
   policy: CaseProofExternalExchangeRoutePolicyResult;
   activeAccountScope: AccountScope;
+  requestedDraftId: string | null;
 }>;
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
@@ -780,7 +781,8 @@ async function evaluateRouteDraftServerFactDerivation(
 
 function requestBodyParserProofHandler(
   sourceRetriever?: CaseProofExternalExchangeDraftSourceRetriever,
-  draftStore?: CaseProofExternalExchangeDraftWriteStore
+  draftStore?: CaseProofExternalExchangeDraftWriteStore,
+  terminalDraftReadStore?: CaseProofExternalExchangeDraftReadStore
 ) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const legacyRoutePolicy = requestBodyPolicyByRequest.get(request);
@@ -944,15 +946,39 @@ function requestBodyParserProofHandler(
     }
 
     if (shouldIncludeTerminalTransitionReadiness(routePolicy, requestBodySchema)) {
+      const preparedDraftReadAvailable =
+        context && context.requestedDraftId !== null
+          ? await readPreparedDraftForTerminalTransition(
+              terminalDraftReadStore,
+              context.activeAccountScope.accountId,
+              context.requestedDraftId
+            )
+          : false;
       response.terminalTransitionReadiness =
         evaluateCaseProofExternalExchangeTerminalDraftTransitionReadinessContract({
           routePolicy,
-          requestBodySchemaResult: rawRequestBodySchema
+          requestBodySchemaResult: rawRequestBodySchema,
+          preparedDraftReadAvailable
         });
     }
 
     return reply.code(httpStatus).send(response);
   };
+}
+
+async function readPreparedDraftForTerminalTransition(
+  draftReadStore: CaseProofExternalExchangeDraftReadStore | undefined,
+  sourceAccountId: string,
+  requestedDraftId: string
+): Promise<boolean> {
+  if (!draftReadStore) return false;
+
+  try {
+    const draftRecord = await draftReadStore.getPreparedDraftById(sourceAccountId, requestedDraftId);
+    return draftRecord !== null;
+  } catch {
+    return false;
+  }
 }
 
 function routePolicyGate(
@@ -1006,7 +1032,10 @@ function routePolicyGate(
       if (method === "POST") {
         requestBodyPolicyByRequest.set(request, policy);
         if (activeAccountScope !== null) {
-          requestBodyContextByRequest.set(request, Object.freeze({ policy, activeAccountScope }));
+          requestBodyContextByRequest.set(
+            request,
+            Object.freeze({ policy, activeAccountScope, requestedDraftId })
+          );
         }
         return;
       }
@@ -1096,7 +1125,7 @@ export function registerCaseProofExternalExchangeRoutes(
     {
       onRequest: routePolicyGate(config, accountStore, "confirm_draft", "POST", "metadata_only_staff_confirmation")
     },
-    requestBodyParserProofHandler(draftSourceRetriever)
+    requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)
   );
 
   app.post(
@@ -1104,6 +1133,6 @@ export function registerCaseProofExternalExchangeRoutes(
     {
       onRequest: routePolicyGate(config, accountStore, "cancel_draft", "POST", "metadata_only_cancellation")
     },
-    requestBodyParserProofHandler(draftSourceRetriever)
+    requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)
   );
 }

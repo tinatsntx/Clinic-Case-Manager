@@ -2454,12 +2454,109 @@ describe("CaseProof external exchange disabled routes", () => {
 
       expectOnlyListMembershipLookups(accountStore, postCandidateRoutes.map(() => actorUserId));
       expectNoLabDirectoryLookups(labDirectoryStore);
-      expectOnlyDraftDetailLookups(draftStore, []);
+      expectOnlyDraftDetailLookups(draftStore, [
+        [activeAccountId, "draft:synthetic"],
+        [activeAccountId, "draft:synthetic"]
+      ]);
       expectOnlyDraftDigestLookups(draftStore, [[activeAccountId, preparedDraftIdempotencyDigest]]);
       expectOnlyDraftListLookups(draftStore, []);
       expectOnlyDraftStoreWrites(draftStore, [activeAccountId]);
       expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft"]);
       expect(fetchCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("reads existing prepared drafts for confirm and cancel readiness without returning draft data or writing", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const draftStore = new FakeCaseProofExternalExchangeDraftStore([
+      draftRecord({ id: "draft:synthetic" }),
+      draftRecord({ id: "draft:synthetic" })
+    ]);
+    accountStore.membershipsByUser.set(actorUserId, [membership(activeAccountId, "demo")]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofExternalExchangeDraftStore: draftStore
+    });
+
+    try {
+      for (const candidate of postCandidateRoutes.filter(
+        (route) => route.operation === "confirm_draft" || route.operation === "cancel_draft"
+      )) {
+        const response = await app.inject({
+          method: candidate.method,
+          url: candidate.url,
+          headers: { ...operatorHeaders, "content-type": "application/json" },
+          payload: JSON.stringify(validRequestBodyForOperation(candidate.operation))
+        });
+
+        expect(response.statusCode, candidate.url).toBe(200);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+          requestBodySchema: Record<string, unknown>;
+          terminalTransitionReadiness?: Record<string, unknown>;
+        };
+
+        expectExactObjectKeys(body, ["policy", "requestBodySchema", "terminalTransitionReadiness"]);
+        expectExactObjectKeys(
+          body.terminalTransitionReadiness ?? {},
+          exactTerminalTransitionReadinessResponseKeys
+        );
+        expect(body.terminalTransitionReadiness).toMatchObject({
+          status: "terminal_transition_contract_required",
+          requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+          terminalTransitionReadinessAllowed: true,
+          preparedDraftReadAvailable: true,
+          terminalTransitionContractCallAllowed: false,
+          terminalTransitionStoreCallAllowed: false,
+          terminalTransitionWriteAllowed: false,
+          metadataOnlyReadiness: true,
+          rawIdempotencyKeyIncluded: false,
+          draftWritePersistenceAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false,
+          routeEnablementAllowed: false,
+          featureFlagEnablementAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false
+        });
+        expect(body.terminalTransitionReadiness?.reasonCodes).toEqual(
+          expect.arrayContaining([
+            "prepared_draft_read_available",
+            "terminal_transition_contract_not_called",
+            "terminal_transition_store_write_not_called",
+            "terminal_transition_write_forbidden",
+            "draft_write_forbidden",
+            "send_dispatch_forbidden",
+            "production_phi_entry_not_allowed"
+          ])
+        );
+        expect(body.terminalTransitionReadiness?.reasonCodes).not.toContain(
+          "prepared_draft_read_required"
+        );
+        expect(body).not.toHaveProperty("draftRead");
+        expect(body).not.toHaveProperty("draftWrite");
+        expect(response.body).not.toContain("acct-synthetic-doctor-office");
+        expect(response.body).not.toContain("draft:synthetic");
+        expect(response.body).not.toContain("digest:synthetic-idempotency");
+        expectNoRequestBodyIdentifierEcho(response.body);
+      }
+
+      expectOnlyListMembershipLookups(accountStore, [actorUserId, actorUserId]);
+      expectOnlyDraftDetailLookups(draftStore, [
+        [activeAccountId, "draft:synthetic"],
+        [activeAccountId, "draft:synthetic"]
+      ]);
+      expectOnlyDraftDigestLookups(draftStore, []);
+      expectOnlyDraftListLookups(draftStore, []);
+      expectNoDraftStoreWrites(draftStore);
     } finally {
       await app.close();
     }
@@ -3173,10 +3270,13 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("readDraftHandler");
     expect(routeSource).toContain("draftReadContextByRequest");
     expect(routeSource).toContain("draftStore?: CaseProofExternalExchangeDraftWriteStore");
+    expect(routeSource).toContain("terminalDraftReadStore?: CaseProofExternalExchangeDraftReadStore");
+    expect(routeSource).toContain("readPreparedDraftForTerminalTransition");
+    expect(routeSource).toContain("getPreparedDraftById(sourceAccountId, requestedDraftId)");
     expect(routeSource).toContain("createPreparedDraftIfAbsent(candidate)");
     expect(routeSource).toContain("sanitizePreparedDraftWriteResult");
     expect(routeSource.match(/requestBodyParserProofHandler\(draftSourceRetriever,\s*draftStore\)/gu)?.length).toBe(1);
-    expect(routeSource.match(/requestBodyParserProofHandler\(draftSourceRetriever\)/gu)?.length).toBe(2);
+    expect(routeSource.match(/requestBodyParserProofHandler\(draftSourceRetriever,\s*undefined,\s*draftStore\)/gu)?.length).toBe(2);
     expect(routeSource.match(/\brequest\.body\b/gu)?.length).toBe(1);
     expect(routeSource).toContain("config.caseProofExternalExchangeEnabled");
     expect(routeSource).toContain("listMembershipsForUser(userId)");

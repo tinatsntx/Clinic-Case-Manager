@@ -105,9 +105,10 @@ function input(overrides: Record<string, unknown> = {}) {
 }
 
 function expectNoOperationalBehavior(
-  result: CaseProofExternalExchangeTerminalDraftTransitionReadinessResult
+  result: CaseProofExternalExchangeTerminalDraftTransitionReadinessResult,
+  options: { preparedDraftReadAvailable?: boolean } = {}
 ): void {
-  expect(result.preparedDraftReadAvailable).toBe(false);
+  expect(result.preparedDraftReadAvailable).toBe(options.preparedDraftReadAvailable === true);
   expect(result.terminalTransitionContractCallAllowed).toBe(false);
   expect(result.terminalTransitionStoreCallAllowed).toBe(false);
   expect(result.terminalTransitionWriteAllowed).toBe(false);
@@ -177,6 +178,31 @@ describe("CaseProof external exchange terminal draft transition readiness contra
       terminalTransitionReadinessAllowed: true
     });
     expectNoOperationalBehavior(result);
+  });
+
+  it("reports terminal contract readiness after a route-level prepared-draft read is available", () => {
+    const result = evaluateCaseProofExternalExchangeTerminalDraftTransitionReadinessContract(
+      input({ preparedDraftReadAvailable: true })
+    );
+
+    expect(result).toMatchObject({
+      status: "terminal_transition_contract_required",
+      requestedTransition: "confirm",
+      terminalTransitionReadinessAllowed: true,
+      preparedDraftReadAvailable: true,
+      terminalTransitionContractCallAllowed: false,
+      terminalTransitionStoreCallAllowed: false,
+      terminalTransitionWriteAllowed: false,
+      reasonCodes: expect.arrayContaining([
+        "prepared_draft_read_available",
+        "terminal_transition_contract_not_called",
+        "terminal_transition_store_write_not_called",
+        "terminal_transition_write_forbidden",
+        "production_phi_entry_not_allowed"
+      ])
+    });
+    expect(result.reasonCodes).not.toContain("prepared_draft_read_required");
+    expectNoOperationalBehavior(result, { preparedDraftReadAvailable: true });
   });
 
   it("blocks non-terminal routes and mismatched request-body schemas", () => {
@@ -254,13 +280,17 @@ describe("CaseProof external exchange terminal draft transition readiness contra
   it("exports strict status, control, reason, and result schemas", () => {
     expect(caseProofExternalExchangeTerminalDraftTransitionReadinessStatusSchema.options).toEqual([
       "blocked",
-      "prepared_draft_read_required"
+      "prepared_draft_read_required",
+      "terminal_transition_contract_required"
     ]);
     expect(caseProofExternalExchangeTerminalDraftTransitionReadinessControlSchema.options).toContain(
       "existing_prepared_draft_read_required"
     );
     expect(caseProofExternalExchangeTerminalDraftTransitionReadinessReasonCodeSchema.options).toContain(
       "terminal_transition_store_write_not_called"
+    );
+    expect(caseProofExternalExchangeTerminalDraftTransitionReadinessReasonCodeSchema.options).toContain(
+      "prepared_draft_read_available"
     );
     expect(
       caseProofExternalExchangeTerminalDraftTransitionReadinessResultSchema.safeParse(

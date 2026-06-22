@@ -26,6 +26,8 @@ describe("CaseProof terminal draft transition readiness boundary", () => {
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeTerminalDraftTransitionReadinessContract");
     expect(routeSource).toContain("terminalTransitionReadiness");
     expect(routeSource).toContain("shouldIncludeTerminalTransitionReadiness");
+    expect(routeSource).toContain("readPreparedDraftForTerminalTransition");
+    expect(routeSource).toContain("getPreparedDraftById(sourceAccountId, requestedDraftId)");
     expect(routeSource).not.toContain("evaluateCaseProofExternalExchangeTerminalDraftTransitionContract(");
     expect(routeSource).not.toContain("confirmPreparedDraft");
     expect(routeSource).not.toContain("cancelPreparedDraft");
@@ -67,12 +69,12 @@ describe("CaseProof terminal draft transition readiness boundary", () => {
     expect(forbiddenRuntimeSource).not.toMatch(/cancelled_at\s*=/u);
   });
 
-  it("documents the readiness boundary as no prepared-draft read and no terminal write", () => {
+  it("documents the readiness boundary as read-only prepared-draft metadata and no terminal write", () => {
     const doc = readRepoFile(
       "docs/caseproof-external-exchange-terminal-draft-transition-readiness-contract.md"
     );
 
-    expect(doc).toContain("prepared-draft read remains unavailable");
+    expect(doc).toContain("prepared-draft read may be available only as a sanitized boolean");
     expect(doc).toContain("terminal transition contract remains uncalled");
     expect(doc).toContain("terminal transition store write remains unavailable");
     expect(doc).toContain("No terminal draft transition write");

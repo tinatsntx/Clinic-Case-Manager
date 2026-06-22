@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 223 Settings-only CaseProof packet handoff route-summary-watchlist preview summary.
-- Latest GitHub CI-verified CaseProof slice commit: `6828512457c39cd12a9813631c515bb708d6b141`
-- Latest GitHub CI evidence: Web Sync CI run `27976073987` passed for `6828512457c39cd12a9813631c515bb708d6b141`
+- Latest local-verified slice in this working tree: Slice 224 Settings-only CaseProof packet handoff route-summary-attention preview summary.
+- Latest GitHub CI-verified CaseProof slice commit: `bb23769d45418ba2b6b7e78bbc195f9ab92bffdb`
+- Latest GitHub CI evidence: Web Sync CI run `27976470625` passed for `bb23769d45418ba2b6b7e78bbc195f9ab92bffdb`
+- GitHub check for Slice 223: direct `gh run view 27976470625 --json databaseId,name,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27976470625` completed successfully.
 - GitHub check for Slice 222: direct `gh run list --commit 6828512457c39cd12a9813631c515bb708d6b141 --limit 10 --json databaseId,name,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27976073987` completed successfully.
 - GitHub check for Slice 221: direct `gh run list --commit b382a8b378b25c58ea137695385c998c30ecd4ac --limit 10 --json databaseId,name,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27975104808` completed successfully.
 - GitHub check for Slice 220: direct `gh run list --commit 11e5a39f1d5d30a2bef0ba165e7220d8f9b24195 --limit 10 --json databaseId,name,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27974376250` completed successfully.
@@ -1623,7 +1624,16 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - The packet handoff route-summary-watchlist preview summary is display-only and adds no backend route, API client method, API call, action control, link, form control, storage, URL state, write path, sending, follow-up scheduling, reminders, lab exchange, status-event write, upload/storage behavior, public link, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
 - Recorded hosted CI proof for Slice 222: Web Sync CI run `27976073987` passed for `6828512457c39cd12a9813631c515bb708d6b141`.
 - Local verification passed: focused web demo workflow/App suite 2 files / 134 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, `git diff --check`, changed-line sensitive-pattern scans, and stale current-marker scan.
+- Hosted verification passed: Web Sync CI run `27976470625` passed for `bb23769d45418ba2b6b7e78bbc195f9ab92bffdb`.
+
+## Slice 224 Verification Summary
+
+- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff route-summary-attention preview summary with packet route-summary-attention preview, staff note route-summary-attention preview, delivery route-summary-attention preview, exchange route-summary-attention preview, and production route-summary-attention preview rows.
+- Reused the pure local synthetic workflow helper and added packet-handoff-route-summary-attention preview summary/defensive-copy coverage plus App-level display, no-control, no-storage, no-extra-API, and sensitive-field boundary coverage.
+- The packet handoff route-summary-attention preview summary is display-only and adds no backend route, API client method, API call, action control, link, form control, storage, URL state, write path, sending, follow-up scheduling, reminders, alerts, work assignment, lab exchange, status-event write, upload/storage behavior, public link, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
+- Recorded hosted CI proof for Slice 223: Web Sync CI run `27976470625` passed for `bb23769d45418ba2b6b7e78bbc195f9ab92bffdb`.
+- Local verification passed: focused web demo workflow/App suite 2 files / 135 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, `git diff --check`, changed-line sensitive-pattern scans, and stale current-marker scan.
 
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should show a read-only synthetic packet handoff route-summary-attention preview that remains Settings-only or otherwise local/dev bounded, read-only, no writes, no sending, no reminders, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should show a read-only synthetic packet handoff route-summary-escalation preview that remains Settings-only or otherwise local/dev bounded, read-only, no writes, no sending, no reminders, no alerts, no work assignment, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

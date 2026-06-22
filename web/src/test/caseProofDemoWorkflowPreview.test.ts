@@ -20,6 +20,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryCards,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryDecisions,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryDetails,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryNotes,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -53,6 +54,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryCards,
   summarizeCaseProofDemoPacketHandoffRouteSummaryDecisions,
   summarizeCaseProofDemoPacketHandoffRouteSummaryDetails,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryAttentions,
   summarizeCaseProofDemoPacketHandoffRouteSummaryFollowUps,
   summarizeCaseProofDemoPacketHandoffRouteSummaryNotes,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -130,7 +132,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryDecisions: getSyntheticCaseProofDemoPacketHandoffRouteSummaryDecisions(),
       handoffRouteSummaryStaffReviews: getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews(),
       handoffRouteSummaryFollowUps: getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps(),
-      handoffRouteSummaryWatchlists: getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists()
+      handoffRouteSummaryWatchlists: getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists(),
+      handoffRouteSummaryAttentions: getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions()
     });
 
     expect(serialized).not.toMatch(
@@ -902,6 +905,40 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-attention rows", () => {
+    const handoffRouteSummaryAttentions = getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions();
+
+    expect(handoffRouteSummaryAttentions.map((item) => item.key)).toEqual([
+      "packet-route-summary-attention",
+      "staff-note-route-summary-attention",
+      "delivery-route-summary-attention",
+      "exchange-route-summary-attention",
+      "production-route-summary-attention"
+    ]);
+    expect(
+      handoffRouteSummaryAttentions.find((item) => item.key === "staff-note-route-summary-attention")
+    ).toMatchObject({
+      routeSummaryAttentionArea: "Staff note route-summary-attention preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-attention preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryAttentions.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-attention context is visible for staff review; Settings does not create alerts or assign work.",
+      "Synthetic staff note remains the open route-summary-attention preview item.",
+      "Delivery route-summary-attention context stays parked in this demo.",
+      "Exchange route-summary-attention context stays parked in this demo.",
+      "Production route-summary-attention context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryAttentions(handoffRouteSummaryAttentions)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1119,6 +1156,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists()[0]?.routeSummaryWatchlistArea).toBe(
       "Packet route-summary-watchlist preview"
+    );
+    const handoffRouteSummaryAttentions = getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions();
+    handoffRouteSummaryAttentions[0] = {
+      ...handoffRouteSummaryAttentions[0],
+      routeSummaryAttentionArea: "Mutated route-summary-attention"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions()[0]?.routeSummaryAttentionArea).toBe(
+      "Packet route-summary-attention preview"
     );
   });
 });

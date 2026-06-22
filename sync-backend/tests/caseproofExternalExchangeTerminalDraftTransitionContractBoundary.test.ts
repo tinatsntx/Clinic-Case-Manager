@@ -87,7 +87,7 @@ function runtimeFiles(): string[] {
 }
 
 describe("CaseProof external exchange terminal draft transition contract boundary", () => {
-  it("keeps the terminal transition contract pure and route-unconsumed", () => {
+  it("keeps the terminal transition contract pure with only the approved route consumer", () => {
     expect(existsSync(pathFor(contractPath))).toBe(true);
 
     expect(
@@ -95,7 +95,7 @@ describe("CaseProof external exchange terminal draft transition contract boundar
         runtimeFiles(),
         /caseProofExternalExchangeTerminalDraftTransitionContract|CaseProofExternalExchangeTerminalDraftTransition(?!Readiness)|evaluateCaseProofExternalExchangeTerminalDraftTransitionContract/u
       )
-    ).toEqual([]);
+    ).toEqual(["sync-backend/src/routes/caseProofExternalExchange.ts"]);
   });
 
   it("exports the pure contract for platform discoverability only", () => {
@@ -136,11 +136,11 @@ describe("CaseProof external exchange terminal draft transition contract boundar
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
     expect(doc).toContain("Pure metadata-only terminal draft transition contract");
-    expect(doc).toContain("route-unconsumed");
+    expect(doc).toContain("route-consumed only by the confirm/cancel parser-proof route");
     expect(doc).toContain("terminalTransitionWriteAllowed: false");
     expect(doc).toContain("confirm and cancel POST routes remain write-free parser-proof routes");
     expect(doc).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
-    expect(doc).toContain("No route, store method, SQL update, API client, UI");
+    expect(doc).toContain("No store method, SQL update, API client, UI");
     expect(index).toContain("caseProofExternalExchangeTerminalDraftTransitionContract");
     expect(index).toContain("pure metadata-only terminal draft transition contract");
   });

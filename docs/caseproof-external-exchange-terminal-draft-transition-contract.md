@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Pure metadata-only terminal draft transition contract. The contract is route-unconsumed and write-free. It adds no route, store method, SQL update, migration, API client, UI, dispatch, lab exchange, status-event write, lab acceptance, public link, attachment storage, AI/model call, production flag enablement, terminal draft write, broader POST route draft persistence, or PHI behavior.
+Status: Pure metadata-only terminal draft transition contract. The contract is route-consumed only by the confirm/cancel parser-proof route and remains write-free. It adds no store method, SQL update, migration, API client, UI, dispatch, lab exchange, status-event write, lab acceptance, public link, attachment storage, AI/model call, production flag enablement, terminal draft write, broader POST route draft persistence, or PHI behavior.
 
 ## Purpose
 
@@ -74,9 +74,9 @@ Missing, ambiguous, foreign, deleted, terminal, mismatched, non-prepared, and st
 
 ## Runtime Boundary
 
-The contract is exported from the platform barrel for discoverability and tests only. It is not consumed by routes, app startup, stores, services, auth, admin code, web code, iOS code, scripts, deployment files, or production gates.
+The contract is exported from the platform barrel for discoverability and tests. It is route-consumed only by the confirm/cancel parser-proof route after a read-only prepared-draft lookup and route-derived safe idempotency digest.
 
-confirm and cancel POST routes remain write-free parser-proof routes. They may expose separate metadata-only terminal transition readiness, but they receive no write-capable store and do not call this terminal transition evaluator. No route, store method, SQL update, API client, UI, config, migration, dispatch, lab exchange, status-event write, public link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior is approved by this contract.
+confirm and cancel POST routes remain write-free parser-proof routes. They may expose separate metadata-only terminal transition readiness plus sanitized terminal transition metadata, but they receive no write-capable store and return no transition payload, draft row, account ID, lab ID, idempotency digest, raw idempotency key, or PHI-shaped value. No store method, SQL update, API client, UI, config, migration, dispatch, lab exchange, status-event write, public link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior is approved by this contract.
 
 ## Verification
 
@@ -87,4 +87,4 @@ cd sync-backend
 npm test -- tests/platformCaseProofExternalExchangeTerminalDraftTransitionContract.test.ts tests/caseproofExternalExchangeTerminalDraftTransitionContractBoundary.test.ts tests/caseproofExternalExchangeTerminalDraftTransitionScopePlanDocs.test.ts tests/caseproofRuntimeGateDocs.test.ts
 ```
 
-The boundary test proves the contract stays route-unconsumed and runtime surfaces remain free of terminal write adoption.
+The boundary test proves the contract has only the approved route consumer and runtime surfaces remain free of terminal write adoption.

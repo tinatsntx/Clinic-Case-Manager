@@ -954,6 +954,33 @@ const exactTerminalTransitionReadinessResponseKeys = [
   "reasonCodes"
 ] as const;
 
+const exactTerminalTransitionResponseKeys = [
+  "status",
+  "requiredRole",
+  "requestedTransition",
+  "terminalTransitionContractCallAllowed",
+  "terminalTransitionCandidateAllowed",
+  "terminalTransitionStoreCallAllowed",
+  "terminalTransitionWriteAllowed",
+  "metadataOnlyTransition",
+  "transitionPayloadReturned",
+  "rawIdempotencyKeyIncluded",
+  "draftWritePersistenceAllowed",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "writesAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "requiredControls",
+  "reasonCodes"
+] as const;
+
 const exactDraftServerFactSourcePlanKeys = [
   "source",
   "backendOwned",
@@ -1754,6 +1781,7 @@ describe("CaseProof external exchange disabled routes", () => {
           draftPreflight?: Record<string, unknown>;
           draftWrite?: Record<string, unknown>;
           terminalTransitionReadiness?: Record<string, unknown>;
+          terminalTransition?: Record<string, unknown>;
         };
         expectExactObjectKeys(
           body,
@@ -1772,7 +1800,7 @@ describe("CaseProof external exchange disabled routes", () => {
                 "policy",
                 "requestBodySchema"
               ]
-            : ["policy", "requestBodySchema", "terminalTransitionReadiness"]
+            : ["policy", "requestBodySchema", "terminalTransitionReadiness", "terminalTransition"]
         );
         expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
         expectExactObjectKeys(body.requestBodySchema, exactSanitizedRequestBodySchemaResponseKeys);
@@ -2434,6 +2462,36 @@ describe("CaseProof external exchange disabled routes", () => {
               "production_phi_entry_not_allowed"
             ])
           );
+          expect(body.terminalTransition).toBeDefined();
+          expectExactObjectKeys(body.terminalTransition ?? {}, exactTerminalTransitionResponseKeys);
+          expect(body.terminalTransition).toMatchObject({
+            status: "not_found_or_ambiguous",
+            requiredRole: "operator_or_stricter",
+            requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+            terminalTransitionContractCallAllowed: true,
+            terminalTransitionCandidateAllowed: false,
+            terminalTransitionStoreCallAllowed: false,
+            terminalTransitionWriteAllowed: false,
+            metadataOnlyTransition: true,
+            transitionPayloadReturned: false,
+            rawIdempotencyKeyIncluded: false,
+            draftWritePersistenceAllowed: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            writesAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false
+          });
+          expect(body.terminalTransition?.reasonCodes).toEqual(["draft_not_found_or_ambiguous"]);
+          expect(body.terminalTransition).not.toHaveProperty("transition");
+          expect(body.terminalTransition).not.toHaveProperty("draftId");
+          expect(body.terminalTransition).not.toHaveProperty("idempotencyKeyDigest");
           expect(body).not.toHaveProperty("draftWriteReadiness");
           expect(body).not.toHaveProperty("draftPreparationHandoff");
           expect(body).not.toHaveProperty("draftAssembly");
@@ -2485,11 +2543,15 @@ describe("CaseProof external exchange disabled routes", () => {
       for (const candidate of postCandidateRoutes.filter(
         (route) => route.operation === "confirm_draft" || route.operation === "cancel_draft"
       )) {
+        const payload = {
+          ...validRequestBodyForOperation(candidate.operation),
+          draftVersion: later
+        };
         const response = await app.inject({
           method: candidate.method,
           url: candidate.url,
           headers: { ...operatorHeaders, "content-type": "application/json" },
-          payload: JSON.stringify(validRequestBodyForOperation(candidate.operation))
+          payload: JSON.stringify(payload)
         });
 
         expect(response.statusCode, candidate.url).toBe(200);
@@ -2497,9 +2559,10 @@ describe("CaseProof external exchange disabled routes", () => {
           policy: Record<string, unknown>;
           requestBodySchema: Record<string, unknown>;
           terminalTransitionReadiness?: Record<string, unknown>;
+          terminalTransition?: Record<string, unknown>;
         };
 
-        expectExactObjectKeys(body, ["policy", "requestBodySchema", "terminalTransitionReadiness"]);
+        expectExactObjectKeys(body, ["policy", "requestBodySchema", "terminalTransitionReadiness", "terminalTransition"]);
         expectExactObjectKeys(
           body.terminalTransitionReadiness ?? {},
           exactTerminalTransitionReadinessResponseKeys
@@ -2541,6 +2604,52 @@ describe("CaseProof external exchange disabled routes", () => {
         expect(body.terminalTransitionReadiness?.reasonCodes).not.toContain(
           "prepared_draft_read_required"
         );
+        expectExactObjectKeys(body.terminalTransition ?? {}, exactTerminalTransitionResponseKeys);
+        expect(body.terminalTransition).toMatchObject({
+          status: "eligible_metadata_only_terminal_transition",
+          requiredRole: "operator_or_stricter",
+          requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+          terminalTransitionContractCallAllowed: true,
+          terminalTransitionCandidateAllowed: true,
+          terminalTransitionStoreCallAllowed: false,
+          terminalTransitionWriteAllowed: false,
+          metadataOnlyTransition: true,
+          transitionPayloadReturned: false,
+          rawIdempotencyKeyIncluded: false,
+          draftWritePersistenceAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          writesAllowed: false,
+          routeEnablementAllowed: false,
+          featureFlagEnablementAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false
+        });
+        expect(body.terminalTransition?.reasonCodes).toEqual(
+          expect.arrayContaining([
+            "eligible_metadata_only_terminal_transition",
+            "metadata_only_transition",
+            "raw_idempotency_key_forbidden",
+            "terminal_write_forbidden",
+            "draft_write_forbidden",
+            "send_dispatch_forbidden",
+            "lab_exchange_forbidden",
+            "status_event_write_forbidden",
+            "lab_acceptance_write_forbidden",
+            "writes_forbidden",
+            "public_link_forbidden",
+            "attachment_storage_forbidden",
+            "ai_runtime_forbidden",
+            "production_phi_entry_not_allowed"
+          ])
+        );
+        expect(body.terminalTransition).not.toHaveProperty("transition");
+        expect(body.terminalTransition).not.toHaveProperty("draftId");
+        expect(body.terminalTransition).not.toHaveProperty("idempotencyKeyDigest");
         expect(body).not.toHaveProperty("draftRead");
         expect(body).not.toHaveProperty("draftWrite");
         expect(response.body).not.toContain("acct-synthetic-doctor-office");

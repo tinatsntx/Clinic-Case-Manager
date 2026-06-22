@@ -28,7 +28,8 @@ describe("CaseProof terminal draft transition readiness boundary", () => {
     expect(routeSource).toContain("shouldIncludeTerminalTransitionReadiness");
     expect(routeSource).toContain("readPreparedDraftForTerminalTransition");
     expect(routeSource).toContain("getPreparedDraftById(sourceAccountId, requestedDraftId)");
-    expect(routeSource).not.toContain("evaluateCaseProofExternalExchangeTerminalDraftTransitionContract(");
+    expect(routeSource).toContain("evaluateCaseProofExternalExchangeTerminalDraftTransitionContract(");
+    expect(routeSource).toContain("sanitizeTerminalTransitionResult");
     expect(routeSource).not.toContain("confirmPreparedDraft");
     expect(routeSource).not.toContain("cancelPreparedDraft");
     expect(routeSource).not.toContain("transitionPreparedDraft");
@@ -75,7 +76,7 @@ describe("CaseProof terminal draft transition readiness boundary", () => {
     );
 
     expect(doc).toContain("prepared-draft read may be available only as a sanitized boolean");
-    expect(doc).toContain("terminal transition contract remains uncalled");
+    expect(doc).toContain("terminal transition evaluator may be called only for sanitized metadata");
     expect(doc).toContain("terminal transition store write remains unavailable");
     expect(doc).toContain("No terminal draft transition write");
     expect(doc).toContain("No dispatch, lab exchange, status-event write, public link, attachment, AI, production flag enablement, or PHI behavior");

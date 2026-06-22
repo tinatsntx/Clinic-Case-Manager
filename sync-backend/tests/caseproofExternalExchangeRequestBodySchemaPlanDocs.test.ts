@@ -196,8 +196,9 @@ describe("CaseProof external exchange request-body schema planning docs", () => 
     const routeSource = readRepoFile("sync-backend/src/routes/caseProofExternalExchange.ts");
 
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeRequestBodySchema");
+    expect(routeSource).toContain("terminalTransitionRequestFromRouteBody");
     expect(routeSource).not.toMatch(
-      /bodySchema|schemaVersion.*externalExchangeDraft|caseProofExternalExchange(?:DraftRequest|DraftConfirmation|DraftCancellation|BodySchema|DraftRecord)|externalExchangeDraft(?:Request|Confirmation|Cancellation)Schema/u
+      /caseProofExternalExchange(?:DraftRequest|DraftConfirmation|DraftCancellation)BodySchema|externalExchangeDraft(?:Request|Confirmation|Cancellation)Schema/u
     );
 
     const runtimeFiles = [

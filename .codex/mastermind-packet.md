@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 145: add read-only confirm/cancel prepared-draft read readiness.
+Slice 146: add route-level sanitized terminal transition evaluator metadata.
 
 Commit identity:
 
@@ -23,16 +23,16 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: add CaseProof confirm/cancel prepared-draft read readiness
+feat: add CaseProof terminal transition evaluator metadata
 ```
 
 Observed results:
 
-- Added a read-only confirm/cancel prepared-draft lookup through `getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)`, reduced only to `preparedDraftReadAvailable` in sanitized `terminalTransitionReadiness` metadata.
-- Confirm/cancel responses still contain only `policy`, `requestBodySchema`, and `terminalTransitionReadiness`; no draft row, draft ID, account ID, idempotency digest, raw body, or PHI-shaped field is returned.
-- The route still calls no pure terminal transition evaluator, no terminal store method, no SQL update, no dispatch, no lab exchange, no status-event write, no public link, no attachment, no AI/model call, no production flag enablement, no terminal draft write, and no PHI behavior.
-- Slice 144 hosted proof: Web Sync CI run `27928528887` passed for `d61ff35a849c7de97418c5c1eab013bd68fd6ec4`.
-- Local verification passed: focused readiness/runtime-doc suite 4 files / 38 tests; adjacent terminal/read/store guard suite 6 files / 42 tests; terminal scope docs guard 1 file / 7 tests; backend full suite 152 files / 1359 tests; backend build; no-go scan for terminal evaluator adoption, terminal write methods, SQL updates, dispatch/lab/status/PHI switches with no matches; and `git diff --check` with CRLF notices only.
+- Confirm/cancel parser-proof routes now derive a safe SHA-256 idempotency digest internally, call the pure terminal transition evaluator after the read-only prepared-draft lookup, and return only sanitized `terminalTransition` metadata beside `terminalTransitionReadiness`.
+- Confirm/cancel responses omit transition payloads, prepared-draft rows, draft IDs, account IDs, lab IDs, idempotency digests, raw idempotency keys, raw bodies, and PHI-shaped values.
+- The route still has no terminal store method, no SQL update, no dispatch, no lab exchange, no status-event write, no public link, no attachment, no AI/model call, no production flag enablement, no terminal draft write, and no PHI behavior.
+- Slice 145 hosted proof: Web Sync CI run `27928972793` passed for `03d37fcb0d7b48e88311e1ef03d87ff194d6e47a`.
+- Local verification passed: focused terminal evaluator/readiness/runtime-doc suite 6 files / 49 tests; failed-static-regression rerun 3 files / 20 tests; backend full suite 152 files / 1359 tests; backend build.
 - Recorded hosted CI proof for Slice 143 after the direct GitHub poll.
 - Slice 143 hosted proof: Web Sync CI run `27924574177` passed for `3e863c43f6b4c4a3efec1122c0d505f33cc2ebcd`.
 - This is docs/static-guard/status evidence only and adds no runtime source, routes, stores, API client, UI, config, migration, prepared-draft read, terminal transition evaluator route call, terminal store method, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, terminal draft write, or PHI behavior.
@@ -219,6 +219,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 145 prepared-draft read readiness must be separately scoped after read-only confirm/cancel lookup. Do not bundle pure terminal transition evaluator route calls, terminal store methods, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Next active candidate after Slice 146 terminal transition evaluator metadata must be separately scoped after sanitized confirm/cancel metadata. Do not bundle terminal store methods, terminal SQL updates, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

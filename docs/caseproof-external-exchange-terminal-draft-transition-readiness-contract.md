@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Route-level metadata-only terminal transition readiness for the enabled synthetic confirm/cancel POST parser-proof responses. The prepared-draft read may be available only as a sanitized boolean, the terminal transition contract remains uncalled, and the terminal transition store write remains unavailable.
+Status: Route-level metadata-only terminal transition readiness for the enabled synthetic confirm/cancel POST parser-proof responses. The prepared-draft read may be available only as a sanitized boolean, the terminal transition evaluator may be called only for sanitized metadata, and the terminal transition store write remains unavailable.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ It answers only this question:
 Has the confirm or cancel route reached the point where the next safe requirement is evaluating a prepared draft through the pure terminal transition contract?
 ```
 
-The answer is metadata-only. It intentionally says the route is still not ready to transition a draft because any existing prepared-draft read is reduced to `preparedDraftReadAvailable`, the pure terminal transition contract has not been called, and no terminal transition store method exists.
+The answer is metadata-only. It intentionally says the route is still not ready to transition a draft because any existing prepared-draft read is reduced to `preparedDraftReadAvailable`, the pure terminal transition result is sanitized to omit its candidate payload, and no terminal transition store method exists.
 
 ## Allowed Runtime Use
 
@@ -30,13 +30,15 @@ The response may include `terminalTransitionReadiness` only when:
 - body class matches the route (`metadata_only_staff_confirmation` or `metadata_only_cancellation`);
 - the sanitized request-body schema result is allowed;
 - the route reads the existing prepared draft only through `getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)` and reduces that result to `preparedDraftReadAvailable`;
+- the route derives a safe `idempotencyKeyDigest` from the raw idempotency key before calling the pure terminal transition evaluator;
+- the route returns any terminal transition result only as sanitized `terminalTransition` metadata without the transition candidate payload;
 - the raw body, raw idempotency key, idempotency digest, account IDs, user IDs, draft IDs, packet IDs, routing IDs, lab IDs, and PHI-shaped values are not echoed.
 
 The create-draft POST route remains on the separate draft-preparation and prepared-row write ladder. The read-draft GET route remains read-only and no-body.
 
 ## Output Boundary
 
-The readiness output may contain only status, requested transition, required role, `preparedDraftReadAvailable`, false operational switches, required controls, and reason codes.
+The readiness output may contain only status, requested transition, required role, `preparedDraftReadAvailable`, false operational switches, required controls, and reason codes. The adjacent sanitized terminal transition output may contain only status, requested transition, required role, contract-call/candidate booleans, false operational switches, required controls, and reason codes.
 
 It must not contain:
 
@@ -51,4 +53,4 @@ Every operational switch remains false except the read-only metadata boolean `pr
 
 No terminal draft transition write is approved by this contract. No dispatch, lab exchange, status-event write, public link, attachment, AI, production flag enablement, or PHI behavior is approved by this contract.
 
-This contract does not approve route adoption of the pure terminal transition evaluator, a `confirmPreparedDraft`, `cancelPreparedDraft`, or `transitionPreparedDraft` store method, SQL updates to terminal draft fields, API client methods, UI, production flag enablement, broader POST draft persistence, pilot start, or PHI behavior.
+This contract does not approve a `confirmPreparedDraft`, `cancelPreparedDraft`, or `transitionPreparedDraft` store method, SQL updates to terminal draft fields, API client methods, UI, production flag enablement, broader POST draft persistence, pilot start, or PHI behavior.

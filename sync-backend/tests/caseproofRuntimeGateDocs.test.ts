@@ -185,7 +185,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(runtimePlan).toContain("terminalTransitionReadiness");
     expect(runtimePlan).toContain("confirm and cancel POST routes return terminal transition readiness metadata");
     expect(runtimePlan).toContain("prepared-draft read result is reduced to `preparedDraftReadAvailable`");
-    expect(runtimePlan).toContain("call no pure terminal transition evaluator");
+    expect(runtimePlan).toContain("terminalTransition");
+    expect(runtimePlan).toContain("call the pure terminal transition evaluator only for sanitized metadata");
     expect(runtimePlan).toContain("No send, exchange, lab acceptance, status event, confirm/cancel store write");
     expect(runtimePlan).toContain("Explicit Non-Enablement");
     const roadmap = readRepoFile("docs/caseproof-platform-roadmap.md");
@@ -294,7 +295,7 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(handoff).toContain("External exchange/send route-manifest and disabled-route planning is complete");
     expect(handoff).toContain("pure external exchange/send route-policy contract");
     expect(handoff).toContain("enabled synthetic metadata-only route policy adoption is complete");
-    expect(handoff).toContain("route-local request-body parser proof, read-only internal GET draft route, pure preparation candidate contract, draft-write scope planning, prepared-draft preflight/idempotency contract, isolated Postgres prepared-draft create proof, route-level draft-write readiness, draft-preparation handoff, draft assembly, server-facts readiness, source planning, source derivation, sanitized server-facts assembly, lab-directory DTO cleanup, route-level sanitized draft-preparation proof, route-level sanitized prepared-draft preflight proof, narrow create-draft POST prepared-row write proof, read-only/synthetic prepared-row post-write readback proof, hosted CI evidence for Slice 136, prepared-draft transaction-connection hardening, narrow idempotency digest lookup, hosted CI evidence for Slice 139, terminal draft transition scope planning, the pure metadata-only terminal draft transition contract, route-level terminal transition readiness proof, hosted CI evidence for Slice 143, and read-only confirm/cancel prepared-draft read readiness are complete");
+    expect(handoff).toContain("route-local request-body parser proof, read-only internal GET draft route, pure preparation candidate contract, draft-write scope planning, prepared-draft preflight/idempotency contract, isolated Postgres prepared-draft create proof, route-level draft-write readiness, draft-preparation handoff, draft assembly, server-facts readiness, source planning, source derivation, sanitized server-facts assembly, lab-directory DTO cleanup, route-level sanitized draft-preparation proof, route-level sanitized prepared-draft preflight proof, narrow create-draft POST prepared-row write proof, read-only/synthetic prepared-row post-write readback proof, hosted CI evidence for Slice 136, prepared-draft transaction-connection hardening, narrow idempotency digest lookup, hosted CI evidence for Slice 139, terminal draft transition scope planning, the pure metadata-only terminal draft transition contract, route-level terminal transition readiness proof, hosted CI evidence for Slice 143, read-only confirm/cancel prepared-draft read readiness, and route-level sanitized terminal transition evaluator metadata are complete");
     expect(handoff).toContain("Slice 122 Prepared Draft Store Write Proof");
     expect(handoff).toContain("Slice 123 Draft Write Readiness Proof");
     expect(handoff).toContain("Slice 124 Draft Preparation Handoff Proof");

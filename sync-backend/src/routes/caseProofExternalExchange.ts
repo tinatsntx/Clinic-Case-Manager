@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authenticate } from "../auth/auth";
 import type { AppConfig } from "../config";
@@ -51,6 +52,12 @@ import {
   evaluateCaseProofExternalExchangeTerminalDraftTransitionReadinessContract,
   type CaseProofExternalExchangeTerminalDraftTransitionReadinessResult
 } from "../platform/caseProofExternalExchangeTerminalDraftTransitionReadinessContract";
+import {
+  evaluateCaseProofExternalExchangeTerminalDraftTransitionContract,
+  type CaseProofExternalExchangeTerminalDraftTransitionKind,
+  type CaseProofExternalExchangeTerminalDraftTransitionRequest,
+  type CaseProofExternalExchangeTerminalDraftTransitionResult
+} from "../platform/caseProofExternalExchangeTerminalDraftTransitionContract";
 import {
   isCaseProofExternalExchangeDraftIdempotencyAmbiguityError,
   type CaseProofExternalExchangeDraftReadStore,
@@ -164,6 +171,10 @@ function queryMetadataFromUrl(url: string): Record<string, string> {
   }
 
   return Object.fromEntries(new URLSearchParams(query).entries());
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function requestHasBody(request: FastifyRequest): boolean {
@@ -381,6 +392,33 @@ type SanitizedPreparedDraftWriteResult = Readonly<{
   featureFlagEnablementAllowed: false;
   requiredControls: readonly string[];
   reasonCodes: readonly string[];
+}>;
+
+type SanitizedTerminalTransitionResult = Readonly<{
+  status: CaseProofExternalExchangeTerminalDraftTransitionResult["status"];
+  requiredRole: "operator_or_stricter";
+  requestedTransition: CaseProofExternalExchangeTerminalDraftTransitionKind;
+  terminalTransitionContractCallAllowed: boolean;
+  terminalTransitionCandidateAllowed: boolean;
+  terminalTransitionStoreCallAllowed: false;
+  terminalTransitionWriteAllowed: false;
+  metadataOnlyTransition: true;
+  transitionPayloadReturned: false;
+  rawIdempotencyKeyIncluded: false;
+  draftWritePersistenceAllowed: false;
+  sendDispatchAllowed: false;
+  labExchangeAllowed: false;
+  statusEventWriteAllowed: false;
+  labAcceptanceWriteAllowed: false;
+  writesAllowed: false;
+  routeEnablementAllowed: false;
+  featureFlagEnablementAllowed: false;
+  publicLinkAllowed: false;
+  attachmentStorageAllowed: false;
+  aiRuntimeAllowed: false;
+  productionPhiEntryAllowed: false;
+  requiredControls: CaseProofExternalExchangeTerminalDraftTransitionResult["requiredControls"];
+  reasonCodes: CaseProofExternalExchangeTerminalDraftTransitionResult["reasonCodes"];
 }>;
 
 type RouteDraftServerFactDerivationEvaluation = Readonly<{
@@ -634,6 +672,87 @@ function sanitizePreparedDraftWriteResult(
   });
 }
 
+function sanitizeTerminalTransitionResult(
+  result: CaseProofExternalExchangeTerminalDraftTransitionResult,
+  requestedTransition: CaseProofExternalExchangeTerminalDraftTransitionKind,
+  contractCallAllowed: boolean
+): SanitizedTerminalTransitionResult {
+  return Object.freeze({
+    status: result.status,
+    requiredRole: result.requiredRole,
+    requestedTransition,
+    terminalTransitionContractCallAllowed: contractCallAllowed,
+    terminalTransitionCandidateAllowed: result.terminalTransitionCandidateAllowed,
+    terminalTransitionStoreCallAllowed: false,
+    terminalTransitionWriteAllowed: result.terminalTransitionWriteAllowed,
+    metadataOnlyTransition: result.metadataOnlyTransition,
+    transitionPayloadReturned: false,
+    rawIdempotencyKeyIncluded: result.rawIdempotencyKeyIncluded,
+    draftWritePersistenceAllowed: result.draftWritePersistenceAllowed,
+    sendDispatchAllowed: result.sendDispatchAllowed,
+    labExchangeAllowed: result.labExchangeAllowed,
+    statusEventWriteAllowed: result.statusEventWriteAllowed,
+    labAcceptanceWriteAllowed: result.labAcceptanceWriteAllowed,
+    writesAllowed: result.writesAllowed,
+    routeEnablementAllowed: result.routeEnablementAllowed,
+    featureFlagEnablementAllowed: result.featureFlagEnablementAllowed,
+    publicLinkAllowed: result.publicLinkAllowed,
+    attachmentStorageAllowed: result.attachmentStorageAllowed,
+    aiRuntimeAllowed: result.aiRuntimeAllowed,
+    productionPhiEntryAllowed: result.productionPhiEntryAllowed,
+    requiredControls: result.requiredControls,
+    reasonCodes: result.reasonCodes
+  });
+}
+
+function requestedTerminalTransitionFromPolicy(
+  policy: CaseProofExternalExchangeRoutePolicyResult
+): CaseProofExternalExchangeTerminalDraftTransitionKind | null {
+  if (policy.operation === "confirm_draft") return "confirm";
+  if (policy.operation === "cancel_draft") return "cancel";
+  return null;
+}
+
+function terminalTransitionRequestFromRouteBody(
+  body: unknown
+): CaseProofExternalExchangeTerminalDraftTransitionRequest | null {
+  if (!isRecord(body) || typeof body.draftVersion !== "string" || typeof body.idempotencyKey !== "string") {
+    return null;
+  }
+
+  if (body.schemaVersion === "caseproof.externalExchangeDraftConfirmation.v1") {
+    if (body.staffIntent !== "confirm_draft_only" || !Array.isArray(body.acknowledgedControls)) {
+      return null;
+    }
+    return {
+      schemaVersion: "caseproof.externalExchangeDraftConfirmation.v1",
+      draftVersion: body.draftVersion,
+      idempotencyKeyDigest: digestCaseProofExternalExchangeIdempotencyKey(body.idempotencyKey),
+      staffIntent: "confirm_draft_only",
+      acknowledgedControls: body.acknowledgedControls
+    } as CaseProofExternalExchangeTerminalDraftTransitionRequest;
+  }
+
+  if (body.schemaVersion === "caseproof.externalExchangeDraftCancellation.v1") {
+    if (body.staffIntent !== "cancel_draft_only" || typeof body.cancellationReason !== "string") {
+      return null;
+    }
+    return {
+      schemaVersion: "caseproof.externalExchangeDraftCancellation.v1",
+      draftVersion: body.draftVersion,
+      idempotencyKeyDigest: digestCaseProofExternalExchangeIdempotencyKey(body.idempotencyKey),
+      staffIntent: "cancel_draft_only",
+      cancellationReason: body.cancellationReason
+    } as CaseProofExternalExchangeTerminalDraftTransitionRequest;
+  }
+
+  return null;
+}
+
+function digestCaseProofExternalExchangeIdempotencyKey(idempotencyKey: string): string {
+  return `digest:${createHash("sha256").update(idempotencyKey, "utf8").digest("base64url")}`;
+}
+
 function writeCandidateFromPreflight(
   result: CaseProofExternalExchangeDraftPreflightResult
 ): CaseProofExternalExchangePreparedDraftWriteCandidate | null {
@@ -812,6 +931,7 @@ function requestBodyParserProofHandler(
       draftPreflight?: SanitizedDraftPreflightResult;
       draftWrite?: SanitizedPreparedDraftWriteResult;
       terminalTransitionReadiness?: CaseProofExternalExchangeTerminalDraftTransitionReadinessResult;
+      terminalTransition?: SanitizedTerminalTransitionResult;
     } = {
       policy: routePolicy,
       requestBodySchema
@@ -946,38 +1066,63 @@ function requestBodyParserProofHandler(
     }
 
     if (shouldIncludeTerminalTransitionReadiness(routePolicy, requestBodySchema)) {
-      const preparedDraftReadAvailable =
+      const terminalDraftRead =
         context && context.requestedDraftId !== null
           ? await readPreparedDraftForTerminalTransition(
               terminalDraftReadStore,
               context.activeAccountScope.accountId,
               context.requestedDraftId
             )
-          : false;
+          : null;
+      const preparedDraftReadAvailable = terminalDraftRead?.preparedDraftReadAvailable === true;
       response.terminalTransitionReadiness =
         evaluateCaseProofExternalExchangeTerminalDraftTransitionReadinessContract({
           routePolicy,
           requestBodySchemaResult: rawRequestBodySchema,
           preparedDraftReadAvailable
         });
+      const requestedTransition = requestedTerminalTransitionFromPolicy(routePolicy);
+      if (context && context.requestedDraftId !== null && requestedTransition) {
+        const terminalRequest = terminalTransitionRequestFromRouteBody(rawRequestBody);
+        const terminalTransitionResult = evaluateCaseProofExternalExchangeTerminalDraftTransitionContract({
+          terminalTransitionGateEnabled: terminalRequest !== null,
+          activeAccountScope: context.activeAccountScope,
+          requestedDraftId: context.requestedDraftId,
+          requestedTransition,
+          requestBodySchemaResult: rawRequestBodySchema,
+          terminalRequest: terminalRequest ?? {},
+          draftRecord: terminalDraftRead?.draftRecord ?? null,
+          serverTransitionedAt: new Date().toISOString()
+        });
+        response.terminalTransition = sanitizeTerminalTransitionResult(
+          terminalTransitionResult,
+          requestedTransition,
+          terminalRequest !== null
+        );
+      }
     }
 
     return reply.code(httpStatus).send(response);
   };
 }
 
+type PreparedDraftTerminalRead = Readonly<{
+  preparedDraftReadAvailable: boolean;
+  draftRecord: Awaited<ReturnType<CaseProofExternalExchangeDraftReadStore["getPreparedDraftById"]>>;
+}>;
+
 async function readPreparedDraftForTerminalTransition(
   draftReadStore: CaseProofExternalExchangeDraftReadStore | undefined,
   sourceAccountId: string,
   requestedDraftId: string
-): Promise<boolean> {
-  if (!draftReadStore) return false;
+): Promise<PreparedDraftTerminalRead> {
+  if (!draftReadStore) return Object.freeze({ preparedDraftReadAvailable: false, draftRecord: null });
 
   try {
     const draftRecord = await draftReadStore.getPreparedDraftById(sourceAccountId, requestedDraftId);
-    return draftRecord !== null;
+    return Object.freeze({ preparedDraftReadAvailable: draftRecord !== null, draftRecord });
   } catch {
-    return false;
+    return Object.freeze({ preparedDraftReadAvailable: false, draftRecord: null });
   }
 }
 

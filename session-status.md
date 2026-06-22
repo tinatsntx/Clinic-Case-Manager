@@ -16,9 +16,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 173 hosted CI evidence refresh for Slice 171.
-- Latest GitHub CI-verified CaseProof slice commit: `70e79dc319f170d4c77fcfafb4b004638ca356cd`
-- Latest GitHub CI evidence: Web Sync CI run `27944495022` passed for `70e79dc319f170d4c77fcfafb4b004638ca356cd`
+- Latest local-verified slice in this working tree: Slice 174 hosted CI evidence refresh for Slice 172.
+- Latest GitHub CI-verified CaseProof slice commit: `c5720d40a67ebc54ec1d025b5a665d4af0607dda`
+- Latest GitHub CI evidence: Web Sync CI run `27944819291` passed for `c5720d40a67ebc54ec1d025b5a665d4af0607dda`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
 - GitHub check for Slice 160: direct `gh run watch 27934209334 --exit-status --interval 10` returned Web Sync CI run `27934209334` completed successfully for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
 - GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
@@ -1181,6 +1181,12 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This docs/status evidence refresh adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused runtime-gate docs suite 1 file / 7 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
 
+## Slice 174 Verification Summary
+
+- Recorded hosted CI proof for Slice 172: Web Sync CI run `27944819291` passed for `c5720d40a67ebc54ec1d025b5a665d4af0607dda`.
+- This docs/status evidence refresh adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused runtime-gate docs suite 1 file / 7 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
+
 ## Next Action
 
-Continue only in verified slices. Slice 173 records hosted CI evidence for Slice 171 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 174 records hosted CI evidence for Slice 172 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

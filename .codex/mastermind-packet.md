@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 161: record hosted CI evidence for Slice 160.
+Slice 162: source-retriever input containment hardening.
 
 Commit identity:
 
@@ -23,14 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-docs: record CaseProof Slice 160 CI evidence
+test: harden CaseProof source retriever input
 ```
 
 Observed results:
 
+- Added route-level coverage proving the injected create-draft source retriever receives only route policy, active account scope, request-body schema result, and strict draft request body.
+- The source-retriever input test blocks raw request/header/query/store/fetch/write-helper leakage, confirms a synthetic header does not reach the retriever, and keeps the route in a blocked no-write path.
+- Local verification passed: focused route suite 1 file / 27 tests.
+- This Slice 162 package adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Recorded hosted CI proof for Slice 160: Web Sync CI run `27934209334` passed for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
 - Refreshed coordination/status docs so Slice 160 is the latest GitHub CI-verified CaseProof slice and Slice 161 is a docs/static evidence refresh only.
-- This Slice 161 package adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Slice 160 added route-level coverage proving injected create-draft source retriever throw/null results, missing lab-directory row, missing server draft context, foreign-account lab row, and raw idempotency key echo as digest all return sanitized blocked metadata before preflight writes.
 - Slice 160 local verification passed: focused route/runtime-doc suite 2 files / 33 tests; adjacent derivation contract suite 2 files / 10 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
 - Recorded hosted CI proof for Slice 158: Web Sync CI run `27933399863` passed for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
@@ -266,6 +269,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 161 hosted CI evidence refresh must remain separately scoped. Do not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 162 source-retriever input containment hardening must remain separately scoped. Suggested next implementation candidate from helper review: read-route hidden-row fail-closed hardening. Do not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 161 hosted CI evidence refresh for Slice 160.
+- Latest local-verified slice in this working tree: Slice 162 source-retriever input containment hardening.
 - Latest GitHub CI-verified CaseProof slice commit: `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`
 - Latest GitHub CI evidence: Web Sync CI run `27934209334` passed for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
@@ -1088,6 +1088,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Refreshed `CHATGPT_CODEX_HANDOFF.md`, `.codex/mastermind-packet.md`, this status file, `docs/vision-goal-loop-status.md`, `docs/caseproof-platform-roadmap.md`, and `MASTER_GOAL_PROMPT.md` so Slice 160 is the latest GitHub CI-verified CaseProof slice.
 - This is docs/static coordination evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
+## Slice 162 Verification Summary
+
+- Added route-level coverage proving source retriever input is limited to route policy, active account scope, request-body schema result, and strict draft request body.
+- The test blocks raw request/header/query/store/fetch/write-helper leakage, confirms a synthetic header is not passed through, and keeps the route in a blocked no-write path.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 27 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 161 records hosted CI evidence for Slice 160 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 162 hardens source-retriever input containment without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

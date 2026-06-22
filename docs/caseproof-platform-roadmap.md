@@ -382,6 +382,7 @@ Completed pure modules and docs:
 - hosted CI evidence refresh for the terminal draft transition write-scope planning, with Web Sync CI run `27930167077` passed for `51b74fddf46bbbd4da90d007ba13edec71fdc7d5`;
 - local terminal draft transition write proof for confirm/cancel parser-proof routes, limited to sanitized `terminalTransitionWrite` metadata plus one account-scoped synthetic `transitionPreparedDraftToTerminalState` update on `caseproof_external_exchange_drafts`, with no migration, dispatch, lab exchange, status write, public link, attachment, AI, production flag, broader POST route persistence, or PHI behavior;
 - route-level blocked terminal-write metadata hardening proving blocked terminal store results return only sanitized `terminalTransitionWrite` metadata without draft rows, identifiers, terminal timestamps, dispatch, lab exchange, status write, public link, attachment, AI, production flag, broader terminal behavior, or PHI behavior;
+- hosted CI evidence refresh for the blocked terminal-write metadata hardening, with Web Sync CI run `27931697585` passed for `f5d1894b50e236e275524dd19d47078ba0685ce5`;
 - conservative CaseProof routing decision integration.
 
 Checks:
@@ -471,8 +472,9 @@ Runtime gate ladder status:
 65. Local terminal draft transition write proof for one synthetic account-scoped prepared draft.
 66. Hosted CI evidence refresh for the local terminal draft transition write proof.
 67. Route-level blocked terminal-write metadata hardening for confirm/cancel parser-proof responses.
+68. Hosted CI evidence refresh for the blocked terminal-write metadata hardening.
 
-Current next slice: choose the next separately scoped CaseProof external-exchange gate after blocked terminal-write metadata hardening. Next safe implementation work should be separately scoped and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, or PHI behavior.
+Current next slice: choose the next separately scoped CaseProof external-exchange gate after hosted CI evidence for blocked terminal-write metadata hardening. Next safe implementation work should be separately scoped and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

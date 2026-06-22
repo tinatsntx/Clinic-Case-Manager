@@ -379,6 +379,7 @@ Completed pure modules and docs:
 - route-level sanitized terminal transition evaluator metadata for confirm/cancel parser-proof responses, calling the pure evaluator after the read-only prepared-draft lookup while returning only minimized `terminalTransition` metadata and still adding no terminal store method, SQL update, dispatch, lab exchange, status write, public link, attachment, AI, production flag, terminal draft write, or PHI behavior;
 - hosted CI evidence refresh for the route-level sanitized terminal transition evaluator metadata proof, with Web Sync CI run `27929609868` passed for `ed4b58af152f5f806deb2f0ad9c81f27e5ef3161`;
 - docs/static terminal draft transition write-scope planning for a future one-row terminal update boundary on an existing active prepared draft, while runtime sources still have no terminal store method, SQL update, confirm/cancel route write, dispatch, lab exchange, status write, public link, attachment, AI, production flag, terminal draft write, or PHI behavior;
+- hosted CI evidence refresh for the terminal draft transition write-scope planning, with Web Sync CI run `27930167077` passed for `51b74fddf46bbbd4da90d007ba13edec71fdc7d5`;
 - conservative CaseProof routing decision integration.
 
 Checks:
@@ -464,8 +465,9 @@ Runtime gate ladder status:
 61. Route-level sanitized terminal transition evaluator metadata for confirm/cancel parser-proof responses.
 62. Hosted CI evidence refresh for route-level sanitized terminal transition evaluator metadata.
 63. Docs/static terminal draft transition write-scope planning for future one-row terminal updates.
+64. Hosted CI evidence refresh for terminal draft transition write-scope planning.
 
-Current next slice: terminal draft transition write-scope planning is recorded. Next safe work should be separately scoped and must not bundle terminal store methods, terminal draft writes, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader POST draft persistence, or PHI behavior.
+Current next slice: hosted CI evidence for terminal draft transition write-scope planning is recorded. Next safe work should be separately scoped and must not bundle terminal store methods, terminal draft writes, production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader POST draft persistence, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

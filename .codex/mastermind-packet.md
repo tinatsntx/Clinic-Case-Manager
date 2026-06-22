@@ -1,6 +1,6 @@
 # Mastermind Packet
 
-Updated: 2026-06-21
+Updated: 2026-06-22
 
 ## Coordination Mode
 
@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 148: plan terminal draft transition write scope.
+Slice 149: record hosted CI evidence for Slice 148 terminal draft transition write-scope planning.
 
 Commit identity:
 
@@ -23,14 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-docs: plan CaseProof terminal transition write scope
+docs: record CaseProof Slice 148 CI evidence
 ```
 
 Observed results:
 
+- Recorded hosted CI proof for Slice 148: Web Sync CI run `27930167077` passed for `51b74fddf46bbbd4da90d007ba13edec71fdc7d5`.
 - Added docs/static terminal draft transition write-scope planning and owner-review checklist.
 - Added static guard coverage proving the docs exist, the future boundary is one existing prepared draft transitioning to `confirmed` or `cancelled`, and runtime sources still have no terminal store method, terminal SQL update, confirm/cancel route write, dispatch, lab exchange, status-event write, public link, attachment storage, AI/model call, production flag enablement, terminal draft write, or PHI behavior.
+- This Slice 149 package is docs/static CI evidence only and adds no runtime source, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, terminal draft write, or PHI behavior.
 - This Slice 148 package is docs/static planning only and adds no runtime route adoption, store method, SQL update, migration, API client, UI, config, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, terminal draft write, or PHI behavior.
+- Slice 149 local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests; backend full suite 153 files / 1366 tests; backend build; Docker compose config; `git diff --check` with CRLF notices only; tightened docs/status sensitive-pattern scan with no matches.
 - Local verification passed: focused Slice 148/runtime-doc guard suite 2 files / 14 tests; backend full suite 153 files / 1366 tests; backend build; Docker compose config; `git diff --check` with CRLF notices only; terminal write/store SQL no-go scans with no matches; tightened docs/status sensitive-pattern scan with no matches.
 - Slice 147 local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests; backend full suite 152 files / 1359 tests; backend build; Docker compose config; `git diff --check` with CRLF notices only; stale CI/current-slice scan with no matches; tightened docs/status sensitive-pattern scan with no matches.
 - Recorded hosted CI proof for Slice 146: Web Sync CI run `27929609868` passed for `ed4b58af152f5f806deb2f0ad9c81f27e5ef3161`.
@@ -141,32 +144,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-ed4b58af152f5f806deb2f0ad9c81f27e5ef3161
+51b74fddf46bbbd4da90d007ba13edec71fdc7d5
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27929609868` completed successfully. Slice 146 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27930167077` completed successfully. Slice 148 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 146: route-level sanitized terminal transition evaluator metadata.
+Slice 148: terminal draft transition write-scope planning.
 
 Commit pushed to `origin/main`:
 
 ```text
-ed4b58af152f5f806deb2f0ad9c81f27e5ef3161
+51b74fddf46bbbd4da90d007ba13edec71fdc7d5
 ```
 
 Commit message:
 
 ```text
-feat: add CaseProof terminal transition evaluator metadata
+docs: plan CaseProof terminal transition write scope
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27929609868` passed for `ed4b58af152f5f806deb2f0ad9c81f27e5ef3161`.
-- Slice 146 local verification before push passed: focused terminal evaluator/readiness/runtime-doc suite 6 files / 49 tests; failed-static-regression rerun 3 files / 20 tests; backend full suite 152 files / 1359 tests; backend build; `git diff --check` clean; no-go runtime/write scans clean.
-- This proves route-level sanitized terminal transition evaluator metadata on hosted Web Sync CI; no terminal store method, SQL update, dispatch, lab exchange, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, terminal draft write, or PHI behavior is active.
+- Direct GitHub run proof: Web Sync CI run `27930167077` passed for `51b74fddf46bbbd4da90d007ba13edec71fdc7d5`.
+- Slice 148 local verification before push passed: focused Slice 148/runtime-doc guard suite 2 files / 14 tests; backend full suite 153 files / 1366 tests; backend build; Docker compose config; `git diff --check` with CRLF notices only; terminal write/store SQL no-go scans with no matches; tightened docs/status sensitive-pattern scan with no matches.
+- This proves terminal draft transition write-scope planning on hosted Web Sync CI; no terminal store method, SQL update, dispatch, lab exchange, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, terminal draft write, or PHI behavior is active.
 
 ## Previous Local-Verified Slice
 
@@ -222,6 +225,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 148 terminal draft transition write-scope planning must remain separately scoped. Do not bundle terminal store methods, terminal SQL updates, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Next active candidate after Slice 149 hosted CI evidence refresh must remain separately scoped. Do not bundle terminal store methods, terminal SQL updates, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -4710,6 +4710,163 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps same-key terminal retries blocked after an initial blocked terminal write", async () => {
+    for (const candidate of postCandidateRoutes.filter(
+      (route) => route.operation === "confirm_draft" || route.operation === "cancel_draft"
+    )) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      const draftStore = new FakeCaseProofExternalExchangeDraftStore(
+        [draftRecord({ id: "draft:synthetic" })],
+        [],
+        [],
+        [
+          { status: "blocked", draft: null },
+          { status: "blocked", draft: null }
+        ]
+      );
+      const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+        new Error("blocked terminal retry proof must not call source retriever")
+      ]);
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by blocked terminal retry proof");
+      };
+      accountStore.membershipsByUser.set(actorUserId, [membership(activeAccountId, "demo")]);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        caseProofExternalExchangeDraftStore: draftStore,
+        caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+        fetchFn
+      });
+
+      try {
+        const payload = JSON.stringify({
+          ...validRequestBodyForOperation(candidate.operation),
+          draftVersion: later
+        });
+        const responses = [
+          await app.inject({
+            method: candidate.method,
+            url: candidate.url,
+            headers: { ...operatorHeaders, "content-type": "application/json" },
+            payload
+          }),
+          await app.inject({
+            method: candidate.method,
+            url: candidate.url,
+            headers: { ...operatorHeaders, "content-type": "application/json" },
+            payload
+          })
+        ];
+
+        for (const [attemptIndex, response] of responses.entries()) {
+          expect(response.statusCode, `${candidate.url} blocked retry ${attemptIndex + 1}`).toBe(200);
+          const body = response.json() as {
+            terminalTransitionWrite?: Record<string, unknown>;
+          };
+
+          expectExactObjectKeys(body, [
+            "policy",
+            "requestBodySchema",
+            "terminalTransitionReadiness",
+            "terminalTransition",
+            "terminalTransitionWrite"
+          ]);
+          expectExactObjectKeys(
+            body.terminalTransitionWrite ?? {},
+            exactTerminalTransitionWriteResponseKeys
+          );
+          expect(body.terminalTransitionWrite).toMatchObject({
+            status: "blocked",
+            requiredRole: "operator_or_stricter",
+            requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+            terminalTransitionStoreCallAllowed: true,
+            terminalTransitionStoreCallAttempted: true,
+            terminalTransitionWriteApplied: false,
+            metadataOnlyTerminalTransitionWrite: true,
+            transitionPayloadReturned: false,
+            draftPayloadReturned: false,
+            rawIdempotencyKeyIncluded: false,
+            sendDispatchAllowed: false,
+            labExchangeAllowed: false,
+            statusEventWriteAllowed: false,
+            labAcceptanceWriteAllowed: false,
+            publicLinkAllowed: false,
+            attachmentStorageAllowed: false,
+            aiRuntimeAllowed: false,
+            productionPhiEntryAllowed: false,
+            routeEnablementAllowed: false,
+            featureFlagEnablementAllowed: false
+          });
+          expect(body.terminalTransitionWrite?.reasonCodes).toEqual(
+            expect.arrayContaining([
+              "terminal_draft_store_write_blocked",
+              "transition_payload_omitted",
+              "draft_payload_omitted",
+              "raw_idempotency_key_forbidden",
+              "send_dispatch_forbidden",
+              "lab_exchange_forbidden",
+              "status_event_write_forbidden",
+              "lab_acceptance_write_forbidden",
+              "public_link_forbidden",
+              "attachment_storage_forbidden",
+              "ai_runtime_forbidden",
+              "production_phi_entry_not_allowed"
+            ])
+          );
+          expect(body.terminalTransitionWrite?.reasonCodes).not.toContain(
+            "terminal_draft_store_write_transitioned"
+          );
+          expect(body.terminalTransitionWrite).not.toHaveProperty("transition");
+          expect(body.terminalTransitionWrite).not.toHaveProperty("draft");
+          expect(body.terminalTransitionWrite).not.toHaveProperty("draftId");
+          expect(body.terminalTransitionWrite).not.toHaveProperty("idempotencyKeyDigest");
+          expect(body.terminalTransitionWrite).not.toHaveProperty("confirmedAt");
+          expect(body.terminalTransitionWrite).not.toHaveProperty("cancelledAt");
+          expect(body).not.toHaveProperty("draftRead");
+          expect(body).not.toHaveProperty("draftWrite");
+          expect(response.body).not.toContain(activeAccountId);
+          expect(response.body).not.toContain(actorUserId);
+          expect(response.body).not.toContain("draft:synthetic");
+          expect(response.body).not.toContain("digest:synthetic-idempotency");
+          expectNoRequestBodyIdentifierEcho(response.body);
+        }
+
+        expectOnlyListMembershipLookups(accountStore, [actorUserId, actorUserId]);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expectOnlyDraftSourceRetrievals(draftSourceRetriever, []);
+        expectOnlyDraftDetailLookups(draftStore, [
+          [activeAccountId, "draft:synthetic"],
+          [activeAccountId, "draft:synthetic"]
+        ]);
+        expectOnlyDraftDigestLookups(draftStore, []);
+        expectOnlyDraftListLookups(draftStore, []);
+        expectNoDraftStoreWrites(draftStore);
+        expectOnlyTerminalDraftWrites(draftStore, [
+          {
+            sourceAccountId: activeAccountId,
+            draftId: "draft:synthetic",
+            requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+            toDraftState: candidate.operation === "confirm_draft" ? "confirmed" : "cancelled"
+          },
+          {
+            sourceAccountId: activeAccountId,
+            draftId: "draft:synthetic",
+            requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+            toDraftState: candidate.operation === "confirm_draft" ? "confirmed" : "cancelled"
+          }
+        ]);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it("fails closed without a second terminal write on same-key terminal retries", async () => {
     for (const candidate of postCandidateRoutes.filter(
       (route) => route.operation === "confirm_draft" || route.operation === "cancel_draft"

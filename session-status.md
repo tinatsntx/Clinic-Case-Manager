@@ -16,9 +16,9 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 170 read-route invalid-draft-id pre-store boundary hardening.
-- Latest GitHub CI-verified CaseProof slice commit: `328107a5ef027a2c7e2f74c801387242e939d5bb`
-- Latest GitHub CI evidence: Web Sync CI run `27936670330` passed for `328107a5ef027a2c7e2f74c801387242e939d5bb`
+- Latest local-verified slice in this working tree: Slice 171 hosted CI evidence refresh for Slice 170.
+- Latest GitHub CI-verified CaseProof slice commit: `db46a300e8bb34f713d548f9d7c881d5139035cb`
+- Latest GitHub CI evidence: Web Sync CI run `27936878770` passed for `db46a300e8bb34f713d548f9d7c881d5139035cb`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
 - GitHub check for Slice 160: direct `gh run watch 27934209334 --exit-status --interval 10` returned Web Sync CI run `27934209334` completed successfully for `92fec68674e6ace68e72d23b31ba5672bcfaf8b6`.
 - GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
@@ -1162,6 +1162,12 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 35 tests.
 
+## Slice 171 Verification Summary
+
+- Recorded hosted CI proof for Slice 170: Web Sync CI run `27936878770` passed for `db46a300e8bb34f713d548f9d7c881d5139035cb`.
+- This docs/status evidence refresh adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused runtime-gate docs suite 1 file / 7 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
+
 ## Next Action
 
-Continue only in verified slices. Slice 170 hardens invalid read-draft GET draft-ID pre-store/source boundaries without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 171 records hosted CI evidence for Slice 170 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

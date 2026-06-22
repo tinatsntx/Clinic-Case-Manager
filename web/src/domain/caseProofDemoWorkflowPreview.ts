@@ -266,6 +266,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryFollowUpItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteSummaryWatchlistItem {
+  key: string;
+  routeSummaryWatchlistArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -503,6 +511,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryStaffReviewSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteSummaryFollowUpSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteSummaryWatchlistSummary {
   total: number;
   visible: number;
   open: number;
@@ -1693,6 +1709,44 @@ const syntheticPacketHandoffRouteSummaryFollowUps: readonly CaseProofDemoPacketH
   )
 ]);
 
+const syntheticPacketHandoffRouteSummaryWatchlists: readonly CaseProofDemoPacketHandoffRouteSummaryWatchlistItem[] = Object.freeze([
+  packetHandoffRouteSummaryWatchlistItem(
+    "packet-route-summary-watchlist",
+    "Packet route-summary-watchlist preview",
+    "Visible",
+    "Synthetic packet route-summary-watchlist context is visible for staff review; Settings does not create reminders or schedule follow-up work.",
+    "good"
+  ),
+  packetHandoffRouteSummaryWatchlistItem(
+    "staff-note-route-summary-watchlist",
+    "Staff note route-summary-watchlist preview",
+    "Open item",
+    "Synthetic staff note remains the open route-summary-watchlist preview item.",
+    "warn"
+  ),
+  packetHandoffRouteSummaryWatchlistItem(
+    "delivery-route-summary-watchlist",
+    "Delivery route-summary-watchlist preview",
+    "Parked",
+    "Delivery route-summary-watchlist context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryWatchlistItem(
+    "exchange-route-summary-watchlist",
+    "Exchange route-summary-watchlist preview",
+    "Parked",
+    "Exchange route-summary-watchlist context stays parked in this demo.",
+    "neutral"
+  ),
+  packetHandoffRouteSummaryWatchlistItem(
+    "production-route-summary-watchlist",
+    "Production route-summary-watchlist preview",
+    "Outside demo",
+    "Production route-summary-watchlist context remains outside this synthetic Settings preview.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -1838,6 +1892,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews()
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps(): CaseProofDemoPacketHandoffRouteSummaryFollowUpItem[] {
   return syntheticPacketHandoffRouteSummaryFollowUps.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists(): CaseProofDemoPacketHandoffRouteSummaryWatchlistItem[] {
+  return syntheticPacketHandoffRouteSummaryWatchlists.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -2268,6 +2326,21 @@ export function summarizeCaseProofDemoPacketHandoffRouteSummaryFollowUps(
     visible,
     open,
     parked: followUps.length - visible - open - outsideDemo,
+    outsideDemo
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteSummaryWatchlists(
+  watchlists: CaseProofDemoPacketHandoffRouteSummaryWatchlistItem[]
+): CaseProofDemoPacketHandoffRouteSummaryWatchlistSummary {
+  const visible = watchlists.filter((item) => item.statusLabel === "Visible").length;
+  const open = watchlists.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = watchlists.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: watchlists.length,
+    visible,
+    open,
+    parked: watchlists.length - visible - open - outsideDemo,
     outsideDemo
   };
 }
@@ -2748,6 +2821,22 @@ function packetHandoffRouteSummaryFollowUpItem(
   return Object.freeze({
     key,
     routeSummaryFollowUpArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteSummaryWatchlistItem(
+  key: string,
+  routeSummaryWatchlistArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteSummaryWatchlistItem {
+  return Object.freeze({
+    key,
+    routeSummaryWatchlistArea,
     statusLabel,
     detail,
     tone

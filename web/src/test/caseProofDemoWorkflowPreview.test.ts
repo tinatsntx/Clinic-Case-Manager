@@ -25,6 +25,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStatuses,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryVerdicts,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
   getSyntheticCaseProofDemoPacketReadinessRollup,
@@ -57,6 +58,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStatuses,
   summarizeCaseProofDemoPacketHandoffRouteSummaryVerdicts,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryWatchlists,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
   summarizeCaseProofDemoPacketReadinessRollup,
@@ -127,7 +129,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryVerdicts: getSyntheticCaseProofDemoPacketHandoffRouteSummaryVerdicts(),
       handoffRouteSummaryDecisions: getSyntheticCaseProofDemoPacketHandoffRouteSummaryDecisions(),
       handoffRouteSummaryStaffReviews: getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews(),
-      handoffRouteSummaryFollowUps: getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps()
+      handoffRouteSummaryFollowUps: getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps(),
+      handoffRouteSummaryWatchlists: getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists()
     });
 
     expect(serialized).not.toMatch(
@@ -865,6 +868,40 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-watchlist rows", () => {
+    const handoffRouteSummaryWatchlists = getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists();
+
+    expect(handoffRouteSummaryWatchlists.map((item) => item.key)).toEqual([
+      "packet-route-summary-watchlist",
+      "staff-note-route-summary-watchlist",
+      "delivery-route-summary-watchlist",
+      "exchange-route-summary-watchlist",
+      "production-route-summary-watchlist"
+    ]);
+    expect(
+      handoffRouteSummaryWatchlists.find((item) => item.key === "staff-note-route-summary-watchlist")
+    ).toMatchObject({
+      routeSummaryWatchlistArea: "Staff note route-summary-watchlist preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-watchlist preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryWatchlists.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-watchlist context is visible for staff review; Settings does not create reminders or schedule follow-up work.",
+      "Synthetic staff note remains the open route-summary-watchlist preview item.",
+      "Delivery route-summary-watchlist context stays parked in this demo.",
+      "Exchange route-summary-watchlist context stays parked in this demo.",
+      "Production route-summary-watchlist context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryWatchlists(handoffRouteSummaryWatchlists)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1074,6 +1111,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps()[0]?.routeSummaryFollowUpArea).toBe(
       "Packet route-summary-follow-up preview"
+    );
+    const handoffRouteSummaryWatchlists = getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists();
+    handoffRouteSummaryWatchlists[0] = {
+      ...handoffRouteSummaryWatchlists[0],
+      routeSummaryWatchlistArea: "Mutated route-summary-watchlist"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryWatchlists()[0]?.routeSummaryWatchlistArea).toBe(
+      "Packet route-summary-watchlist preview"
     );
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketHandoffBoundary,
+  getSyntheticCaseProofDemoPacketHandoffBlockers,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
@@ -12,6 +13,7 @@ import {
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
+  summarizeCaseProofDemoPacketHandoffBlockers,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
@@ -61,7 +63,8 @@ describe("CaseProof demo workflow preview", () => {
       rollup: getSyntheticCaseProofDemoPacketReadinessRollup(),
       releaseReadiness: getSyntheticCaseProofDemoPacketReleaseReadiness(),
       handoffBoundary: getSyntheticCaseProofDemoPacketHandoffBoundary(),
-      handoffGuardrails: getSyntheticCaseProofDemoPacketHandoffGuardrails()
+      handoffGuardrails: getSyntheticCaseProofDemoPacketHandoffGuardrails(),
+      handoffBlockers: getSyntheticCaseProofDemoPacketHandoffBlockers()
     });
 
     expect(serialized).not.toMatch(
@@ -262,6 +265,29 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff blocker rows", () => {
+    const handoffBlockers = getSyntheticCaseProofDemoPacketHandoffBlockers();
+
+    expect(handoffBlockers.map((item) => item.key)).toEqual([
+      "packet-visible",
+      "staff-note-open",
+      "delivery-disabled",
+      "exchange-disabled",
+      "production-locked"
+    ]);
+    expect(handoffBlockers.find((item) => item.key === "staff-note-open")).toMatchObject({
+      blocker: "Staff note open",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketHandoffBlockers(handoffBlockers)).toEqual({
+      total: 5,
+      clear: 1,
+      review: 1,
+      blocked: 3
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -327,5 +353,10 @@ describe("CaseProof demo workflow preview", () => {
     handoffGuardrails[0] = { ...handoffGuardrails[0], guardrail: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketHandoffGuardrails()[0]?.guardrail).toBe("Synthetic/demo-safe only");
+
+    const handoffBlockers = getSyntheticCaseProofDemoPacketHandoffBlockers();
+    handoffBlockers[0] = { ...handoffBlockers[0], blocker: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketHandoffBlockers()[0]?.blocker).toBe("Packet visible");
   });
 });

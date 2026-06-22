@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 199: Settings-only CaseProof packet handoff guardrail checklist.
+Slice 200: Settings-only CaseProof packet handoff blocker summary.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof packet handoff guardrails
+feat: show CaseProof packet handoff blockers
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic demo workflow into a read-only packet handoff guardrail checklist showing synthetic/demo-safe, read-only, route-creation, write-path, external-transfer, and runtime-expansion guardrails.
-- The packet handoff guardrail checklist uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, send behavior, public links, or sensitive-data-shaped fields.
-- Recorded hosted CI proof for Slice 198: Web Sync CI run `27963528945` passed for `f1d651fa3b61c7a1a501dd4492fe76fe50c16127`.
+- Extended the Settings-only synthetic demo workflow into a read-only packet handoff blocker summary showing packet visible, staff note open, delivery disabled, exchange disabled, and production locked rows.
+- The packet handoff blocker summary uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, send behavior, public links, or sensitive-data-shaped fields.
+- Recorded hosted CI proof for Slice 199: Web Sync CI run `27964026330` passed for `3cd31b64434a575a94bf3ba9d54d59ea9a739b13`.
 - This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused web demo workflow/App suite 2 files / 111 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Local verification passed: focused web demo workflow/App suite 2 files / 112 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Slice 199 added a read-only packet handoff guardrail checklist with synthetic/demo-safe, read-only, route-creation, write-path, external-transfer, and runtime-expansion guardrail rows.
 - Slice 198 added a read-only packet handoff boundary summary with packet snapshot, review note, delivery channel, and operational handoff guardrail rows.
 - Slice 197 added a read-only packet release-readiness summary with packet review, staff note, lab exchange, and production release gate rows.
 - Slice 196 added a read-only packet readiness rollup with packet basics, staff review, lab route, and release gate rows.
@@ -215,32 +216,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-c871e89d1292e3d52de9fa0718b39abe67e3c4f1
+3cd31b64434a575a94bf3ba9d54d59ea9a739b13
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27960170238` completed successfully. Slice 196 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27964026330` completed successfully. Slice 199 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 196: Settings-only CaseProof packet readiness rollup.
+Slice 199: Settings-only CaseProof packet handoff guardrail checklist.
 
 Commit pushed to `origin/main`:
 
 ```text
-c871e89d1292e3d52de9fa0718b39abe67e3c4f1
+3cd31b64434a575a94bf3ba9d54d59ea9a739b13
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof packet readiness rollup
+feat: show CaseProof packet handoff guardrails
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27960170238` passed for `c871e89d1292e3d52de9fa0718b39abe67e3c4f1`.
-- Slice 196 local verification before push passed: focused web demo workflow/App suite 2 files / 108 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
-- This proves the Slice 196 Settings-only packet readiness rollup on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27964026330` passed for `3cd31b64434a575a94bf3ba9d54d59ea9a739b13`.
+- Slice 199 local verification before push passed: focused web demo workflow/App suite 2 files / 111 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
+- This proves the Slice 199 Settings-only packet handoff guardrail checklist on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 ## Historical Earlier Local-Verified Reference
 

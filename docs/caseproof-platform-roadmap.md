@@ -535,8 +535,9 @@ Runtime gate ladder status:
 112. Settings-only CaseProof packet release-readiness summary.
 113. Settings-only CaseProof packet handoff boundary summary.
 114. Settings-only CaseProof packet handoff guardrail checklist.
+115. Settings-only CaseProof packet handoff blocker summary.
 
-Current next slice: prioritize visible local/dev CaseProof product progress after the Settings-only packet handoff guardrail checklist. The next safe implementation target should add a read-only synthetic packet handoff blocker summary that deepens the visible case-packet/lab-readiness story, and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
+Current next slice: prioritize visible local/dev CaseProof product progress after the Settings-only packet handoff blocker summary. The next safe implementation target should add a read-only synthetic packet handoff dependency summary that deepens the visible case-packet/lab-readiness story, and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

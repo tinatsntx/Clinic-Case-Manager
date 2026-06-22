@@ -90,6 +90,14 @@ export interface CaseProofDemoPacketHandoffGuardrailItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffBlockerItem {
+  key: string;
+  blocker: string;
+  statusLabel: string;
+  reason: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -165,6 +173,13 @@ export interface CaseProofDemoPacketHandoffBoundarySummary {
 }
 
 export interface CaseProofDemoPacketHandoffGuardrailSummary {
+  total: number;
+  clear: number;
+  review: number;
+  blocked: number;
+}
+
+export interface CaseProofDemoPacketHandoffBlockerSummary {
   total: number;
   clear: number;
   review: number;
@@ -518,6 +533,44 @@ const syntheticPacketHandoffGuardrails: readonly CaseProofDemoPacketHandoffGuard
   )
 ]);
 
+const syntheticPacketHandoffBlockers: readonly CaseProofDemoPacketHandoffBlockerItem[] = Object.freeze([
+  packetHandoffBlockerItem(
+    "packet-visible",
+    "Packet visible",
+    "Clear",
+    "Synthetic packet preview remains available for local review.",
+    "good"
+  ),
+  packetHandoffBlockerItem(
+    "staff-note-open",
+    "Staff note open",
+    "Needs review",
+    "Synthetic staff note must clear before handoff can advance.",
+    "warn"
+  ),
+  packetHandoffBlockerItem(
+    "delivery-disabled",
+    "Delivery disabled",
+    "Blocked",
+    "No delivery action is available from this demo.",
+    "neutral"
+  ),
+  packetHandoffBlockerItem(
+    "exchange-disabled",
+    "Exchange disabled",
+    "Blocked",
+    "Lab exchange remains disabled for this demo.",
+    "neutral"
+  ),
+  packetHandoffBlockerItem(
+    "production-locked",
+    "Production locked",
+    "Blocked",
+    "Production release remains outside this demo.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -575,6 +628,10 @@ export function getSyntheticCaseProofDemoPacketHandoffBoundary(): CaseProofDemoP
 
 export function getSyntheticCaseProofDemoPacketHandoffGuardrails(): CaseProofDemoPacketHandoffGuardrailItem[] {
   return syntheticPacketHandoffGuardrails.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffBlockers(): CaseProofDemoPacketHandoffBlockerItem[] {
+  return syntheticPacketHandoffBlockers.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -705,6 +762,19 @@ export function summarizeCaseProofDemoPacketHandoffGuardrails(
   };
 }
 
+export function summarizeCaseProofDemoPacketHandoffBlockers(
+  blockers: CaseProofDemoPacketHandoffBlockerItem[]
+): CaseProofDemoPacketHandoffBlockerSummary {
+  const clear = blockers.filter((item) => item.tone === "good").length;
+  const review = blockers.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: blockers.length,
+    clear,
+    review,
+    blocked: blockers.length - clear - review
+  };
+}
+
 function step(
   key: string,
   label: string,
@@ -831,6 +901,22 @@ function packetHandoffGuardrailItem(
     guardrail,
     statusLabel,
     evidence,
+    tone
+  });
+}
+
+function packetHandoffBlockerItem(
+  key: string,
+  blocker: string,
+  statusLabel: string,
+  reason: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffBlockerItem {
+  return Object.freeze({
+    key,
+    blocker,
+    statusLabel,
+    reason,
     tone
   });
 }

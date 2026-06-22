@@ -6,6 +6,7 @@ import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSele
 import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketHandoffBoundary,
+  getSyntheticCaseProofDemoPacketHandoffBlockers,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
@@ -16,6 +17,7 @@ import {
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffBoundary,
+  summarizeCaseProofDemoPacketHandoffBlockers,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
@@ -143,6 +145,11 @@ export function SettingsPage({
   const demoPacketHandoffGuardrailSummary = useMemo(
     () => summarizeCaseProofDemoPacketHandoffGuardrails(demoPacketHandoffGuardrails),
     [demoPacketHandoffGuardrails]
+  );
+  const demoPacketHandoffBlockers = useMemo(() => getSyntheticCaseProofDemoPacketHandoffBlockers(), []);
+  const demoPacketHandoffBlockerSummary = useMemo(
+    () => summarizeCaseProofDemoPacketHandoffBlockers(demoPacketHandoffBlockers),
+    [demoPacketHandoffBlockers]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -808,6 +815,41 @@ export function SettingsPage({
                     <td>{item.guardrail}</td>
                     <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
                     <td>{item.evidence}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet handoff blocker summary">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet handoff blocker summary</h2>
+            <span>
+              {demoPacketHandoffBlockerSummary.clear} clear, {demoPacketHandoffBlockerSummary.review} needs review,{" "}
+              {demoPacketHandoffBlockerSummary.blocked} blocked
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Blocker</th>
+                  <th>Blocker status</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketHandoffBlockers.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.blocker}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.reason}</td>
                   </tr>
                 ))}
               </tbody>

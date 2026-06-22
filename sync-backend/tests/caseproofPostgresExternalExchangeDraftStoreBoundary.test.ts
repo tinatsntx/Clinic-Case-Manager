@@ -119,12 +119,13 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
         "PostgresCaseProofExternalExchangeDraftStore",
         "CaseProofExternalExchangeDraftReadStore",
         "CaseProofExternalExchangeDraftWriteStore",
+        "CaseProofExternalExchangeDraftTerminalWriteStore",
         "caseproof_external_exchange_drafts"
       ])
     ).toEqual([
       {
         relativePath: "sync-backend/src/app.ts",
-        token: "CaseProofExternalExchangeDraftWriteStore"
+        token: "CaseProofExternalExchangeDraftTerminalWriteStore"
       },
       {
         relativePath: "sync-backend/src/app.ts",
@@ -137,6 +138,10 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
       {
         relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts",
         token: "CaseProofExternalExchangeDraftReadStore"
+      },
+      {
+        relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts",
+        token: "CaseProofExternalExchangeDraftTerminalWriteStore"
       },
       {
         relativePath: "sync-backend/src/routes/caseProofExternalExchange.ts",
@@ -163,9 +168,16 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
           .map((match) => match[1])
       )
     ).sort();
+    const updatedCaseProofTables = Array.from(
+      new Set(
+        Array.from(storeSource.matchAll(/\bUPDATE\s+(caseproof_[a-z0-9_]+)\b/giu)).map((match) => match[1])
+      )
+    ).sort();
 
     expect(insertedCaseProofTables).toEqual(["caseproof_external_exchange_drafts"]);
-    expect(storeSource).not.toMatch(/\b(UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
+    expect(updatedCaseProofTables).toEqual(["caseproof_external_exchange_drafts"]);
+    expect(storeSource.match(/\bUPDATE\s+caseproof_external_exchange_drafts\b/giu)?.length).toBe(1);
+    expect(storeSource).not.toMatch(/\b(DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
     expect(storeSource).not.toMatch(/\b(CREATE|ALTER|DROP|TRUNCATE)\s+(TABLE|INDEX|SCHEMA)\b/iu);
     expect(storeSource).not.toMatch(/SELECT\s+\*/iu);
     expect(readCaseProofTables).toEqual(["caseproof_external_exchange_drafts"]);
@@ -202,13 +214,13 @@ describe("CaseProof Postgres external exchange draft store boundary", () => {
     expect(platformIndex).not.toMatch(/caseProofPostgresExternalExchangeDraftStore|PostgresCaseProofExternalExchangeDraftStore/u);
   });
 
-  it("documents the store boundary without approving confirm/cancel writes or exchange behavior", () => {
+  it("documents the store boundary without approving exchange behavior", () => {
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-persistence-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
     expect(doc).toContain("Postgres draft store");
-    expect(doc).toContain("store remains wired into app startup, the internal read-only GET draft route, and the create-draft POST route only after sanitized prepared-draft preflight");
-    expect(doc).toContain("confirm/cancel routes receive no write-capable store");
+    expect(doc).toContain("store remains wired into app startup, the internal read-only GET draft route, the create-draft POST route after sanitized prepared-draft preflight, and confirm/cancel terminal transitions only after sanitized terminal-transition metadata");
+    expect(doc).toContain("single account-scoped terminal transition update");
     expect(doc).toContain("store-level prepared-draft create method");
     expect(index).toContain("Postgres external exchange draft store");
     expect(index).toContain("not exported through this pure barrel");

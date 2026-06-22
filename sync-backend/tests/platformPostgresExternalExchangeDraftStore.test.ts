@@ -6,6 +6,7 @@ import {
   CaseProofExternalExchangeDraftIdempotencyAmbiguityError,
   PostgresCaseProofExternalExchangeDraftStore,
   type CaseProofExternalExchangePreparedDraftWriteCandidate,
+  type CaseProofExternalExchangeTerminalDraftWriteCandidate,
   type CaseProofExternalExchangeDraftStoreConnectionProvider,
   type CaseProofExternalExchangeDraftStoreQueryClient
 } from "../src/platform/caseProofPostgresExternalExchangeDraftStore";
@@ -129,6 +130,22 @@ function writeCandidate(
   });
 }
 
+function terminalCandidate(
+  overrides: Partial<CaseProofExternalExchangeTerminalDraftWriteCandidate> = {}
+): CaseProofExternalExchangeTerminalDraftWriteCandidate {
+  return Object.freeze({
+    sourceAccountId,
+    draftId: "draft-synthetic-caseproof",
+    requestedTransition: "confirm",
+    toDraftState: "confirmed",
+    draftVersion: now,
+    idempotencyKeyDigest: "digest:synthetic-idempotency",
+    terminalAt: later,
+    synthetic: true,
+    ...overrides
+  });
+}
+
 function normalizedSql(sql: string): string {
   return sql.replace(/\s+/gu, " ").trim();
 }
@@ -197,7 +214,8 @@ describe("Postgres CaseProof external exchange draft store", () => {
       "createPreparedDraftIfAbsent",
       "findPreparedDraftByIdempotencyDigest",
       "getPreparedDraftById",
-      "listPreparedDraftsForSourceAccount"
+      "listPreparedDraftsForSourceAccount",
+      "transitionPreparedDraftToTerminalState"
     ]);
   });
 
@@ -311,6 +329,126 @@ describe("Postgres CaseProof external exchange draft store", () => {
     expect(pool.queries).toEqual([]);
     expect(pool.transactionClient.releaseCount).toBe(1);
     expect(normalizedSql(lastTransactionQuery(pool))).toBe("ROLLBACK");
+  });
+
+  it("transitions one synthetic prepared draft to confirmed or cancelled with an account-scoped terminal update", async () => {
+    const confirmPool = new QueueingPool([
+      [],
+      [draftRow({ draft_state: "confirmed", updated_at: later, confirmed_at: later })]
+    ]);
+    const confirmStore = new PostgresCaseProofExternalExchangeDraftStore(confirmPool);
+
+    const confirmed = await confirmStore.transitionPreparedDraftToTerminalState(terminalCandidate());
+
+    expect(confirmed).toMatchObject({
+      status: "transitioned",
+      draft: {
+        draftId: "draft-synthetic-caseproof",
+        sourceAccountId,
+        draftState: "confirmed",
+        synthetic: true,
+        active: false,
+        deleted: false,
+        confirmedAt: later,
+        cancelledAt: null,
+        draftPersistenceAllowed: false,
+        writesAllowed: false,
+        sendDispatchAllowed: false,
+        labExchangeAllowed: false,
+        productionPhiEntryAllowed: false
+      }
+    });
+    expect(Object.isFrozen(confirmed)).toBe(true);
+    expect(Object.isFrozen(confirmed.draft)).toBe(true);
+    expect(normalizedSql(confirmPool.queries[0].text)).toBe("BEGIN");
+    const update = normalizedSql(confirmPool.queries[1].text);
+    expect(update).toContain("UPDATE caseproof_external_exchange_drafts");
+    expect(update).toContain("SET draft_state = $3");
+    expect(update).toContain("confirmed_at = CASE WHEN $3 = 'confirmed' THEN $4 ELSE confirmed_at END");
+    expect(update).toContain("cancelled_at = CASE WHEN $3 = 'cancelled' THEN $4 ELSE cancelled_at END");
+    expect(update).toContain("updated_at = $4");
+    expect(update).toContain("WHERE source_account_id = $1");
+    expect(update).toContain("AND id = $2");
+    expect(update).toContain("AND draft_state = 'prepared'");
+    expect(update).toContain("AND updated_at = $5");
+    expect(update).toContain("AND confirmed_at IS NULL");
+    expect(update).toContain("AND cancelled_at IS NULL");
+    expect(update).toContain("AND deleted_at IS NULL");
+    expect(update).toContain("AND synthetic = TRUE");
+    expect(update).toContain("RETURNING id, created_by_account_id, source_account_id");
+    expect(update).not.toMatch(/SELECT\s+\*/iu);
+    expect(update).not.toMatch(/\bON\s+CONFLICT\b/iu);
+    expect(confirmPool.queries[1].values).toEqual([
+      sourceAccountId,
+      "draft-synthetic-caseproof",
+      "confirmed",
+      later,
+      now
+    ]);
+    expect(normalizedSql(confirmPool.queries[2].text)).toBe("COMMIT");
+
+    const cancelPool = new QueueingPool([
+      [],
+      [draftRow({ draft_state: "cancelled", updated_at: later, cancelled_at: later })]
+    ]);
+    const cancelStore = new PostgresCaseProofExternalExchangeDraftStore(cancelPool);
+
+    const cancelled = await cancelStore.transitionPreparedDraftToTerminalState(
+      terminalCandidate({
+        requestedTransition: "cancel",
+        toDraftState: "cancelled"
+      })
+    );
+
+    expect(cancelled).toMatchObject({
+      status: "transitioned",
+      draft: {
+        draftState: "cancelled",
+        active: false,
+        confirmedAt: null,
+        cancelledAt: later
+      }
+    });
+    expect(cancelPool.queries[1].values).toEqual([
+      sourceAccountId,
+      "draft-synthetic-caseproof",
+      "cancelled",
+      later,
+      now
+    ]);
+    expect(normalizedSql(cancelPool.queries[2].text)).toBe("COMMIT");
+  });
+
+  it("fails closed when terminal transition candidates are invalid or the prepared row is stale, missing, or ambiguous", async () => {
+    const invalidPool = new QueueingPool();
+    const invalidStore = new PostgresCaseProofExternalExchangeDraftStore(invalidPool);
+
+    await expect(
+      invalidStore.transitionPreparedDraftToTerminalState(terminalCandidate({ toDraftState: "cancelled" }))
+    ).resolves.toMatchObject({ status: "blocked", draft: null });
+    expect(invalidPool.queries).toEqual([]);
+
+    const stalePool = new QueueingPool([[], []]);
+    const staleStore = new PostgresCaseProofExternalExchangeDraftStore(stalePool);
+
+    await expect(
+      staleStore.transitionPreparedDraftToTerminalState(terminalCandidate({ draftVersion: "2026-06-21T11:59:00.000Z" }))
+    ).resolves.toMatchObject({ status: "blocked", draft: null });
+    expect(normalizedSql(lastQuery(stalePool))).toBe("ROLLBACK");
+
+    const ambiguousPool = new QueueingPool([
+      [],
+      [
+        draftRow({ draft_state: "confirmed", updated_at: later, confirmed_at: later }),
+        draftRow({ id: "draft-synthetic-duplicate", draft_state: "confirmed", updated_at: later, confirmed_at: later })
+      ]
+    ]);
+    const ambiguousStore = new PostgresCaseProofExternalExchangeDraftStore(ambiguousPool);
+
+    await expect(
+      ambiguousStore.transitionPreparedDraftToTerminalState(terminalCandidate())
+    ).resolves.toMatchObject({ status: "blocked", draft: null });
+    expect(normalizedSql(lastQuery(ambiguousPool))).toBe("ROLLBACK");
   });
 
   it("returns an idempotent existing prepared draft for identical stable metadata", async () => {
@@ -581,14 +719,15 @@ describe("Postgres CaseProof external exchange draft store", () => {
       .sort();
     const caseProofTables = Array.from(
       new Set(
-        Array.from(storeSource.matchAll(/\b(?:FROM|JOIN|INSERT\s+INTO)\s+(caseproof_[a-z0-9_]+)\b/giu))
+        Array.from(storeSource.matchAll(/\b(?:FROM|JOIN|INSERT\s+INTO|UPDATE)\s+(caseproof_[a-z0-9_]+)\b/giu))
           .map((match) => match[1])
       )
     ).sort();
 
     expect(caseProofTables).toEqual(["caseproof_external_exchange_drafts"]);
     expect(storeSource.match(/\bINSERT\s+INTO\s+caseproof_external_exchange_drafts\b/giu)?.length).toBe(1);
-    expect(storeSource).not.toMatch(/\b(UPDATE|DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
+    expect(storeSource.match(/\bUPDATE\s+caseproof_external_exchange_drafts\b/giu)?.length).toBe(1);
+    expect(storeSource).not.toMatch(/\b(DELETE|UPSERT|MERGE|ON CONFLICT)\b/iu);
     expect(storeSource).not.toMatch(/\b(CREATE|ALTER|DROP|TRUNCATE)\s+(TABLE|INDEX|SCHEMA)\b/iu);
     expect(storeSource).not.toMatch(/SELECT\s+\*/iu);
     expect(storeSource).toContain("connect()");

@@ -30,15 +30,16 @@ describe("CaseProof terminal draft transition readiness boundary", () => {
     expect(routeSource).toContain("getPreparedDraftById(sourceAccountId, requestedDraftId)");
     expect(routeSource).toContain("evaluateCaseProofExternalExchangeTerminalDraftTransitionContract(");
     expect(routeSource).toContain("sanitizeTerminalTransitionResult");
+    expect(routeSource).toContain("writeTerminalTransitionFromCandidate");
+    expect(routeSource).toContain("transitionPreparedDraftToTerminalState(candidate)");
     expect(routeSource).not.toContain("confirmPreparedDraft");
     expect(routeSource).not.toContain("cancelPreparedDraft");
-    expect(routeSource).not.toContain("transitionPreparedDraft");
     expect(routeSource).not.toMatch(/draft_state\s*=\s*["'](?:confirmed|cancelled)["']/u);
     expect(routeSource).not.toMatch(/confirmed_at\s*=/u);
     expect(routeSource).not.toMatch(/cancelled_at\s*=/u);
   });
 
-  it("does not add terminal transition store methods or runtime consumers outside the parser route", () => {
+  it("does not add terminal transition runtime consumers outside the parser route and Postgres draft store", () => {
     const runtimeFiles = [
       "sync-backend/src/app.ts",
       "sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts",
@@ -54,6 +55,11 @@ describe("CaseProof terminal draft transition readiness boundary", () => {
 
     const forbiddenRuntimeSource = runtimeFiles
       .flatMap(filesUnder)
+      .filter(
+        (relativePath) =>
+          relativePath !== "sync-backend/src/routes/caseProofExternalExchange.ts" &&
+          relativePath !== "sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts"
+      )
       .filter((relativePath) => /\.(ts|tsx|js|mjs|cjs|swift|ya?ml)$/u.test(relativePath))
       .map(readRepoFile)
       .join("\n");
@@ -70,15 +76,15 @@ describe("CaseProof terminal draft transition readiness boundary", () => {
     expect(forbiddenRuntimeSource).not.toMatch(/cancelled_at\s*=/u);
   });
 
-  it("documents the readiness boundary as read-only prepared-draft metadata and no terminal write", () => {
+  it("documents the readiness boundary as metadata-only with a separate terminal write proof", () => {
     const doc = readRepoFile(
       "docs/caseproof-external-exchange-terminal-draft-transition-readiness-contract.md"
     );
 
     expect(doc).toContain("prepared-draft read may be available only as a sanitized boolean");
     expect(doc).toContain("terminal transition evaluator may be called only for sanitized metadata");
-    expect(doc).toContain("terminal transition store write remains unavailable");
-    expect(doc).toContain("No terminal draft transition write");
+    expect(doc).toContain("terminal transition store write may run only through the separately sanitized `terminalTransitionWrite` metadata proof");
+    expect(doc).toContain("only approved terminal write is the separate `transitionPreparedDraftToTerminalState` metadata-only store path");
     expect(doc).toContain("No dispatch, lab exchange, status-event write, public link, attachment, AI, production flag enablement, or PHI behavior");
   });
 });

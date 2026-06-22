@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 149: record hosted CI evidence for Slice 148 terminal draft transition write-scope planning.
+Slice 150: implement local terminal draft transition write proof.
 
 Commit identity:
 
@@ -23,11 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-docs: record CaseProof Slice 148 CI evidence
+feat: add CaseProof terminal draft transition write proof
 ```
 
 Observed results:
 
+- Implemented the local terminal draft transition write proof for confirm/cancel parser-proof routes.
+- Confirm/cancel routes may call `transitionPreparedDraftToTerminalState` only after sanitized terminal-transition metadata and return only sanitized `terminalTransitionWrite` metadata.
+- The Postgres draft store performs exactly one account-scoped synthetic `UPDATE caseproof_external_exchange_drafts ... RETURNING`, guarded by source account, draft ID, prepared state, stale `updated_at`, null terminal timestamps, `deleted_at IS NULL`, and `synthetic = TRUE`.
+- Zero-row, multi-row, stale, foreign, deleted, terminal, invalid, and non-synthetic outcomes fail closed.
+- Local verification passed: focused route/store/boundary/docs suites, backend full suite 153 files / 1368 tests, and backend build.
+- This Slice 150 package adds no migration, API client, UI, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, or PHI behavior.
 - Recorded hosted CI proof for Slice 148: Web Sync CI run `27930167077` passed for `51b74fddf46bbbd4da90d007ba13edec71fdc7d5`.
 - Added docs/static terminal draft transition write-scope planning and owner-review checklist.
 - Added static guard coverage proving the docs exist, the future boundary is one existing prepared draft transitioning to `confirmed` or `cancelled`, and runtime sources still have no terminal store method, terminal SQL update, confirm/cancel route write, dispatch, lab exchange, status-event write, public link, attachment storage, AI/model call, production flag enablement, terminal draft write, or PHI behavior.

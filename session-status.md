@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 149 hosted CI evidence refresh for Slice 148.
+- Latest local-verified slice in this working tree: Slice 150 local terminal draft transition write proof.
 - Latest GitHub CI-verified CaseProof slice commit: `51b74fddf46bbbd4da90d007ba13edec71fdc7d5`
 - Latest GitHub CI evidence: Web Sync CI run `27930167077` passed for `51b74fddf46bbbd4da90d007ba13edec71fdc7d5`
 - GitHub check for Slice 148: direct `gh run view 27930167077 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27930167077` completed successfully.
@@ -993,4 +993,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Slice 149 records hosted CI evidence for Slice 148 at `51b74fddf46bbbd4da90d007ba13edec71fdc7d5` via Web Sync CI run `27930167077`. The next implementation candidate must be separately scoped and must not bundle terminal store methods, terminal SQL updates, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Continue only in verified slices. Slice 150 is locally verified and implements only the synthetic metadata terminal draft transition write proof: confirm/cancel routes may call `transitionPreparedDraftToTerminalState` after sanitized terminal-transition metadata and return only sanitized `terminalTransitionWrite` metadata. Hosted CI evidence still needs to be recorded for the Slice 150 commit after push. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, broader POST route draft persistence, or PHI behavior.

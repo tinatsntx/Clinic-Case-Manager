@@ -2,7 +2,7 @@
 
 Generated: 2026-06-21
 
-Status: Pure metadata-only terminal draft transition contract. The contract is route-consumed only by the confirm/cancel parser-proof route and remains write-free. It adds no store method, SQL update, migration, API client, UI, dispatch, lab exchange, status-event write, lab acceptance, public link, attachment storage, AI/model call, production flag enablement, terminal draft write, broader POST route draft persistence, or PHI behavior.
+Status: Pure metadata-only terminal draft transition contract with separate route-level terminal write adoption. The pure contract is route-consumed only by the confirm/cancel parser-proof route and remains write-free; the route may now call the Postgres draft store terminal transition method only after the pure evaluator produces an eligible sanitized metadata candidate. It adds no migration, API client, UI, dispatch, lab exchange, status-event write, lab acceptance, public link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, or PHI behavior.
 
 ## Purpose
 
@@ -11,10 +11,10 @@ Status: Pure metadata-only terminal draft transition contract. The contract is r
 The contract answers one question:
 
 ```text
-Given trusted server-derived metadata, would this existing prepared draft be eligible for a future confirm/cancel terminal transition?
+Given trusted server-derived metadata, is this existing prepared draft eligible for a confirm/cancel terminal transition?
 ```
 
-It does not perform the transition. It deliberately returns `terminalTransitionWriteAllowed: false`, `writesAllowed: false`, `sendDispatchAllowed: false`, `labExchangeAllowed: false`, `statusEventWriteAllowed: false`, `labAcceptanceWriteAllowed: false`, `publicLinkAllowed: false`, `attachmentStorageAllowed: false`, `aiRuntimeAllowed: false`, and `productionPhiEntryAllowed: false`.
+It does not perform the transition. It deliberately returns `terminalTransitionWriteAllowed: false`, `writesAllowed: false`, `sendDispatchAllowed: false`, `labExchangeAllowed: false`, `statusEventWriteAllowed: false`, `labAcceptanceWriteAllowed: false`, `publicLinkAllowed: false`, `attachmentStorageAllowed: false`, `aiRuntimeAllowed: false`, and `productionPhiEntryAllowed: false`. The separate route-level write proof consumes only the sanitized candidate and returns only sanitized `terminalTransitionWrite` metadata.
 
 ## Inputs
 
@@ -76,7 +76,7 @@ Missing, ambiguous, foreign, deleted, terminal, mismatched, non-prepared, and st
 
 The contract is exported from the platform barrel for discoverability and tests. It is route-consumed only by the confirm/cancel parser-proof route after a read-only prepared-draft lookup and route-derived safe idempotency digest.
 
-confirm and cancel POST routes remain write-free parser-proof routes. They may expose separate metadata-only terminal transition readiness plus sanitized terminal transition metadata, but they receive no write-capable store and return no transition payload, draft row, account ID, lab ID, idempotency digest, raw idempotency key, or PHI-shaped value. No store method, SQL update, API client, UI, config, migration, dispatch, lab exchange, status-event write, public link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior is approved by this contract.
+Confirm and cancel POST routes may expose separate metadata-only terminal transition readiness, sanitized terminal transition metadata, and sanitized terminal transition write metadata. They return no transition payload, draft row, account ID, lab ID, idempotency digest, raw idempotency key, or PHI-shaped value. The only approved terminal write path is `transitionPreparedDraftToTerminalState` on `caseproof_external_exchange_drafts`, scoped by active source account, draft ID, prepared state, stale draft version, null terminal timestamps, non-deleted row, and `synthetic = TRUE`. No API client, UI, config, migration, dispatch, lab exchange, status-event write, public link, attachment storage, AI/model call, production flag enablement, broader POST route draft persistence, or PHI behavior is approved by this contract.
 
 ## Verification
 
@@ -87,4 +87,4 @@ cd sync-backend
 npm test -- tests/platformCaseProofExternalExchangeTerminalDraftTransitionContract.test.ts tests/caseproofExternalExchangeTerminalDraftTransitionContractBoundary.test.ts tests/caseproofExternalExchangeTerminalDraftTransitionScopePlanDocs.test.ts tests/caseproofRuntimeGateDocs.test.ts
 ```
 
-The boundary test proves the contract has only the approved route consumer and runtime surfaces remain free of terminal write adoption.
+The boundary test proves the pure contract has only the approved route consumer, while runtime terminal write adoption is limited to the route plus the Postgres draft store and every dispatch/exchange/public-link/attachment/AI/production/PHI switch remains false.

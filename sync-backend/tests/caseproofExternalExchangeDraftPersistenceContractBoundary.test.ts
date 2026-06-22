@@ -117,15 +117,15 @@ describe("CaseProof external exchange draft persistence contract boundary", () =
     const doc = readRepoFile("docs/caseproof-external-exchange-draft-persistence-contract.md");
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(doc).toContain("Pure draft persistence contract with schema-only SQL migration, read-only GET route adoption, isolated Postgres prepared-draft create proof, narrow create-draft POST route adoption proof, and dedicated transaction-connection hardening");
+    expect(doc).toContain("Pure draft persistence contract with schema-only SQL migration, read-only GET route adoption, isolated Postgres prepared-draft create proof, narrow create-draft POST route adoption proof, dedicated transaction-connection hardening, and one approved terminal draft transition update proof");
     expect(doc).toContain("schema-only SQL migration");
     expect(doc).toContain("Postgres draft store");
-    expect(doc).toContain("store remains wired into app startup, the internal read-only GET draft route, and the create-draft POST route only after sanitized prepared-draft preflight");
-    expect(doc).toContain("confirm/cancel routes receive no write-capable store");
+    expect(doc).toContain("store remains wired into app startup, the internal read-only GET draft route, the create-draft POST route after sanitized prepared-draft preflight, and confirm/cancel terminal transitions only after sanitized terminal-transition metadata");
+    expect(doc).toContain("single account-scoped terminal transition update");
     expect(doc).toContain("store-level prepared-draft create method");
     expect(doc).toContain("draftPersistenceAllowed: false");
     expect(doc).toContain("no dispatch, lab exchange, status-event write, lab-acceptance write, public link, attachment storage, AI runtime, production flag enablement, or PHI behavior");
     expect(index).toContain("external exchange draft persistence contract");
-    expect(index).toContain("Read-only GET draft route plus create-draft POST write proof");
+    expect(index).toContain("Read-only GET draft route plus create-draft POST write proof and confirm/cancel terminal write proof");
   });
 });

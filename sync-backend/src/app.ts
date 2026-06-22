@@ -17,7 +17,7 @@ import {
 } from "./platform/caseProofPostgresLabDirectoryStore";
 import {
   PostgresCaseProofExternalExchangeDraftStore,
-  type CaseProofExternalExchangeDraftWriteStore
+  type CaseProofExternalExchangeDraftTerminalWriteStore
 } from "./platform/caseProofPostgresExternalExchangeDraftStore";
 import type { AuditWriter } from "./routes/deviceRecords";
 import type { ExportStore } from "./routes/exports";
@@ -62,7 +62,7 @@ type ClosableCaseProofLabDirectoryStore = CaseProofLabDirectoryStore & {
   close?: () => Promise<void>;
 };
 
-type ClosableCaseProofExternalExchangeDraftStore = CaseProofExternalExchangeDraftWriteStore & {
+type ClosableCaseProofExternalExchangeDraftStore = CaseProofExternalExchangeDraftTerminalWriteStore & {
   close?: () => Promise<void>;
 };
 

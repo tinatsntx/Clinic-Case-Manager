@@ -61,7 +61,7 @@ This contract keeps every operational switch false:
 - `aiRuntimeAllowed: false`
 - `productionPhiEntryAllowed: false`
 
-It adds no app startup wiring beyond the existing draft store, service wiring, web API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior. The route-level adoption is metadata-only and sanitized; the create-draft POST route may call the Postgres store method only after this preflight allows the write, and confirm/cancel routes receive no write-capable store.
+It adds no app startup wiring beyond the existing draft store, service wiring, web API client, UI, production flag enablement, dispatch, lab exchange, status-event write, lab-acceptance write, public/no-login link, attachment storage, AI/model call, pilot start, or PHI behavior. The route-level adoption is metadata-only and sanitized; the create-draft POST route may call the Postgres create method only after this preflight allows the write, while confirm/cancel routes use only the separately scoped terminal transition write method after sanitized terminal-transition metadata.
 
 ## Future Write Gate Requirements
 

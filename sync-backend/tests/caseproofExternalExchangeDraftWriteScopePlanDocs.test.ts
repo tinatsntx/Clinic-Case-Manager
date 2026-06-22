@@ -310,7 +310,7 @@ describe("CaseProof external exchange draft-write scope planning docs", () => {
     expect(
       matchingFiles(
         nonStoreRuntimeFiles,
-        /createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|draftWriteStore/u
+        /createPreparedDraftIfAbsent|CaseProofExternalExchangeDraftWriteStore|CaseProofExternalExchangeDraftTerminalWriteStore|draftWriteStore/u
       )
     ).toEqual(["sync-backend/src/app.ts", "sync-backend/src/routes/caseProofExternalExchange.ts"]);
     expect(

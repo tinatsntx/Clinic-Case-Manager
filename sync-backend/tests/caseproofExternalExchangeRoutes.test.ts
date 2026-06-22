@@ -23,9 +23,11 @@ import {
 } from "../src/platform/caseProofExternalExchangeDraftPersistenceContract";
 import {
   CaseProofExternalExchangeDraftIdempotencyAmbiguityError,
-  type CaseProofExternalExchangeDraftWriteStore,
+  type CaseProofExternalExchangeDraftTerminalWriteStore,
   type CaseProofExternalExchangePreparedDraftWriteCandidate,
-  type CaseProofExternalExchangePreparedDraftWriteResult
+  type CaseProofExternalExchangePreparedDraftWriteResult,
+  type CaseProofExternalExchangeTerminalDraftWriteCandidate,
+  type CaseProofExternalExchangeTerminalDraftWriteResult
 } from "../src/platform/caseProofPostgresExternalExchangeDraftStore";
 import { buildSyntheticVerifiedCaseProofLabRow } from "./helpers/caseproofLabDirectoryFixtures";
 
@@ -187,17 +189,19 @@ class FakeCaseProofLabDirectoryStore implements CaseProofLabDirectoryStore {
   }
 }
 
-class FakeCaseProofExternalExchangeDraftStore implements CaseProofExternalExchangeDraftWriteStore {
+class FakeCaseProofExternalExchangeDraftStore implements CaseProofExternalExchangeDraftTerminalWriteStore {
   readonly detailLookups: Array<[string, string]> = [];
   readonly digestLookups: Array<[string, string]> = [];
   readonly listLookups: string[] = [];
   readonly writeCandidates: CaseProofExternalExchangePreparedDraftWriteCandidate[] = [];
+  readonly terminalWriteCandidates: CaseProofExternalExchangeTerminalDraftWriteCandidate[] = [];
   private readonly persistedDrafts: CaseProofExternalExchangeDraftPersistenceRecord[] = [];
 
   constructor(
     private readonly queuedResults: Array<CaseProofExternalExchangeDraftPersistenceRecord | null | Error> = [],
     private readonly queuedLists: Array<readonly CaseProofExternalExchangeDraftPersistenceRecord[] | Error> = [],
-    private readonly queuedWrites: Array<CaseProofExternalExchangePreparedDraftWriteResult | Error> = []
+    private readonly queuedWrites: Array<CaseProofExternalExchangePreparedDraftWriteResult | Error> = [],
+    private readonly queuedTerminalWrites: Array<CaseProofExternalExchangeTerminalDraftWriteResult | Error> = []
   ) {}
 
   async getPreparedDraftById(
@@ -210,6 +214,16 @@ class FakeCaseProofExternalExchangeDraftStore implements CaseProofExternalExchan
       throw next;
     }
     if (next !== undefined) {
+      if (next !== null) {
+        const index = this.persistedDrafts.findIndex(
+          (draft) => draft.sourceAccountId === next.sourceAccountId && draft.draftId === next.draftId
+        );
+        if (index === -1) {
+          this.persistedDrafts.push(next);
+        } else {
+          this.persistedDrafts[index] = next;
+        }
+      }
       return next;
     }
     return (
@@ -294,6 +308,52 @@ class FakeCaseProofExternalExchangeDraftStore implements CaseProofExternalExchan
     return {
       status: "created",
       draft
+    };
+  }
+
+  async transitionPreparedDraftToTerminalState(
+    candidate: CaseProofExternalExchangeTerminalDraftWriteCandidate
+  ): Promise<CaseProofExternalExchangeTerminalDraftWriteResult> {
+    this.terminalWriteCandidates.push(candidate);
+    const next = this.queuedTerminalWrites.shift();
+    if (next instanceof Error) {
+      throw next;
+    }
+    if (next) {
+      return next;
+    }
+
+    const index = this.persistedDrafts.findIndex(
+      (draft) =>
+        draft.sourceAccountId === candidate.sourceAccountId &&
+        draft.draftId === candidate.draftId &&
+        draft.draftState === "prepared" &&
+        draft.updatedAt === candidate.draftVersion &&
+        draft.active &&
+        !draft.deleted &&
+        draft.deletedAt === null &&
+        draft.confirmedAt === null &&
+        draft.cancelledAt === null &&
+        draft.synthetic === true
+    );
+    if (index === -1) {
+      return { status: "blocked", draft: null };
+    }
+
+    const terminalRow = draftRow({
+      id: candidate.draftId,
+      source_account_id: candidate.sourceAccountId,
+      created_by_account_id: candidate.sourceAccountId,
+      draft_state: candidate.toDraftState,
+      updated_at: candidate.terminalAt,
+      confirmed_at: candidate.toDraftState === "confirmed" ? candidate.terminalAt : null,
+      cancelled_at: candidate.toDraftState === "cancelled" ? candidate.terminalAt : null
+    });
+    const terminalDraft = draftRecord(terminalRow);
+    this.persistedDrafts[index] = terminalDraft;
+    return {
+      status: "transitioned",
+      draft: terminalDraft
     };
   }
 }
@@ -473,11 +533,37 @@ function expectNoDraftStoreWrites(store: FakeCaseProofExternalExchangeDraftStore
   expect(store.writeCandidates).toEqual([]);
 }
 
+function expectNoTerminalDraftWrites(store: FakeCaseProofExternalExchangeDraftStore): void {
+  expect(store.terminalWriteCandidates).toEqual([]);
+}
+
 function expectOnlyDraftStoreWrites(
   store: FakeCaseProofExternalExchangeDraftStore,
   sourceAccountIds: string[]
 ): void {
   expect(store.writeCandidates.map((candidate) => candidate.sourceAccountId)).toEqual(sourceAccountIds);
+}
+
+function expectOnlyTerminalDraftWrites(
+  store: FakeCaseProofExternalExchangeDraftStore,
+  transitions: Array<Pick<CaseProofExternalExchangeTerminalDraftWriteCandidate, "sourceAccountId" | "draftId" | "requestedTransition" | "toDraftState">>
+): void {
+  expect(
+    store.terminalWriteCandidates.map((candidate) => ({
+      sourceAccountId: candidate.sourceAccountId,
+      draftId: candidate.draftId,
+      requestedTransition: candidate.requestedTransition,
+      toDraftState: candidate.toDraftState
+    }))
+  ).toEqual(transitions);
+}
+
+function expectOnlyDraftWritesAndNoTerminalDraftWrites(
+  store: FakeCaseProofExternalExchangeDraftStore,
+  sourceAccountIds: string[]
+): void {
+  expectOnlyDraftStoreWrites(store, sourceAccountIds);
+  expectNoTerminalDraftWrites(store);
 }
 
 function expectOnlyDraftSourceRetrievals(
@@ -977,6 +1063,31 @@ const exactTerminalTransitionResponseKeys = [
   "attachmentStorageAllowed",
   "aiRuntimeAllowed",
   "productionPhiEntryAllowed",
+  "requiredControls",
+  "reasonCodes"
+] as const;
+
+const exactTerminalTransitionWriteResponseKeys = [
+  "status",
+  "requiredRole",
+  "requestedTransition",
+  "terminalTransitionStoreCallAllowed",
+  "terminalTransitionStoreCallAttempted",
+  "terminalTransitionWriteApplied",
+  "metadataOnlyTerminalTransitionWrite",
+  "transitionPayloadReturned",
+  "draftPayloadReturned",
+  "rawIdempotencyKeyIncluded",
+  "sendDispatchAllowed",
+  "labExchangeAllowed",
+  "statusEventWriteAllowed",
+  "labAcceptanceWriteAllowed",
+  "publicLinkAllowed",
+  "attachmentStorageAllowed",
+  "aiRuntimeAllowed",
+  "productionPhiEntryAllowed",
+  "routeEnablementAllowed",
+  "featureFlagEnablementAllowed",
   "requiredControls",
   "reasonCodes"
 ] as const;
@@ -1632,7 +1743,7 @@ describe("CaseProof external exchange disabled routes", () => {
       expectOnlyDraftDigestLookups(draftStore, [[activeAccountId, preparedDraftIdempotencyDigest]]);
       expectOnlyDraftListLookups(draftStore, []);
       expectOnlyDraftDetailLookups(draftStore, [[activeAccountId, "draft-synthetic-prepared"]]);
-      expectOnlyDraftStoreWrites(draftStore, [activeAccountId]);
+      expectOnlyDraftWritesAndNoTerminalDraftWrites(draftStore, [activeAccountId]);
       expect(fetchCalls).toBe(0);
     } finally {
       await app.close();
@@ -2518,7 +2629,7 @@ describe("CaseProof external exchange disabled routes", () => {
       ]);
       expectOnlyDraftDigestLookups(draftStore, [[activeAccountId, preparedDraftIdempotencyDigest]]);
       expectOnlyDraftListLookups(draftStore, []);
-      expectOnlyDraftStoreWrites(draftStore, [activeAccountId]);
+      expectOnlyDraftWritesAndNoTerminalDraftWrites(draftStore, [activeAccountId]);
       expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft"]);
       expect(fetchCalls).toBe(0);
     } finally {
@@ -2526,7 +2637,7 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
-  it("reads existing prepared drafts for confirm and cancel readiness without returning draft data or writing", async () => {
+  it("writes terminal confirm and cancel transitions as sanitized metadata without returning draft data", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const draftStore = new FakeCaseProofExternalExchangeDraftStore([
       draftRecord({ id: "draft:synthetic" }),
@@ -2560,9 +2671,16 @@ describe("CaseProof external exchange disabled routes", () => {
           requestBodySchema: Record<string, unknown>;
           terminalTransitionReadiness?: Record<string, unknown>;
           terminalTransition?: Record<string, unknown>;
+          terminalTransitionWrite?: Record<string, unknown>;
         };
 
-        expectExactObjectKeys(body, ["policy", "requestBodySchema", "terminalTransitionReadiness", "terminalTransition"]);
+        expectExactObjectKeys(body, [
+          "policy",
+          "requestBodySchema",
+          "terminalTransitionReadiness",
+          "terminalTransition",
+          "terminalTransitionWrite"
+        ]);
         expectExactObjectKeys(
           body.terminalTransitionReadiness ?? {},
           exactTerminalTransitionReadinessResponseKeys
@@ -2650,6 +2768,55 @@ describe("CaseProof external exchange disabled routes", () => {
         expect(body.terminalTransition).not.toHaveProperty("transition");
         expect(body.terminalTransition).not.toHaveProperty("draftId");
         expect(body.terminalTransition).not.toHaveProperty("idempotencyKeyDigest");
+        expectExactObjectKeys(
+          body.terminalTransitionWrite ?? {},
+          exactTerminalTransitionWriteResponseKeys
+        );
+        expect(body.terminalTransitionWrite).toMatchObject({
+          status: "transitioned",
+          requiredRole: "operator_or_stricter",
+          requestedTransition: candidate.operation === "confirm_draft" ? "confirm" : "cancel",
+          terminalTransitionStoreCallAllowed: true,
+          terminalTransitionStoreCallAttempted: true,
+          terminalTransitionWriteApplied: true,
+          metadataOnlyTerminalTransitionWrite: true,
+          transitionPayloadReturned: false,
+          draftPayloadReturned: false,
+          rawIdempotencyKeyIncluded: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false,
+          routeEnablementAllowed: false,
+          featureFlagEnablementAllowed: false
+        });
+        expect(body.terminalTransitionWrite?.reasonCodes).toEqual(
+          expect.arrayContaining([
+            "terminal_draft_store_write_transitioned",
+            "metadata_only_terminal_draft_write",
+            "transition_payload_omitted",
+            "draft_payload_omitted",
+            "raw_idempotency_key_forbidden",
+            "send_dispatch_forbidden",
+            "lab_exchange_forbidden",
+            "status_event_write_forbidden",
+            "lab_acceptance_write_forbidden",
+            "public_link_forbidden",
+            "attachment_storage_forbidden",
+            "ai_runtime_forbidden",
+            "production_phi_entry_not_allowed"
+          ])
+        );
+        expect(body.terminalTransitionWrite).not.toHaveProperty("transition");
+        expect(body.terminalTransitionWrite).not.toHaveProperty("draft");
+        expect(body.terminalTransitionWrite).not.toHaveProperty("draftId");
+        expect(body.terminalTransitionWrite).not.toHaveProperty("idempotencyKeyDigest");
+        expect(body.terminalTransitionWrite).not.toHaveProperty("confirmedAt");
+        expect(body.terminalTransitionWrite).not.toHaveProperty("cancelledAt");
         expect(body).not.toHaveProperty("draftRead");
         expect(body).not.toHaveProperty("draftWrite");
         expect(response.body).not.toContain("acct-synthetic-doctor-office");
@@ -2666,6 +2833,20 @@ describe("CaseProof external exchange disabled routes", () => {
       expectOnlyDraftDigestLookups(draftStore, []);
       expectOnlyDraftListLookups(draftStore, []);
       expectNoDraftStoreWrites(draftStore);
+      expectOnlyTerminalDraftWrites(draftStore, [
+        {
+          sourceAccountId: activeAccountId,
+          draftId: "draft:synthetic",
+          requestedTransition: "confirm",
+          toDraftState: "confirmed"
+        },
+        {
+          sourceAccountId: activeAccountId,
+          draftId: "draft:synthetic",
+          requestedTransition: "cancel",
+          toDraftState: "cancelled"
+        }
+      ]);
     } finally {
       await app.close();
     }
@@ -2737,6 +2918,7 @@ describe("CaseProof external exchange disabled routes", () => {
       expectOnlyDraftDigestLookups(draftStore, [[activeAccountId, preparedDraftIdempotencyDigest]]);
       expectOnlyDraftListLookups(draftStore, []);
       expectNoDraftStoreWrites(draftStore);
+      expectNoTerminalDraftWrites(draftStore);
       expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft"]);
     } finally {
       await app.close();
@@ -2826,7 +3008,7 @@ describe("CaseProof external exchange disabled routes", () => {
         [activeAccountId, preparedDraftIdempotencyDigest]
       ]);
       expectOnlyDraftListLookups(draftStore, []);
-      expectOnlyDraftStoreWrites(draftStore, [activeAccountId, activeAccountId]);
+      expectOnlyDraftWritesAndNoTerminalDraftWrites(draftStore, [activeAccountId, activeAccountId]);
       expectOnlyDraftSourceRetrievals(draftSourceRetriever, ["create_draft", "create_draft"]);
     } finally {
       await app.close();
@@ -3379,7 +3561,7 @@ describe("CaseProof external exchange disabled routes", () => {
     expect(routeSource).toContain("readDraftHandler");
     expect(routeSource).toContain("draftReadContextByRequest");
     expect(routeSource).toContain("draftStore?: CaseProofExternalExchangeDraftWriteStore");
-    expect(routeSource).toContain("terminalDraftReadStore?: CaseProofExternalExchangeDraftReadStore");
+    expect(routeSource).toContain("terminalDraftStore?: CaseProofExternalExchangeDraftTerminalWriteStore");
     expect(routeSource).toContain("readPreparedDraftForTerminalTransition");
     expect(routeSource).toContain("getPreparedDraftById(sourceAccountId, requestedDraftId)");
     expect(routeSource).toContain("createPreparedDraftIfAbsent(candidate)");

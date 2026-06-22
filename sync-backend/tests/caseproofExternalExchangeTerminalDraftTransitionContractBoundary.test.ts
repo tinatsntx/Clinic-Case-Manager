@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const contractPath =
   "sync-backend/src/platform/caseProofExternalExchangeTerminalDraftTransitionContract.ts";
+const draftStorePath = "sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts";
 
 function pathFor(relativePath: string): string {
   return resolve(repoRoot, relativePath);
@@ -64,6 +65,7 @@ function runtimeFiles(): string[] {
       "sync-backend/src/app.ts",
       "sync-backend/src/server.ts",
       "sync-backend/src/config.ts",
+      draftStorePath,
       "sync-backend/.env.example",
       "web/src/api/client.ts",
       "web/src/routes/routes.ts",
@@ -114,13 +116,16 @@ describe("CaseProof external exchange terminal draft transition contract boundar
     expect(contract).not.toMatch(/\/v1\/|CASEPROOF_|mailto|twilio|sendgrid|smtp|webhook|EDI|portal|OpenAI|AI_PROXY|AIProxy/u);
   });
 
-  it("keeps runtime surfaces free of terminal write adoption and true operational switches", () => {
+  it("keeps runtime terminal write adoption limited to the route and Postgres draft store", () => {
     expect(
       matchingFiles(
         runtimeFiles(),
         /confirmPreparedDraft|cancelPreparedDraft|transitionPreparedDraft|UPDATE\s+caseproof_external_exchange_drafts|draft_state\s*=\s*['"](?:confirmed|cancelled)|confirmed_at\s*=|cancelled_at\s*=/u
       )
-    ).toEqual([]);
+    ).toEqual([
+      "sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts",
+      "sync-backend/src/routes/caseProofExternalExchange.ts"
+    ]);
     expect(
       matchingFiles(
         runtimeFiles(),
@@ -129,18 +134,18 @@ describe("CaseProof external exchange terminal draft transition contract boundar
     ).toEqual([]);
   });
 
-  it("documents the pure terminal transition contract without route or write adoption", () => {
+  it("documents the pure terminal transition contract with narrow route write adoption", () => {
     const doc = readRepoFile(
       "docs/caseproof-external-exchange-terminal-draft-transition-contract.md"
     );
     const index = readRepoFile("docs/caseproof-platform-contract-index.md");
 
-    expect(doc).toContain("Pure metadata-only terminal draft transition contract");
+    expect(doc).toContain("Pure metadata-only terminal draft transition contract with separate route-level terminal write adoption");
     expect(doc).toContain("route-consumed only by the confirm/cancel parser-proof route");
     expect(doc).toContain("terminalTransitionWriteAllowed: false");
-    expect(doc).toContain("confirm and cancel POST routes remain write-free parser-proof routes");
+    expect(doc).toContain("only approved terminal write path is `transitionPreparedDraftToTerminalState`");
     expect(doc).toContain("getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)");
-    expect(doc).toContain("No store method, SQL update, API client, UI");
+    expect(doc).toContain("No API client, UI, config, migration, dispatch");
     expect(index).toContain("caseProofExternalExchangeTerminalDraftTransitionContract");
     expect(index).toContain("pure metadata-only terminal draft transition contract");
   });

@@ -61,9 +61,12 @@ import {
 import {
   isCaseProofExternalExchangeDraftIdempotencyAmbiguityError,
   type CaseProofExternalExchangeDraftReadStore,
+  type CaseProofExternalExchangeDraftTerminalWriteStore,
   type CaseProofExternalExchangeDraftWriteStore,
   type CaseProofExternalExchangePreparedDraftWriteCandidate,
-  type CaseProofExternalExchangePreparedDraftWriteResult
+  type CaseProofExternalExchangePreparedDraftWriteResult,
+  type CaseProofExternalExchangeTerminalDraftWriteCandidate,
+  type CaseProofExternalExchangeTerminalDraftWriteResult
 } from "../platform/caseProofPostgresExternalExchangeDraftStore";
 import {
   evaluateCaseProofExternalExchangeRoutePolicy,
@@ -421,6 +424,31 @@ type SanitizedTerminalTransitionResult = Readonly<{
   reasonCodes: CaseProofExternalExchangeTerminalDraftTransitionResult["reasonCodes"];
 }>;
 
+type SanitizedTerminalTransitionWriteResult = Readonly<{
+  status: CaseProofExternalExchangeTerminalDraftWriteResult["status"];
+  requiredRole: "operator_or_stricter";
+  requestedTransition: CaseProofExternalExchangeTerminalDraftTransitionKind;
+  terminalTransitionStoreCallAllowed: boolean;
+  terminalTransitionStoreCallAttempted: boolean;
+  terminalTransitionWriteApplied: boolean;
+  metadataOnlyTerminalTransitionWrite: true;
+  transitionPayloadReturned: false;
+  draftPayloadReturned: false;
+  rawIdempotencyKeyIncluded: false;
+  sendDispatchAllowed: false;
+  labExchangeAllowed: false;
+  statusEventWriteAllowed: false;
+  labAcceptanceWriteAllowed: false;
+  publicLinkAllowed: false;
+  attachmentStorageAllowed: false;
+  aiRuntimeAllowed: false;
+  productionPhiEntryAllowed: false;
+  routeEnablementAllowed: false;
+  featureFlagEnablementAllowed: false;
+  requiredControls: readonly string[];
+  reasonCodes: readonly string[];
+}>;
+
 type RouteDraftServerFactDerivationEvaluation = Readonly<{
   result: CaseProofExternalExchangeDraftServerFactDerivationResult;
   response: SanitizedDraftServerFactDerivationResult;
@@ -705,6 +733,79 @@ function sanitizeTerminalTransitionResult(
   });
 }
 
+function sanitizeTerminalTransitionWriteResult(
+  result: CaseProofExternalExchangeTerminalDraftWriteResult,
+  requestedTransition: CaseProofExternalExchangeTerminalDraftTransitionKind,
+  attempted: boolean
+): SanitizedTerminalTransitionWriteResult {
+  const transitioned = attempted && result.status === "transitioned" && result.draft !== null;
+  return Object.freeze({
+    status: transitioned ? "transitioned" : "blocked",
+    requiredRole: "operator_or_stricter",
+    requestedTransition,
+    terminalTransitionStoreCallAllowed: attempted,
+    terminalTransitionStoreCallAttempted: attempted,
+    terminalTransitionWriteApplied: transitioned,
+    metadataOnlyTerminalTransitionWrite: true,
+    transitionPayloadReturned: false,
+    draftPayloadReturned: false,
+    rawIdempotencyKeyIncluded: false,
+    sendDispatchAllowed: false,
+    labExchangeAllowed: false,
+    statusEventWriteAllowed: false,
+    labAcceptanceWriteAllowed: false,
+    publicLinkAllowed: false,
+    attachmentStorageAllowed: false,
+    aiRuntimeAllowed: false,
+    productionPhiEntryAllowed: false,
+    routeEnablementAllowed: false,
+    featureFlagEnablementAllowed: false,
+    requiredControls: Object.freeze([
+      "terminal_transition_candidate_required",
+      "transition_prepared_draft_to_terminal_state_store_call",
+      "metadata_only_terminal_row",
+      "transition_payload_omitted",
+      "draft_payload_omitted",
+      "no_autosend",
+      "disabled_by_default"
+    ]),
+    reasonCodes: Object.freeze(
+      transitioned
+        ? [
+            "terminal_draft_store_write_transitioned",
+            "metadata_only_terminal_draft_write",
+            "transition_payload_omitted",
+            "draft_payload_omitted",
+            "raw_idempotency_key_forbidden",
+            "send_dispatch_forbidden",
+            "lab_exchange_forbidden",
+            "status_event_write_forbidden",
+            "lab_acceptance_write_forbidden",
+            "public_link_forbidden",
+            "attachment_storage_forbidden",
+            "ai_runtime_forbidden",
+            "production_phi_entry_not_allowed"
+          ]
+        : [
+            attempted
+              ? "terminal_draft_store_write_blocked"
+              : "terminal_draft_store_write_not_attempted",
+            "transition_payload_omitted",
+            "draft_payload_omitted",
+            "raw_idempotency_key_forbidden",
+            "send_dispatch_forbidden",
+            "lab_exchange_forbidden",
+            "status_event_write_forbidden",
+            "lab_acceptance_write_forbidden",
+            "public_link_forbidden",
+            "attachment_storage_forbidden",
+            "ai_runtime_forbidden",
+            "production_phi_entry_not_allowed"
+          ]
+    )
+  });
+}
+
 function requestedTerminalTransitionFromPolicy(
   policy: CaseProofExternalExchangeRoutePolicyResult
 ): CaseProofExternalExchangeTerminalDraftTransitionKind | null {
@@ -805,6 +906,59 @@ async function createPreparedDraftFromPreflight(
   }
 }
 
+function terminalWriteCandidateFromTransition(
+  activeAccountScope: AccountScope,
+  terminalTransition: CaseProofExternalExchangeTerminalDraftTransitionResult,
+  terminalRequest: CaseProofExternalExchangeTerminalDraftTransitionRequest
+): CaseProofExternalExchangeTerminalDraftWriteCandidate | null {
+  const transition = terminalTransition.transition;
+  if (!terminalTransition.terminalTransitionCandidateAllowed || transition === null) {
+    return null;
+  }
+
+  return Object.freeze({
+    sourceAccountId: activeAccountScope.accountId,
+    draftId: transition.draftId,
+    requestedTransition: transition.requestedTransition,
+    toDraftState: transition.toDraftState,
+    draftVersion: transition.draftVersion,
+    idempotencyKeyDigest: terminalRequest.idempotencyKeyDigest,
+    terminalAt: transition.terminalAt,
+    synthetic: true
+  });
+}
+
+async function writeTerminalTransitionFromCandidate(
+  store: CaseProofExternalExchangeDraftTerminalWriteStore | undefined,
+  activeAccountScope: AccountScope,
+  terminalTransition: CaseProofExternalExchangeTerminalDraftTransitionResult,
+  terminalRequest: CaseProofExternalExchangeTerminalDraftTransitionRequest,
+  requestedTransition: CaseProofExternalExchangeTerminalDraftTransitionKind
+): Promise<SanitizedTerminalTransitionWriteResult | null> {
+  const candidate = terminalWriteCandidateFromTransition(
+    activeAccountScope,
+    terminalTransition,
+    terminalRequest
+  );
+  if (!candidate) {
+    return null;
+  }
+
+  if (!store) {
+    return sanitizeTerminalTransitionWriteResult({ status: "blocked", draft: null }, requestedTransition, false);
+  }
+
+  try {
+    return sanitizeTerminalTransitionWriteResult(
+      await store.transitionPreparedDraftToTerminalState(candidate),
+      requestedTransition,
+      true
+    );
+  } catch {
+    return sanitizeTerminalTransitionWriteResult({ status: "blocked", draft: null }, requestedTransition, true);
+  }
+}
+
 async function lookupPreparedDraftIdempotencyDigest(
   draftReadStore: CaseProofExternalExchangeDraftReadStore | undefined,
   sourceAccountId: string,
@@ -901,7 +1055,7 @@ async function evaluateRouteDraftServerFactDerivation(
 function requestBodyParserProofHandler(
   sourceRetriever?: CaseProofExternalExchangeDraftSourceRetriever,
   draftStore?: CaseProofExternalExchangeDraftWriteStore,
-  terminalDraftReadStore?: CaseProofExternalExchangeDraftReadStore
+  terminalDraftStore?: CaseProofExternalExchangeDraftTerminalWriteStore
 ) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const legacyRoutePolicy = requestBodyPolicyByRequest.get(request);
@@ -932,6 +1086,7 @@ function requestBodyParserProofHandler(
       draftWrite?: SanitizedPreparedDraftWriteResult;
       terminalTransitionReadiness?: CaseProofExternalExchangeTerminalDraftTransitionReadinessResult;
       terminalTransition?: SanitizedTerminalTransitionResult;
+      terminalTransitionWrite?: SanitizedTerminalTransitionWriteResult;
     } = {
       policy: routePolicy,
       requestBodySchema
@@ -1069,7 +1224,7 @@ function requestBodyParserProofHandler(
       const terminalDraftRead =
         context && context.requestedDraftId !== null
           ? await readPreparedDraftForTerminalTransition(
-              terminalDraftReadStore,
+              terminalDraftStore,
               context.activeAccountScope.accountId,
               context.requestedDraftId
             )
@@ -1099,6 +1254,18 @@ function requestBodyParserProofHandler(
           requestedTransition,
           terminalRequest !== null
         );
+        if (terminalRequest !== null) {
+          const terminalTransitionWrite = await writeTerminalTransitionFromCandidate(
+            terminalDraftStore,
+            context.activeAccountScope,
+            terminalTransitionResult,
+            terminalRequest,
+            requestedTransition
+          );
+          if (terminalTransitionWrite) {
+            response.terminalTransitionWrite = terminalTransitionWrite;
+          }
+        }
       }
     }
 
@@ -1244,7 +1411,7 @@ export function registerCaseProofExternalExchangeRoutes(
   app: FastifyInstance,
   config: AppConfig,
   accountStore?: CaseProofExternalExchangeAccountScopeStore,
-  draftStore?: CaseProofExternalExchangeDraftWriteStore,
+  draftStore?: CaseProofExternalExchangeDraftTerminalWriteStore,
   draftSourceRetriever?: CaseProofExternalExchangeDraftSourceRetriever
 ): void {
   app.post(

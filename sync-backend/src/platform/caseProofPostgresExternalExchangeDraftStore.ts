@@ -83,11 +83,36 @@ export type CaseProofExternalExchangePreparedDraftWriteResult = Readonly<{
   draft: CaseProofExternalExchangeDraftPersistenceRecord | null;
 }>;
 
+export type CaseProofExternalExchangeTerminalDraftWriteStatus = "transitioned" | "blocked";
+
+export interface CaseProofExternalExchangeTerminalDraftWriteCandidate {
+  sourceAccountId: string;
+  draftId: string;
+  requestedTransition: "confirm" | "cancel";
+  toDraftState: "confirmed" | "cancelled";
+  draftVersion: string;
+  idempotencyKeyDigest: string;
+  terminalAt: string;
+  synthetic: true;
+}
+
+export type CaseProofExternalExchangeTerminalDraftWriteResult = Readonly<{
+  status: CaseProofExternalExchangeTerminalDraftWriteStatus;
+  draft: CaseProofExternalExchangeDraftPersistenceRecord | null;
+}>;
+
 export interface CaseProofExternalExchangeDraftWriteStore
   extends CaseProofExternalExchangeDraftReadStore {
   createPreparedDraftIfAbsent(
     candidate: CaseProofExternalExchangePreparedDraftWriteCandidate
   ): Promise<CaseProofExternalExchangePreparedDraftWriteResult>;
+}
+
+export interface CaseProofExternalExchangeDraftTerminalWriteStore
+  extends CaseProofExternalExchangeDraftWriteStore {
+  transitionPreparedDraftToTerminalState(
+    candidate: CaseProofExternalExchangeTerminalDraftWriteCandidate
+  ): Promise<CaseProofExternalExchangeTerminalDraftWriteResult>;
 }
 
 const EXTERNAL_EXCHANGE_DRAFT_COLUMNS = [
@@ -114,7 +139,7 @@ const EXTERNAL_EXCHANGE_DRAFT_COLUMNS = [
 ].join(", ");
 
 export class PostgresCaseProofExternalExchangeDraftStore
-  implements CaseProofExternalExchangeDraftWriteStore
+  implements CaseProofExternalExchangeDraftTerminalWriteStore
 {
   constructor(private readonly client: CaseProofExternalExchangeDraftStoreClient) {}
 
@@ -222,6 +247,55 @@ export class PostgresCaseProofExternalExchangeDraftStore
 
       return commitTransaction(writeResult("created", insertedDraft));
     }, writeResult("blocked", null));
+  }
+
+  async transitionPreparedDraftToTerminalState(
+    candidate: CaseProofExternalExchangeTerminalDraftWriteCandidate
+  ): Promise<CaseProofExternalExchangeTerminalDraftWriteResult> {
+    if (!isTerminalWriteCandidate(candidate)) {
+      return terminalWriteResult("blocked", null);
+    }
+
+    return withTransaction(this.client, async (transactionClient) => {
+      const transitioned = await transactionClient.query(
+        `UPDATE caseproof_external_exchange_drafts
+         SET draft_state = $3,
+             confirmed_at = CASE WHEN $3 = 'confirmed' THEN $4 ELSE confirmed_at END,
+             cancelled_at = CASE WHEN $3 = 'cancelled' THEN $4 ELSE cancelled_at END,
+             updated_at = $4
+         WHERE source_account_id = $1
+           AND id = $2
+           AND draft_state = 'prepared'
+           AND updated_at = $5
+           AND confirmed_at IS NULL
+           AND cancelled_at IS NULL
+           AND deleted_at IS NULL
+           AND synthetic = TRUE
+         RETURNING ${EXTERNAL_EXCHANGE_DRAFT_COLUMNS}`,
+        [
+          candidate.sourceAccountId,
+          candidate.draftId,
+          candidate.toDraftState,
+          candidate.terminalAt,
+          candidate.draftVersion
+        ]
+      );
+      if (transitioned.rows.length !== 1) {
+        return rollbackTransaction(terminalWriteResult("blocked", null));
+      }
+
+      const terminalDraft = mapTerminalDraftRow(
+        transitioned.rows[0],
+        candidate.sourceAccountId,
+        candidate.draftId,
+        candidate.toDraftState
+      );
+      if (!terminalDraft) {
+        return rollbackTransaction(terminalWriteResult("blocked", null));
+      }
+
+      return commitTransaction(terminalWriteResult("transitioned", terminalDraft));
+    }, terminalWriteResult("blocked", null));
   }
 
   async getPreparedDraftById(
@@ -362,8 +436,42 @@ function mapPreparedDraftRow(
   sourceAccountId: string,
   expectedDraftId?: string
 ): CaseProofExternalExchangeDraftPersistenceRecord | null {
+  const mapped = mapDraftRow(row, sourceAccountId, expectedDraftId);
+  if (!mapped || !mapped.active || mapped.draftState !== "prepared") {
+    return null;
+  }
+
+  return mapped;
+}
+
+function mapTerminalDraftRow(
+  row: QueryRow,
+  sourceAccountId: string,
+  expectedDraftId: string,
+  expectedState: "confirmed" | "cancelled"
+): CaseProofExternalExchangeDraftPersistenceRecord | null {
+  const mapped = mapDraftRow(row, sourceAccountId, expectedDraftId);
+  if (!mapped || mapped.deleted || mapped.active || mapped.draftState !== expectedState) {
+    return null;
+  }
+
+  if (expectedState === "confirmed" && (mapped.confirmedAt === null || mapped.cancelledAt !== null)) {
+    return null;
+  }
+  if (expectedState === "cancelled" && (mapped.cancelledAt === null || mapped.confirmedAt !== null)) {
+    return null;
+  }
+
+  return mapped;
+}
+
+function mapDraftRow(
+  row: QueryRow,
+  sourceAccountId: string,
+  expectedDraftId?: string
+): CaseProofExternalExchangeDraftPersistenceRecord | null {
   const mapped = mapCaseProofExternalExchangeDraftRow(row);
-  if (!mapped.ok || !mapped.value.active || mapped.value.sourceAccountId !== sourceAccountId) {
+  if (!mapped.ok || mapped.value.sourceAccountId !== sourceAccountId) {
     return null;
   }
 
@@ -440,10 +548,36 @@ function stableMetadataMatches(
   );
 }
 
+function isTerminalWriteCandidate(
+  candidate: CaseProofExternalExchangeTerminalDraftWriteCandidate
+): boolean {
+  return (
+    candidate.sourceAccountId.trim().length > 0 &&
+    candidate.draftId.trim().length > 0 &&
+    ((candidate.requestedTransition === "confirm" && candidate.toDraftState === "confirmed") ||
+      (candidate.requestedTransition === "cancel" && candidate.toDraftState === "cancelled")) &&
+    candidate.draftVersion.trim().length > 0 &&
+    candidate.idempotencyKeyDigest.trim().length > 0 &&
+    candidate.idempotencyKeyDigest.startsWith("digest:") &&
+    !Number.isNaN(Date.parse(candidate.terminalAt)) &&
+    candidate.synthetic === true
+  );
+}
+
 function writeResult(
   status: CaseProofExternalExchangePreparedDraftWriteStatus,
   draft: CaseProofExternalExchangeDraftPersistenceRecord | null
 ): CaseProofExternalExchangePreparedDraftWriteResult {
+  return Object.freeze({
+    status,
+    draft: draft === null ? null : cloneRecord(draft)
+  });
+}
+
+function terminalWriteResult(
+  status: CaseProofExternalExchangeTerminalDraftWriteStatus,
+  draft: CaseProofExternalExchangeDraftPersistenceRecord | null
+): CaseProofExternalExchangeTerminalDraftWriteResult {
   return Object.freeze({
     status,
     draft: draft === null ? null : cloneRecord(draft)

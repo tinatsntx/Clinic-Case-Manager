@@ -150,7 +150,7 @@ describe("CaseProof external exchange terminal draft transition scope planning d
     }
   });
 
-  it("keeps transition write methods and terminal row updates absent from runtime sources", () => {
+  it("keeps transition write methods and terminal row updates limited to the route and store", () => {
     const runtimeFiles = [
       routePath,
       draftStorePath,
@@ -160,15 +160,23 @@ describe("CaseProof external exchange terminal draft transition scope planning d
       ...sourceFilesUnder("web/src").filter((file) => !file.startsWith("web/src/test/"))
     ];
 
-    const runtimeText = runtimeFiles
+    const uniqueRuntimeFiles = runtimeFiles
       .filter((file, index, files) => files.indexOf(file) === index)
+      .sort();
+    const runtimeText = uniqueRuntimeFiles
+      .map((file) => readRepoFile(file))
+      .join("\n");
+    const outOfScopeRuntimeText = uniqueRuntimeFiles
+      .filter((file) => file !== routePath && file !== draftStorePath)
       .map((file) => readRepoFile(file))
       .join("\n");
 
-    expect(runtimeText).not.toMatch(/confirmPreparedDraft|cancelPreparedDraft|transitionPreparedDraft/u);
-    expect(runtimeText).not.toMatch(/UPDATE\s+caseproof_external_exchange_drafts/u);
-    expect(runtimeText).not.toMatch(/draft_state\s*=\s*['"](?:confirmed|cancelled)['"]/u);
-    expect(runtimeText).not.toMatch(/confirmed_at\s*=|cancelled_at\s*=/u);
+    expect(runtimeText).toContain("transitionPreparedDraftToTerminalState");
+    expect(runtimeText).toMatch(/UPDATE\s+caseproof_external_exchange_drafts/u);
+    expect(outOfScopeRuntimeText).not.toMatch(/confirmPreparedDraft|cancelPreparedDraft|transitionPreparedDraft/u);
+    expect(outOfScopeRuntimeText).not.toMatch(/UPDATE\s+caseproof_external_exchange_drafts/u);
+    expect(outOfScopeRuntimeText).not.toMatch(/draft_state\s*=\s*['"](?:confirmed|cancelled)['"]/u);
+    expect(outOfScopeRuntimeText).not.toMatch(/confirmed_at\s*=|cancelled_at\s*=/u);
     expect(runtimeText).not.toMatch(
       /sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|publicLinkAllowed:\s*true|attachmentStorageAllowed:\s*true|aiRuntimeAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
     );

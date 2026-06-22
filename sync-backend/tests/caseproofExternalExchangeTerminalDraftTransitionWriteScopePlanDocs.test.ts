@@ -63,10 +63,10 @@ describe("CaseProof external exchange terminal draft transition write-scope plan
     expect(existsSync(pathFor(ownerReviewDoc))).toBe(true);
   });
 
-  it("defines only a future terminal write boundary for one existing prepared draft", () => {
+  it("defines only the approved terminal write boundary for one existing prepared draft", () => {
     const plan = readRepoFile(planDoc);
 
-    expect(plan).toContain("Terminal draft transition write-scope plan only");
+    expect(plan).toContain("Terminal draft transition write-scope plan plus implementation proof");
     expect(plan).toContain("Slice 146 proved confirm/cancel parser-proof routes");
     expect(plan).toContain("one existing active prepared row in `caseproof_external_exchange_drafts`");
     expect(plan).toContain("transitionPreparedDraftToTerminalState");
@@ -78,16 +78,17 @@ describe("CaseProof external exchange terminal draft transition write-scope plan
     expect(plan).toContain("must not update any table other than `caseproof_external_exchange_drafts`");
   });
 
-  it("preserves the current sanitized confirm/cancel runtime boundary", () => {
+  it("preserves the sanitized confirm/cancel terminal write runtime boundary", () => {
     const plan = readRepoFile(planDoc);
 
     for (const required of [
-      "confirm and cancel routes use the parser-proof handler with read-only draft access only",
+      "confirm and cancel routes use the parser-proof handler with terminal draft store access only for sanitized terminal transition writes",
       "getPreparedDraftById(activeAccountScope.accountId, requestedDraftId)",
-      "call the pure terminal transition evaluator only for sanitized `terminalTransition` metadata",
+      "call the pure terminal transition evaluator only for sanitized `terminalTransition` metadata before the terminal write",
+      "confirm/cancel may call `transitionPreparedDraftToTerminalState` only after an eligible sanitized terminal transition candidate",
       "route responses omit transition payloads, draft rows, draft IDs, account IDs, lab IDs, idempotency digests, raw idempotency keys, raw bodies, and PHI-shaped values",
-      "no terminal store method exists",
-      "no route, store, service, API client, UI, job, script, migration, config, production gate, or deployment file updates `caseproof_external_exchange_drafts` into `confirmed` or `cancelled`"
+      "the terminal store method is limited to `transitionPreparedDraftToTerminalState`",
+      "no service, API client, UI, job, script, migration, config, production gate, or deployment file updates `caseproof_external_exchange_drafts` into `confirmed` or `cancelled`"
     ]) {
       expect(plan).toContain(required);
     }
@@ -114,9 +115,9 @@ describe("CaseProof external exchange terminal draft transition write-scope plan
     const ownerReview = readRepoFile(ownerReviewDoc);
 
     for (const forbiddenScope of [
-      "terminal store methods",
-      "terminal SQL updates",
-      "route-level terminal writes",
+      "terminal store methods beyond `transitionPreparedDraftToTerminalState`",
+      "terminal SQL updates beyond the single account-scoped",
+      "route-level terminal writes beyond sanitized confirm/cancel terminal transition writes",
       "dispatch",
       "lab exchange",
       "status-event writes",
@@ -133,13 +134,13 @@ describe("CaseProof external exchange terminal draft transition write-scope plan
       expect(ownerReview).toContain(forbiddenScope);
     }
 
-    expect(ownerReview).toContain("Confirm no terminal store method is implemented");
-    expect(ownerReview).toContain("Confirm no `UPDATE caseproof_external_exchange_drafts` runtime SQL is added");
+    expect(ownerReview).toContain("Confirm `transitionPreparedDraftToTerminalState` is the only terminal store method");
+    expect(ownerReview).toContain("Confirm the only `UPDATE caseproof_external_exchange_drafts` runtime SQL is the account-scoped terminal transition update");
     expect(ownerReview).toContain("Confirm terminal confirmation is not send dispatch");
     expect(ownerReview).toContain("Confirm terminal cancellation is not lab acceptance");
   });
 
-  it("proves confirm and cancel routes still receive no terminal write store", () => {
+  it("proves confirm and cancel routes receive only the terminal write store", () => {
     const source = readRepoFile(routePath);
     const confirmSnippet = routeRegistrationSnippet(
       source,
@@ -153,10 +154,12 @@ describe("CaseProof external exchange terminal draft transition write-scope plan
     expect(confirmSnippet).toContain("requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)");
     expect(cancelSnippet).toContain("requestBodyParserProofHandler(draftSourceRetriever, undefined, draftStore)");
 
+    expect(confirmSnippet).not.toContain("createPreparedDraftIfAbsent");
+    expect(cancelSnippet).not.toContain("createPreparedDraftIfAbsent");
+
     for (const forbidden of [
       "confirmPreparedDraft",
       "cancelPreparedDraft",
-      "transitionPreparedDraft",
       "UPDATE caseproof_external_exchange_drafts",
       "confirmed_at",
       "cancelled_at",
@@ -167,7 +170,7 @@ describe("CaseProof external exchange terminal draft transition write-scope plan
     }
   });
 
-  it("keeps terminal write methods and terminal row updates absent from runtime sources", () => {
+  it("keeps terminal write methods and terminal row updates limited to the route and store", () => {
     const runtimeFiles = [
       ...existingFiles([
         "render.yaml",
@@ -191,17 +194,25 @@ describe("CaseProof external exchange terminal draft transition write-scope plan
       ...sourceFilesUnder(".github/workflows", [".yml", ".yaml"])
     ];
 
-    const runtimeText = runtimeFiles
+    const uniqueRuntimeFiles = runtimeFiles
       .filter((file, index, files) => files.indexOf(file) === index)
+      .sort();
+    const runtimeText = uniqueRuntimeFiles
+      .map((file) => readRepoFile(file))
+      .join("\n");
+    const outOfScopeRuntimeText = uniqueRuntimeFiles
+      .filter((file) => file !== routePath && file !== draftStorePath)
       .map((file) => readRepoFile(file))
       .join("\n");
 
-    expect(runtimeText).not.toMatch(
+    expect(runtimeText).toContain("transitionPreparedDraftToTerminalState");
+    expect(runtimeText).toMatch(/UPDATE\s+caseproof_external_exchange_drafts/u);
+    expect(outOfScopeRuntimeText).not.toMatch(
       /confirmPreparedDraft|cancelPreparedDraft|transitionPreparedDraft|applyTerminalDraftTransition/u
     );
-    expect(runtimeText).not.toMatch(/UPDATE\s+caseproof_external_exchange_drafts/u);
-    expect(runtimeText).not.toMatch(/draft_state\s*=\s*['"](?:confirmed|cancelled)['"]/u);
-    expect(runtimeText).not.toMatch(/confirmed_at\s*=|cancelled_at\s*=/u);
+    expect(outOfScopeRuntimeText).not.toMatch(/UPDATE\s+caseproof_external_exchange_drafts/u);
+    expect(outOfScopeRuntimeText).not.toMatch(/draft_state\s*=\s*['"](?:confirmed|cancelled)['"]/u);
+    expect(outOfScopeRuntimeText).not.toMatch(/confirmed_at\s*=|cancelled_at\s*=/u);
     expect(runtimeText).not.toMatch(
       /terminalTransitionWriteAllowed:\s*true|terminalTransitionStoreCallAllowed:\s*true|sendDispatchAllowed:\s*true|labExchangeAllowed:\s*true|statusEventWriteAllowed:\s*true|labAcceptanceWriteAllowed:\s*true|publicLinkAllowed:\s*true|attachmentStorageAllowed:\s*true|aiRuntimeAllowed:\s*true|productionPhiEntryAllowed:\s*true/u
     );

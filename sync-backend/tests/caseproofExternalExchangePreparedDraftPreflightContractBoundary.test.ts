@@ -126,8 +126,8 @@ describe("CaseProof external exchange prepared draft preflight contract boundary
     expect(doc).toContain("does not confirm, cancel, dispatch, or exchange a draft");
     expect(doc).toContain("distinguishes `no_active_match`, `one_active_match`, and `ambiguous_active_match`");
     expect(doc).toContain("identical retry returns the existing metadata-only prepared draft");
-    expect(doc).toContain("create-draft POST route may call the Postgres store method only after this preflight allows the write");
-    expect(doc).toContain("confirm/cancel routes receive no write-capable store");
+    expect(doc).toContain("create-draft POST route may call the Postgres create method only after this preflight allows the write");
+    expect(doc).toContain("confirm/cancel routes use only the separately scoped terminal transition write method after sanitized terminal-transition metadata");
     expect(doc).toContain("draftWritePersistenceAllowed: false");
     expect(doc).toContain("productionPhiEntryAllowed: false");
     expect(index).toContain("caseProofExternalExchangePreparedDraftPreflightContract");

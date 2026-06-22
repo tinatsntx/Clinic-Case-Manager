@@ -829,6 +829,8 @@ function AppContent({
       <SettingsPage
         turnaroundSettings={turnaroundSettings}
         onOpenReports={() => setRoute({ name: "reports" })}
+        backendConnected={health?.ok === true}
+        backendService={health?.service ?? null}
         doctorContactsAvailable={doctorContacts !== null}
         pendingReviewsAvailable={pendingReviews !== null}
         patientsAvailable={syncPatients !== null}

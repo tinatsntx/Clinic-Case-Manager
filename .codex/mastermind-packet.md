@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 187: successful terminal write side-effect isolation guard.
+Slice 188: Settings-only CaseProof readiness panel.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: guard CaseProof terminal write side effects
+feat: show CaseProof readiness in settings
 ```
 
 Observed results:
 
-- Started from pushed Slice 186 commit `dd1497c6`; immediate GitHub run lookup returned no runs yet.
-- Hardened the successful confirm/cancel terminal write route proof with lab-directory, source-retriever, and fetch sentinels.
-- The proof confirms successful terminal writes still perform no lab-directory lookup, source retrieval, fetch call, draft write, digest/list lookup, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused route/docs suite 2 files / 52 tests.
+- Shifted from another invisible external-exchange guard to visible, Settings-only CaseProof readiness.
+- Added a read-only readiness panel showing backend connectivity, account-scope route status, lab-directory route status, feature-flag availability, synthetic demo-data readiness, and the next setup action.
+- The panel derives from existing app health plus existing read-only CaseProof client calls only.
+- This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused web App suite 1 file / 97 tests and web production build.
+- Slice 187 hardened successful confirm/cancel terminal writes away from lab-directory, source-retriever, fetch, draft-write, digest/list, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, and PHI behavior.
 - Slice 186 hardened successful confirm/cancel terminal write candidates to stay digest-only, version-bound, and server-timed.
 - Slice 185 added confirm/cancel route coverage proving thrown prepared-draft read-store failures fail closed before terminal writes.
 - Slice 184 added confirm-then-cancel and cancel-then-confirm route coverage proving retries with a changed idempotency key fail closed after the first terminal transition.
@@ -284,6 +285,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 187 successful terminal write side-effect isolation guard must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 188 should make visible local/dev CaseProof product progress, preferably a synthetic demo workflow view showing a case packet moving toward lab readiness without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -2314,6 +2314,99 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("CaseProof lab directory is not enabled in this environment.")).toBeInTheDocument();
   });
 
+  it("renders CaseProof readiness status from account scopes and lab-directory props", async () => {
+    const scopes: CaseProofAccountScope[] = [
+      {
+        accountId: "acct-synthetic-clinic",
+        accountKind: "doctor_office",
+        userId: "synthetic-operator",
+        membershipRole: "operator"
+      }
+    ];
+    const labEntries: CaseProofLabDirectoryEntry[] = [
+      {
+        id: "lab.synthetic-ready",
+        entryKind: "caseproof_lab",
+        displayName: "Synthetic Ready Lab",
+        connectionStatus: "connected",
+        caseProofVerificationStatus: "verified",
+        manualPacketAllowed: true,
+        seamlessExchangeEligible: true,
+        synthetic: true
+      }
+    ];
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(scopes),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(labEntries)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
+    await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+
+    expect(within(readinessRegion).getByRole("heading", { name: "CaseProof readiness" })).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Local/dev synthetic progress only")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Backend connectivity")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Connected")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("clinic-case-manager-sync-backend health check has responded.")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Account-scope route")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("1 active scope returned from the read-only route.")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("1 directory entry returned from the read-only route.")).toBeInTheDocument();
+    expect(within(readinessRegion).getAllByText("Available")).toHaveLength(2);
+    expect(within(readinessRegion).getByText("Feature flags")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Routes responding")).toBeInTheDocument();
+    expect(
+      within(readinessRegion).getByText("accounts route responding; lab directory route responding; external exchange not called by this panel")
+    ).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Synthetic demo data")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Ready")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("1 synthetic lab entry available for local/dev display.")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Next setup action:")).toBeInTheDocument();
+    expect(
+      within(readinessRegion).getByText("Open a synthetic CaseProof demo workflow next; exchange and sending remain disabled.")
+    ).toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
+  });
+
+  it("keeps CaseProof readiness conservative when display sources are disabled or empty", async () => {
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue([])
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
+    await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+
+    expect(within(readinessRegion).getByText("Account-scope route")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Disabled")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("GET /v1/caseproof/account-scopes returned no display data.")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("No entries")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("The read-only route responded, but no lab rows are visible for this account.")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Partly off")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Synthetic demo data")).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Missing")).toBeInTheDocument();
+    expect(
+      within(readinessRegion).getByText("No synthetic lab entries are visible yet; add demo rows before previewing a workflow.")
+    ).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Enable the local/dev account-scope route with synthetic memberships.")).toBeInTheDocument();
+    expect(within(readinessRegion).queryByText("Ready")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByText("Routes responding")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("shows an empty CaseProof account-scope state without crashing", async () => {
     render(
       <App

@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 187 successful terminal write side-effect isolation guard.
+- Latest local-verified slice in this working tree: Slice 188 Settings-only CaseProof readiness panel.
 - Latest GitHub CI-verified CaseProof slice commit: `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`
 - Latest GitHub CI evidence: Web Sync CI run `27954242378` passed for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`
 - GitHub check for Slice 184: direct `gh run list --commit 8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8 --limit 5 --json databaseId,workflowName,status,conclusion,url,createdAt,updatedAt` returned Web Sync CI run `27954242378` completed successfully for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`.
@@ -1295,6 +1295,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route/docs suite 2 files / 52 tests.
 
+## Slice 188 Verification Summary
+
+- Shifted the active work from another invisible external-exchange guard to visible, Settings-only CaseProof readiness.
+- Added a read-only CaseProof readiness panel in Settings that derives backend connectivity, account-scope route status, lab-directory route status, feature-flag availability, synthetic demo-data readiness, and the next setup action from existing app health and existing read-only CaseProof client calls.
+- The panel adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused web App suite 1 file / 97 tests and web production build.
+
 ## Next Action
 
-Continue only in verified slices. Slice 187 locks successful terminal writes away from lab-directory, source-retriever, fetch, draft-write, digest/list, dispatch, lab exchange, status write, public link, attachment, AI, production flag, broader terminal, additional terminal write, and PHI side effects. The next implementation candidate must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should be a synthetic CaseProof demo workflow view that remains Settings-only or otherwise local/dev bounded, read-only, no writes, no sending, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, and no PHI behavior.

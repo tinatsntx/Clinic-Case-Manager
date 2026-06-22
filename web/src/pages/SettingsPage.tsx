@@ -27,9 +27,24 @@ function sentenceCase(value: string): string {
     .join(" ");
 }
 
+function countText(count: number, label: string): string {
+  return `${count} ${label}${count === 1 ? "" : "s"}`;
+}
+
+type ReadinessTone = "neutral" | "good" | "warn" | "danger";
+
+interface ReadinessItem {
+  label: string;
+  status: string;
+  detail: string;
+  tone: ReadinessTone;
+}
+
 export function SettingsPage({
   turnaroundSettings,
   onOpenReports,
+  backendConnected,
+  backendService,
   doctorContactsAvailable,
   pendingReviewsAvailable,
   patientsAvailable,
@@ -41,6 +56,8 @@ export function SettingsPage({
 }: {
   turnaroundSettings: CdlTurnaroundRuleSettings;
   onOpenReports: () => void;
+  backendConnected: boolean;
+  backendService: string | null;
   doctorContactsAvailable: boolean;
   pendingReviewsAvailable: boolean;
   patientsAvailable: boolean;
@@ -72,6 +89,157 @@ export function SettingsPage({
   );
   const selectedPreviewScopeId =
     accountScopePreview.status === "selected" ? accountScopePreview.selectedScope?.accountId ?? null : null;
+  const readinessItems = useMemo<ReadinessItem[]>(() => {
+    const accountRoute: ReadinessItem =
+      caseProofAccountScopes === null
+        ? {
+            label: "Account-scope route",
+            status: "Disabled",
+            tone: "neutral",
+            detail: "GET /v1/caseproof/account-scopes returned no display data."
+          }
+        : caseProofAccountScopes.length === 0
+          ? {
+              label: "Account-scope route",
+              status: "No scopes",
+              tone: "warn",
+              detail: "The read-only route responded, but no active memberships were returned."
+            }
+          : {
+              label: "Account-scope route",
+              status: "Available",
+              tone: "good",
+              detail: `${countText(caseProofAccountScopes.length, "active scope")} returned from the read-only route.`
+            };
+    const labRoute: ReadinessItem =
+      caseProofLabDirectoryError
+        ? {
+            label: "Lab-directory route",
+            status: "Error",
+            tone: "danger",
+            detail: "The route failed to load; raw backend payloads are not displayed here."
+          }
+        : caseProofLabDirectoryEntries === undefined
+          ? {
+              label: "Lab-directory route",
+              status: "Checking",
+              tone: "neutral",
+              detail: "Waiting for the read-only lab directory probe to finish."
+            }
+          : caseProofLabDirectoryEntries === null
+            ? {
+                label: "Lab-directory route",
+                status: "Disabled",
+                tone: "neutral",
+                detail: "GET /v1/caseproof/lab-directory returned no display data."
+              }
+            : caseProofLabDirectoryEntries.length === 0
+              ? {
+                  label: "Lab-directory route",
+                  status: "No entries",
+                  tone: "warn",
+                  detail: "The read-only route responded, but no lab rows are visible for this account."
+                }
+              : {
+                  label: "Lab-directory route",
+                  status: "Available",
+                  tone: "good",
+                  detail: `${countText(caseProofLabDirectoryEntries.length, "directory entry")} returned from the read-only route.`
+                };
+    const syntheticCount = Array.isArray(caseProofLabDirectoryEntries)
+      ? caseProofLabDirectoryEntries.filter((entry) => entry.synthetic).length
+      : 0;
+    const syntheticReadiness: ReadinessItem =
+      caseProofLabDirectoryEntries === undefined
+        ? {
+            label: "Synthetic demo data",
+            status: "Checking",
+            tone: "neutral",
+            detail: "Waiting for lab directory data before checking synthetic readiness."
+          }
+        : syntheticCount > 0
+          ? {
+              label: "Synthetic demo data",
+              status: "Ready",
+              tone: "good",
+              detail: `${countText(syntheticCount, "synthetic lab entry")} available for local/dev display.`
+            }
+          : {
+              label: "Synthetic demo data",
+              status: "Missing",
+              tone: "warn",
+              detail: "No synthetic lab entries are visible yet; add demo rows before previewing a workflow."
+            };
+    const flagTone: ReadinessTone = caseProofLabDirectoryError
+      ? "danger"
+      : caseProofLabDirectoryEntries === undefined
+        ? "neutral"
+        : caseProofAccountScopes !== null && caseProofLabDirectoryEntries !== null
+          ? "good"
+          : "warn";
+    const flagStatus =
+      flagTone === "good" ? "Routes responding" : flagTone === "danger" ? "Route error" : flagTone === "warn" ? "Partly off" : "Checking";
+
+    return [
+      {
+        label: "Backend connectivity",
+        status: backendConnected ? "Connected" : "Unavailable",
+        tone: backendConnected ? "good" : "danger",
+        detail: backendConnected
+          ? `${backendService ?? "Sync backend"} health check has responded.`
+          : "The sync backend health check has not completed successfully."
+      },
+      accountRoute,
+      labRoute,
+      {
+        label: "Feature flags",
+        status: flagStatus,
+        tone: flagTone,
+        detail: [
+          caseProofAccountScopes === null ? "accounts off or inaccessible" : "accounts route responding",
+          caseProofLabDirectoryEntries === undefined
+            ? "lab directory checking"
+            : caseProofLabDirectoryError
+              ? "lab directory error"
+              : caseProofLabDirectoryEntries === null
+                ? "lab directory off or inaccessible"
+                : "lab directory route responding",
+          "external exchange not called by this panel"
+        ].join("; ")
+      },
+      syntheticReadiness
+    ];
+  }, [
+    backendConnected,
+    backendService,
+    caseProofAccountScopes,
+    caseProofLabDirectoryEntries,
+    caseProofLabDirectoryError
+  ]);
+  const readinessNextAction = useMemo(() => {
+    if (!backendConnected) {
+      return "Start the sync backend and reload Settings.";
+    }
+    if (caseProofAccountScopes === null) {
+      return "Enable the local/dev account-scope route with synthetic memberships.";
+    }
+    if (caseProofAccountScopes.length === 0) {
+      return "Load synthetic account memberships for the current dev user.";
+    }
+    if (caseProofLabDirectoryError) {
+      return "Check the read-only lab directory route and store wiring.";
+    }
+    if (caseProofLabDirectoryEntries === undefined) {
+      return "Wait for the lab directory check to finish.";
+    }
+    if (caseProofLabDirectoryEntries === null) {
+      return "Enable the local/dev lab-directory route with synthetic rows.";
+    }
+    if (caseProofLabDirectoryEntries.length === 0 || !caseProofLabDirectoryEntries.some((entry) => entry.synthetic)) {
+      return "Load synthetic lab directory rows for a visible demo.";
+    }
+    return "Open a synthetic CaseProof demo workflow next; exchange and sending remain disabled.";
+  }, [backendConnected, caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError]);
 
   useEffect(() => {
     setSelectedPreviewAccountId(null);
@@ -157,6 +325,30 @@ export function SettingsPage({
               {operationalAssetsAvailable ? "Synced" : "Dark (owner gate)"}
             </StatusPill>
           </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof readiness">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof readiness</h2>
+            <span>Local/dev synthetic progress only</span>
+          </div>
+        </div>
+        <div className="settings-readiness-list">
+          {readinessItems.map((item) => (
+            <div className="settings-readiness-item" key={item.label}>
+              <div>
+                <div className="settings-readiness-label">{item.label}</div>
+                <p>{item.detail}</p>
+              </div>
+              <StatusPill tone={item.tone}>{item.status}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <div className="settings-readiness-next" role="status">
+          <span className="settings-label">Next setup action:</span>
+          <span>{readinessNextAction}</span>
         </div>
       </section>
 

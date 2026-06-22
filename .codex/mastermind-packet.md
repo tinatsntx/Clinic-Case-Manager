@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 158: source-retriever opt-in fail-closed routing guard.
+Slice 159: record hosted CI evidence for Slice 158.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: guard CaseProof source retriever opt-in
+docs: record CaseProof Slice 158 CI evidence
 ```
 
 Observed results:
 
-- Added route-level coverage proving enabled create-draft metadata fails closed before routing derivation when no `caseProofExternalExchangeDraftSourceRetriever` is injected.
-- The sanitized response keeps `draftServerFactDerivation.status: "disabled_not_available"`, `sourceRetrievalAllowed: false`, `routingDecisionDerived: false`, and `serverFactsInputReady: false`.
-- The route performs no lab-directory lookup, no draft read/write, no terminal write, no fetch/send behavior, and returns no `draftWrite` payload in this fail-closed path.
-- Local verification passed: focused route/runtime-doc suite 2 files / 32 tests; adjacent derivation-boundary suite 1 file / 3 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
-- This Slice 158 package adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Recorded hosted CI proof for Slice 158: Web Sync CI run `27933399863` passed for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
+- Refreshed coordination/status docs so Slice 158 is the latest GitHub CI-verified CaseProof slice and Slice 159 is a docs/static evidence refresh only.
+- Local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests; `git diff --check` with CRLF notices only; stale current-CI marker scan with no matches; changed-line sensitive-pattern scan with no matches.
+- This Slice 159 package adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Slice 158 added route-level coverage proving enabled create-draft metadata fails closed before routing derivation when no `caseProofExternalExchangeDraftSourceRetriever` is injected.
+- Slice 158 local verification passed: focused route/runtime-doc suite 2 files / 32 tests; adjacent derivation-boundary suite 1 file / 3 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
 - Recorded hosted CI proof for Slice 155: Web Sync CI run `27932334214` passed for `50531fe1359ba983c3dbf5d22a4389351f799bbc`.
 - Added route-level confirm/cancel coverage proving stale terminal transition metadata returns only sanitized blocked metadata and does not attempt a terminal write.
 - Added Postgres draft-store coverage proving a foreign source-account terminal candidate stays account-scoped and fails closed.
@@ -181,32 +182,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-b03beff2dc3dd205f5faffede55f5d1d3ccfbba2
+286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27932672390` completed successfully. Slice 156 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27933399863` completed successfully. Slice 158 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 156: terminal write fail-closed boundary hardening.
+Slice 158: source-retriever opt-in fail-closed routing guard.
 
 Commit pushed to `origin/main`:
 
 ```text
-b03beff2dc3dd205f5faffede55f5d1d3ccfbba2
+286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f
 ```
 
 Commit message:
 
 ```text
-test: harden CaseProof terminal write fail-closed boundaries
+test: guard CaseProof source retriever opt-in
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27932672390` passed for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
-- Slice 156 local verification before push passed: focused route/store/runtime-doc guard suite 3 files / 46 tests; `git diff --check` with CRLF notices only; changed-line credential/token scan with no matches.
-- This proves the Slice 156 terminal write fail-closed boundary hardening on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27933399863` passed for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
+- Slice 158 local verification before push passed: focused route/runtime-doc suite 2 files / 32 tests; adjacent derivation-boundary suite 1 file / 3 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
+- This proves the Slice 158 source-retriever opt-in fail-closed routing guard on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 ## Previous Local-Verified Slice
 
@@ -262,6 +263,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 158 source-retriever opt-in guard must remain separately scoped. Do not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 159 hosted CI evidence refresh must remain separately scoped. Current implementation candidate: source-retriever failure/partial-source containment hardening. Do not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

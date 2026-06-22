@@ -5,8 +5,10 @@ import { webConfig } from "../config";
 import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import {
   getSyntheticCaseProofDemoPacketDetails,
+  getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
@@ -88,6 +90,11 @@ export function SettingsPage({
     [demoWorkflowChecklist]
   );
   const demoPacketDetails = useMemo(() => getSyntheticCaseProofDemoPacketDetails(), []);
+  const demoPacketRequirements = useMemo(() => getSyntheticCaseProofDemoPacketRequirements(), []);
+  const demoPacketRequirementSummary = useMemo(
+    () => summarizeCaseProofDemoPacketRequirements(demoPacketRequirements),
+    [demoPacketRequirements]
+  );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
     () => summarizeCaseProofHumanReviewPreview(humanReviewPreview),
@@ -473,6 +480,43 @@ export function SettingsPage({
               <span>{item.detail}</span>
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet requirements">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet requirements</h2>
+            <span>
+              {demoPacketRequirementSummary.ready} ready, {demoPacketRequirementSummary.attention} needs review,{" "}
+              {demoPacketRequirementSummary.locked} locked
+            </span>
+          </div>
+          <StatusPill tone="neutral">Preview only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Requirement</th>
+                  <th>Status</th>
+                  <th>Source</th>
+                  <th>Boundary</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketRequirements.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.requirement}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.sourceLabel}</td>
+                    <td>{item.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 

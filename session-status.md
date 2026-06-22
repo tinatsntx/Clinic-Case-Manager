@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 191 Settings-only CaseProof packet detail preview.
-- Latest GitHub CI-verified CaseProof slice commit: `71365ccfde6ef1314c3bd34257e958622c5d3d0d`
-- Latest GitHub CI evidence: Web Sync CI run `27957386015` passed for `71365ccfde6ef1314c3bd34257e958622c5d3d0d`
+- Latest local-verified slice in this working tree: Slice 192 Settings-only CaseProof packet requirement rows.
+- Latest GitHub CI-verified CaseProof slice commit: `1f5f8819299b94fdde98219203518f0b535addcb`
+- Latest GitHub CI evidence: Web Sync CI run `27957757922` passed for `1f5f8819299b94fdde98219203518f0b535addcb`
+- GitHub check for Slice 191: direct `gh run list --commit 1f5f8819299b94fdde98219203518f0b535addcb --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27957757922` completed successfully for `1f5f8819299b94fdde98219203518f0b535addcb`.
 - GitHub check for Slice 190: direct `gh run list --commit 71365ccfde6ef1314c3bd34257e958622c5d3d0d --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27957386015` completed successfully for `71365ccfde6ef1314c3bd34257e958622c5d3d0d`.
 - GitHub check for Slice 189: direct `gh run list --commit 89c48810117a5b053e9f50709b00cd112d60e514 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27956886845` completed successfully for `89c48810117a5b053e9f50709b00cd112d60e514`.
 - GitHub check for Slice 184: direct `gh run list --commit 8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8 --limit 5 --json databaseId,workflowName,status,conclusion,url,createdAt,updatedAt` returned Web Sync CI run `27954242378` completed successfully for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`.
@@ -1327,7 +1328,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Reused the pure local synthetic workflow helper and added packet-detail defensive-copy coverage.
 - The packet detail preview is display-only and adds no backend route, API client method, API call, action control, link, form control, storage, URL state, write path, sending, lab exchange, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, or PHI behavior.
 - Local verification passed: focused web demo workflow/App suite 2 files / 103 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Hosted verification passed: Web Sync CI run `27957757922` passed for `1f5f8819299b94fdde98219203518f0b535addcb`.
+
+## Slice 192 Verification Summary
+
+- Extended the Settings-only synthetic CaseProof demo workflow into read-only packet requirement rows with demo material choice, return window, review note, and release check statuses.
+- Reused the pure local synthetic workflow helper and added packet-requirement summary/defensive-copy coverage.
+- The packet requirement rows are display-only and add no backend route, API client method, API call, action control, link, form control, storage, URL state, write path, sending, lab exchange, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, or PHI behavior.
+- Local verification passed: focused web demo workflow/App suite 2 files / 104 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
 
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should show read-only synthetic packet requirement rows that remain Settings-only or otherwise local/dev bounded, read-only, no writes, no sending, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should show a read-only synthetic packet readiness gap or next-step summary that remains Settings-only or otherwise local/dev bounded, read-only, no writes, no sending, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, and no PHI behavior.

@@ -527,8 +527,9 @@ Runtime gate ladder status:
 104. Settings-only CaseProof demo workflow view.
 105. Settings-only CaseProof readiness checklist.
 106. Settings-only CaseProof packet detail preview.
+107. Settings-only CaseProof packet requirement rows.
 
-Current next slice: prioritize visible local/dev CaseProof product progress after the Settings-only packet detail preview. The next safe implementation target should add read-only synthetic packet requirement rows that deepen the visible case-packet/lab-readiness story, and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
+Current next slice: prioritize visible local/dev CaseProof product progress after the Settings-only packet requirement rows. The next safe implementation target should add a read-only synthetic packet readiness gap or next-step summary that deepens the visible case-packet/lab-readiness story, and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

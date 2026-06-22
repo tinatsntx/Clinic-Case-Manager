@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   getSyntheticCaseProofDemoPacketDetails,
+  getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
@@ -37,7 +39,8 @@ describe("CaseProof demo workflow preview", () => {
     const serialized = JSON.stringify({
       preview: getSyntheticCaseProofDemoWorkflowPreview(),
       checklist: getSyntheticCaseProofDemoWorkflowChecklist(),
-      details: getSyntheticCaseProofDemoPacketDetails()
+      details: getSyntheticCaseProofDemoPacketDetails(),
+      requirements: getSyntheticCaseProofDemoPacketRequirements()
     });
 
     expect(serialized).not.toMatch(
@@ -73,6 +76,29 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet requirement rows", () => {
+    const requirements = getSyntheticCaseProofDemoPacketRequirements();
+
+    expect(requirements.map((item) => item.key)).toEqual([
+      "material-choice",
+      "return-window",
+      "review-note",
+      "release-check"
+    ]);
+    expect(requirements.find((item) => item.key === "review-note")).toMatchObject({
+      requirement: "Review note",
+      statusLabel: "Needs review",
+      sourceLabel: "Staff",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketRequirements(requirements)).toEqual({
+      total: 4,
+      ready: 2,
+      attention: 1,
+      locked: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -98,5 +124,10 @@ describe("CaseProof demo workflow preview", () => {
     details[0] = { ...details[0], value: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketDetails()[0]?.value).toBe("Draft review");
+
+    const requirements = getSyntheticCaseProofDemoPacketRequirements();
+    requirements[0] = { ...requirements[0], requirement: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketRequirements()[0]?.requirement).toBe("Material choice");
   });
 });

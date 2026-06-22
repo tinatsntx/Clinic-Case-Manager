@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 184 changed-key divergent terminal retry fail-closed proof.
-- Latest GitHub CI-verified CaseProof slice commit: `2ada39d8edf4b8cac50f33688172ee0c951d8ecd`
-- Latest GitHub CI evidence: Web Sync CI run `27953957819` passed for `2ada39d8edf4b8cac50f33688172ee0c951d8ecd`
+- Latest local-verified slice in this working tree: Slice 185 terminal read-store failure containment proof.
+- Latest GitHub CI-verified CaseProof slice commit: `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`
+- Latest GitHub CI evidence: Web Sync CI run `27954242378` passed for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`
+- GitHub check for Slice 184: direct `gh run list --commit 8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8 --limit 5 --json databaseId,workflowName,status,conclusion,url,createdAt,updatedAt` returned Web Sync CI run `27954242378` completed successfully for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`.
 - GitHub check for Slice 183: direct `gh run list --commit 2ada39d8edf4b8cac50f33688172ee0c951d8ecd --limit 5 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27953957819` completed successfully for `2ada39d8edf4b8cac50f33688172ee0c951d8ecd`.
 - GitHub check for Slice 182: direct `gh run list --commit bb7acf29367996bd6c495cd5668c3593d24e2b03 --limit 5 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27953672451` completed successfully for `bb7acf29367996bd6c495cd5668c3593d24e2b03`.
 - GitHub check for Slice 181: direct `gh run list --commit 73a725aa115cf5732cf00fe1f97a9d416dd49e6e --limit 5 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27953292636` completed successfully for `73a725aa115cf5732cf00fe1f97a9d416dd49e6e`.
@@ -1270,6 +1271,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 44 tests.
 
+## Slice 185 Verification Summary
+
+- Recorded hosted CI proof for Slice 184: Web Sync CI run `27954242378` passed for `8dfeaa9956fce3f4fd8d64bc0a7bc40b40a0f5e8`.
+- Added confirm/cancel route coverage proving thrown prepared-draft read-store failures fail closed before terminal writes.
+- The proof confirms the read failure returns the same opaque prepared-draft-read-required/not-found-or-ambiguous surface, performs no terminal write, and leaks no store exception text, draft ID, account ID, actor ID, digest, draft payload, or terminal payload.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route/docs suite 2 files / 52 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 184 locks changed-key divergent terminal retries to the same fail-closed no-second-terminal-write surface after a terminal transition. The next implementation candidate must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 185 locks terminal read-store failures to the same fail-closed no-terminal-write surface before a terminal transition. The next implementation candidate should be the digest-only/server-timed terminal write candidate guard or another separately scoped boundary, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

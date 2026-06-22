@@ -7,12 +7,14 @@ import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
+  getSyntheticCaseProofDemoPacketReadinessRollup,
   getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoPacketTimeline,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
+  summarizeCaseProofDemoPacketReadinessRollup,
   summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoPacketTimeline,
   summarizeCaseProofDemoWorkflowChecklist,
@@ -115,6 +117,11 @@ export function SettingsPage({
   const demoPacketOverviewSummary = useMemo(
     () => summarizeCaseProofDemoPacketOverview(demoPacketOverview),
     [demoPacketOverview]
+  );
+  const demoPacketReadinessRollup = useMemo(() => getSyntheticCaseProofDemoPacketReadinessRollup(), []);
+  const demoPacketReadinessRollupSummary = useMemo(
+    () => summarizeCaseProofDemoPacketReadinessRollup(demoPacketReadinessRollup),
+    [demoPacketReadinessRollup]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -640,6 +647,41 @@ export function SettingsPage({
                     <td>{item.area}</td>
                     <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
                     <td>{item.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet readiness rollup">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet readiness rollup</h2>
+            <span>
+              {demoPacketReadinessRollupSummary.ready} ready, {demoPacketReadinessRollupSummary.review} needs review,{" "}
+              {demoPacketReadinessRollupSummary.parked} parked
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Checkpoint</th>
+                  <th>Readiness</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketReadinessRollup.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.checkpoint}</td>
+                    <td><StatusPill tone={item.tone}>{item.readinessLabel}</StatusPill></td>
+                    <td>{item.reason}</td>
                   </tr>
                 ))}
               </tbody>

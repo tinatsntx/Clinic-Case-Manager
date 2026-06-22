@@ -3,12 +3,14 @@ import {
   getSyntheticCaseProofDemoPacketDetails,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
+  getSyntheticCaseProofDemoPacketReadinessRollup,
   getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoPacketTimeline,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
+  summarizeCaseProofDemoPacketReadinessRollup,
   summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoPacketTimeline,
   summarizeCaseProofDemoWorkflowChecklist,
@@ -49,7 +51,8 @@ describe("CaseProof demo workflow preview", () => {
       requirements: getSyntheticCaseProofDemoPacketRequirements(),
       nextSteps: getSyntheticCaseProofDemoPacketNextSteps(),
       timeline: getSyntheticCaseProofDemoPacketTimeline(),
-      overview: getSyntheticCaseProofDemoPacketOverview()
+      overview: getSyntheticCaseProofDemoPacketOverview(),
+      rollup: getSyntheticCaseProofDemoPacketReadinessRollup()
     });
 
     expect(serialized).not.toMatch(
@@ -165,6 +168,23 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet readiness rollup rows", () => {
+    const rollup = getSyntheticCaseProofDemoPacketReadinessRollup();
+
+    expect(rollup.map((item) => item.key)).toEqual(["packet-basics", "staff-review", "lab-route", "release-gate"]);
+    expect(rollup.find((item) => item.key === "staff-review")).toMatchObject({
+      checkpoint: "Staff review",
+      readinessLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketReadinessRollup(rollup)).toEqual({
+      total: 4,
+      ready: 1,
+      review: 1,
+      parked: 2
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -210,5 +230,10 @@ describe("CaseProof demo workflow preview", () => {
     overview[0] = { ...overview[0], area: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketOverview()[0]?.area).toBe("Packet mode");
+
+    const rollup = getSyntheticCaseProofDemoPacketReadinessRollup();
+    rollup[0] = { ...rollup[0], checkpoint: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketReadinessRollup()[0]?.checkpoint).toBe("Packet basics");
   });
 });

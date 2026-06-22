@@ -7,7 +7,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 195 Settings-only CaseProof packet overview summary.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 196 Settings-only CaseProof packet readiness rollup.
 - Most recent audited coordination marker before this status update: `6865c73596ffd673a0a943d4491b544228bf7de4`; direct GitHub run lookup returned Web Sync CI run `27959142260` completed successfully.
 - Latest CI-verified CaseProof slice: Slice 194 at `6865c73596ffd673a0a943d4491b544228bf7de4`, with Web Sync CI run `27959142260` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
@@ -63,8 +63,17 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - Slice 188 GitHub check note: Web Sync CI run `27956242093` failed only in backend static guards because Settings display copy contained concrete CaseProof route literals; Slice 189 removes those literals from Settings and keeps endpoint strings confined to the approved API client/backend route files.
 - Slice 194 direct GitHub check: `gh run view 27959142260 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27959142260` completed successfully for `6865c73596ffd673a0a943d4491b544228bf7de4`.
-- Current action: prioritize visible local/dev CaseProof product progress after Slice 195. The Settings-only synthetic demo workflow view showing a case packet moving toward lab readiness, the synthetic readiness checklist, the synthetic packet detail preview, the synthetic packet requirement rows, the synthetic packet next-step summary, the synthetic packet progress timeline, and the synthetic packet overview summary are complete locally; the next safe target should show a read-only synthetic packet readiness rollup, still without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
+- Slice 195 immediate GitHub check: `gh run list --commit 07442095 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs.
+- Current action: prioritize visible local/dev CaseProof product progress after Slice 196. The Settings-only synthetic demo workflow view showing a case packet moving toward lab readiness, the synthetic readiness checklist, the synthetic packet detail preview, the synthetic packet requirement rows, the synthetic packet next-step summary, the synthetic packet progress timeline, the synthetic packet overview summary, and the synthetic packet readiness rollup are complete locally; the next safe target should show a read-only synthetic packet release-readiness summary, still without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
 - Historical external-exchange checkpoints remain complete and recorded, including External exchange/send planning is complete, Pure external exchange/send non-dispatch contract is complete, the disabled external exchange/send runtime flag scaffold, External exchange/send route-manifest and disabled-route planning is complete, pure external exchange/send route-policy contract, and enabled synthetic metadata-only route policy adoption is complete.
+
+## 2026-06-22 CaseProof Slice 196 Settings-Only Packet Readiness Rollup
+
+- Extended the Settings-only synthetic demo workflow into a read-only CaseProof packet readiness rollup with packet basics, staff review, lab route, and release gate rows.
+- Reused the pure local synthetic workflow preview helper; no backend route, API client method, API call, persistence, storage, URL state, action control, or form control is added.
+- Recorded the immediate single GitHub poll for Slice 195: no workflow runs were listed for `07442095`.
+- This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused web demo workflow/App suite 2 files / 108 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
 
 ## 2026-06-22 CaseProof Slice 195 Settings-Only Packet Overview Summary
 

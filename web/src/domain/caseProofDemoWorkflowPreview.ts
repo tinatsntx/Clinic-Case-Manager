@@ -58,6 +58,14 @@ export interface CaseProofDemoPacketOverviewItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketReadinessRollupItem {
+  key: string;
+  checkpoint: string;
+  readinessLabel: string;
+  reason: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -109,6 +117,13 @@ export interface CaseProofDemoPacketOverviewSummary {
   clear: number;
   review: number;
   waiting: number;
+}
+
+export interface CaseProofDemoPacketReadinessRollupSummary {
+  total: number;
+  ready: number;
+  review: number;
+  parked: number;
 }
 
 const syntheticSteps: readonly CaseProofDemoWorkflowStep[] = Object.freeze([
@@ -320,6 +335,37 @@ const syntheticPacketOverview: readonly CaseProofDemoPacketOverviewItem[] = Obje
   )
 ]);
 
+const syntheticPacketReadinessRollup: readonly CaseProofDemoPacketReadinessRollupItem[] = Object.freeze([
+  packetReadinessRollupItem(
+    "packet-basics",
+    "Packet basics",
+    "Ready",
+    "Synthetic packet basics are present for the demo.",
+    "good"
+  ),
+  packetReadinessRollupItem(
+    "staff-review",
+    "Staff review",
+    "Needs review",
+    "Synthetic staff note must clear before readiness advances.",
+    "warn"
+  ),
+  packetReadinessRollupItem(
+    "lab-route",
+    "Lab route",
+    "Parked",
+    "Demo route remains preview-only.",
+    "neutral"
+  ),
+  packetReadinessRollupItem(
+    "release-gate",
+    "Release gate",
+    "Parked",
+    "Release remains locked for this demo.",
+    "neutral"
+  )
+]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -361,6 +407,10 @@ export function getSyntheticCaseProofDemoPacketTimeline(): CaseProofDemoPacketTi
 
 export function getSyntheticCaseProofDemoPacketOverview(): CaseProofDemoPacketOverviewItem[] {
   return syntheticPacketOverview.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketReadinessRollup(): CaseProofDemoPacketReadinessRollupItem[] {
+  return syntheticPacketReadinessRollup.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -439,6 +489,19 @@ export function summarizeCaseProofDemoPacketOverview(
   };
 }
 
+export function summarizeCaseProofDemoPacketReadinessRollup(
+  rollup: CaseProofDemoPacketReadinessRollupItem[]
+): CaseProofDemoPacketReadinessRollupSummary {
+  const ready = rollup.filter((item) => item.tone === "good").length;
+  const review = rollup.filter((item) => item.tone === "warn" || item.tone === "danger").length;
+  return {
+    total: rollup.length,
+    ready,
+    review,
+    parked: rollup.length - ready - review
+  };
+}
+
 function step(
   key: string,
   label: string,
@@ -501,6 +564,22 @@ function packetOverviewItem(
     area,
     statusLabel,
     detail,
+    tone
+  });
+}
+
+function packetReadinessRollupItem(
+  key: string,
+  checkpoint: string,
+  readinessLabel: string,
+  reason: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketReadinessRollupItem {
+  return Object.freeze({
+    key,
+    checkpoint,
+    readinessLabel,
+    reason,
     tone
   });
 }

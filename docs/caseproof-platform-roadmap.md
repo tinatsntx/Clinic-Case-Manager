@@ -531,8 +531,9 @@ Runtime gate ladder status:
 108. Settings-only CaseProof packet next-step summary.
 109. Settings-only CaseProof packet progress timeline.
 110. Settings-only CaseProof packet overview summary.
+111. Settings-only CaseProof packet readiness rollup.
 
-Current next slice: prioritize visible local/dev CaseProof product progress after the Settings-only packet overview summary. The next safe implementation target should add a read-only synthetic packet readiness rollup that deepens the visible case-packet/lab-readiness story, and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
+Current next slice: prioritize visible local/dev CaseProof product progress after the Settings-only packet readiness rollup. The next safe implementation target should add a read-only synthetic packet release-readiness summary that deepens the visible case-packet/lab-readiness story, and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

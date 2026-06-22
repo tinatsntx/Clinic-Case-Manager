@@ -33,6 +33,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions,
   getSyntheticCaseProofDemoPacketHandoffRouteSummarySnapshots,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStatuses,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryVerdicts,
@@ -77,6 +78,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryResolutions,
   summarizeCaseProofDemoPacketHandoffRouteSummarySnapshots,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStates,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStatuses,
   summarizeCaseProofDemoPacketHandoffRouteSummaryVerdicts,
@@ -163,7 +165,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryDigests: getSyntheticCaseProofDemoPacketHandoffRouteSummaryDigests(),
       handoffRouteSummarySnapshots: getSyntheticCaseProofDemoPacketHandoffRouteSummarySnapshots(),
       handoffRouteSummaryOverviews: getSyntheticCaseProofDemoPacketHandoffRouteSummaryOverviews(),
-      handoffRouteSummaryStates: getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates()
+      handoffRouteSummaryStates: getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates(),
+      handoffRouteSummaryQueues: getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues()
     });
 
     expect(serialized).not.toMatch(
@@ -1303,6 +1306,40 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-queue rows", () => {
+    const handoffRouteSummaryQueues = getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues();
+
+    expect(handoffRouteSummaryQueues.map((item) => item.key)).toEqual([
+      "packet-route-summary-queue",
+      "staff-note-route-summary-queue",
+      "delivery-route-summary-queue",
+      "exchange-route-summary-queue",
+      "production-route-summary-queue"
+    ]);
+    expect(
+      handoffRouteSummaryQueues.find((item) => item.key === "staff-note-route-summary-queue")
+    ).toMatchObject({
+      routeSummaryQueueArea: "Staff note route-summary-queue preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-queue preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryQueues.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-queue context is visible for staff review; Settings does not send, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-queue preview item.",
+      "Delivery route-summary-queue context stays parked in this demo.",
+      "Exchange route-summary-queue context stays parked in this demo.",
+      "Production route-summary-queue context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryQueues(handoffRouteSummaryQueues)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1608,6 +1645,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryStates()[0]?.routeSummaryStateArea).toBe(
       "Packet route-summary-state preview"
+    );
+    const handoffRouteSummaryQueues = getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues();
+    handoffRouteSummaryQueues[0] = {
+      ...handoffRouteSummaryQueues[0],
+      routeSummaryQueueArea: "Mutated route-summary-queue"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues()[0]?.routeSummaryQueueArea).toBe(
+      "Packet route-summary-queue preview"
     );
   });
 });

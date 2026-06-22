@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 181: blocked terminal retry replay proof.
+Slice 182: terminal write exception containment proof.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: guard CaseProof blocked terminal retries
+test: contain CaseProof terminal write exceptions
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 180: Web Sync CI run `27952742989` passed for `fd6f75c872239a22ebb9af20e74d83601e99a22a`.
-- Added confirm/cancel route coverage proving exact same terminal retries after an initial blocked terminal store outcome keep the same sanitized blocked terminal-write surface.
-- The proof confirms both blocked attempts stay metadata-only, return no draft or terminal payload, and perform no source retrieval, fetch call, lab lookup, digest/list lookup, draft write, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, store-surface widening, or PHI behavior.
-- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes beyond the replayed blocked terminal-write attempts, or PHI behavior.
-- Local verification passed: focused route suite 1 file / 41 tests.
+- Recorded hosted CI proof for Slice 181: Web Sync CI run `27953292636` passed for `73a725aa115cf5732cf00fe1f97a9d416dd49e6e`.
+- Added confirm/cancel route coverage proving thrown terminal store write failures are caught and returned only as sanitized blocked terminal-write metadata.
+- The proof confirms the store exception text is not echoed, no draft or terminal payload is returned, and no source retrieval, fetch call, lab lookup, digest/list lookup, draft write, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, response-surface widening, store-surface widening, or PHI behavior occurs.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes beyond the attempted synthetic terminal-write failure path, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 42 tests.
+- Slice 181 added confirm/cancel route coverage proving exact same terminal retries after an initial blocked terminal store outcome keep the same sanitized blocked terminal-write surface.
 - Slice 180 hardened divergent-intent terminal retry route coverage to require exact `terminalTransitionReadiness` keys and fail-closed readiness reason codes.
 - Slice 179 added route-level coverage proving confirm-then-cancel and cancel-then-confirm POST retries with the same idempotency key fail closed after the first terminal transition.
 - Slice 178 hardened blocked confirm/cancel terminal-write route coverage with lab-directory, source-retriever, and fetch sentinels.
@@ -197,34 +198,34 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-fd6f75c872239a22ebb9af20e74d83601e99a22a
+73a725aa115cf5732cf00fe1f97a9d416dd49e6e
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27952742989` completed successfully. Slice 180 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27953292636` completed successfully. Slice 181 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 180: terminal divergent-intent retry response-surface hardening.
+Slice 181: blocked terminal retry replay proof.
 
 Commit pushed to `origin/main`:
 
 ```text
-fd6f75c872239a22ebb9af20e74d83601e99a22a
+73a725aa115cf5732cf00fe1f97a9d416dd49e6e
 ```
 
 Commit message:
 
 ```text
-test: harden CaseProof divergent retry surface
+test: guard CaseProof blocked terminal retries
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27952742989` passed for `fd6f75c872239a22ebb9af20e74d83601e99a22a`.
-- Slice 180 local verification before push passed: focused route/docs suite 2 files / 44 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan matched only existing handoff safety text.
-- This proves the Slice 180 terminal divergent-intent retry response-surface hardening guard on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27953292636` passed for `73a725aa115cf5732cf00fe1f97a9d416dd49e6e`.
+- Slice 181 local verification before push passed: focused route/docs suite 2 files / 48 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan matched only existing handoff safety text.
+- This proves the Slice 181 blocked terminal retry replay guard on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes beyond the replayed blocked terminal-write attempts, or PHI behavior.
 
-## Previous Local-Verified Slice
+## Historical Earlier Local-Verified Reference
 
 Slice 76: record hosted CI evidence for Slice 75.
 
@@ -250,7 +251,7 @@ Observed results:
 - Helper audits confirmed the slice stayed docs/static coordination-only.
 - After the three-minute wait, the single GitHub run check returned no workflow runs for `d1c3a6e40dc3b02e22b079762d76fd89f8581c11`.
 
-## Previous CI-Verified CaseProof Slice
+## Historical Earlier CI-Verified CaseProof Reference
 
 Slice 75: record hosted CI evidence for Slice 74 and refresh acceptance-smoke boundary after the approved web display/client.
 
@@ -278,6 +279,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 181 blocked terminal retry replay proof must remain separately scoped. Candidate selection should prefer another narrow external-exchange boundary proof and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 182 terminal write exception containment proof must remain separately scoped. A helper identified changed-idempotency retries after a terminal transition as a narrow follow-up candidate; any next slice must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

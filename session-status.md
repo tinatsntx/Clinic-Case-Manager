@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 179 terminal divergent-intent retry fail-closed proof.
+- Latest local-verified slice in this working tree: Slice 180 terminal divergent-intent retry response-surface hardening.
 - Latest GitHub CI-verified CaseProof slice commit: `c7f450ba595b4b78fd91ed4bd33e2c6ce74bf66f`
 - Latest GitHub CI evidence: Web Sync CI run `27952056485` passed for `c7f450ba595b4b78fd91ed4bd33e2c6ce74bf66f`
 - GitHub check for Slice 158: direct `gh run watch 27933399863 --exit-status --interval 10` returned Web Sync CI run `27933399863` completed successfully for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
@@ -1226,6 +1226,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 40 tests.
 
+## Slice 180 Verification Summary
+
+- Direct GitHub lookup for Slice 179 found Web Sync CI run `27952418779` still in progress; latest completed hosted proof remains Slice 178.
+- Hardened divergent-intent terminal retry route coverage to require exact `terminalTransitionReadiness` keys and fail-closed readiness reason codes.
+- The proof confirms the second divergent-intent request cannot report `prepared_draft_read_available`, cannot expand the response surface, and still performs no second terminal write, source retrieval, fetch call, lab lookup, draft write, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 40 tests.
+
 ## Next Action
 
-Continue only in verified slices. Slice 179 locks same-key divergent terminal-intent retries to fail closed without a second terminal write. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 180 locks divergent terminal retry readiness to an exact fail-closed surface. A helper identified the next narrow candidate: replaying an initially blocked terminal write without response or store-surface widening. The next implementation candidate must remain separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

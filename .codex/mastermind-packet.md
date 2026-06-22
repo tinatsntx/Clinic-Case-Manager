@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 179: terminal divergent-intent retry fail-closed proof.
+Slice 180: terminal divergent-intent retry response-surface hardening.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: guard CaseProof divergent terminal retries
+test: harden CaseProof divergent retry surface
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 178: Web Sync CI run `27952056485` passed for `c7f450ba595b4b78fd91ed4bd33e2c6ce74bf66f`.
-- Added route-level coverage proving confirm-then-cancel and cancel-then-confirm POST retries with the same idempotency key fail closed after the first terminal transition.
-- The second divergent-intent request returns opaque `prepared_draft_read_required` plus `not_found_or_ambiguous` metadata and performs no second terminal write, source retrieval, fetch call, lab lookup, draft write, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub lookup for Slice 179 found Web Sync CI run `27952418779` still in progress; latest completed hosted proof remains Slice 178.
+- Hardened divergent-intent terminal retry route coverage to require exact `terminalTransitionReadiness` keys and fail-closed readiness reason codes.
+- The proof confirms the second divergent-intent request cannot report `prepared_draft_read_available`, cannot expand the response surface, and performs no second terminal write, source retrieval, fetch call, lab lookup, draft write, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused route suite 1 file / 40 tests.
+- Slice 179 added route-level coverage proving confirm-then-cancel and cancel-then-confirm POST retries with the same idempotency key fail closed after the first terminal transition.
 - Slice 178 hardened blocked confirm/cancel terminal-write route coverage with lab-directory, source-retriever, and fetch sentinels.
 - Slice 177 added route-level coverage proving an identical confirm/cancel terminal POST retry after a successful terminal transition sees no prepared row, returns opaque fail-closed metadata, and does not attempt a second terminal write.
 - Slice 176 added a static route-registration tuple guard proving the external-exchange Fastify registration still exposes exactly four routes and pins each path to its operation, method, body class, `routePolicyGate`, and narrow handler argument shape.
@@ -276,6 +277,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 179 terminal divergent-intent retry fail-closed proof must remain separately scoped. Candidate selection should prefer another narrow external-exchange boundary proof or docs/status evidence refresh, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 180 terminal divergent-intent retry response-surface hardening must remain separately scoped. Candidate selection should prefer the helper-identified blocked-terminal retry replay proof or another narrow external-exchange boundary proof, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

@@ -4983,6 +4983,10 @@ describe("CaseProof external exchange disabled routes", () => {
           "terminalTransition",
           "terminalTransitionReadiness"
         ]);
+        expectExactObjectKeys(
+          retryBody.terminalTransitionReadiness ?? {},
+          exactTerminalTransitionReadinessResponseKeys
+        );
         expect(retryBody.terminalTransitionReadiness).toMatchObject({
           status: "prepared_draft_read_required",
           requestedTransition: terminalIntentCase.secondTransition,
@@ -5000,6 +5004,20 @@ describe("CaseProof external exchange disabled routes", () => {
           aiRuntimeAllowed: false,
           productionPhiEntryAllowed: false
         });
+        expect(retryBody.terminalTransitionReadiness?.reasonCodes).toEqual(
+          expect.arrayContaining([
+            "prepared_draft_read_required",
+            "terminal_transition_contract_not_called",
+            "terminal_transition_store_write_not_called",
+            "terminal_transition_write_forbidden",
+            "draft_write_forbidden",
+            "send_dispatch_forbidden",
+            "production_phi_entry_not_allowed"
+          ])
+        );
+        expect(retryBody.terminalTransitionReadiness?.reasonCodes).not.toContain(
+          "prepared_draft_read_available"
+        );
         expectExactObjectKeys(retryBody.terminalTransition ?? {}, exactTerminalTransitionResponseKeys);
         expect(retryBody.terminalTransition).toMatchObject({
           status: "not_found_or_ambiguous",

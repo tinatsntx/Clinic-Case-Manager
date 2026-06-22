@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 143 route-level terminal transition readiness proof.
-- Latest GitHub CI-verified CaseProof slice commit: `0e022163b9e648c89c7d8627e2ebd255db51820e`
-- Latest GitHub CI evidence: Web Sync CI run `27924107421` passed for `0e022163b9e648c89c7d8627e2ebd255db51820e`
+- Latest local-verified slice in this working tree: Slice 144 hosted CI evidence refresh for Slice 143.
+- Latest GitHub CI-verified CaseProof slice commit: `3e863c43f6b4c4a3efec1122c0d505f33cc2ebcd`
+- Latest GitHub CI evidence: Web Sync CI run `27924574177` passed for `3e863c43f6b4c4a3efec1122c0d505f33cc2ebcd`
+- GitHub check for Slice 143: direct `gh run view 27924574177 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27924574177` completed successfully.
 - GitHub check for Slice 142: direct `gh run list --commit 0e022163b9e648c89c7d8627e2ebd255db51820e --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27924107421` completed successfully.
 - GitHub check for Slice 141: direct `gh run list --commit 93f123ca28200a02b91c542cf825f7fab97eae8e --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27923712193` completed successfully.
 - GitHub check for Slice 140: direct `gh run list --commit 7bb3830376828023275511eed9f8a31b00858226 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27923381341` completed successfully.
@@ -914,6 +915,12 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no prepared-draft read, terminal transition evaluator route call, write-capable confirm/cancel store, terminal store method, SQL update, migration, API client, UI, config, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
 - Local verification passed: focused terminal-transition readiness/runtime-doc suite 7 files / 50 tests; backend full suite 152 files / 1357 tests; backend build; `git diff --check` with CRLF notices only; terminal-transition write/store SQL scan with no matches; pure terminal transition evaluator route-adoption scan with no matches; route handler shape check confirming only create-draft receives the write-capable store; token-shaped sensitive-pattern scan with no matches.
 
+## Slice 144 Verification Summary
+
+- Recorded hosted CI proof for Slice 143 after the direct GitHub poll.
+- Web Sync CI run `27924574177` passed for `3e863c43f6b4c4a3efec1122c0d505f33cc2ebcd`.
+- This slice is docs/static-guard/status evidence only and adds no runtime source, routes, stores, API client, UI, config, migration, prepared-draft read, terminal transition evaluator route call, terminal store method, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, terminal draft write, or PHI behavior.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -945,4 +952,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Slice 143 has added route-level terminal transition readiness metadata, and Slice 142 now has hosted CI evidence for `0e022163b9e648c89c7d8627e2ebd255db51820e` via Web Sync CI run `27924107421`. The next implementation candidate must be separately scoped and must not bundle prepared-draft reads for confirm/cancel, pure terminal transition evaluator route calls, terminal store methods, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Continue only in verified slices. Slice 144 has recorded hosted CI evidence for Slice 143 at `3e863c43f6b4c4a3efec1122c0d505f33cc2ebcd` via Web Sync CI run `27924574177`. The next implementation candidate must be separately scoped and must not bundle prepared-draft reads for confirm/cancel, pure terminal transition evaluator route calls, terminal store methods, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.

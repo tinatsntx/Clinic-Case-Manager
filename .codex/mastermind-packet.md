@@ -12,7 +12,7 @@ Updated: 2026-06-21
 
 ## Latest Local-Verified Slice
 
-Slice 143: route-level terminal transition readiness proof.
+Slice 144: record hosted CI evidence for Slice 143.
 
 Commit identity:
 
@@ -23,22 +23,20 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: add CaseProof terminal transition readiness
+docs: record CaseProof Slice 143 CI evidence
 ```
 
 Observed results:
 
-- Added a route-level metadata-only terminal transition readiness contract for confirm/cancel parser-proof responses.
-- Confirm/cancel parser-proof responses now expose exact sanitized `policy`, `requestBodySchema`, and `terminalTransitionReadiness` metadata while create-draft response shape stays on the existing draft metadata path.
-- Readiness reports that an existing prepared-draft read and pure terminal transition evaluation remain required; routes call no prepared-draft read, no pure terminal transition evaluator, no write-capable confirm/cancel store, no terminal store method, and no SQL update.
-- Recorded hosted CI proof for Slice 142 after the direct GitHub poll.
+- Recorded hosted CI proof for Slice 143 after the direct GitHub poll.
+- Slice 143 hosted proof: Web Sync CI run `27924574177` passed for `3e863c43f6b4c4a3efec1122c0d505f33cc2ebcd`.
+- This is docs/static-guard/status evidence only and adds no runtime source, routes, stores, API client, UI, config, migration, prepared-draft read, terminal transition evaluator route call, terminal store method, write path, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, terminal draft write, or PHI behavior.
 - Slice 142 hosted proof: Web Sync CI run `27924107421` passed for `0e022163b9e648c89c7d8627e2ebd255db51820e`.
 - Slice 141 hosted proof: Web Sync CI run `27923712193` passed for `93f123ca28200a02b91c542cf825f7fab97eae8e`.
 - Slice 140 hosted proof: Web Sync CI run `27923381341` passed for `7bb3830376828023275511eed9f8a31b00858226`.
 - Slice 139 hosted proof: Web Sync CI run `27923212876` passed for `28eaeb10ed997983aef817474b721808d035aa30`.
 - Slice 138 hosted proof: Web Sync CI run `27922979011` passed for `7e90f77cae92a93fdff41796dc5d1ec8289c776b`.
-- This slice adds no prepared-draft read, terminal transition evaluator route call, write-capable confirm/cancel store, terminal store method, SQL update, migration, API client, UI, config, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
-- Local verification passed: focused terminal-transition readiness/runtime-doc suite 7 files / 50 tests; backend full suite 152 files / 1357 tests; backend build; `git diff --check` with CRLF notices only; terminal-transition write/store SQL scan with no matches; pure terminal transition evaluator route-adoption scan with no matches; route handler shape check confirming only create-draft receives the write-capable store; token-shaped sensitive-pattern scan with no matches.
+- Slice 143 local verification passed: focused terminal-transition readiness/runtime-doc suite 7 files / 50 tests; backend full suite 152 files / 1357 tests; backend build; `git diff --check` with CRLF notices only; terminal-transition write/store SQL scan with no matches; pure terminal transition evaluator route-adoption scan with no matches; route handler shape check confirming only create-draft receives the write-capable store; token-shaped sensitive-pattern scan with no matches.
 - Slice 137 hosted proof: Web Sync CI run `27922679697` passed for `34fbd297ea39d892d7fbed9b8ad46e13eac9674a`.
 - Slice 136 hosted proof: Web Sync CI run `27922547206` passed for `39c9da007c376374f6cd344bee6cfb3cafafc8f8`.
 - Slice 135 hosted proof: Web Sync CI run `27922087261` passed for `8abc44fa4d88bf3c485ea194628e9a5963a5abef`.
@@ -216,6 +214,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 140 evidence refresh must be separately scoped after narrow idempotency digest lookup hardening. Do not bundle dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Next active candidate after Slice 144 evidence refresh must be separately scoped after route-level terminal transition readiness. Do not bundle prepared-draft reads for confirm/cancel, pure terminal transition evaluator route calls, terminal store methods, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

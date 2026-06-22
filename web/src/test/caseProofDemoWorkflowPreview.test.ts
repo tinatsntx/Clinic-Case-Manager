@@ -22,6 +22,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryDecisions,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryDetails,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryAttentions,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryBriefs,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryEscalations,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryFollowUps,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryNotes,
@@ -61,6 +62,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryDecisions,
   summarizeCaseProofDemoPacketHandoffRouteSummaryDetails,
   summarizeCaseProofDemoPacketHandoffRouteSummaryAttentions,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryBriefs,
   summarizeCaseProofDemoPacketHandoffRouteSummaryEscalations,
   summarizeCaseProofDemoPacketHandoffRouteSummaryFollowUps,
   summarizeCaseProofDemoPacketHandoffRouteSummaryNotes,
@@ -148,7 +150,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryResolutions: getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions(),
       handoffRouteSummaryClosures: getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures(),
       handoffRouteSummaryRecaps: getSyntheticCaseProofDemoPacketHandoffRouteSummaryRecaps(),
-      handoffRouteSummaryReadouts: getSyntheticCaseProofDemoPacketHandoffRouteSummaryReadouts()
+      handoffRouteSummaryReadouts: getSyntheticCaseProofDemoPacketHandoffRouteSummaryReadouts(),
+      handoffRouteSummaryBriefs: getSyntheticCaseProofDemoPacketHandoffRouteSummaryBriefs()
     });
 
     expect(serialized).not.toMatch(
@@ -1122,6 +1125,38 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-brief rows", () => {
+    const handoffRouteSummaryBriefs = getSyntheticCaseProofDemoPacketHandoffRouteSummaryBriefs();
+
+    expect(handoffRouteSummaryBriefs.map((item) => item.key)).toEqual([
+      "packet-route-summary-brief",
+      "staff-note-route-summary-brief",
+      "delivery-route-summary-brief",
+      "exchange-route-summary-brief",
+      "production-route-summary-brief"
+    ]);
+    expect(handoffRouteSummaryBriefs.find((item) => item.key === "staff-note-route-summary-brief")).toMatchObject({
+      routeSummaryBriefArea: "Staff note route-summary-brief preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-brief preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryBriefs.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-brief context is visible for staff review; Settings does not send, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-brief preview item.",
+      "Delivery route-summary-brief context stays parked in this demo.",
+      "Exchange route-summary-brief context stays parked in this demo.",
+      "Production route-summary-brief context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryBriefs(handoffRouteSummaryBriefs)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -1387,6 +1422,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryReadouts()[0]?.routeSummaryReadoutArea).toBe(
       "Packet route-summary-readout preview"
+    );
+    const handoffRouteSummaryBriefs = getSyntheticCaseProofDemoPacketHandoffRouteSummaryBriefs();
+    handoffRouteSummaryBriefs[0] = {
+      ...handoffRouteSummaryBriefs[0],
+      routeSummaryBriefArea: "Mutated route-summary-brief"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryBriefs()[0]?.routeSummaryBriefArea).toBe(
+      "Packet route-summary-brief preview"
     );
   });
 });

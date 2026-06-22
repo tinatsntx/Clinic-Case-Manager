@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 150 local terminal draft transition write proof.
-- Latest GitHub CI-verified CaseProof slice commit: `51b74fddf46bbbd4da90d007ba13edec71fdc7d5`
-- Latest GitHub CI evidence: Web Sync CI run `27930167077` passed for `51b74fddf46bbbd4da90d007ba13edec71fdc7d5`
+- Latest local-verified slice in this working tree: Slice 151 hosted CI evidence refresh for Slice 150.
+- Latest GitHub CI-verified CaseProof slice commit: `edb5e9024cc3f7ba32cbb7e9654ac517fb7eb9f7`
+- Latest GitHub CI evidence: Web Sync CI run `27931195354` passed for `edb5e9024cc3f7ba32cbb7e9654ac517fb7eb9f7`
+- GitHub check for Slice 150: direct `gh run view 27931195354 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27931195354` completed successfully for `edb5e9024cc3f7ba32cbb7e9654ac517fb7eb9f7`.
 - GitHub check for Slice 148: direct `gh run view 27930167077 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27930167077` completed successfully.
 - GitHub check for Slice 146: direct `gh run view 27929609868 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27929609868` completed successfully.
 - GitHub check for Slice 145: direct `gh run view 27928972793 --json status,conclusion,headSha,url,updatedAt,name,event,createdAt` returned Web Sync CI run `27928972793` completed successfully.
@@ -991,6 +992,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - `git diff --check`: passed with CRLF notices only.
 - External-exchange/send runtime-token scan passed with no matches in runtime/config/deploy/workflow/script/project files.
 
+## Slice 151 Verification Summary
+
+- Recorded hosted CI proof for Slice 150 after the direct GitHub run view.
+- Web Sync CI run `27931195354` passed for `edb5e9024cc3f7ba32cbb7e9654ac517fb7eb9f7`.
+- Refreshed `CHATGPT_CODEX_HANDOFF.md`, `.codex/mastermind-packet.md`, this status file, `docs/vision-goal-loop-status.md`, `docs/caseproof-platform-roadmap.md`, and `MASTER_GOAL_PROMPT.md` so Slice 150 is the latest GitHub CI-verified CaseProof slice.
+- This is docs/static coordination evidence only and adds no runtime source, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, or PHI behavior.
+- Local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests; `git diff --check` with CRLF notices only; changed-line credential/token scan with no matches.
+
 ## Next Action
 
-Continue only in verified slices. Slice 150 is locally verified and implements only the synthetic metadata terminal draft transition write proof: confirm/cancel routes may call `transitionPreparedDraftToTerminalState` after sanitized terminal-transition metadata and return only sanitized `terminalTransitionWrite` metadata. Hosted CI evidence still needs to be recorded for the Slice 150 commit after push. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 151 records hosted CI evidence for Slice 150, so the terminal draft transition write proof is now both locally verified and GitHub CI-verified. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

@@ -468,8 +468,9 @@ Runtime gate ladder status:
 63. Docs/static terminal draft transition write-scope planning for future one-row terminal updates.
 64. Hosted CI evidence refresh for terminal draft transition write-scope planning.
 65. Local terminal draft transition write proof for one synthetic account-scoped prepared draft.
+66. Hosted CI evidence refresh for the local terminal draft transition write proof.
 
-Current next slice: record hosted CI evidence for the local terminal draft transition write proof once the pushed commit has a Web Sync CI run. Next safe implementation work should be separately scoped and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, broader POST draft persistence, or PHI behavior.
+Current next slice: choose the next separately scoped CaseProof external-exchange gate after hosted CI evidence for the local terminal draft transition write proof. Next safe implementation work should be separately scoped and must not bundle production approval, send path, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

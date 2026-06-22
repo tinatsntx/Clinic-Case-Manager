@@ -2075,6 +2075,115 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("keeps malformed read-draft GET requests isolated from draft store lookups", async () => {
+    const malformedReadCases = [
+      {
+        label: "spoofed query metadata",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic?accountId=acct-attacker&userId=attacker&role=admin&sendApproved=true",
+        headers: operatorHeaders,
+        payload: undefined,
+        expectedMembershipLookups: [] as string[],
+        forbiddenEchoes: ["acct-attacker", "attacker", "admin", "sendApproved"]
+      },
+      {
+        label: "unexpected GET body",
+        url: "/v1/caseproof/external-exchange/drafts/draft:synthetic",
+        headers: { ...operatorHeaders, "content-type": "application/json" },
+        payload: JSON.stringify(validRequestBodiesByOperation.create_draft),
+        expectedMembershipLookups: [actorUserId],
+        forbiddenEchoes: [
+          activeAccountId,
+          actorUserId,
+          "draft:synthetic",
+          "synthetic-packet",
+          "synthetic-lab-directory-entry"
+        ]
+      }
+    ] as const;
+
+    for (const malformedReadCase of malformedReadCases) {
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      const draftStore = new FakeCaseProofExternalExchangeDraftStore([
+        new Error("malformed read-draft GET must not call draft store")
+      ]);
+      const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+        new Error("malformed read-draft GET must not call source retriever")
+      ]);
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by malformed CaseProof read-draft GET");
+      };
+      accountStore.membershipsByUser.set(actorUserId, [membership()]);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        caseProofExternalExchangeDraftStore: draftStore,
+        caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+        fetchFn
+      });
+
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: malformedReadCase.url,
+          headers: malformedReadCase.headers,
+          payload: malformedReadCase.payload
+        });
+
+        expect(response.statusCode, malformedReadCase.label).toBe(400);
+        const body = response.json() as {
+          policy: Record<string, unknown>;
+        } & Record<string, unknown>;
+        expectExactObjectKeys(body, ["policy"]);
+        expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
+        expect(body.policy, malformedReadCase.label).toMatchObject({
+          status: "invalid_request",
+          httpStatus: 400,
+          routePolicyAllowed: false,
+          reasonCodes: ["invalid_request", "send_dispatch_forbidden"]
+        });
+        for (const slot of [
+          "requestBodySchema",
+          "draftRead",
+          "draftWriteReadiness",
+          "draftPreparationHandoff",
+          "draftAssembly",
+          "draftServerFactsReadiness",
+          "draftServerFactSources",
+          "draftServerFactDerivation",
+          "draftServerFacts",
+          "draftPreparation",
+          "draftPreflight",
+          "draftWrite",
+          "terminalTransitionReadiness",
+          "terminalTransition",
+          "terminalTransitionWrite"
+        ]) {
+          expect(body, malformedReadCase.label).not.toHaveProperty(slot);
+          expect(response.body, malformedReadCase.label).not.toContain(`"${slot}"`);
+        }
+        for (const forbidden of malformedReadCase.forbiddenEchoes) {
+          expect(response.body, malformedReadCase.label).not.toContain(forbidden);
+        }
+        expectNoRequestBodyIdentifierEcho(response.body);
+        expectOnlyListMembershipLookups(accountStore, [...malformedReadCase.expectedMembershipLookups]);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expectOnlyDraftSourceRetrievals(draftSourceRetriever, []);
+        expectOnlyDraftDetailLookups(draftStore, []);
+        expectOnlyDraftDigestLookups(draftStore, []);
+        expectOnlyDraftListLookups(draftStore, []);
+        expectNoDraftStoreWrites(draftStore);
+        expectNoTerminalDraftWrites(draftStore);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it("reads back a prepared row created by create-draft through the existing read-only GET seam", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();

@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 168: read-route denied-request pre-store boundary hardening.
+Slice 169: read-route malformed-request pre-store boundary hardening.
 
 Commit identity:
 
@@ -23,16 +23,16 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: harden CaseProof read-draft denial isolation
+test: harden CaseProof read-draft malformed isolation
 ```
 
 Observed results:
 
-- Added route-level coverage proving denied enabled read-draft GET requests stay before draft-store and source-retriever access for unauthenticated, viewer, missing membership, inactive membership, ambiguous active membership, below-operator membership, and invalid account-scope cases.
-- The denied-read guard injects throwing draft-store and source-retriever fakes and confirms no `draftRead`, POST parser/write/source slots, terminal slots, requested draft ID, actor ID, account ID, lab-directory lookup, draft detail/digest/list lookup, draft write, terminal write, source retriever call, fetch call, dispatch, lab exchange, public link, attachment, AI/model, broader POST route persistence, broader terminal behavior, or PHI behavior.
-- Local verification passed: focused route suite 1 file / 33 tests.
-- This Slice 168 package adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Recorded hosted CI proof for Slice 167: Web Sync CI run `27936209256` passed for `950671a553b9d784b99dc0df2c7afa134d9aa2b7`.
+- Added route-level coverage proving malformed enabled read-draft GET requests with spoofed query metadata or an unexpected GET body stay before draft-store and source-retriever access.
+- The malformed-read guard injects throwing draft-store and source-retriever fakes and confirms only sanitized denial policy is returned, with no `draftRead`, POST parser/write/source slots, terminal slots, spoofed query values, request-body identifiers, actor ID, account ID, draft detail/digest/list lookup, draft write, terminal write, source retriever call, fetch call, lab-directory lookup, dispatch, lab exchange, public link, attachment, AI/model, broader POST route persistence, broader terminal behavior, or PHI behavior.
+- Local verification passed: focused route suite 1 file / 34 tests.
+- This Slice 169 package adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Recorded hosted CI proof for Slice 168: Web Sync CI run `27936460784` passed for `dbcbc33e9bd97d687a1f9361ac29b37975cd2e61`.
 - Slice 160 added route-level coverage proving injected create-draft source retriever throw/null results, missing lab-directory row, missing server draft context, foreign-account lab row, and raw idempotency key echo as digest all return sanitized blocked metadata before preflight writes.
 - Slice 160 local verification passed: focused route/runtime-doc suite 2 files / 33 tests; adjacent derivation contract suite 2 files / 10 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
 - Recorded hosted CI proof for Slice 158: Web Sync CI run `27933399863` passed for `286d3a145aed9b37acf3b6e0b7e2a9b8e707f35f`.
@@ -268,6 +268,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 168 read-route denied-request pre-store boundary hardening must remain separately scoped. Candidate selection should prefer another narrow external-exchange boundary proof or docs/status evidence refresh, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 169 read-route malformed-request pre-store boundary hardening must remain separately scoped. Candidate selection should prefer another narrow external-exchange boundary proof or docs/status evidence refresh, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

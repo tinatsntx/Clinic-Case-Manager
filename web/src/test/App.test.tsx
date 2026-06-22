@@ -2349,28 +2349,61 @@ describe("Clinic Case Manager web app", () => {
 
     expect(within(readinessRegion).getByRole("heading", { name: "CaseProof readiness" })).toBeInTheDocument();
     expect(within(readinessRegion).getByText("Local/dev synthetic progress only")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Backend connectivity")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Connected")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("clinic-case-manager-sync-backend health check has responded.")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Account-scope route")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("1 active scope returned from the read-only route.")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Lab-directory route")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("1 directory entry returned from the read-only route.")).toBeInTheDocument();
-    expect(within(readinessRegion).getAllByText("Available")).toHaveLength(2);
-    expect(within(readinessRegion).getByText("Feature flags")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Routes responding")).toBeInTheDocument();
+    const readinessDashboard = within(readinessRegion).getByRole("group", { name: "CaseProof readiness dashboard" });
+    expect(within(readinessDashboard).getByText("CaseProof status")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Local/dev visible")).toBeInTheDocument();
     expect(
-      within(readinessRegion).getByText("accounts route responding; lab directory route responding; external exchange not called by this panel")
+      within(readinessDashboard).getByText("Settings can show account scope, lab directory, and synthetic workflow status.")
     ).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Synthetic demo data")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Ready")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("1 synthetic lab entry available for local/dev display.")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Backend connectivity")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Connected")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Account-scope route")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessDashboard).getAllByText("Available")).toHaveLength(2);
+    expect(within(readinessDashboard).getByText("Feature flags")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Routes responding")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Synthetic demo data")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Ready")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Enabled in this view")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Read-only")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText("Settings display, read-only probes, and the synthetic demo workflow.")
+    ).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Disabled safeguards")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Off")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText(
+        "Sending, file intake, storage, model review, public links, and production flags remain off."
+      )
+    ).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Next setup action")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Next")).toBeInTheDocument();
+    const readinessDetails = within(readinessRegion).getByRole("group", { name: "CaseProof readiness detail checks" });
+    expect(within(readinessDetails).getByText("Backend connectivity")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Connected")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("clinic-case-manager-sync-backend health check has responded.")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Account-scope route")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("1 active scope returned from the read-only route.")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("1 directory entry returned from the read-only route.")).toBeInTheDocument();
+    expect(within(readinessDetails).getAllByText("Available")).toHaveLength(2);
+    expect(within(readinessDetails).getByText("Feature flags")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Routes responding")).toBeInTheDocument();
+    expect(
+      within(readinessDetails).getByText("accounts route responding; lab directory route responding; external exchange not called by this panel")
+    ).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Synthetic demo data")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Ready")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("1 synthetic lab entry available for local/dev display.")).toBeInTheDocument();
     expect(within(readinessRegion).getByText("Next setup action:")).toBeInTheDocument();
     expect(
-      within(readinessRegion).getByText("Review the synthetic workflow below; exchange and sending remain disabled.")
-    ).toBeInTheDocument();
+      within(readinessRegion).getAllByText("Review the synthetic workflow below; exchange and sending remain disabled.")
+    ).toHaveLength(2);
     expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
   });
@@ -2388,23 +2421,49 @@ describe("Clinic Case Manager web app", () => {
     const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
     await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
 
-    expect(within(readinessRegion).getByText("Account-scope route")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Disabled")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("The account-scope probe returned no display data.")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Lab-directory route")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("No entries")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("The read-only route responded, but no lab rows are visible for this account.")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Partly off")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Synthetic demo data")).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Missing")).toBeInTheDocument();
+    const readinessDashboard = within(readinessRegion).getByRole("group", { name: "CaseProof readiness dashboard" });
+    expect(within(readinessDashboard).getByText("CaseProof status")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Setup needed")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("One or more read-only display inputs is still unavailable.")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Backend connectivity")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Connected")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Account-scope route")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Disabled")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("No entries")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Feature flags")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Partly off")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Synthetic demo data")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Missing")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(
-      within(readinessRegion).getByText("No synthetic lab entries are visible yet; add demo rows before previewing a workflow.")
+      within(readinessDashboard).getByText(
+        "Sending, file intake, storage, model review, public links, and production flags remain off."
+      )
     ).toBeInTheDocument();
-    expect(within(readinessRegion).getByText("Enable the local/dev account-scope route with synthetic memberships.")).toBeInTheDocument();
+    const readinessDetails = within(readinessRegion).getByRole("group", { name: "CaseProof readiness detail checks" });
+    expect(within(readinessDetails).getByText("Account-scope route")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Disabled")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("The account-scope probe returned no display data.")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("No entries")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("The read-only route responded, but no lab rows are visible for this account.")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Partly off")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Synthetic demo data")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Missing")).toBeInTheDocument();
+    expect(
+      within(readinessDetails).getByText("No synthetic lab entries are visible yet; add demo rows before previewing a workflow.")
+    ).toBeInTheDocument();
+    expect(
+      within(readinessRegion).getAllByText("Enable the local/dev account-scope route with synthetic memberships.")
+    ).toHaveLength(2);
     expect(within(readinessRegion).queryByText("Ready")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByText("Routes responding")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
   });
 
   it("shows an empty CaseProof account-scope state without crashing", async () => {

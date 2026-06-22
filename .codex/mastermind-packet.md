@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 203: Settings-only CaseProof packet handoff exception summary.
+Slice 204: visible Settings-only CaseProof readiness dashboard.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof packet handoff exceptions
+feat: surface CaseProof readiness dashboard
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic demo workflow into a read-only packet handoff exception summary showing packet exception check, staff note exception, delivery exception, exchange exception, and production exception rows.
-- The packet handoff exception summary uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, send behavior, public links, or sensitive-data-shaped fields.
-- Recorded hosted CI proof for Slice 202: Web Sync CI run `27965322882` passed for `aa496895bceabc3b30568fe3b1cb27e05fe86326`.
-- This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Added an at-a-glance read-only dashboard at the top of the Settings CaseProof readiness section showing CaseProof status, backend connectivity, account-scope route, lab-directory route, feature flags, synthetic demo data, enabled read-only surfaces, disabled safeguards, and next setup action.
+- The readiness dashboard uses existing app health and read-only CaseProof props only, renders demo-safe status/detail text, and exposes no actions, links, form controls, persistence, storage, API call expansion, route navigation, raw detail bundles, uploads, AI/model behavior, send behavior, public links, or sensitive-data-shaped fields.
+- Recorded hosted CI proof for Slice 203: Web Sync CI run `27965662965` passed for `627d92f44fa12bd0062f9049a1351ee723aca0b2`.
+- This slice adds no backend route, API client method, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused web demo workflow/App suite 2 files / 115 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Slice 203 added a read-only packet handoff exception summary with packet exception check, staff note exception, delivery exception, exchange exception, and production exception rows.
 - Slice 202 added a read-only packet handoff review-state summary with packet review, staff note review, delivery review, exchange review, and production review rows.
 - Slice 201 added a read-only packet handoff dependency summary with packet preview, staff review, delivery control, exchange path, and production release rows.
 - Slice 200 added a read-only packet handoff blocker summary with packet visible, staff note open, delivery disabled, exchange disabled, and production locked rows.

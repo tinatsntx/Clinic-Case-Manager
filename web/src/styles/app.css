@@ -2777,6 +2777,38 @@ label.ai-filled {
   font-weight: 750;
 }
 
+.settings-readiness-dashboard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.settings-readiness-dashboard-item {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-height: 116px;
+  padding: 12px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-selected-field);
+}
+
+.settings-readiness-dashboard-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+}
+
+.settings-readiness-dashboard-item p {
+  margin: 0;
+  color: var(--ccm-secondary-text);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
 .settings-readiness-item p {
   margin: 4px 0 0;
   color: var(--ccm-secondary-text);

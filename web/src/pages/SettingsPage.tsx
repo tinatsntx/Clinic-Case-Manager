@@ -342,6 +342,69 @@ export function SettingsPage({
     }
     return "Review the synthetic workflow below; exchange and sending remain disabled.";
   }, [backendConnected, caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError]);
+  const readinessDashboardItems = useMemo<ReadinessItem[]>(() => {
+    const accountsVisible = caseProofAccountScopes !== null && caseProofAccountScopes.length > 0;
+    const labEntriesVisible = Array.isArray(caseProofLabDirectoryEntries) && caseProofLabDirectoryEntries.length > 0;
+    const syntheticDemoVisible =
+      Array.isArray(caseProofLabDirectoryEntries) && caseProofLabDirectoryEntries.some((entry) => entry.synthetic);
+    const caseProofStatus: ReadinessItem = !backendConnected
+      ? {
+          label: "CaseProof status",
+          status: "Backend offline",
+          tone: "danger",
+          detail: "Settings is waiting for the sync backend before checking CaseProof readiness."
+        }
+      : accountsVisible && labEntriesVisible && syntheticDemoVisible
+        ? {
+            label: "CaseProof status",
+            status: "Local/dev visible",
+            tone: "good",
+            detail: "Settings can show account scope, lab directory, and synthetic workflow status."
+          }
+        : caseProofLabDirectoryError
+          ? {
+              label: "CaseProof status",
+              status: "Needs backend check",
+              tone: "danger",
+              detail: "A read-only display check failed; raw backend details stay hidden."
+            }
+          : {
+              label: "CaseProof status",
+              status: "Setup needed",
+              tone: "warn",
+              detail: "One or more read-only display inputs is still unavailable."
+            };
+
+    return [
+      caseProofStatus,
+      ...readinessItems,
+      {
+        label: "Enabled in this view",
+        status: "Read-only",
+        tone: "neutral",
+        detail: "Settings display, read-only probes, and the synthetic demo workflow."
+      },
+      {
+        label: "Disabled safeguards",
+        status: "Off",
+        tone: "neutral",
+        detail: "Sending, file intake, storage, model review, public links, and production flags remain off."
+      },
+      {
+        label: "Next setup action",
+        status: "Next",
+        tone: caseProofStatus.tone,
+        detail: readinessNextAction
+      }
+    ];
+  }, [
+    backendConnected,
+    caseProofAccountScopes,
+    caseProofLabDirectoryEntries,
+    caseProofLabDirectoryError,
+    readinessItems,
+    readinessNextAction
+  ]);
 
   useEffect(() => {
     setSelectedPreviewAccountId(null);
@@ -437,7 +500,18 @@ export function SettingsPage({
             <span>Local/dev synthetic progress only</span>
           </div>
         </div>
-        <div className="settings-readiness-list">
+        <div className="settings-readiness-dashboard" role="group" aria-label="CaseProof readiness dashboard">
+          {readinessDashboardItems.map((item) => (
+            <div className="settings-readiness-dashboard-item" key={item.label}>
+              <div className="settings-readiness-dashboard-title">
+                <div className="settings-readiness-label">{item.label}</div>
+                <StatusPill tone={item.tone}>{item.status}</StatusPill>
+              </div>
+              <p>{item.detail}</p>
+            </div>
+          ))}
+        </div>
+        <div className="settings-readiness-list" role="group" aria-label="CaseProof readiness detail checks">
           {readinessItems.map((item) => (
             <div className="settings-readiness-item" key={item.label}>
               <div>

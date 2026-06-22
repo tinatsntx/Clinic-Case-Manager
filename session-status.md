@@ -16,7 +16,7 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 157 hosted CI evidence refresh for Slice 156.
+- Latest local-verified slice in this working tree: Slice 158 source-retriever opt-in fail-closed routing guard.
 - Latest GitHub CI-verified CaseProof slice commit: `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`
 - Latest GitHub CI evidence: Web Sync CI run `27932672390` passed for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`
 - GitHub check for Slice 156: direct `gh run watch 27932672390 --exit-status --interval 10` returned Web Sync CI run `27932672390` completed successfully for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
@@ -1056,6 +1056,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This is docs/static coordination evidence only and adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests.
 
+## Slice 158 Verification Summary
+
+- Added route-level coverage proving enabled create-draft metadata fails closed before routing derivation when no source retriever is injected.
+- The sanitized response reports `disabled_not_available`, `sourceRetrievalAllowed: false`, `routingDecisionDerived: false`, and `serverFactsInputReady: false`.
+- The route performs no lab-directory lookup, draft read/write, terminal write, fetch/send behavior, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, or PHI behavior.
+- Local verification passed: focused route/runtime-doc suite 2 files / 32 tests; adjacent derivation-boundary suite 1 file / 3 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
+
 ## Next Action
 
-Continue only in verified slices. Slice 157 records hosted CI evidence for Slice 156 without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.
+Continue only in verified slices. Slice 158 records the source-retriever opt-in fail-closed routing guard without runtime source changes. The next implementation candidate must be separately scoped and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, or PHI behavior.

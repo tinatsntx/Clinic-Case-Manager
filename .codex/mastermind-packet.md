@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 157: record hosted CI evidence for Slice 156.
+Slice 158: source-retriever opt-in fail-closed routing guard.
 
 Commit identity:
 
@@ -23,15 +23,16 @@ current commit containing this packet
 Commit message:
 
 ```text
-docs: record CaseProof Slice 156 CI evidence
+test: guard CaseProof source retriever opt-in
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 156: Web Sync CI run `27932672390` passed for `b03beff2dc3dd205f5faffede55f5d1d3ccfbba2`.
-- Refreshed coordination/status docs so Slice 156 is the latest GitHub CI-verified CaseProof slice and Slice 157 is a docs/static evidence refresh only.
-- Local verification passed: focused `caseproofRuntimeGateDocs` suite 1 file / 7 tests.
-- This Slice 157 package adds no runtime source, tests, routes, stores, API client, UI, config, migration, write path, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Added route-level coverage proving enabled create-draft metadata fails closed before routing derivation when no `caseProofExternalExchangeDraftSourceRetriever` is injected.
+- The sanitized response keeps `draftServerFactDerivation.status: "disabled_not_available"`, `sourceRetrievalAllowed: false`, `routingDecisionDerived: false`, and `serverFactsInputReady: false`.
+- The route performs no lab-directory lookup, no draft read/write, no terminal write, no fetch/send behavior, and returns no `draftWrite` payload in this fail-closed path.
+- Local verification passed: focused route/runtime-doc suite 2 files / 32 tests; adjacent derivation-boundary suite 1 file / 3 tests; backend build; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan with no matches.
+- This Slice 158 package adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Recorded hosted CI proof for Slice 155: Web Sync CI run `27932334214` passed for `50531fe1359ba983c3dbf5d22a4389351f799bbc`.
 - Added route-level confirm/cancel coverage proving stale terminal transition metadata returns only sanitized blocked metadata and does not attempt a terminal write.
 - Added Postgres draft-store coverage proving a foreign source-account terminal candidate stays account-scoped and fails closed.
@@ -261,6 +262,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 157 hosted CI evidence refresh must remain separately scoped. Do not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 158 source-retriever opt-in guard must remain separately scoped. Do not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

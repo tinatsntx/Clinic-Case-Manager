@@ -1848,6 +1848,115 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("fails closed before routing derivation when enabled create-draft lacks a source retriever", async () => {
+    const accountStore = new FakeCaseProofAccountStore();
+    const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+    const draftStore = new FakeCaseProofExternalExchangeDraftStore();
+    let fetchCalls = 0;
+    const fetchFn: FetchFn = async () => {
+      fetchCalls += 1;
+      throw new Error("fetch must not be called by CaseProof source-retriever opt-in proof");
+    };
+    accountStore.membershipsByUser.set(actorUserId, [membership(activeAccountId, "demo")]);
+    const app = buildApp({
+      config: testConfig({ caseProofExternalExchangeEnabled: true }),
+      caseProofAccountStore: accountStore,
+      caseProofLabDirectoryStore: labDirectoryStore,
+      caseProofExternalExchangeDraftStore: draftStore,
+      fetchFn
+    });
+
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/caseproof/external-exchange/drafts",
+        headers: { ...operatorHeaders, "content-type": "application/json" },
+        payload: JSON.stringify(validRequestBodyForOperation("create_draft"))
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json() as {
+        policy: Record<string, unknown>;
+        requestBodySchema: Record<string, unknown>;
+        draftServerFactDerivation?: Record<string, unknown>;
+      };
+      expectExactObjectKeys(body, [
+        "draftAssembly",
+        "draftPreparation",
+        "draftPreparationHandoff",
+        "draftPreflight",
+        "draftServerFactDerivation",
+        "draftServerFactSources",
+        "draftServerFacts",
+        "draftServerFactsReadiness",
+        "draftWriteReadiness",
+        "policy",
+        "requestBodySchema"
+      ]);
+      expectExactObjectKeys(body.policy, exactPolicyResponseKeys);
+      expectExactObjectKeys(body.requestBodySchema, exactSanitizedRequestBodySchemaResponseKeys);
+      expectExactObjectKeys(
+        body.draftServerFactDerivation ?? {},
+        exactDraftServerFactDerivationResponseKeys
+      );
+      expect(body.draftServerFactDerivation).toMatchObject({
+        status: "disabled_not_available",
+        sourceRetrievalAllowed: false,
+        routePolicyAccepted: false,
+        serverDerivedActiveAccountScopeAvailable: false,
+        draftRequestBodyAccepted: false,
+        casePacketSourceAvailable: false,
+        requirementTemplateSourceAvailable: false,
+        labDirectoryRowSourceAvailable: false,
+        serverDraftContextSourceAvailable: false,
+        casePacketAccepted: false,
+        trustedLabDirectoryRowAccepted: false,
+        routingDecisionDerived: false,
+        packetReviewDerived: false,
+        verifiedLabLookupDerived: false,
+        serverDraftContextDerived: false,
+        serverFactsInputReady: false,
+        serverFactsContractCallAllowed: false,
+        routeConsumerAllowed: false,
+        preparationInputReady: false,
+        purePreparationContractCallAllowed: false,
+        preparedDraftPreflightAvailable: false,
+        preparedDraftStoreCallAllowed: false,
+        metadataOnlySourceDerivation: true,
+        rawIdempotencyKeyIncluded: false,
+        draftWritePersistenceAllowed: false,
+        draftPersistenceAllowed: false,
+        sendDispatchAllowed: false,
+        labExchangeAllowed: false,
+        statusEventWriteAllowed: false,
+        labAcceptanceWriteAllowed: false,
+        writesAllowed: false,
+        routeEnablementAllowed: false,
+        featureFlagEnablementAllowed: false,
+        publicLinkAllowed: false,
+        attachmentStorageAllowed: false,
+        aiRuntimeAllowed: false,
+        productionPhiEntryAllowed: false,
+        requiredControls: [],
+        reasonCodes: ["server_fact_derivation_disabled", "disabled_before_scope", "draft_write_forbidden"]
+      });
+      expect(body).not.toHaveProperty("draftWrite");
+      expect(response.body).not.toContain("routing_decision_derived");
+      expect(response.body).not.toContain("server_facts_input_ready");
+      expectNoRequestBodyIdentifierEcho(response.body);
+      expectOnlyListMembershipLookups(accountStore, [actorUserId]);
+      expectNoLabDirectoryLookups(labDirectoryStore);
+      expectOnlyDraftDigestLookups(draftStore, []);
+      expectOnlyDraftListLookups(draftStore, []);
+      expectOnlyDraftDetailLookups(draftStore, []);
+      expectNoDraftStoreWrites(draftStore);
+      expectNoTerminalDraftWrites(draftStore);
+      expect(fetchCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("returns sanitized enabled parser-proof results for valid POST bodies after auth and account scope", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const labDirectoryStore = new FakeCaseProofLabDirectoryStore();

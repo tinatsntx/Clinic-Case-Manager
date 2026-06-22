@@ -35,6 +35,7 @@ const expectedExportTargets = [
   "caseProofExternalExchangeDraftServerFactsReadinessContract",
   "caseProofExternalExchangeDraftServerFactSourcesContract",
   "caseProofExternalExchangeDraftServerFactDerivationContract",
+  "caseProofExternalExchangeTerminalDraftTransitionContract",
   "accountPersistenceContract",
   "caseProofAccountStoreContract",
   "accountScopeSelection"
@@ -113,6 +114,8 @@ describe("CaseProof platform index", () => {
     expect(typeof platform.isSafeCaseProofExternalExchangeDraftServerFactSourcesResult).toBe("function");
     expect(typeof platform.evaluateCaseProofExternalExchangeDraftServerFactDerivationContract).toBe("function");
     expect(typeof platform.isSafeCaseProofExternalExchangeDraftServerFactDerivationResult).toBe("function");
+    expect(typeof platform.evaluateCaseProofExternalExchangeTerminalDraftTransitionContract).toBe("function");
+    expect(typeof platform.isSafeCaseProofExternalExchangeTerminalDraftTransitionResult).toBe("function");
     expect(typeof platform.listCaseProofPersistenceContractNames).toBe("function");
     expect(typeof platform.validateCaseProofAccountKindTransition).toBe("function");
     expect(typeof platform.mapCaseProofAccountRow).toBe("function");
@@ -147,6 +150,8 @@ describe("CaseProof platform index", () => {
       .toContain("server_fact_sources_planned");
     expect(platform.caseProofExternalExchangeDraftServerFactDerivationStatusSchema.options)
       .toContain("server_fact_sources_derived");
+    expect(platform.caseProofExternalExchangeTerminalDraftTransitionStatusSchema.options)
+      .toContain("eligible_metadata_only_terminal_transition");
   });
 
   it("exports only pure platform modules and does not reference runtime surfaces", () => {
@@ -214,6 +219,7 @@ describe("CaseProof platform index", () => {
     expect(doc).toContain("caseProofExternalExchangeDraftServerFactsReadinessContract");
     expect(doc).toContain("caseProofExternalExchangeDraftServerFactSourcesContract");
     expect(doc).toContain("caseProofExternalExchangeDraftServerFactDerivationContract");
+    expect(doc).toContain("caseProofExternalExchangeTerminalDraftTransitionContract");
     expect(doc).toContain("Disabled/no-parse request-body schema runtime non-adoption guard: complete");
     expect(doc).toContain("Approved Settings display guardrails");
     expect(doc).toContain("no direct platform-module import by web");

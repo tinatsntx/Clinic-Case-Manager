@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 141 terminal draft transition scope plan.
-- Latest GitHub CI-verified CaseProof slice commit: `7bb3830376828023275511eed9f8a31b00858226`
-- Latest GitHub CI evidence: Web Sync CI run `27923381341` passed for `7bb3830376828023275511eed9f8a31b00858226`
+- Latest local-verified slice in this working tree: Slice 142 pure terminal draft transition contract.
+- Latest GitHub CI-verified CaseProof slice commit: `93f123ca28200a02b91c542cf825f7fab97eae8e`
+- Latest GitHub CI evidence: Web Sync CI run `27923712193` passed for `93f123ca28200a02b91c542cf825f7fab97eae8e`
+- GitHub check for Slice 141: direct `gh run list --commit 93f123ca28200a02b91c542cf825f7fab97eae8e --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27923712193` completed successfully.
 - GitHub check for Slice 140: direct `gh run list --commit 7bb3830376828023275511eed9f8a31b00858226 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27923381341` completed successfully.
 - GitHub check for Slice 139: direct `gh run list --commit 28eaeb10ed997983aef817474b721808d035aa30 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27923212876` completed successfully.
 - GitHub check for Slice 138: direct `gh run list --commit 7e90f77cae92a93fdff41796dc5d1ec8289c776b --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27922979011` completed successfully.
@@ -895,6 +896,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - This slice adds no runtime source route change, store method, migration, API client, UI, config, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
 - Local verification passed: focused terminal-transition docs guard 1 file / 7 tests; focused runtime/docs/route guard bundle 4 files / 45 tests; backend full suite 148 files / 1337 tests; backend build; `git diff --check` with CRLF notices only; terminal-transition runtime no-go scan with no matches; route handler shape scan showing one write-capable create-draft handler, one read handler, and two parser-only confirm/cancel handlers; changed-line credential assignment scan with no matches; runtime changed-line PHI token scan with no matches.
 
+## Slice 142 Verification Summary
+
+- Added the pure metadata-only terminal draft transition contract in `sync-backend/src/platform/caseProofExternalExchangeTerminalDraftTransitionContract.ts`.
+- Added focused platform and boundary tests for confirm/cancel eligibility, no-write flags, no runtime consumers, no terminal SQL/store adoption, account-scope fail-closed behavior, stale draft-version blocking, raw idempotency-key blocking, and PHI-shaped field blocking.
+- Recorded hosted CI proof for Slice 141: Web Sync CI run `27923712193` passed for `93f123ca28200a02b91c542cf825f7fab97eae8e`.
+- This slice adds no route adoption, store method, SQL update, migration, API client, UI, config, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route draft persistence, terminal draft write, or PHI behavior.
+- Local verification passed: focused terminal-transition contract/runtime-doc suite 5 files / 30 tests; backend full suite 150 files / 1349 tests; backend build; `git diff --check` with CRLF notices only; terminal-transition write/store SQL scan with no matches; terminal-transition runtime consumer scan with no matches.
+
 ## Slice 122 Verification Summary
 
 - Added `createPreparedDraftIfAbsent` to `sync-backend/src/platform/caseProofPostgresExternalExchangeDraftStore.ts`.
@@ -926,4 +935,4 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 
 ## Next Action
 
-Continue only in verified slices. Slice 141 has recorded terminal draft transition scope planning, and Slice 140 now has hosted CI evidence for `7bb3830376828023275511eed9f8a31b00858226` via Web Sync CI run `27923381341`. The next implementation candidate should be a separately scoped pure metadata-only terminal transition contract and must not bundle route adoption, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.
+Continue only in verified slices. Slice 142 has added the pure metadata-only terminal draft transition contract, and Slice 141 now has hosted CI evidence for `93f123ca28200a02b91c542cf825f7fab97eae8e` via Web Sync CI run `27923712193`. The next implementation candidate must be separately scoped and must not bundle route adoption, dispatch, lab exchange, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, terminal draft writes, or PHI behavior.

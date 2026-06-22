@@ -28,6 +28,7 @@ export * from "./caseProofExternalExchangeDraftServerFactsContract";
 export * from "./caseProofExternalExchangeDraftServerFactsReadinessContract";
 export * from "./caseProofExternalExchangeDraftServerFactSourcesContract";
 export * from "./caseProofExternalExchangeDraftServerFactDerivationContract";
+export * from "./caseProofExternalExchangeTerminalDraftTransitionContract";
 export * from "./accountPersistenceContract";
 export * from "./caseProofAccountStoreContract";
 export * from "./accountScopeSelection";

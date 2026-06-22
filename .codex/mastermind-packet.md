@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 178: terminal blocked-write side-effect isolation proof.
+Slice 179: terminal divergent-intent retry fail-closed proof.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-test: isolate CaseProof blocked terminal writes
+test: guard CaseProof divergent terminal retries
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 177: Web Sync CI run `27946480455` passed for `ad6a72697cad785308095f689ff133d31c0dec1d`.
-- Hardened blocked confirm/cancel terminal-write route coverage with lab-directory, source-retriever, and fetch sentinels.
-- The proof confirms blocked terminal store outcomes return sanitized metadata only and perform no source retrieval, fetch call, lab lookup, draft write, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Recorded hosted CI proof for Slice 178: Web Sync CI run `27952056485` passed for `c7f450ba595b4b78fd91ed4bd33e2c6ce74bf66f`.
+- Added route-level coverage proving confirm-then-cancel and cancel-then-confirm POST retries with the same idempotency key fail closed after the first terminal transition.
+- The second divergent-intent request returns opaque `prepared_draft_read_required` plus `not_found_or_ambiguous` metadata and performs no second terminal write, source retrieval, fetch call, lab lookup, draft write, dispatch, lab exchange, status write, public link, attachment storage, AI/model call, production flag enablement, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - This test/status hardening adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused route suite 1 file / 39 tests.
+- Local verification passed: focused route suite 1 file / 40 tests.
+- Slice 178 hardened blocked confirm/cancel terminal-write route coverage with lab-directory, source-retriever, and fetch sentinels.
 - Slice 177 added route-level coverage proving an identical confirm/cancel terminal POST retry after a successful terminal transition sees no prepared row, returns opaque fail-closed metadata, and does not attempt a second terminal write.
 - Slice 176 added a static route-registration tuple guard proving the external-exchange Fastify registration still exposes exactly four routes and pins each path to its operation, method, body class, `routePolicyGate`, and narrow handler argument shape.
 - Slice 175 added route-level coverage proving denied enabled confirm/cancel POST requests with valid terminal bodies stay before request-body parser, terminal transition readiness/evaluator/write, draft-store reads/writes, and source-retriever access.
@@ -194,32 +195,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-ad6a72697cad785308095f689ff133d31c0dec1d
+c7f450ba595b4b78fd91ed4bd33e2c6ce74bf66f
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27946480455` completed successfully. Slice 177 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27952056485` completed successfully. Slice 178 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 177: terminal same-key retry fail-closed proof.
+Slice 178: terminal blocked-write side-effect isolation proof.
 
 Commit pushed to `origin/main`:
 
 ```text
-ad6a72697cad785308095f689ff133d31c0dec1d
+c7f450ba595b4b78fd91ed4bd33e2c6ce74bf66f
 ```
 
 Commit message:
 
 ```text
-test: harden CaseProof terminal retry isolation
+test: isolate CaseProof blocked terminal writes
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27946480455` passed for `ad6a72697cad785308095f689ff133d31c0dec1d`.
-- Slice 177 local verification before push passed: focused route/docs suite 2 files / 46 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan matched only existing handoff safety text.
-- This proves the Slice 177 terminal same-key retry fail-closed guard on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27952056485` passed for `c7f450ba595b4b78fd91ed4bd33e2c6ce74bf66f`.
+- Slice 178 local verification before push passed: focused route/docs suite 2 files / 46 tests; `git diff --check` with CRLF notices only; changed-line sensitive-pattern scan matched only existing handoff safety text.
+- This proves the Slice 178 terminal blocked-write side-effect isolation guard on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, UI, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 ## Previous Local-Verified Slice
 
@@ -275,6 +276,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 178 terminal blocked-write side-effect isolation proof must remain separately scoped. Candidate selection should prefer the helper-identified same-key divergent terminal-intent conflict proof or another narrow external-exchange boundary proof, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+Next active candidate after Slice 179 terminal divergent-intent retry fail-closed proof must remain separately scoped. Candidate selection should prefer another narrow external-exchange boundary proof or docs/status evidence refresh, and must not bundle dispatch, lab exchange, lab acceptance, status writes, public links, attachments, AI, production flag enablement, broader POST route draft persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

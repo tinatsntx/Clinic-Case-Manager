@@ -4865,6 +4865,192 @@ describe("CaseProof external exchange disabled routes", () => {
     }
   });
 
+  it("fails closed without a second terminal write when same-key terminal retries change intent", async () => {
+    const terminalIntentCases = [
+      {
+        label: "confirm then cancel",
+        firstOperation: "confirm_draft",
+        secondOperation: "cancel_draft",
+        firstTransition: "confirm",
+        secondTransition: "cancel",
+        firstState: "confirmed"
+      },
+      {
+        label: "cancel then confirm",
+        firstOperation: "cancel_draft",
+        secondOperation: "confirm_draft",
+        firstTransition: "cancel",
+        secondTransition: "confirm",
+        firstState: "cancelled"
+      }
+    ] as const;
+
+    for (const terminalIntentCase of terminalIntentCases) {
+      const firstRoute = postCandidateRoutes.find(
+        (route) => route.operation === terminalIntentCase.firstOperation
+      );
+      const secondRoute = postCandidateRoutes.find(
+        (route) => route.operation === terminalIntentCase.secondOperation
+      );
+      if (!firstRoute || !secondRoute) {
+        throw new Error(`Expected terminal routes for ${terminalIntentCase.label}`);
+      }
+
+      const accountStore = new FakeCaseProofAccountStore();
+      const labDirectoryStore = new FakeCaseProofLabDirectoryStore();
+      const draftStore = new FakeCaseProofExternalExchangeDraftStore([
+        draftRecord({ id: "draft:synthetic" })
+      ]);
+      const draftSourceRetriever = new FakeCaseProofExternalExchangeDraftSourceRetriever([
+        new Error("divergent terminal retry proof must not call source retriever")
+      ]);
+      let fetchCalls = 0;
+      const fetchFn: FetchFn = async () => {
+        fetchCalls += 1;
+        throw new Error("fetch must not be called by divergent terminal retry proof");
+      };
+      accountStore.membershipsByUser.set(actorUserId, [membership(activeAccountId, "demo")]);
+      const app = buildApp({
+        config: testConfig({ caseProofExternalExchangeEnabled: true }),
+        caseProofAccountStore: accountStore,
+        caseProofLabDirectoryStore: labDirectoryStore,
+        caseProofExternalExchangeDraftStore: draftStore,
+        caseProofExternalExchangeDraftSourceRetriever: draftSourceRetriever,
+        fetchFn
+      });
+
+      try {
+        const sharedIdempotencyKey = "idempotency:synthetic-draft:terminal-conflict";
+        const firstPayload = JSON.stringify({
+          ...validRequestBodyForOperation(firstRoute.operation),
+          draftVersion: later,
+          idempotencyKey: sharedIdempotencyKey
+        });
+        const secondPayload = JSON.stringify({
+          ...validRequestBodyForOperation(secondRoute.operation),
+          draftVersion: later,
+          idempotencyKey: sharedIdempotencyKey
+        });
+
+        const firstResponse = await app.inject({
+          method: firstRoute.method,
+          url: firstRoute.url,
+          headers: { ...operatorHeaders, "content-type": "application/json" },
+          payload: firstPayload
+        });
+
+        expect(firstResponse.statusCode, `${terminalIntentCase.label} first attempt`).toBe(200);
+        const firstBody = firstResponse.json() as {
+          terminalTransitionWrite?: Record<string, unknown>;
+        };
+        expectExactObjectKeys(firstBody.terminalTransitionWrite ?? {}, exactTerminalTransitionWriteResponseKeys);
+        expect(firstBody.terminalTransitionWrite).toMatchObject({
+          status: "transitioned",
+          requestedTransition: terminalIntentCase.firstTransition,
+          terminalTransitionStoreCallAllowed: true,
+          terminalTransitionStoreCallAttempted: true,
+          terminalTransitionWriteApplied: true,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false
+        });
+        expect(firstResponse.body).not.toContain(activeAccountId);
+        expect(firstResponse.body).not.toContain(actorUserId);
+        expect(firstResponse.body).not.toContain("draft:synthetic");
+        expect(firstResponse.body).not.toContain(sharedIdempotencyKey);
+        expectNoRequestBodyIdentifierEcho(firstResponse.body);
+
+        const divergentRetryResponse = await app.inject({
+          method: secondRoute.method,
+          url: secondRoute.url,
+          headers: { ...operatorHeaders, "content-type": "application/json" },
+          payload: secondPayload
+        });
+
+        expect(divergentRetryResponse.statusCode, `${terminalIntentCase.label} retry`).toBe(200);
+        const retryBody = divergentRetryResponse.json() as {
+          terminalTransitionReadiness?: Record<string, unknown>;
+          terminalTransition?: Record<string, unknown>;
+        };
+        expectExactObjectKeys(retryBody, [
+          "policy",
+          "requestBodySchema",
+          "terminalTransition",
+          "terminalTransitionReadiness"
+        ]);
+        expect(retryBody.terminalTransitionReadiness).toMatchObject({
+          status: "prepared_draft_read_required",
+          requestedTransition: terminalIntentCase.secondTransition,
+          terminalTransitionReadinessAllowed: true,
+          preparedDraftReadAvailable: false,
+          terminalTransitionContractCallAllowed: false,
+          terminalTransitionStoreCallAllowed: false,
+          terminalTransitionWriteAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false
+        });
+        expectExactObjectKeys(retryBody.terminalTransition ?? {}, exactTerminalTransitionResponseKeys);
+        expect(retryBody.terminalTransition).toMatchObject({
+          status: "not_found_or_ambiguous",
+          requestedTransition: terminalIntentCase.secondTransition,
+          terminalTransitionCandidateAllowed: false,
+          terminalTransitionStoreCallAllowed: false,
+          terminalTransitionWriteAllowed: false,
+          sendDispatchAllowed: false,
+          labExchangeAllowed: false,
+          statusEventWriteAllowed: false,
+          labAcceptanceWriteAllowed: false,
+          publicLinkAllowed: false,
+          attachmentStorageAllowed: false,
+          aiRuntimeAllowed: false,
+          productionPhiEntryAllowed: false
+        });
+        expect(retryBody.terminalTransition?.reasonCodes).toEqual(["draft_not_found_or_ambiguous"]);
+        expect(retryBody).not.toHaveProperty("terminalTransitionWrite");
+        expect(retryBody).not.toHaveProperty("draftRead");
+        expect(retryBody).not.toHaveProperty("draftWrite");
+        expect(divergentRetryResponse.body).not.toContain(activeAccountId);
+        expect(divergentRetryResponse.body).not.toContain(actorUserId);
+        expect(divergentRetryResponse.body).not.toContain("draft:synthetic");
+        expect(divergentRetryResponse.body).not.toContain(sharedIdempotencyKey);
+        expectNoRequestBodyIdentifierEcho(divergentRetryResponse.body);
+
+        expectOnlyListMembershipLookups(accountStore, [actorUserId, actorUserId]);
+        expectNoLabDirectoryLookups(labDirectoryStore);
+        expectOnlyDraftSourceRetrievals(draftSourceRetriever, []);
+        expectOnlyDraftDetailLookups(draftStore, [
+          [activeAccountId, "draft:synthetic"],
+          [activeAccountId, "draft:synthetic"]
+        ]);
+        expectOnlyDraftDigestLookups(draftStore, []);
+        expectOnlyDraftListLookups(draftStore, []);
+        expectNoDraftStoreWrites(draftStore);
+        expectOnlyTerminalDraftWrites(draftStore, [
+          {
+            sourceAccountId: activeAccountId,
+            draftId: "draft:synthetic",
+            requestedTransition: terminalIntentCase.firstTransition,
+            toDraftState: terminalIntentCase.firstState
+          }
+        ]);
+        expect(fetchCalls).toBe(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it("does not attempt terminal writes when terminal transition metadata is stale", async () => {
     const accountStore = new FakeCaseProofAccountStore();
     const draftStore = new FakeCaseProofExternalExchangeDraftStore([

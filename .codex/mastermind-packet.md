@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 201: Settings-only CaseProof packet handoff dependency summary.
+Slice 202: Settings-only CaseProof packet handoff review-state summary.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof packet handoff dependencies
+feat: show CaseProof packet handoff review states
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic demo workflow into a read-only packet handoff dependency summary showing packet preview, staff review, delivery control, exchange path, and production release rows.
-- The packet handoff dependency summary uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, send behavior, public links, or sensitive-data-shaped fields.
-- Recorded hosted CI proof for Slice 200: Web Sync CI run `27964593565` passed for `ce6bb96dfe39ba880bea86f1f97b0d48a3b5e623`.
+- Extended the Settings-only synthetic demo workflow into a read-only packet handoff review-state summary showing packet review, staff note review, delivery review, exchange review, and production review rows.
+- The packet handoff review-state summary uses the same pure local synthetic preview helper, renders only demo-safe labels/statuses, and exposes no actions, links, form controls, persistence, storage, API calls, route navigation, raw detail bundles, uploads, AI/model behavior, send behavior, public links, or sensitive-data-shaped fields.
+- Recorded hosted CI proof for Slice 201: Web Sync CI run `27964928312` passed for `ad6dae35ab5adaf160480bbe5018de4d1635a3c9`.
 - This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused web demo workflow/App suite 2 files / 113 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Local verification passed: focused web demo workflow/App suite 2 files / 114 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
+- Slice 201 added a read-only packet handoff dependency summary with packet preview, staff review, delivery control, exchange path, and production release rows.
 - Slice 200 added a read-only packet handoff blocker summary with packet visible, staff note open, delivery disabled, exchange disabled, and production locked rows.
 - Slice 199 added a read-only packet handoff guardrail checklist with synthetic/demo-safe, read-only, route-creation, write-path, external-transfer, and runtime-expansion guardrail rows.
 - Slice 198 added a read-only packet handoff boundary summary with packet snapshot, review note, delivery channel, and operational handoff guardrail rows.
@@ -217,32 +218,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-ce6bb96dfe39ba880bea86f1f97b0d48a3b5e623
+ad6dae35ab5adaf160480bbe5018de4d1635a3c9
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27964593565` completed successfully. Slice 200 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27964928312` completed successfully. Slice 201 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 200: Settings-only CaseProof packet handoff blocker summary.
+Slice 201: Settings-only CaseProof packet handoff dependency summary.
 
 Commit pushed to `origin/main`:
 
 ```text
-ce6bb96dfe39ba880bea86f1f97b0d48a3b5e623
+ad6dae35ab5adaf160480bbe5018de4d1635a3c9
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof packet handoff blockers
+feat: show CaseProof packet handoff dependencies
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27964593565` passed for `ce6bb96dfe39ba880bea86f1f97b0d48a3b5e623`.
-- Slice 200 local verification before push passed: focused web demo workflow/App suite 2 files / 112 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
-- This proves the Slice 200 Settings-only packet handoff blocker summary on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27964928312` passed for `ad6dae35ab5adaf160480bbe5018de4d1635a3c9`.
+- Slice 201 local verification before push passed: focused web demo workflow/App suite 2 files / 113 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests.
+- This proves the Slice 201 Settings-only packet handoff dependency summary on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 
 ## Historical Earlier Local-Verified Reference
 

@@ -5,6 +5,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffBlockers,
   getSyntheticCaseProofDemoPacketHandoffDependencies,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
+  getSyntheticCaseProofDemoPacketHandoffReviewStates,
   getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketOverview,
   getSyntheticCaseProofDemoPacketReadinessRollup,
@@ -17,6 +18,7 @@ import {
   summarizeCaseProofDemoPacketHandoffBlockers,
   summarizeCaseProofDemoPacketHandoffDependencies,
   summarizeCaseProofDemoPacketHandoffGuardrails,
+  summarizeCaseProofDemoPacketHandoffReviewStates,
   summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketOverview,
   summarizeCaseProofDemoPacketReadinessRollup,
@@ -67,7 +69,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffBoundary: getSyntheticCaseProofDemoPacketHandoffBoundary(),
       handoffGuardrails: getSyntheticCaseProofDemoPacketHandoffGuardrails(),
       handoffBlockers: getSyntheticCaseProofDemoPacketHandoffBlockers(),
-      handoffDependencies: getSyntheticCaseProofDemoPacketHandoffDependencies()
+      handoffDependencies: getSyntheticCaseProofDemoPacketHandoffDependencies(),
+      handoffReviewStates: getSyntheticCaseProofDemoPacketHandoffReviewStates()
     });
 
     expect(serialized).not.toMatch(
@@ -314,6 +317,29 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff review-state rows", () => {
+    const handoffReviewStates = getSyntheticCaseProofDemoPacketHandoffReviewStates();
+
+    expect(handoffReviewStates.map((item) => item.key)).toEqual([
+      "packet-review",
+      "staff-note-review",
+      "delivery-review",
+      "exchange-review",
+      "production-review"
+    ]);
+    expect(handoffReviewStates.find((item) => item.key === "staff-note-review")).toMatchObject({
+      reviewArea: "Staff note review",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketHandoffReviewStates(handoffReviewStates)).toEqual({
+      total: 5,
+      clear: 1,
+      review: 1,
+      blocked: 3
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -389,5 +415,10 @@ describe("CaseProof demo workflow preview", () => {
     handoffDependencies[0] = { ...handoffDependencies[0], dependency: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketHandoffDependencies()[0]?.dependency).toBe("Packet preview");
+
+    const handoffReviewStates = getSyntheticCaseProofDemoPacketHandoffReviewStates();
+    handoffReviewStates[0] = { ...handoffReviewStates[0], reviewArea: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketHandoffReviewStates()[0]?.reviewArea).toBe("Packet review");
   });
 });

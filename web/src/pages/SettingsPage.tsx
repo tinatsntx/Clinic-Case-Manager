@@ -5,9 +5,11 @@ import { webConfig } from "../config";
 import { selectCaseProofAccountScope } from "../domain/caseProofAccountScopeSelection";
 import {
   getSyntheticCaseProofDemoPacketDetails,
+  getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
@@ -94,6 +96,11 @@ export function SettingsPage({
   const demoPacketRequirementSummary = useMemo(
     () => summarizeCaseProofDemoPacketRequirements(demoPacketRequirements),
     [demoPacketRequirements]
+  );
+  const demoPacketNextSteps = useMemo(() => getSyntheticCaseProofDemoPacketNextSteps(), []);
+  const demoPacketNextStepSummary = useMemo(
+    () => summarizeCaseProofDemoPacketNextSteps(demoPacketNextSteps),
+    [demoPacketNextSteps]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -512,6 +519,43 @@ export function SettingsPage({
                     <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
                     <td>{item.sourceLabel}</td>
                     <td>{item.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet next steps">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet next steps</h2>
+            <span>
+              {demoPacketNextStepSummary.clear} clear, {demoPacketNextStepSummary.review} needs review,{" "}
+              {demoPacketNextStepSummary.parked} parked
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Status</th>
+                  <th>Owner</th>
+                  <th>Next step</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketNextSteps.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.item}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.ownerLabel}</td>
+                    <td>{item.nextStep}</td>
                   </tr>
                 ))}
               </tbody>

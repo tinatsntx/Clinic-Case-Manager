@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   getSyntheticCaseProofDemoPacketDetails,
+  getSyntheticCaseProofDemoPacketNextSteps,
   getSyntheticCaseProofDemoPacketRequirements,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketNextSteps,
   summarizeCaseProofDemoPacketRequirements,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
@@ -40,7 +42,8 @@ describe("CaseProof demo workflow preview", () => {
       preview: getSyntheticCaseProofDemoWorkflowPreview(),
       checklist: getSyntheticCaseProofDemoWorkflowChecklist(),
       details: getSyntheticCaseProofDemoPacketDetails(),
-      requirements: getSyntheticCaseProofDemoPacketRequirements()
+      requirements: getSyntheticCaseProofDemoPacketRequirements(),
+      nextSteps: getSyntheticCaseProofDemoPacketNextSteps()
     });
 
     expect(serialized).not.toMatch(
@@ -99,6 +102,29 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet next-step rows", () => {
+    const nextSteps = getSyntheticCaseProofDemoPacketNextSteps();
+
+    expect(nextSteps.map((item) => item.key)).toEqual([
+      "basics-captured",
+      "staff-note",
+      "lab-preview",
+      "release-lock"
+    ]);
+    expect(nextSteps.find((item) => item.key === "staff-note")).toMatchObject({
+      item: "Staff note",
+      statusLabel: "Needs review",
+      ownerLabel: "Staff",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketNextSteps(nextSteps)).toEqual({
+      total: 4,
+      clear: 1,
+      review: 1,
+      parked: 2
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -129,5 +155,10 @@ describe("CaseProof demo workflow preview", () => {
     requirements[0] = { ...requirements[0], requirement: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketRequirements()[0]?.requirement).toBe("Material choice");
+
+    const nextSteps = getSyntheticCaseProofDemoPacketNextSteps();
+    nextSteps[0] = { ...nextSteps[0], item: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketNextSteps()[0]?.item).toBe("Basics captured");
   });
 });

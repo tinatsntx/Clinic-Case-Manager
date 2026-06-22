@@ -7,9 +7,9 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 192 Settings-only CaseProof packet requirement rows.
-- Most recent audited coordination marker before this status update: `1f5f8819299b94fdde98219203518f0b535addcb`; direct GitHub run lookup returned Web Sync CI run `27957757922` completed successfully.
-- Latest CI-verified CaseProof slice: Slice 191 at `1f5f8819299b94fdde98219203518f0b535addcb`, with Web Sync CI run `27957757922` passed.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 193 Settings-only CaseProof packet next-step summary.
+- Most recent audited coordination marker before this status update: `b0e18152c8143fb12df47e7ab4736c8d2753bc7a`; direct GitHub run lookup returned Web Sync CI run `27958363535` completed successfully.
+- Latest CI-verified CaseProof slice: Slice 192 at `b0e18152c8143fb12df47e7ab4736c8d2753bc7a`, with Web Sync CI run `27958363535` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
@@ -62,8 +62,16 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 97 scheduled GitHub check: after the three-minute wait, Web Sync CI run `27896895137` passed for `8cc6631aaa3f2d4aaf4e53acfee7d8c1930dafd9`.
 - Slice 94 scheduled GitHub check: after the three-minute wait, `gh run list --commit b629ddd1` returned no workflow runs.
 - Slice 188 GitHub check note: Web Sync CI run `27956242093` failed only in backend static guards because Settings display copy contained concrete CaseProof route literals; Slice 189 removes those literals from Settings and keeps endpoint strings confined to the approved API client/backend route files.
-- Current action: prioritize visible local/dev CaseProof product progress after Slice 192. The Settings-only synthetic demo workflow view showing a case packet moving toward lab readiness, the synthetic readiness checklist, the synthetic packet detail preview, and the synthetic packet requirement rows are complete locally; the next safe target should show a read-only synthetic packet readiness gap or next-step summary, still without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
+- Current action: prioritize visible local/dev CaseProof product progress after Slice 193. The Settings-only synthetic demo workflow view showing a case packet moving toward lab readiness, the synthetic readiness checklist, the synthetic packet detail preview, the synthetic packet requirement rows, and the synthetic packet next-step summary are complete locally; the next safe target should show a read-only synthetic packet progress timeline, still without writes, sending, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, or PHI behavior.
 - Historical external-exchange checkpoints remain complete and recorded, including External exchange/send planning is complete, Pure external exchange/send non-dispatch contract is complete, the disabled external exchange/send runtime flag scaffold, External exchange/send route-manifest and disabled-route planning is complete, pure external exchange/send route-policy contract, and enabled synthetic metadata-only route policy adoption is complete.
+
+## 2026-06-22 CaseProof Slice 193 Settings-Only Packet Next-Step Summary
+
+- Extended the Settings-only synthetic demo workflow into a read-only CaseProof packet next-step summary with basics captured, staff note, lab preview, and release lock rows.
+- Reused the pure local synthetic workflow preview helper; no backend route, API client method, API call, persistence, storage, URL state, action control, or form control is added.
+- Recorded hosted CI proof for Slice 192: Web Sync CI run `27958363535` passed for `b0e18152c8143fb12df47e7ab4736c8d2753bc7a`.
+- This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused web demo workflow/App suite 2 files / 105 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, and backend full suite 153 files / 1391 tests.
 
 ## 2026-06-22 CaseProof Slice 192 Settings-Only Packet Requirement Rows
 

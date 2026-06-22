@@ -4,6 +4,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoPacketHandoffBlockers,
   getSyntheticCaseProofDemoPacketHandoffDependencies,
+  getSyntheticCaseProofDemoPacketHandoffExceptions,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
   getSyntheticCaseProofDemoPacketNextSteps,
@@ -17,6 +18,7 @@ import {
   summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoPacketHandoffBlockers,
   summarizeCaseProofDemoPacketHandoffDependencies,
+  summarizeCaseProofDemoPacketHandoffExceptions,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketHandoffReviewStates,
   summarizeCaseProofDemoPacketNextSteps,
@@ -70,7 +72,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffGuardrails: getSyntheticCaseProofDemoPacketHandoffGuardrails(),
       handoffBlockers: getSyntheticCaseProofDemoPacketHandoffBlockers(),
       handoffDependencies: getSyntheticCaseProofDemoPacketHandoffDependencies(),
-      handoffReviewStates: getSyntheticCaseProofDemoPacketHandoffReviewStates()
+      handoffReviewStates: getSyntheticCaseProofDemoPacketHandoffReviewStates(),
+      handoffExceptions: getSyntheticCaseProofDemoPacketHandoffExceptions()
     });
 
     expect(serialized).not.toMatch(
@@ -340,6 +343,29 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff exception rows", () => {
+    const handoffExceptions = getSyntheticCaseProofDemoPacketHandoffExceptions();
+
+    expect(handoffExceptions.map((item) => item.key)).toEqual([
+      "packet-exception-check",
+      "staff-note-exception",
+      "delivery-exception",
+      "exchange-exception",
+      "production-exception"
+    ]);
+    expect(handoffExceptions.find((item) => item.key === "staff-note-exception")).toMatchObject({
+      exceptionArea: "Staff note exception",
+      statusLabel: "Needs review",
+      tone: "warn"
+    });
+    expect(summarizeCaseProofDemoPacketHandoffExceptions(handoffExceptions)).toEqual({
+      total: 5,
+      clear: 1,
+      review: 1,
+      blocked: 3
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -420,5 +446,10 @@ describe("CaseProof demo workflow preview", () => {
     handoffReviewStates[0] = { ...handoffReviewStates[0], reviewArea: "Mutated" };
 
     expect(getSyntheticCaseProofDemoPacketHandoffReviewStates()[0]?.reviewArea).toBe("Packet review");
+
+    const handoffExceptions = getSyntheticCaseProofDemoPacketHandoffExceptions();
+    handoffExceptions[0] = { ...handoffExceptions[0], exceptionArea: "Mutated" };
+
+    expect(getSyntheticCaseProofDemoPacketHandoffExceptions()[0]?.exceptionArea).toBe("Packet exception check");
   });
 });

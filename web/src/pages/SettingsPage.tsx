@@ -8,6 +8,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffBoundary,
   getSyntheticCaseProofDemoPacketHandoffBlockers,
   getSyntheticCaseProofDemoPacketHandoffDependencies,
+  getSyntheticCaseProofDemoPacketHandoffExceptions,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
   getSyntheticCaseProofDemoPacketNextSteps,
@@ -21,6 +22,7 @@ import {
   summarizeCaseProofDemoPacketHandoffBoundary,
   summarizeCaseProofDemoPacketHandoffBlockers,
   summarizeCaseProofDemoPacketHandoffDependencies,
+  summarizeCaseProofDemoPacketHandoffExceptions,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketHandoffReviewStates,
   summarizeCaseProofDemoPacketNextSteps,
@@ -164,6 +166,11 @@ export function SettingsPage({
   const demoPacketHandoffReviewStateSummary = useMemo(
     () => summarizeCaseProofDemoPacketHandoffReviewStates(demoPacketHandoffReviewStates),
     [demoPacketHandoffReviewStates]
+  );
+  const demoPacketHandoffExceptions = useMemo(() => getSyntheticCaseProofDemoPacketHandoffExceptions(), []);
+  const demoPacketHandoffExceptionSummary = useMemo(
+    () => summarizeCaseProofDemoPacketHandoffExceptions(demoPacketHandoffExceptions),
+    [demoPacketHandoffExceptions]
   );
   const humanReviewPreview = useMemo(() => getSyntheticCaseProofHumanReviewPreview(), []);
   const humanReviewSummary = useMemo(
@@ -932,6 +939,41 @@ export function SettingsPage({
                 {demoPacketHandoffReviewStates.map((item) => (
                   <tr key={item.key}>
                     <td>{item.reviewArea}</td>
+                    <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
+                    <td>{item.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="content-band" aria-label="CaseProof packet handoff exception summary">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof packet handoff exception summary</h2>
+            <span>
+              {demoPacketHandoffExceptionSummary.clear} clear, {demoPacketHandoffExceptionSummary.review} needs review,{" "}
+              {demoPacketHandoffExceptionSummary.blocked} blocked
+            </span>
+          </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
+        </div>
+        <div className="settings-demo-workflow-preview">
+          <div className="table-scroll">
+            <table className="data-table settings-demo-workflow-table">
+              <thead>
+                <tr>
+                  <th>Exception area</th>
+                  <th>Exception status</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoPacketHandoffExceptions.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.exceptionArea}</td>
                     <td><StatusPill tone={item.tone}>{item.statusLabel}</StatusPill></td>
                     <td>{item.detail}</td>
                   </tr>

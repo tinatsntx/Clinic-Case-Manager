@@ -866,7 +866,8 @@ label {
 .dashboard-cp-demo-blockers,
 .dashboard-cp-demo-dependencies,
 .dashboard-cp-demo-review-states,
-.dashboard-cp-demo-exceptions {
+.dashboard-cp-demo-exceptions,
+.dashboard-cp-demo-completions {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   background: var(--ccm-card);
@@ -884,7 +885,9 @@ label {
 .dashboard-cp-demo-review-state-summary,
 .dashboard-cp-demo-review-state,
 .dashboard-cp-demo-exception-summary,
-.dashboard-cp-demo-exception {
+.dashboard-cp-demo-exception,
+.dashboard-cp-demo-completion-summary,
+.dashboard-cp-demo-completion {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -900,7 +903,9 @@ label {
 .dashboard-cp-demo-review-state-summary div,
 .dashboard-cp-demo-review-state div,
 .dashboard-cp-demo-exception-summary div,
-.dashboard-cp-demo-exception div {
+.dashboard-cp-demo-exception div,
+.dashboard-cp-demo-completion-summary div,
+.dashboard-cp-demo-completion div {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -910,7 +915,8 @@ label {
 .dashboard-cp-demo-blocker-list,
 .dashboard-cp-demo-dependency-list,
 .dashboard-cp-demo-review-state-list,
-.dashboard-cp-demo-exception-list {
+.dashboard-cp-demo-exception-list,
+.dashboard-cp-demo-completion-list {
   display: grid;
   gap: 8px;
 }
@@ -919,7 +925,8 @@ label {
 .dashboard-cp-demo-blocker,
 .dashboard-cp-demo-dependency,
 .dashboard-cp-demo-review-state,
-.dashboard-cp-demo-exception {
+.dashboard-cp-demo-exception,
+.dashboard-cp-demo-completion {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
 }
@@ -928,7 +935,8 @@ label {
 .dashboard-cp-demo-blockers small,
 .dashboard-cp-demo-dependencies small,
 .dashboard-cp-demo-review-states small,
-.dashboard-cp-demo-exceptions small {
+.dashboard-cp-demo-exceptions small,
+.dashboard-cp-demo-completions small {
   color: var(--ccm-secondary-text);
 }
 

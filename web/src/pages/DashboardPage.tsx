@@ -20,12 +20,14 @@ import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, status
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import {
   getSyntheticCaseProofDemoPacketHandoffDependencies,
+  getSyntheticCaseProofDemoPacketHandoffCompletions,
   getSyntheticCaseProofDemoPacketHandoffExceptions,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffDependencies,
+  summarizeCaseProofDemoPacketHandoffCompletions,
   summarizeCaseProofDemoPacketHandoffExceptions,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoPacketHandoffReviewStates,
@@ -286,6 +288,9 @@ export function DashboardPage({
   const caseProofDemoWorkflowExceptions = getSyntheticCaseProofDemoPacketHandoffExceptions();
   const caseProofDemoWorkflowExceptionSummary =
     summarizeCaseProofDemoPacketHandoffExceptions(caseProofDemoWorkflowExceptions);
+  const caseProofDemoWorkflowCompletions = getSyntheticCaseProofDemoPacketHandoffCompletions();
+  const caseProofDemoWorkflowCompletionSummary =
+    summarizeCaseProofDemoPacketHandoffCompletions(caseProofDemoWorkflowCompletions);
   const caseProofDemoGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails().filter(
     (item) => item.key !== "runtime-expansion"
   );
@@ -686,6 +691,29 @@ export function DashboardPage({
                 <div key={item.key} role="listitem" className="dashboard-cp-demo-exception">
                   <div>
                     <strong>{item.exceptionArea}</strong>
+                    <small>{item.detail}</small>
+                  </div>
+                  <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="dashboard-cp-demo-completions" role="group" aria-label="CaseProof demo workflow completion summary">
+            <div className="dashboard-cp-demo-completion-summary">
+              <div>
+                <strong>Workflow completions</strong>
+                <small>
+                  {caseProofDemoWorkflowCompletionSummary.clear} clear, {caseProofDemoWorkflowCompletionSummary.review} needs review,{" "}
+                  {caseProofDemoWorkflowCompletionSummary.blocked} blocked
+                </small>
+              </div>
+              <StatusPill tone="neutral">Read-only</StatusPill>
+            </div>
+            <div className="dashboard-cp-demo-completion-list" role="list" aria-label="CaseProof workflow completion items">
+              {caseProofDemoWorkflowCompletions.map((item) => (
+                <div key={item.key} role="listitem" className="dashboard-cp-demo-completion">
+                  <div>
+                    <strong>{item.completionArea}</strong>
                     <small>{item.detail}</small>
                   </div>
                   <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>

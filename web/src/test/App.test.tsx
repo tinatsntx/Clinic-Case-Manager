@@ -910,6 +910,27 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowCompletions).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowCompletions).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowCompletions).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowOutcomes = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow outcome summary"
+    });
+    expect(within(workflowOutcomes).getByText("Workflow outcomes")).toBeInTheDocument();
+    expect(within(workflowOutcomes).getByText("1 clear, 1 needs review, 3 blocked")).toBeInTheDocument();
+    expect(within(workflowOutcomes).getByRole("list", { name: "CaseProof workflow outcome items" })).toBeInTheDocument();
+    expect(
+      within(within(workflowOutcomes).getByRole("list", { name: "CaseProof workflow outcome items" })).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowOutcomes).getByText("Packet outcome check")).toBeInTheDocument();
+    expect(within(workflowOutcomes).getByText("Staff note outcome")).toBeInTheDocument();
+    expect(within(workflowOutcomes).getByText("Delivery outcome")).toBeInTheDocument();
+    expect(within(workflowOutcomes).getByText("Exchange outcome")).toBeInTheDocument();
+    expect(within(workflowOutcomes).getByText("Production outcome")).toBeInTheDocument();
+    expect(within(workflowOutcomes).getByText("Synthetic staff note remains the open outcome item.")).toBeInTheDocument();
+    expect(within(workflowOutcomes).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowOutcomes).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowOutcomes).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowOutcomes).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowOutcomes).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowOutcomes).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

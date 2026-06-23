@@ -741,8 +741,11 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByRole("button", { name: "Open executive report" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open CaseProof readiness" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open CaseProof demo workflow" })).toBeInTheDocument();
     expect(screen.getByText("CaseProof")).toBeInTheDocument();
     expect(screen.getByText("Readiness panel")).toBeInTheDocument();
+    expect(screen.getByText("CaseProof Demo")).toBeInTheDocument();
+    expect(screen.getByText("SYN-WORKFLOW-001 - Demo readiness only")).toBeInTheDocument();
     expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);
     expect(screen.getByRole("complementary", { name: "Data status" })).toBeInTheDocument();
     expect(screen.getByText("Phone capture")).toBeInTheDocument();
@@ -777,6 +780,32 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
     const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
     expect(within(readinessRegion).getByRole("heading", { name: "CaseProof readiness" })).toBeInTheDocument();
+    await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
+    expect(api.createCase).not.toHaveBeenCalled();
+    expect(api.updateCase).not.toHaveBeenCalled();
+    expect(api.deleteCase).not.toHaveBeenCalled();
+    expect(api.extractCaseFields).not.toHaveBeenCalled();
+  });
+
+  it("opens the synthetic CaseProof demo workflow from the dashboard shortcut", async () => {
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    expect(screen.getByText("SYN-WORKFLOW-001 - Demo readiness only")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open CaseProof demo workflow" }));
+
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    const workflowRegion = await screen.findByRole("region", { name: "CaseProof demo workflow" });
+    expect(within(workflowRegion).getByRole("heading", { name: "CaseProof demo workflow" })).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("Demo readiness only")).toBeInTheDocument();
+    expect(within(workflowRegion).getByText("SYN-WORKFLOW-001")).toBeInTheDocument();
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);

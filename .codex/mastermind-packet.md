@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 258: Dashboard CaseProof readiness shortcut.
+Slice 259: Dashboard CaseProof demo workflow shortcut.
 
 Commit identity:
 
@@ -23,17 +23,18 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: add CaseProof readiness dashboard shortcut
+feat: surface CaseProof demo workflow on dashboard
 ```
 
 Observed results:
 
-- Added a first-screen Dashboard metric card for CaseProof that opens the existing read-only Settings readiness panel.
-- Reused the existing Settings route and CaseProof readiness probes; the shortcut does not add backend routes, API client methods, new API calls, route types, storage, URL state, writes, or production enablement.
-- Recorded hosted CI proof for Slice 257: Web Sync CI run `27996714895` passed for `32f80cc7e37f15c243f280440a40a36c51c13136`.
+- Added a first-screen Dashboard metric card for CaseProof Demo that shows the synthetic workflow readiness count and packet label.
+- Reused the existing pure local synthetic workflow preview helper and existing Settings route; the shortcut opens the Settings-only synthetic demo workflow and does not add backend routes, API client methods, new API calls, route types, storage, URL state, writes, or production enablement.
+- Recorded hosted CI proof for Slice 258: Web Sync CI run `27997284168` passed for `60ce849dbf8e5740d0736d8899ea4fea94107045`.
 - This slice adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, upload/storage behavior, public link, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
-- Initial hosted CI run `27997167077` for Slice 258 failed backend docs/static guards because the handoff rewording dropped a required workflow phrase and the account-scope display boundary still allowed only App/Settings. The follow-up correction restores the handoff phrase and limits the web display boundary to App state, Dashboard shortcut, and Settings only.
-- Local verification passed: focused App suite 1 file / 99 tests, web full suite 20 files / 330 tests, web production build, focused backend guard pair 2 files / 16 tests, backend full suite 153 files / 1391 tests, backend build, `git diff --check` with CRLF warnings only, added-line secret scan, and added-line sensitive-boundary scan.
+- Slice 258 hosted CI proof is now recorded after the follow-up guard correction: Web Sync CI run `27997284168` passed for `60ce849dbf8e5740d0736d8899ea4fea94107045`.
+- Local verification passed: focused App suite 1 file / 100 tests, web full suite 20 files / 331 tests, web production build, focused backend guard pair 2 files / 16 tests, backend full suite 153 files / 1391 tests, backend build, `git diff --check` with CRLF warnings only, added-line secret scan, added-line sensitive-boundary scan with intentional guardrail/docs language only, and stale current-marker scan.
+- Slice 258 added a first-screen Dashboard metric card for CaseProof that opens the existing read-only Settings readiness panel.
 - Slice 257 added a read-only packet handoff route-summary-pill preview summary with packet route-summary-pill preview, staff note route-summary-pill preview, delivery route-summary-pill preview, exchange route-summary-pill preview, and production route-summary-pill preview rows.
 - Slice 256 added a read-only packet handoff route-summary-label preview summary with packet route-summary-label preview, staff note route-summary-label preview, delivery route-summary-label preview, exchange route-summary-label preview, and production route-summary-label preview rows.
 - Slice 255 added a read-only packet handoff route-summary-tag preview summary with packet route-summary-tag preview, staff note route-summary-tag preview, delivery route-summary-tag preview, exchange route-summary-tag preview, and production route-summary-tag preview rows.
@@ -355,6 +356,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 258 should keep visible local/dev CaseProof product progress moving, preferably by surfacing the existing synthetic CaseProof demo workflow from the dashboard as a read-only preview or shortcut, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 259 should keep visible local/dev CaseProof product progress moving, preferably by adding dashboard-level synthetic workflow detail to the existing read-only CaseProof demo shortcut, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

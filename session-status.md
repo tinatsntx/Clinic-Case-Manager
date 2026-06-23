@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 258 Dashboard CaseProof readiness shortcut.
-- Latest GitHub CI-verified CaseProof slice commit: `32f80cc7e37f15c243f280440a40a36c51c13136`
-- Latest GitHub CI evidence: Web Sync CI run `27996714895` passed for `32f80cc7e37f15c243f280440a40a36c51c13136`
+- Latest local-verified slice in this working tree: Slice 259 Dashboard CaseProof demo workflow shortcut.
+- Latest GitHub CI-verified CaseProof slice commit: `60ce849dbf8e5740d0736d8899ea4fea94107045`
+- Latest GitHub CI evidence: Web Sync CI run `27997284168` passed for `60ce849dbf8e5740d0736d8899ea4fea94107045`
+- GitHub check for Slice 258: direct `gh run view 27997284168 --json databaseId,status,conclusion,headSha,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27997284168` completed successfully for `60ce849dbf8e5740d0736d8899ea4fea94107045`.
 - GitHub check for Slice 257: direct `gh run view 27996714895 --json databaseId,status,conclusion,headSha,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27996714895` completed successfully for `32f80cc7e37f15c243f280440a40a36c51c13136`.
 - GitHub check for Slice 256: direct `gh run view 27996292911 --json databaseId,status,conclusion,headSha,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27996292911` completed successfully for `6bf0a06d37ea83aebf5c3b518c99516170529383`.
 - GitHub check for Slice 254: direct `gh run view 27995489084 --json databaseId,status,conclusion,headSha,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27995489084` completed successfully for `427a0517f7b31dfa6b361e2d4354357c0dc49e8b`.
@@ -1949,6 +1950,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Recorded hosted CI proof for Slice 257: Web Sync CI run `27996714895` passed for `32f80cc7e37f15c243f280440a40a36c51c13136`.
 - Initial hosted CI run `27997167077` for Slice 258 failed backend docs/static guards because the handoff rewording dropped a required workflow phrase and the account-scope display boundary still allowed only App/Settings. The follow-up correction restores the handoff phrase and limits the web display boundary to App state, Dashboard shortcut, and Settings only.
 - Local verification passed: focused App suite 1 file / 99 tests, web full suite 20 files / 330 tests, web production build, focused backend guard pair 2 files / 16 tests, backend full suite 153 files / 1391 tests, backend build, `git diff --check` with CRLF warnings only, added-line secret scan, and added-line sensitive-boundary scan.
+
+## Slice 259 Verification Summary
+
+- Added a first-screen Dashboard CaseProof Demo metric card that shows the synthetic workflow readiness count and packet label.
+- Reused the existing pure local synthetic workflow preview helper and existing Settings route; clicking the shortcut opens the Settings-only synthetic demo workflow.
+- Recorded hosted CI proof for Slice 258: Web Sync CI run `27997284168` passed for `60ce849dbf8e5740d0736d8899ea4fea94107045`.
+- This slice adds no backend route, API client method, new API call, storage, URL state, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link, upload/storage behavior, AI/model call, or PHI behavior.
+- Local verification passed: focused App suite 1 file / 100 tests, web full suite 20 files / 331 tests, web production build, focused backend guard pair 2 files / 16 tests, backend full suite 153 files / 1391 tests, backend build, `git diff --check` with CRLF warnings only, added-line secret scan, added-line sensitive-boundary scan with intentional guardrail/docs language only, and stale current-marker scan.
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should surface the existing synthetic CaseProof demo workflow from the dashboard as a read-only preview or shortcut that remains local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add dashboard-level synthetic workflow detail to the existing read-only CaseProof demo shortcut while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

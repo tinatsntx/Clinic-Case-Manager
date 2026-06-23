@@ -18,6 +18,10 @@ import { useState, type ReactNode } from "react";
 import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import {
+  getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoWorkflowPreview
+} from "../domain/caseProofDemoWorkflowPreview";
 import type { CaseRouteFilter } from "../routes/routes";
 import type { CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
 
@@ -257,6 +261,10 @@ export function DashboardPage({
   const attention = openCases.filter((item) => hasCdlQualityIssues(item) || isOverdueAtCdl(item, new Date(), turnaroundSettings));
   const dueToday = openCases.filter((item) => isSameLocalDay(item.record.requestedReturnDate));
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
+  const caseProofDemoWorkflowPreview = getSyntheticCaseProofDemoWorkflowPreview();
+  const caseProofDemoWorkflowSummary = summarizeCaseProofDemoWorkflowPreview(caseProofDemoWorkflowPreview);
+  const caseProofDemoTone =
+    caseProofDemoWorkflowPreview.readinessTone === "neutral" ? "default" : caseProofDemoWorkflowPreview.readinessTone;
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
   const activeFocus = [...openCases].sort(sortByDueThenUpdated);
   const overdueFocus = [...overdue].sort(sortByDueThenUpdated);
@@ -375,6 +383,18 @@ export function DashboardPage({
             tone="default"
             actionLabel="Open readiness"
             ariaLabel="Open CaseProof readiness"
+            onClick={onOpenSettings}
+          />
+          <MetricCard
+            title="CaseProof Demo"
+            value={`${caseProofDemoWorkflowSummary.ready}/${caseProofDemoWorkflowSummary.total}`}
+            note={`${caseProofDemoWorkflowPreview.packetLabel} - ${caseProofDemoWorkflowPreview.readinessLabel}`}
+            icon={<ClipboardList size={22} />}
+            badge="Synthetic"
+            badgeTone="warn"
+            tone={caseProofDemoTone}
+            actionLabel="Open demo workflow"
+            ariaLabel="Open CaseProof demo workflow"
             onClick={onOpenSettings}
           />
           <MetricCard

@@ -538,6 +538,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryLabelItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteSummaryPillItem {
+  key: string;
+  routeSummaryPillArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -1047,6 +1055,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryTagSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteSummaryLabelSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteSummaryPillSummary {
   total: number;
   visible: number;
   open: number;
@@ -3557,6 +3573,45 @@ const syntheticPacketHandoffRouteSummaryLabels: readonly CaseProofDemoPacketHand
     )
   ]);
 
+const syntheticPacketHandoffRouteSummaryPills: readonly CaseProofDemoPacketHandoffRouteSummaryPillItem[] =
+  Object.freeze([
+    packetHandoffRouteSummaryPillItem(
+      "packet-route-summary-pill",
+      "Packet route-summary-pill preview",
+      "Visible",
+      "Synthetic packet route-summary-pill context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "good"
+    ),
+    packetHandoffRouteSummaryPillItem(
+      "staff-note-route-summary-pill",
+      "Staff note route-summary-pill preview",
+      "Open item",
+      "Synthetic staff note remains the open route-summary-pill preview item.",
+      "warn"
+    ),
+    packetHandoffRouteSummaryPillItem(
+      "delivery-route-summary-pill",
+      "Delivery route-summary-pill preview",
+      "Parked",
+      "Delivery route-summary-pill context stays parked in this demo.",
+      "neutral"
+    ),
+    packetHandoffRouteSummaryPillItem(
+      "exchange-route-summary-pill",
+      "Exchange route-summary-pill preview",
+      "Parked",
+      "Exchange route-summary-pill context stays parked in this demo.",
+      "neutral"
+    ),
+    packetHandoffRouteSummaryPillItem(
+      "production-route-summary-pill",
+      "Production route-summary-pill preview",
+      "Outside demo",
+      "Production route-summary-pill context remains outside this synthetic Settings preview.",
+      "neutral"
+    )
+  ]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -3838,6 +3893,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryTags(): CasePr
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryLabels(): CaseProofDemoPacketHandoffRouteSummaryLabelItem[] {
   return syntheticPacketHandoffRouteSummaryLabels.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryPills(): CaseProofDemoPacketHandoffRouteSummaryPillItem[] {
+  return syntheticPacketHandoffRouteSummaryPills.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -4778,6 +4837,21 @@ export function summarizeCaseProofDemoPacketHandoffRouteSummaryLabels(
     visible,
     open,
     parked: labels.length - visible - open - outsideDemo,
+    outsideDemo
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteSummaryPills(
+  pills: CaseProofDemoPacketHandoffRouteSummaryPillItem[]
+): CaseProofDemoPacketHandoffRouteSummaryPillSummary {
+  const visible = pills.filter((item) => item.statusLabel === "Visible").length;
+  const open = pills.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = pills.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: pills.length,
+    visible,
+    open,
+    parked: pills.length - visible - open - outsideDemo,
     outsideDemo
   };
 }
@@ -5802,6 +5876,22 @@ function packetHandoffRouteSummaryLabelItem(
   return Object.freeze({
     key,
     routeSummaryLabelArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteSummaryPillItem(
+  key: string,
+  routeSummaryPillArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteSummaryPillItem {
+  return Object.freeze({
+    key,
+    routeSummaryPillArea,
     statusLabel,
     detail,
     tone

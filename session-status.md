@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 286 Dashboard CaseProof demo workflow route-summary-follow-up preview summary.
+- Latest local-verified slice in this working tree: Slice 287 Settings-only CaseProof readiness panel explicit status readout.
 - Latest GitHub CI-verified CaseProof slice commit: `ee04cc4b5ebb82c81d187654681e90091bc876ff`
 - Latest GitHub CI evidence: Web Sync CI run `28030253922` passed for `ee04cc4b5ebb82c81d187654681e90091bc876ff`
+- GitHub check for Slice 286: direct `gh run list --commit f4162bf969e5e5fbe31c2e35bc386385499542ce --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
 - GitHub check for Slice 285: direct `gh run list --commit ee186a9c257df410675b6a4d3a874fd81825641a --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
 - GitHub check for Slice 284: direct `gh run list --commit d7e41f85161e0533ca5b5c37707e92b31b304527 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
 - GitHub check for Slice 283: direct `gh run list --commit 3fe212eaf02a883678b5e9ae0fd8896ef40f107c --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
@@ -2198,6 +2199,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Reused the existing pure local synthetic workflow route-summary-follow-up helper and dashboard styles only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior is added.
 - Recorded that direct GitHub run lookup for Slice 285 commit `ee186a9c257df410675b6a4d3a874fd81825641a` returned no workflow runs yet; latest hosted CI proof remains Slice 282 at Web Sync CI run `28030253922` for `ee04cc4b5ebb82c81d187654681e90091bc876ff`.
 - Local verification passed: focused App CaseProof demo workflow suite 1 file / 2 tests; web full suite 20 files / 331 tests; web production build; backend full suite 153 files / 1391 tests; backend build; focused docs static guard 1 file / 7 tests; dashboard runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, route-summary-follow-up UI scan, and `git diff --check` with CRLF warnings only.
+
+## Slice 287 Verification Summary
+
+- Clarified the existing Settings-only CaseProof readiness panel so it always shows backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and next setup action.
+- The panel remains read-only and uses only the existing account-scope/lab-directory display state plus static draft-gate copy; it adds no API client method, route, store, backend behavior, write, send, upload, AI/model call, production flag enablement, or PHI behavior.
+- Recorded that direct GitHub run lookup for Slice 286 commit `f4162bf969e5e5fbe31c2e35bc386385499542ce` returned no workflow runs yet; latest hosted CI proof remains Slice 282 at Web Sync CI run `28030253922` for `ee04cc4b5ebb82c81d187654681e90091bc876ff`.
+- Local verification passed: focused App CaseProof readiness suite 1 file / 3 tests; web full suite 20 files / 331 tests; web production build; backend full suite 153 files / 1391 tests; backend build; focused docs static guard 1 file / 7 tests; Settings readiness runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, CaseProof readiness UI scan, and `git diff --check` with CRLF warnings only.
 
 ## Next Action
 

@@ -12,27 +12,28 @@ Updated: 2026-06-23
 
 ## Latest Local-Verified Slice
 
-Slice 286: Dashboard CaseProof demo workflow route-summary-follow-up preview summary.
+Slice 287: Settings-only CaseProof readiness panel explicit status readout.
 
 Commit identity:
 
 ```text
-uncommitted working tree for Slice 286; latest pushed marker is ee186a9c257df410675b6a4d3a874fd81825641a; latest CI-backed marker is ee04cc4b5ebb82c81d187654681e90091bc876ff
+uncommitted working tree for Slice 287; latest pushed marker is f4162bf969e5e5fbe31c2e35bc386385499542ce; latest CI-backed marker is ee04cc4b5ebb82c81d187654681e90091bc876ff
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof demo route-summary-follow-ups on dashboard
+feat: clarify CaseProof readiness status panel
 ```
 
 Observed results:
 
-- Added a Dashboard CaseProof demo workflow route-summary-follow-up preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-follow-up rows and summary.
-- Reused the existing local dashboard state, pure synthetic workflow route-summary-follow-up helper, and styles only; no route, client, store, or backend behavior was added.
-- Recorded that direct GitHub run lookup for Slice 285 commit `ee186a9c257df410675b6a4d3a874fd81825641a` returned no workflow runs yet; latest hosted CI proof remains Slice 282 at Web Sync CI run `28030253922` for `ee04cc4b5ebb82c81d187654681e90091bc876ff`.
+- Updated the existing Settings-only CaseProof readiness panel so it explicitly shows backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and next setup action.
+- Reused the existing Settings readiness state and existing read-only account/lab probes only; no new API client method, route, store, or backend behavior was added.
+- Recorded that direct GitHub run lookup for Slice 286 commit `f4162bf969e5e5fbe31c2e35bc386385499542ce` returned no workflow runs yet; latest hosted CI proof remains Slice 282 at Web Sync CI run `28030253922` for `ee04cc4b5ebb82c81d187654681e90091bc876ff`.
 - This slice adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, upload/storage behavior, public link behavior, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
-- Local verification passed: focused App CaseProof demo workflow suite 1 file / 2 tests; web full suite 20 files / 331 tests; web production build; backend full suite 153 files / 1391 tests; backend build; focused docs static guard 1 file / 7 tests; dashboard runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, route-summary-follow-up UI scan, and `git diff --check` with CRLF warnings only.
+- Local verification passed: focused App CaseProof readiness suite 1 file / 3 tests; web full suite 20 files / 331 tests; web production build; backend full suite 153 files / 1391 tests; backend build; focused docs static guard 1 file / 7 tests; Settings readiness runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, CaseProof readiness UI scan, and `git diff --check` with CRLF warnings only.
+- Slice 286 added a Dashboard CaseProof demo workflow route-summary-follow-up preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-follow-up rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 285 added a Dashboard CaseProof demo workflow route-summary-staff-review preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-staff-review rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 284 added a Dashboard CaseProof demo workflow route-summary-decision preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-decision rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 283 added a Dashboard CaseProof demo workflow route-summary-verdict preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-verdict rows and showing the visible, open-item, parked, and outside-demo counts.
@@ -382,6 +383,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 286 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow route-summary-watchlist preview summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 287 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow route-summary-watchlist preview summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

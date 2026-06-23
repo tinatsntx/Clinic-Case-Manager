@@ -622,6 +622,7 @@ Runtime gate ladder status:
 199. Dashboard CaseProof demo workflow route-summary-decision preview summary.
 200. Dashboard CaseProof demo workflow route-summary-staff-review preview summary.
 201. Dashboard CaseProof demo workflow route-summary-follow-up preview summary.
+202. Settings-only CaseProof readiness panel explicit status readout.
 
 Current next slice: prioritize visible local/dev CaseProof product progress by adding a dashboard-level synthetic workflow route-summary-watchlist preview summary, and must not bundle production routing decisions, send path, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
 

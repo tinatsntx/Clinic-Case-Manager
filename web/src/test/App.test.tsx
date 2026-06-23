@@ -3073,14 +3073,23 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessDashboard).getByText("CaseProof status")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Local/dev visible")).toBeInTheDocument();
     expect(
-      within(readinessDashboard).getByText("Settings can show account scope, lab directory, and synthetic workflow status.")
+      within(readinessDashboard).getByText(
+        "Settings can show account scope, lab directory, external-exchange draft gates, and synthetic workflow status."
+      )
     ).toBeInTheDocument();
-    expect(within(readinessDashboard).getByText("Backend connectivity")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Backend availability")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Connected")).toBeInTheDocument();
-    expect(within(readinessDashboard).getByText("Account-scope route")).toBeInTheDocument();
-    expect(within(readinessDashboard).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Account-scope status")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Lab-directory status")).toBeInTheDocument();
     expect(within(readinessDashboard).getAllByText("Available")).toHaveLength(2);
-    expect(within(readinessDashboard).getByText("Feature flags")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("External-exchange draft status")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Gated off")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText(
+        "Draft preparation and exchange routes remain disabled here; this panel does not call draft APIs or create drafts."
+      )
+    ).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Feature flag/gate status")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Routes responding")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Synthetic demo data")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Ready")).toBeInTheDocument();
@@ -3099,25 +3108,31 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessDashboard).getByText("Next setup action")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Next")).toBeInTheDocument();
     const readinessDetails = within(readinessRegion).getByRole("group", { name: "CaseProof readiness detail checks" });
-    expect(within(readinessDetails).getByText("Backend connectivity")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Backend availability")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("Connected")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("clinic-case-manager-sync-backend health check has responded.")).toBeInTheDocument();
-    expect(within(readinessDetails).getByText("Account-scope route")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Account-scope status")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("1 active scope returned from the read-only route.")).toBeInTheDocument();
-    expect(within(readinessDetails).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Lab-directory status")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("1 directory entry returned from the read-only route.")).toBeInTheDocument();
     expect(within(readinessDetails).getAllByText("Available")).toHaveLength(2);
-    expect(within(readinessDetails).getByText("Feature flags")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("External-exchange draft status")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Gated off")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Feature flag/gate status")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("Routes responding")).toBeInTheDocument();
     expect(
-      within(readinessDetails).getByText("accounts route responding; lab directory route responding; external exchange not called by this panel")
+      within(readinessDetails).getByText(
+        "accounts route responding; lab directory route responding; external-exchange drafts gated off; production and PHI behavior disabled"
+      )
     ).toBeInTheDocument();
     expect(within(readinessDetails).getByText("Synthetic demo data")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("Ready")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("1 synthetic lab entry available for local/dev display.")).toBeInTheDocument();
     expect(within(readinessRegion).getByText("Next setup action:")).toBeInTheDocument();
     expect(
-      within(readinessRegion).getAllByText("Review the synthetic workflow below; exchange and sending remain disabled.")
+      within(readinessRegion).getAllByText(
+        "Review the synthetic workflow below; exchange drafts, sending, and production flags remain disabled."
+      )
     ).toHaveLength(2);
     expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
     expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
@@ -3145,13 +3160,15 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessDashboard).getByText("CaseProof status")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Setup needed")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("One or more read-only display inputs is still unavailable.")).toBeInTheDocument();
-    expect(within(readinessDashboard).getByText("Backend connectivity")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Backend availability")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Connected")).toBeInTheDocument();
-    expect(within(readinessDashboard).getByText("Account-scope route")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Account-scope status")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Disabled")).toBeInTheDocument();
-    expect(within(readinessDashboard).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Lab-directory status")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("No entries")).toBeInTheDocument();
-    expect(within(readinessDashboard).getByText("Feature flags")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("External-exchange draft status")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Gated off")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Feature flag/gate status")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Partly off")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Synthetic demo data")).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Missing")).toBeInTheDocument();
@@ -3162,10 +3179,10 @@ describe("Clinic Case Manager web app", () => {
       )
     ).toBeInTheDocument();
     const readinessDetails = within(readinessRegion).getByRole("group", { name: "CaseProof readiness detail checks" });
-    expect(within(readinessDetails).getByText("Account-scope route")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Account-scope status")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("Disabled")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("The account-scope probe returned no display data.")).toBeInTheDocument();
-    expect(within(readinessDetails).getByText("Lab-directory route")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Lab-directory status")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("No entries")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("The read-only route responded, but no lab rows are visible for this account.")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("Partly off")).toBeInTheDocument();

@@ -704,20 +704,20 @@ export function SettingsPage({
     const accountRoute: ReadinessItem =
       caseProofAccountScopes === null
         ? {
-            label: "Account-scope route",
+            label: "Account-scope status",
             status: "Disabled",
             tone: "neutral",
             detail: "The account-scope probe returned no display data."
           }
         : caseProofAccountScopes.length === 0
           ? {
-              label: "Account-scope route",
+              label: "Account-scope status",
               status: "No scopes",
               tone: "warn",
               detail: "The read-only route responded, but no active memberships were returned."
             }
           : {
-              label: "Account-scope route",
+              label: "Account-scope status",
               status: "Available",
               tone: "good",
               detail: `${countText(caseProofAccountScopes.length, "active scope")} returned from the read-only route.`
@@ -725,34 +725,34 @@ export function SettingsPage({
     const labRoute: ReadinessItem =
       caseProofLabDirectoryError
         ? {
-            label: "Lab-directory route",
+            label: "Lab-directory status",
             status: "Error",
             tone: "danger",
             detail: "The route failed to load; raw backend payloads are not displayed here."
           }
         : caseProofLabDirectoryEntries === undefined
           ? {
-              label: "Lab-directory route",
+              label: "Lab-directory status",
               status: "Checking",
               tone: "neutral",
               detail: "Waiting for the read-only lab directory probe to finish."
             }
           : caseProofLabDirectoryEntries === null
             ? {
-                label: "Lab-directory route",
+                label: "Lab-directory status",
                 status: "Disabled",
                 tone: "neutral",
                 detail: "The lab-directory probe returned no display data."
               }
             : caseProofLabDirectoryEntries.length === 0
               ? {
-                  label: "Lab-directory route",
+                  label: "Lab-directory status",
                   status: "No entries",
                   tone: "warn",
                   detail: "The read-only route responded, but no lab rows are visible for this account."
                 }
               : {
-                  label: "Lab-directory route",
+                  label: "Lab-directory status",
                   status: "Available",
                   tone: "good",
                   detail: `${countText(caseProofLabDirectoryEntries.length, "directory entry")} returned from the read-only route.`
@@ -793,7 +793,7 @@ export function SettingsPage({
 
     return [
       {
-        label: "Backend connectivity",
+        label: "Backend availability",
         status: backendConnected ? "Connected" : "Unavailable",
         tone: backendConnected ? "good" : "danger",
         detail: backendConnected
@@ -803,7 +803,13 @@ export function SettingsPage({
       accountRoute,
       labRoute,
       {
-        label: "Feature flags",
+        label: "External-exchange draft status",
+        status: "Gated off",
+        tone: "neutral",
+        detail: "Draft preparation and exchange routes remain disabled here; this panel does not call draft APIs or create drafts."
+      },
+      {
+        label: "Feature flag/gate status",
         status: flagStatus,
         tone: flagTone,
         detail: [
@@ -815,7 +821,8 @@ export function SettingsPage({
               : caseProofLabDirectoryEntries === null
                 ? "lab directory off or inaccessible"
                 : "lab directory route responding",
-          "external exchange not called by this panel"
+          "external-exchange drafts gated off",
+          "production and PHI behavior disabled"
         ].join("; ")
       },
       syntheticReadiness
@@ -849,7 +856,7 @@ export function SettingsPage({
     if (caseProofLabDirectoryEntries.length === 0 || !caseProofLabDirectoryEntries.some((entry) => entry.synthetic)) {
       return "Load synthetic lab directory rows for a visible demo.";
     }
-    return "Review the synthetic workflow below; exchange and sending remain disabled.";
+    return "Review the synthetic workflow below; exchange drafts, sending, and production flags remain disabled.";
   }, [backendConnected, caseProofAccountScopes, caseProofLabDirectoryEntries, caseProofLabDirectoryError]);
   const readinessDashboardItems = useMemo<ReadinessItem[]>(() => {
     const accountsVisible = caseProofAccountScopes !== null && caseProofAccountScopes.length > 0;
@@ -868,7 +875,7 @@ export function SettingsPage({
             label: "CaseProof status",
             status: "Local/dev visible",
             tone: "good",
-            detail: "Settings can show account scope, lab directory, and synthetic workflow status."
+            detail: "Settings can show account scope, lab directory, external-exchange draft gates, and synthetic workflow status."
           }
         : caseProofLabDirectoryError
           ? {

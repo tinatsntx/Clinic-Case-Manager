@@ -42,6 +42,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryNotes,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryResolutions,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryRecaps,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStatuses,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryVerdicts,
@@ -71,6 +72,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryNotes,
   summarizeCaseProofDemoPacketHandoffRouteSummaryResolutions,
   summarizeCaseProofDemoPacketHandoffRouteSummaryClosures,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryRecaps,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStatuses,
   summarizeCaseProofDemoPacketHandoffRouteSummaryVerdicts,
@@ -406,6 +408,9 @@ export function DashboardPage({
   const caseProofDemoWorkflowRouteSummaryClosures = getSyntheticCaseProofDemoPacketHandoffRouteSummaryClosures();
   const caseProofDemoWorkflowRouteSummaryClosureSummary =
     summarizeCaseProofDemoPacketHandoffRouteSummaryClosures(caseProofDemoWorkflowRouteSummaryClosures);
+  const caseProofDemoWorkflowRouteSummaryRecaps = getSyntheticCaseProofDemoPacketHandoffRouteSummaryRecaps();
+  const caseProofDemoWorkflowRouteSummaryRecapSummary =
+    summarizeCaseProofDemoPacketHandoffRouteSummaryRecaps(caseProofDemoWorkflowRouteSummaryRecaps);
   const caseProofDemoGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails().filter(
     (item) => item.key !== "runtime-expansion"
   );
@@ -1484,6 +1489,39 @@ export function DashboardPage({
                 <div key={item.key} role="listitem" className="dashboard-cp-demo-route-summary-closure">
                   <div>
                     <strong>{item.routeSummaryClosureArea}</strong>
+                    <small>{item.detail}</small>
+                  </div>
+                  <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div
+            className="dashboard-cp-demo-route-summary-recaps"
+            role="group"
+            aria-label="CaseProof demo workflow route-summary-recap preview summary"
+          >
+            <div className="dashboard-cp-demo-route-summary-recap-summary">
+              <div>
+                <strong>Workflow route-summary-recap preview</strong>
+                <small>
+                  {caseProofDemoWorkflowRouteSummaryRecapSummary.visible} visible,{" "}
+                  {caseProofDemoWorkflowRouteSummaryRecapSummary.open} open item,{" "}
+                  {caseProofDemoWorkflowRouteSummaryRecapSummary.parked} parked,{" "}
+                  {caseProofDemoWorkflowRouteSummaryRecapSummary.outsideDemo} outside demo
+                </small>
+              </div>
+              <StatusPill tone="neutral">Read-only</StatusPill>
+            </div>
+            <div
+              className="dashboard-cp-demo-route-summary-recap-list"
+              role="list"
+              aria-label="CaseProof workflow route-summary-recap preview items"
+            >
+              {caseProofDemoWorkflowRouteSummaryRecaps.map((item) => (
+                <div key={item.key} role="listitem" className="dashboard-cp-demo-route-summary-recap">
+                  <div>
+                    <strong>{item.routeSummaryRecapArea}</strong>
                     <small>{item.detail}</small>
                   </div>
                   <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>

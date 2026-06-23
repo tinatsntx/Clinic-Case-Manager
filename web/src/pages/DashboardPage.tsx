@@ -21,10 +21,12 @@ import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import {
   getSyntheticCaseProofDemoPacketHandoffDependencies,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
+  getSyntheticCaseProofDemoPacketHandoffReviewStates,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffDependencies,
   summarizeCaseProofDemoPacketHandoffGuardrails,
+  summarizeCaseProofDemoPacketHandoffReviewStates,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
@@ -276,6 +278,9 @@ export function DashboardPage({
   const caseProofDemoWorkflowDependencies = getSyntheticCaseProofDemoPacketHandoffDependencies();
   const caseProofDemoWorkflowDependencySummary =
     summarizeCaseProofDemoPacketHandoffDependencies(caseProofDemoWorkflowDependencies);
+  const caseProofDemoWorkflowReviewStates = getSyntheticCaseProofDemoPacketHandoffReviewStates();
+  const caseProofDemoWorkflowReviewStateSummary =
+    summarizeCaseProofDemoPacketHandoffReviewStates(caseProofDemoWorkflowReviewStates);
   const caseProofDemoGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails().filter(
     (item) => item.key !== "runtime-expansion"
   );
@@ -630,6 +635,29 @@ export function DashboardPage({
                 <div key={item.key} role="listitem" className="dashboard-cp-demo-dependency">
                   <div>
                     <strong>{item.dependency}</strong>
+                    <small>{item.detail}</small>
+                  </div>
+                  <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="dashboard-cp-demo-review-states" role="group" aria-label="CaseProof demo workflow review-state summary">
+            <div className="dashboard-cp-demo-review-state-summary">
+              <div>
+                <strong>Workflow review states</strong>
+                <small>
+                  {caseProofDemoWorkflowReviewStateSummary.clear} clear, {caseProofDemoWorkflowReviewStateSummary.review} needs review,{" "}
+                  {caseProofDemoWorkflowReviewStateSummary.blocked} blocked
+                </small>
+              </div>
+              <StatusPill tone="neutral">Read-only</StatusPill>
+            </div>
+            <div className="dashboard-cp-demo-review-state-list" role="list" aria-label="CaseProof workflow review-state items">
+              {caseProofDemoWorkflowReviewStates.map((item) => (
+                <div key={item.key} role="listitem" className="dashboard-cp-demo-review-state">
+                  <div>
+                    <strong>{item.reviewArea}</strong>
                     <small>{item.detail}</small>
                   </div>
                   <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>

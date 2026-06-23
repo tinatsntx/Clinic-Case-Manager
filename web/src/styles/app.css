@@ -864,7 +864,8 @@ label {
 
 .dashboard-cp-demo-readiness,
 .dashboard-cp-demo-blockers,
-.dashboard-cp-demo-dependencies {
+.dashboard-cp-demo-dependencies,
+.dashboard-cp-demo-review-states {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   background: var(--ccm-card);
@@ -878,7 +879,9 @@ label {
 .dashboard-cp-demo-blocker-summary,
 .dashboard-cp-demo-blocker,
 .dashboard-cp-demo-dependency-summary,
-.dashboard-cp-demo-dependency {
+.dashboard-cp-demo-dependency,
+.dashboard-cp-demo-review-state-summary,
+.dashboard-cp-demo-review-state {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -890,7 +893,9 @@ label {
 .dashboard-cp-demo-blocker-summary div,
 .dashboard-cp-demo-blocker div,
 .dashboard-cp-demo-dependency-summary div,
-.dashboard-cp-demo-dependency div {
+.dashboard-cp-demo-dependency div,
+.dashboard-cp-demo-review-state-summary div,
+.dashboard-cp-demo-review-state div {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -898,21 +903,24 @@ label {
 
 .dashboard-cp-demo-readiness-list,
 .dashboard-cp-demo-blocker-list,
-.dashboard-cp-demo-dependency-list {
+.dashboard-cp-demo-dependency-list,
+.dashboard-cp-demo-review-state-list {
   display: grid;
   gap: 8px;
 }
 
 .dashboard-cp-demo-readiness-item,
 .dashboard-cp-demo-blocker,
-.dashboard-cp-demo-dependency {
+.dashboard-cp-demo-dependency,
+.dashboard-cp-demo-review-state {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
 }
 
 .dashboard-cp-demo-readiness small,
 .dashboard-cp-demo-blockers small,
-.dashboard-cp-demo-dependencies small {
+.dashboard-cp-demo-dependencies small,
+.dashboard-cp-demo-review-states small {
   color: var(--ccm-secondary-text);
 }
 

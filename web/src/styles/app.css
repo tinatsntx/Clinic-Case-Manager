@@ -873,7 +873,8 @@ label {
 .dashboard-cp-demo-route-blockers,
 .dashboard-cp-demo-route-choices,
 .dashboard-cp-demo-route-reviews,
-.dashboard-cp-demo-route-confirmations {
+.dashboard-cp-demo-route-confirmations,
+.dashboard-cp-demo-route-readiness-reviews {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   background: var(--ccm-card);
@@ -905,7 +906,9 @@ label {
 .dashboard-cp-demo-route-review-summary,
 .dashboard-cp-demo-route-review,
 .dashboard-cp-demo-route-confirmation-summary,
-.dashboard-cp-demo-route-confirmation {
+.dashboard-cp-demo-route-confirmation,
+.dashboard-cp-demo-route-readiness-review-summary,
+.dashboard-cp-demo-route-readiness-review {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -935,7 +938,9 @@ label {
 .dashboard-cp-demo-route-review-summary div,
 .dashboard-cp-demo-route-review div,
 .dashboard-cp-demo-route-confirmation-summary div,
-.dashboard-cp-demo-route-confirmation div {
+.dashboard-cp-demo-route-confirmation div,
+.dashboard-cp-demo-route-readiness-review-summary div,
+.dashboard-cp-demo-route-readiness-review div {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -952,7 +957,8 @@ label {
 .dashboard-cp-demo-route-blocker-list,
 .dashboard-cp-demo-route-choice-list,
 .dashboard-cp-demo-route-review-list,
-.dashboard-cp-demo-route-confirmation-list {
+.dashboard-cp-demo-route-confirmation-list,
+.dashboard-cp-demo-route-readiness-review-list {
   display: grid;
   gap: 8px;
 }
@@ -968,7 +974,8 @@ label {
 .dashboard-cp-demo-route-blocker,
 .dashboard-cp-demo-route-choice,
 .dashboard-cp-demo-route-review,
-.dashboard-cp-demo-route-confirmation {
+.dashboard-cp-demo-route-confirmation,
+.dashboard-cp-demo-route-readiness-review {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
 }
@@ -984,7 +991,8 @@ label {
 .dashboard-cp-demo-route-blockers small,
 .dashboard-cp-demo-route-choices small,
 .dashboard-cp-demo-route-reviews small,
-.dashboard-cp-demo-route-confirmations small {
+.dashboard-cp-demo-route-confirmations small,
+.dashboard-cp-demo-route-readiness-reviews small {
   color: var(--ccm-secondary-text);
 }
 

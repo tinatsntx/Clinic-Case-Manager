@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 253: Settings-only CaseProof packet handoff route-summary-chip preview summary.
+Slice 254: Settings-only CaseProof packet handoff route-summary-token preview summary.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof packet route summary chip preview
+feat: show CaseProof packet route summary token preview
 ```
 
 Observed results:
 
-- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff route-summary-chip preview summary with packet route-summary-chip preview, staff note route-summary-chip preview, delivery route-summary-chip preview, exchange route-summary-chip preview, and production route-summary-chip preview rows.
-- Reused the pure local synthetic workflow helper and added packet-handoff-route-summary-chip preview summary, Settings render, read-only/no-storage/no-control/no-PHI, and defensive-copy coverage.
-- Recorded hosted CI proof for Slice 252: Web Sync CI run `27994609682` passed for `ad642a18fa1ad36850f7cc57eed10c7296149742`.
+- Extended the Settings-only synthetic CaseProof demo workflow into a read-only packet handoff route-summary-token preview summary with packet route-summary-token preview, staff note route-summary-token preview, delivery route-summary-token preview, exchange route-summary-token preview, and production route-summary-token preview rows.
+- Reused the pure local synthetic workflow helper and added packet-handoff-route-summary-token preview summary, Settings render, read-only/no-storage/no-control/no-PHI, and defensive-copy coverage.
+- Recorded hosted CI proof for Slice 253: Web Sync CI run `27995005948` passed for `b0b29ac42a4e0d9035c68a6b46ba0f6c4735c73d`.
 - This slice adds no backend route, API client method, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, account switching, account-scoped case filtering, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, broader POST route persistence, broader terminal behavior, additional terminal draft writes, or PHI behavior.
-- Local verification passed: focused web demo workflow/App suite 2 files / 164 tests, web full suite 20 files / 325 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, backend build, `git diff --check` with CRLF warnings only, added-line credential scan, changed-line sensitive-pattern scan with only the intentional test guard regex, and stale current-marker scan.
+- Local verification passed: focused web demo workflow/App suite 2 files / 165 tests, web full suite 20 files / 326 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, backend build, `git diff --check` with CRLF warnings only, added-line secret scan, changed-line sensitive-pattern scan with only intentional safety-boundary/doc language and the test guard regex, and stale current-marker scan.
+- Slice 253 added a read-only packet handoff route-summary-chip preview summary with packet route-summary-chip preview, staff note route-summary-chip preview, delivery route-summary-chip preview, exchange route-summary-chip preview, and production route-summary-chip preview rows.
 - Slice 252 added a read-only packet handoff route-summary-badge preview summary with packet route-summary-badge preview, staff note route-summary-badge preview, delivery route-summary-badge preview, exchange route-summary-badge preview, and production route-summary-badge preview rows.
 - Slice 251 added a read-only packet handoff route-summary-marker preview summary with packet route-summary-marker preview, staff note route-summary-marker preview, delivery route-summary-marker preview, exchange route-summary-marker preview, and production route-summary-marker preview rows.
 - Slice 250 added a read-only packet handoff route-summary-signal preview summary with packet route-summary-signal preview, staff note route-summary-signal preview, delivery route-summary-signal preview, exchange route-summary-signal preview, and production route-summary-signal preview rows.
@@ -276,25 +277,25 @@ Direct GitHub run lookup for that marker returned Web Sync CI run `27994609682` 
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 252: Settings-only CaseProof packet handoff route-summary-badge preview summary.
+Slice 253: Settings-only CaseProof packet handoff route-summary-chip preview summary.
 
 Commit pushed to `origin/main`:
 
 ```text
-ad642a18fa1ad36850f7cc57eed10c7296149742
+b0b29ac42a4e0d9035c68a6b46ba0f6c4735c73d
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof packet route summary badge preview
+feat: show CaseProof packet route summary chip preview
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27994609682` passed for `ad642a18fa1ad36850f7cc57eed10c7296149742`.
-- Slice 252 local verification before push passed: focused web demo workflow/App suite 2 files / 163 tests; web full suite 20 files / 324 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests; backend build; `git diff --check` with CRLF warnings only; added-line credential scan; changed-line sensitive-pattern scan with only the intentional test guard regex; stale current-marker scan.
-- This proves the Slice 252 Settings-only CaseProof packet handoff route-summary-badge preview summary on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, broader POST route persistence, broader terminal behavior, additional terminal draft writes, operational routing decision, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27995005948` passed for `b0b29ac42a4e0d9035c68a6b46ba0f6c4735c73d`.
+- Slice 253 local verification before push passed: focused web demo workflow/App suite 2 files / 164 tests; web full suite 20 files / 325 tests; web production build; focused backend boundary/docs suite 3 files / 18 tests; backend full suite 153 files / 1391 tests; backend build; `git diff --check` with CRLF warnings only; added-line secret scan; changed-line sensitive-pattern scan with only intentional safety-boundary/doc language and the test guard regex; stale current-marker scan.
+- This proves the Slice 253 Settings-only CaseProof packet handoff route-summary-chip preview summary on hosted Web Sync CI; it adds no runtime source change, route, store method, SQL, API client, config, migration, write-path expansion, dispatch, lab exchange, lab acceptance, status-event write, public link, attachment, AI/model call, production flag enablement, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, broader POST route persistence, broader terminal behavior, additional terminal draft writes, operational routing decision, or PHI behavior.
 
 ## Historical Earlier Local-Verified Reference
 
@@ -350,6 +351,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 253 should keep visible local/dev CaseProof product progress moving, preferably by showing a read-only synthetic packet handoff route-summary-token preview, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 254 should keep visible local/dev CaseProof product progress moving, preferably by showing a read-only synthetic packet handoff route-summary-tag preview, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

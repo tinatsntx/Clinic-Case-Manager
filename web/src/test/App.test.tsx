@@ -740,6 +740,9 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open executive report" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open reports" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open CaseProof readiness" })).toBeInTheDocument();
+    expect(screen.getByText("CaseProof")).toBeInTheDocument();
+    expect(screen.getByText("Readiness panel")).toBeInTheDocument();
     expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);
     expect(screen.getByRole("complementary", { name: "Data status" })).toBeInTheDocument();
     expect(screen.getByText("Phone capture")).toBeInTheDocument();
@@ -759,6 +762,29 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText(/Web data fetched:/i)).toBeInTheDocument();
     expect(screen.getByText("CDL row")).toBeInTheDocument();
     expect(screen.getByText("Live web refresh on")).toBeInTheDocument();
+  });
+
+  it("opens the read-only CaseProof readiness panel from the dashboard shortcut", async () => {
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open CaseProof readiness" }));
+
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
+    expect(within(readinessRegion).getByRole("heading", { name: "CaseProof readiness" })).toBeInTheDocument();
+    await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
+    expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
+    expect(api.createCase).not.toHaveBeenCalled();
+    expect(api.updateCase).not.toHaveBeenCalled();
+    expect(api.deleteCase).not.toHaveBeenCalled();
+    expect(api.extractCaseFields).not.toHaveBeenCalled();
   });
 
   it("renders iPhone dashboard snapshot counts when available", async () => {

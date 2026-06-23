@@ -199,7 +199,7 @@ describe("CaseProof web account-scope display boundary", () => {
     ]);
   });
 
-  it("keeps the web display limited to App state and Settings only", () => {
+  it("keeps the web display limited to App state, Dashboard shortcut, and Settings only", () => {
     const matches = matchingFileTokens(webSurfaceFiles(), [
       { label: "CaseProof UI token", pattern: /\bCaseProof\b/u },
       { label: "caseproof route token", pattern: /caseproof|case-proof/iu },
@@ -214,8 +214,9 @@ describe("CaseProof web account-scope display boundary", () => {
     ]);
     const files = Array.from(new Set(matches.map((entry) => entry.split(" matched ")[0]))).sort();
 
-    expect(files).toEqual(["web/src/App.tsx", "web/src/pages/SettingsPage.tsx"]);
+    expect(files).toEqual(["web/src/App.tsx", "web/src/pages/DashboardPage.tsx", "web/src/pages/SettingsPage.tsx"]);
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
+    expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain("Open CaseProof readiness");
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).toContain('aria-label="CaseProof account scopes"');
     expect(readRepoFile("web/src/pages/SettingsPage.tsx")).not.toMatch(/\b(?:activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u);
   });

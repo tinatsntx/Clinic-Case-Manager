@@ -552,6 +552,13 @@ export function DashboardPage({
             </div>
             <StatusPill tone="neutral">Parked</StatusPill>
           </div>
+          <div className="dashboard-cp-demo-checklist" role="group" aria-label="CaseProof demo workflow setup checklist status">
+            <div>
+              <strong>Setup checklist status</strong>
+              <small>Synthetic checklist is visible in Settings; no action path is enabled.</small>
+            </div>
+            <StatusPill tone="good">Visible</StatusPill>
+          </div>
         </section>
 
         <section className="content-band dashboard-focus-panel" aria-label="Focused queue preview">

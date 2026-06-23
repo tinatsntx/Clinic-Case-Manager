@@ -838,7 +838,8 @@ label {
   color: var(--ccm-secondary-text);
 }
 
-.dashboard-cp-demo-next {
+.dashboard-cp-demo-next,
+.dashboard-cp-demo-checklist {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   background: #f7f9fb;
@@ -849,13 +850,15 @@ label {
   gap: 12px;
 }
 
-.dashboard-cp-demo-next div {
+.dashboard-cp-demo-next div,
+.dashboard-cp-demo-checklist div {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
 
-.dashboard-cp-demo-next small {
+.dashboard-cp-demo-next small,
+.dashboard-cp-demo-checklist small {
   color: var(--ccm-secondary-text);
 }
 

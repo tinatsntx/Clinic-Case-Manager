@@ -767,6 +767,14 @@ describe("Clinic Case Manager web app", () => {
     expect(within(demoNextSetup).getByText("Next setup cue")).toBeInTheDocument();
     expect(within(demoNextSetup).getByText("Review demo checklist in Settings before any send path exists.")).toBeInTheDocument();
     expect(within(demoNextSetup).getByText("Parked")).toBeInTheDocument();
+    const setupChecklistStatus = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow setup checklist status"
+    });
+    expect(within(setupChecklistStatus).getByText("Setup checklist status")).toBeInTheDocument();
+    expect(
+      within(setupChecklistStatus).getByText("Synthetic checklist is visible in Settings; no action path is enabled.")
+    ).toBeInTheDocument();
+    expect(within(setupChecklistStatus).getByText("Visible")).toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);

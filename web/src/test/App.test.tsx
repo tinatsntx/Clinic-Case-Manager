@@ -794,6 +794,30 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowReadinessChecklist).getByText("Exchange controls")).toBeInTheDocument();
     expect(within(workflowReadinessChecklist).getByText("Release safety")).toBeInTheDocument();
     expect(within(workflowReadinessChecklist).getByText("Review needed")).toBeInTheDocument();
+    const workflowReadinessBlockers = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow readiness blockers"
+    });
+    expect(within(workflowReadinessBlockers).getByText("Readiness blockers")).toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).getByText("2 needs review, 1 locked")).toBeInTheDocument();
+    expect(
+      within(workflowReadinessBlockers).getByRole("list", { name: "CaseProof workflow readiness blocker items" })
+    ).toBeInTheDocument();
+    expect(
+      within(within(workflowReadinessBlockers).getByRole("list", { name: "CaseProof workflow readiness blocker items" })).getAllByRole(
+        "listitem"
+      )
+    ).toHaveLength(3);
+    expect(within(workflowReadinessBlockers).getByText("Required items")).toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).getByText("Exchange controls")).toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).getByText("Release safety")).toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).getByText("Review needed")).toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).queryByText("Packet foundation")).not.toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).queryByText("Lab route")).not.toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowReadinessBlockers).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);

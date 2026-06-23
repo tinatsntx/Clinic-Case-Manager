@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 264: Dashboard CaseProof demo workflow readiness mini-checklist.
+Slice 265: Dashboard CaseProof demo workflow readiness blocker summary.
 
 Commit identity:
 
@@ -23,16 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: show CaseProof demo readiness checklist on dashboard
+feat: show CaseProof demo readiness blockers on dashboard
 ```
 
 Observed results:
 
-- Added a Dashboard CaseProof demo workflow readiness mini-checklist inside the existing passive demo detail band, showing synthetic ready, needs-review, and locked checklist counts plus minimized synthetic checklist rows.
-- Reused the existing local dashboard state, pure synthetic workflow helper, and styles only; no route, client, store, or backend behavior was added.
-- Recorded hosted CI proof for Slice 263: Web Sync CI run `27999468534` passed for `16876379c91c26ecb5a3be9ec538294bcb6618ce`.
+- Added a Dashboard CaseProof demo workflow readiness blocker summary inside the existing passive demo detail band, deriving the non-ready rows from the existing synthetic workflow checklist and showing the needs-review and locked counts.
+- Reused the existing local dashboard state, pure synthetic workflow checklist helper, and styles only; no route, client, store, or backend behavior was added.
+- Recorded hosted CI proof for Slice 264: Web Sync CI run `27999970738` passed for `80fa9c7d093d6005bf3969b5c4e82586fbea5857`.
 - This slice adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, upload/storage behavior, public link behavior, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
 - Local verification passed: focused App suite 1 file / 100 tests, focused synthetic workflow helper suite 1 file / 70 tests, web full suite 20 files / 331 tests, web production build, backend full suite 153 files / 1391 tests, backend build, focused backend guard suite 3 files / 20 tests, dashboard runtime side-effect scan with no matches, git diff --check with CRLF warnings only, added-line secret scan clear, added-line sensitive-boundary scan with intentional guardrail/docs/status language only, and stale current-marker scan.
+- Slice 264 added a Dashboard CaseProof demo workflow readiness mini-checklist inside the existing passive demo detail band, showing synthetic ready, needs-review, and locked checklist counts plus minimized synthetic checklist rows.
 - Slice 263 added a Dashboard CaseProof demo workflow setup checklist status cue inside the existing passive demo detail band, showing that the synthetic checklist is visible in Settings while no action path is enabled.
 - Slice 262 added a Dashboard CaseProof demo workflow next setup cue inside the existing passive demo detail band, pointing operators back to the Settings demo checklist while showing a parked status.
 - Slice 261 added a Dashboard CaseProof demo workflow safeguards group inside the existing passive demo detail band, showing disabled-safeguard counts and synthetic guardrail rows.
@@ -280,32 +281,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-16876379c91c26ecb5a3be9ec538294bcb6618ce
+80fa9c7d093d6005bf3969b5c4e82586fbea5857
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `27999468534` completed successfully. Slice 263 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `27999970738` completed successfully. Slice 264 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 263: Dashboard CaseProof demo workflow setup checklist status cue.
+Slice 264: Dashboard CaseProof demo workflow readiness mini-checklist.
 
 Commit pushed to `origin/main`:
 
 ```text
-16876379c91c26ecb5a3be9ec538294bcb6618ce
+80fa9c7d093d6005bf3969b5c4e82586fbea5857
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof demo setup checklist status on dashboard
+feat: show CaseProof demo readiness checklist on dashboard
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `27999468534` passed for `16876379c91c26ecb5a3be9ec538294bcb6618ce`.
-- Slice 263 local verification before push passed: focused App suite 1 file / 100 tests; web full suite 20 files / 331 tests; web production build after correcting the status pill tone; focused backend guard suite 3 files / 20 tests; backend full suite 153 files / 1391 tests; backend build; dashboard static-boundary scan with no matches; `git diff --check` with CRLF warnings only; added-line secret scan clear; added-line sensitive-boundary scan with intentional guardrail/docs/status language only; and stale current-marker scan.
-- This proves the Slice 263 Dashboard CaseProof demo workflow setup checklist status cue on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `27999970738` passed for `80fa9c7d093d6005bf3969b5c4e82586fbea5857`.
+- Slice 264 local verification before push passed: focused App suite 1 file / 100 tests; focused synthetic workflow helper suite 1 file / 70 tests; web full suite 20 files / 331 tests; web production build; backend full suite 153 files / 1391 tests; backend build; focused backend guard suite 3 files / 20 tests; dashboard runtime side-effect scan with no matches; `git diff --check` with CRLF warnings only; added-line secret scan clear; added-line sensitive-boundary scan with intentional guardrail/docs/status language only; and stale current-marker scan.
+- This proves the Slice 264 Dashboard CaseProof demo workflow readiness mini-checklist on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
 ## Historical Earlier Local-Verified Reference
 
 Slice 76: record hosted CI evidence for Slice 75.
@@ -360,6 +361,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 264 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow readiness blocker summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 265 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow readiness dependency summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

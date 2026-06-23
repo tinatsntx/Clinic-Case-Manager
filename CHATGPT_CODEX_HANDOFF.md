@@ -7,9 +7,9 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 249 Settings-only CaseProof packet handoff route-summary-indicator preview summary.
-- Most recent audited coordination marker before this status update: `cc7f7c14aee967ab1ae6e502e9ea31b7cc2d1804`; direct GitHub run lookup returned Web Sync CI run `27992812564` completed successfully.
-- Latest CI-verified CaseProof slice: Slice 248 at `cc7f7c14aee967ab1ae6e502e9ea31b7cc2d1804`, with Web Sync CI run `27992812564` passed.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 250 Settings-only CaseProof packet handoff route-summary-signal preview summary.
+- Most recent audited coordination marker before this status update: `32478ad6151f840b934ba16a9c61e7c2727574e9`; direct GitHub run lookup returned Web Sync CI run `27993282325` completed successfully.
+- Latest CI-verified CaseProof slice: Slice 249 at `32478ad6151f840b934ba16a9c61e7c2727574e9`, with Web Sync CI run `27993282325` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
@@ -116,7 +116,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 237 direct GitHub check: `gh run view 27987550676 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27987550676` completed successfully for `5aa8ded138ad32b5612d3a32006e5c66d8da366a`.
 - Slice 236 direct GitHub check: `gh run view 27986937344 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27986937344` completed successfully for `01708c4e49a0c9c627acb90390ee7313524355d2`.
 - Slice 235 direct GitHub check: `gh run list --commit 14b6673fff7433c71ef586a7a1d18c659558869d --limit 10 --json databaseId,name,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27982449108` completed successfully.
-- Current action: prioritize visible local/dev CaseProof product progress after Slice 249. The Settings-only readiness dashboard, synthetic demo workflow view showing a case packet moving toward lab readiness, and synthetic packet workflow ladder are already visible in Settings; the next safe target should deepen that story with a read-only synthetic packet handoff route-summary-signal preview, still without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+- Current action: prioritize visible local/dev CaseProof product progress after Slice 250. The Settings-only readiness dashboard, synthetic demo workflow view showing a case packet moving toward lab readiness, and synthetic packet workflow ladder are already visible in Settings; the next safe target should deepen that story with a read-only synthetic packet handoff route-summary-marker preview, still without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 - Historical external-exchange checkpoints remain complete and recorded, including External exchange/send planning is complete, Pure external exchange/send non-dispatch contract is complete, the disabled external exchange/send runtime flag scaffold, External exchange/send route-manifest and disabled-route planning is complete, pure external exchange/send route-policy contract, and enabled synthetic metadata-only route policy adoption is complete.
 
 ## 2026-06-22 CaseProof Slice 215 Settings-Only Packet Handoff Route-Summary-Card Preview Summary
@@ -408,6 +408,14 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Recorded hosted CI proof for Slice 248: Web Sync CI run `27992812564` passed for `cc7f7c14aee967ab1ae6e502e9ea31b7cc2d1804`.
 - This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, owner gate, account switching, account-scoped case filtering, operational routing decision, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, broader terminal behavior, additional terminal draft writes, or PHI behavior.
 - Local verification passed: focused web demo workflow/App suite 2 files / 160 tests, web full suite 20 files / 321 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, backend build, `git diff --check`, changed-line sensitive-pattern scans, and stale current-marker scan.
+
+## 2026-06-22 CaseProof Slice 250 Settings-Only Packet Handoff Route-Summary-Signal Preview Summary
+
+- Extended the Settings-only synthetic demo workflow into a read-only CaseProof packet handoff route-summary-signal preview summary with packet route-summary-signal preview, staff note route-summary-signal preview, delivery route-summary-signal preview, exchange route-summary-signal preview, and production route-summary-signal preview rows.
+- Reused the pure local synthetic workflow preview helper; no backend route, API client method, API call, persistence, storage, URL state, action control, or form control is added.
+- Recorded hosted CI proof for Slice 249: Web Sync CI run `27993282325` passed for `32478ad6151f840b934ba16a9c61e7c2727574e9`.
+- This slice adds no backend route, write path, auth integration, seed data, migration, production flag enablement, dispatch, lab exchange, status-event write, public/no-login link, upload/storage path, AI/model call, owner gate, account switching, account-scoped case filtering, operational routing decision, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, broader terminal behavior, additional terminal draft writes, or PHI behavior.
+- Local verification passed: focused web demo workflow/App suite 2 files / 161 tests, web full suite 20 files / 322 tests, web production build, focused backend boundary/docs suite 3 files / 18 tests, backend full suite 153 files / 1391 tests, backend build, `git diff --check`, changed-line sensitive-pattern scans, and stale current-marker scan.
 
 ## 2026-06-22 CaseProof Slice 214 Settings-Only Packet Handoff Route-Final-Check Preview Summary
 

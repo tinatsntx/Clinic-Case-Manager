@@ -26,6 +26,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffOutcomes,
   getSyntheticCaseProofDemoPacketHandoffReadinessToRoute,
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
+  getSyntheticCaseProofDemoPacketHandoffRouteBlockers,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffDependencies,
@@ -35,6 +36,7 @@ import {
   summarizeCaseProofDemoPacketHandoffOutcomes,
   summarizeCaseProofDemoPacketHandoffReadinessToRoute,
   summarizeCaseProofDemoPacketHandoffReviewStates,
+  summarizeCaseProofDemoPacketHandoffRouteBlockers,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
@@ -301,6 +303,9 @@ export function DashboardPage({
   const caseProofDemoWorkflowReadinessToRoute = getSyntheticCaseProofDemoPacketHandoffReadinessToRoute();
   const caseProofDemoWorkflowReadinessToRouteSummary =
     summarizeCaseProofDemoPacketHandoffReadinessToRoute(caseProofDemoWorkflowReadinessToRoute);
+  const caseProofDemoWorkflowRouteBlockers = getSyntheticCaseProofDemoPacketHandoffRouteBlockers();
+  const caseProofDemoWorkflowRouteBlockerSummary =
+    summarizeCaseProofDemoPacketHandoffRouteBlockers(caseProofDemoWorkflowRouteBlockers);
   const caseProofDemoGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails().filter(
     (item) => item.key !== "runtime-expansion"
   );
@@ -770,6 +775,29 @@ export function DashboardPage({
                 <div key={item.key} role="listitem" className="dashboard-cp-demo-readiness-to-route-item">
                   <div>
                     <strong>{item.readinessArea}</strong>
+                    <small>{item.detail}</small>
+                  </div>
+                  <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="dashboard-cp-demo-route-blockers" role="group" aria-label="CaseProof demo workflow route-blocker summary">
+            <div className="dashboard-cp-demo-route-blocker-summary">
+              <div>
+                <strong>Workflow route blockers</strong>
+                <small>
+                  {caseProofDemoWorkflowRouteBlockerSummary.clear} clear, {caseProofDemoWorkflowRouteBlockerSummary.review} needs review,{" "}
+                  {caseProofDemoWorkflowRouteBlockerSummary.blocked} blocked
+                </small>
+              </div>
+              <StatusPill tone="neutral">Read-only</StatusPill>
+            </div>
+            <div className="dashboard-cp-demo-route-blocker-list" role="list" aria-label="CaseProof workflow route-blocker items">
+              {caseProofDemoWorkflowRouteBlockers.map((item) => (
+                <div key={item.key} role="listitem" className="dashboard-cp-demo-route-blocker">
+                  <div>
+                    <strong>{item.blockerArea}</strong>
                     <small>{item.detail}</small>
                   </div>
                   <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>

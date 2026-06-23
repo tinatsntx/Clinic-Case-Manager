@@ -545,6 +545,13 @@ export function DashboardPage({
               ))}
             </div>
           </div>
+          <div className="dashboard-cp-demo-next" role="group" aria-label="CaseProof demo workflow next setup">
+            <div>
+              <strong>Next setup cue</strong>
+              <small>Review demo checklist in Settings before any send path exists.</small>
+            </div>
+            <StatusPill tone="neutral">Parked</StatusPill>
+          </div>
         </section>
 
         <section className="content-band dashboard-focus-panel" aria-label="Focused queue preview">

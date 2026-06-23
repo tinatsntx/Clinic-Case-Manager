@@ -838,6 +838,27 @@ label {
   color: var(--ccm-secondary-text);
 }
 
+.dashboard-cp-demo-next {
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: #f7f9fb;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.dashboard-cp-demo-next div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dashboard-cp-demo-next small {
+  color: var(--ccm-secondary-text);
+}
+
 .attention-band {
   display: grid;
   gap: 14px;

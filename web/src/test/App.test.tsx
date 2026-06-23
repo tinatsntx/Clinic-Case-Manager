@@ -761,6 +761,12 @@ describe("Clinic Case Manager web app", () => {
     expect(within(demoSafeguards).getByText("Write path")).toBeInTheDocument();
     expect(within(demoSafeguards).getByText("External transfer")).toBeInTheDocument();
     expect(within(demoSafeguards).queryByText("Runtime expansion")).not.toBeInTheDocument();
+    const demoNextSetup = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow next setup"
+    });
+    expect(within(demoNextSetup).getByText("Next setup cue")).toBeInTheDocument();
+    expect(within(demoNextSetup).getByText("Review demo checklist in Settings before any send path exists.")).toBeInTheDocument();
+    expect(within(demoNextSetup).getByText("Parked")).toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);

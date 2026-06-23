@@ -44,6 +44,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryCells,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryFields,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryValues,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryMetrics,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -101,6 +102,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryCells,
   summarizeCaseProofDemoPacketHandoffRouteSummaryFields,
   summarizeCaseProofDemoPacketHandoffRouteSummaryValues,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryMetrics,
   summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
   summarizeCaseProofDemoPacketHandoffRouteSummaryBoards,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -202,7 +204,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryColumns: getSyntheticCaseProofDemoPacketHandoffRouteSummaryColumns(),
       handoffRouteSummaryCells: getSyntheticCaseProofDemoPacketHandoffRouteSummaryCells(),
       handoffRouteSummaryFields: getSyntheticCaseProofDemoPacketHandoffRouteSummaryFields(),
-      handoffRouteSummaryValues: getSyntheticCaseProofDemoPacketHandoffRouteSummaryValues()
+      handoffRouteSummaryValues: getSyntheticCaseProofDemoPacketHandoffRouteSummaryValues(),
+      handoffRouteSummaryMetrics: getSyntheticCaseProofDemoPacketHandoffRouteSummaryMetrics()
     });
 
     expect(serialized).not.toMatch(
@@ -1762,6 +1765,38 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-metric rows", () => {
+    const handoffRouteSummaryMetrics = getSyntheticCaseProofDemoPacketHandoffRouteSummaryMetrics();
+
+    expect(handoffRouteSummaryMetrics.map((item) => item.key)).toEqual([
+      "packet-route-summary-metric",
+      "staff-note-route-summary-metric",
+      "delivery-route-summary-metric",
+      "exchange-route-summary-metric",
+      "production-route-summary-metric"
+    ]);
+    expect(handoffRouteSummaryMetrics.find((item) => item.key === "staff-note-route-summary-metric")).toMatchObject({
+      routeSummaryMetricArea: "Staff note route-summary-metric preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-metric preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryMetrics.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-metric context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-metric preview item.",
+      "Delivery route-summary-metric context stays parked in this demo.",
+      "Exchange route-summary-metric context stays parked in this demo.",
+      "Production route-summary-metric context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryMetrics(handoffRouteSummaryMetrics)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -2171,6 +2206,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryValues()[0]?.routeSummaryValueArea).toBe(
       "Packet route-summary-value preview"
+    );
+    const handoffRouteSummaryMetrics = getSyntheticCaseProofDemoPacketHandoffRouteSummaryMetrics();
+    handoffRouteSummaryMetrics[0] = {
+      ...handoffRouteSummaryMetrics[0],
+      routeSummaryMetricArea: "Mutated route-summary-metric"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryMetrics()[0]?.routeSummaryMetricArea).toBe(
+      "Packet route-summary-metric preview"
     );
   });
 });

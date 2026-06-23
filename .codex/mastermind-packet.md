@@ -12,30 +12,31 @@ Updated: 2026-06-23
 
 ## Latest Local-Verified Slice
 
-Slice 295: Dashboard CaseProof demo workflow route-summary-readout preview summary.
+Slice 296: Dashboard CaseProof demo workflow route-summary-brief preview summary.
 
 Commit identity:
 
 ```text
-Slice 295 local working tree in this commit; latest pushed marker before this slice is 6e1998807a3b9dc5bba6518842444800f21ee801; latest CI-verified CaseProof slice marker is 6e1998807a3b9dc5bba6518842444800f21ee801
+Slice 296 local working tree in this commit; latest pushed marker before this slice is bf7c405a33f9d96bc7bb09888618682f24f9a6c7; latest CI-verified CaseProof slice marker is bf7c405a33f9d96bc7bb09888618682f24f9a6c7
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof demo route-summary-readouts on dashboard
+feat: show CaseProof demo route-summary-briefs on dashboard
 ```
 
 Observed results:
 
-- Added a passive Dashboard CaseProof demo workflow route-summary-readout preview summary inside the existing synthetic workflow detail band.
-- The summary reuses the existing pure synthetic handoff route-summary-readout rows and shows `1 visible, 1 open item, 2 parked, 1 outside demo` plus Packet route-summary-readout preview, Staff note route-summary-readout preview, Delivery route-summary-readout preview, Exchange route-summary-readout preview, and Production route-summary-readout preview.
-- Recorded hosted CI proof for Slice 294: Web Sync CI run `28040096219` passed for `6e1998807a3b9dc5bba6518842444800f21ee801`.
+- Added a passive Dashboard CaseProof demo workflow route-summary-brief preview summary inside the existing synthetic workflow detail band.
+- The summary reuses the existing pure synthetic handoff route-summary-brief rows and shows `1 visible, 1 open item, 2 parked, 1 outside demo` plus Packet route-summary-brief preview, Staff note route-summary-brief preview, Delivery route-summary-brief preview, Exchange route-summary-brief preview, and Production route-summary-brief preview.
+- Recorded hosted CI proof for Slice 295: Web Sync CI run `28041310226` passed for `bf7c405a33f9d96bc7bb09888618682f24f9a6c7`.
+- Slice 295 added a Dashboard CaseProof demo workflow route-summary-readout preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-readout rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 293 added a Dashboard CaseProof demo workflow route-summary-closure preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-closure rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 294 added a Dashboard CaseProof demo workflow route-summary-recap preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-recap rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 292 hardened the existing Settings-only CaseProof readiness proof so backend-unavailable and lab-directory-error states still render the readiness panel with backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, next setup action, and no controls/forms/links.
 - This slice adds no backend route, API client method, new API call, storage, URL state, action control, form control, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, upload/storage behavior, public link behavior, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
-- Local verification passed: focused App CaseProof readiness suite 1 file / 4 tests; focused App dashboard suite 1 file / 1 test; web full suite 20 files / 332 tests; web production build; focused backend docs guard 1 file / 7 tests; backend full suite 153 files / 1391 tests; backend build; dashboard runtime side-effect scan; added-line secret-value scan; added-line sensitive-boundary scan; route/config/API-client diff scan; stale-current marker scan; and `git diff --check` with CRLF warnings only.
+- Local verification passed: focused App dashboard suite 1 file / 1 test; web full suite 20 files / 332 tests; web production build; focused backend docs guard 1 file / 7 tests; backend full suite 153 files / 1391 tests; backend build; dashboard runtime side-effect scan; added-line secret-value scan; added-line sensitive-boundary scan; route/config/API-client diff scan; stale-current marker scan; and `git diff --check` with CRLF warnings only.
 - Slice 292 added a Dashboard CaseProof demo workflow route-summary-resolution preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-resolution rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 291 added a Dashboard CaseProof demo workflow route-summary-escalation preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-escalation rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 290 clarified the Settings-only CaseProof readiness panel so it visibly states that the panel always renders, is read-only, and is synthetic-safe.
@@ -312,32 +313,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-6e1998807a3b9dc5bba6518842444800f21ee801
+bf7c405a33f9d96bc7bb09888618682f24f9a6c7
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `28040096219` completed successfully. Slice 294 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `28041310226` completed successfully. Slice 295 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 294: Dashboard CaseProof demo workflow route-summary-recap preview summary.
+Slice 295: Dashboard CaseProof demo workflow route-summary-readout preview summary.
 
 Commit pushed to `origin/main`:
 
 ```text
-6e1998807a3b9dc5bba6518842444800f21ee801
+bf7c405a33f9d96bc7bb09888618682f24f9a6c7
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof demo route-summary-recaps on dashboard
+feat: show CaseProof demo route-summary-readouts on dashboard
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `28040096219` passed for `6e1998807a3b9dc5bba6518842444800f21ee801`.
-- Slice 294 local verification before push passed: focused App dashboard suite 1 file / 9 tests; isolated offline-outbox rerun 1 file / 3 tests after an initial concurrent full-suite timeout; web full-suite rerun 20 files / 332 tests; web production build; focused backend docs guard 1 file / 7 tests; backend full suite 153 files / 1391 tests; backend build; dashboard runtime side-effect scan; added-line secret-value scan; added-line sensitive-boundary scan; route/config/API-client diff scan; stale-current marker scan; and `git diff --check` with CRLF warnings only.
-- This proves the Slice 294 Dashboard CaseProof demo workflow route-summary-recap preview summary on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `28041310226` passed for `bf7c405a33f9d96bc7bb09888618682f24f9a6c7`.
+- Slice 295 local verification before push passed: focused App CaseProof readiness suite 1 file / 4 tests; focused App dashboard suite 1 file / 1 test; web full suite 20 files / 332 tests; web production build; focused backend docs guard 1 file / 7 tests; backend full suite 153 files / 1391 tests; backend build; dashboard runtime side-effect scan; added-line secret-value scan; added-line sensitive-boundary scan; route/config/API-client diff scan; stale-current marker scan; and `git diff --check` with CRLF warnings only.
+- This proves the Slice 295 Dashboard CaseProof demo workflow route-summary-readout preview summary on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
 ## Historical Earlier Local-Verified Reference
 
 Slice 76: record hosted CI evidence for Slice 75.
@@ -392,6 +393,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 295 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow route-summary-brief preview summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 296 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow route-summary-digest preview summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

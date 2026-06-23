@@ -16,10 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 290 Settings-only CaseProof readiness visibility contract.
-- Latest GitHub CI-verified CaseProof slice commit: `d0e37650cafe07d1598b946eb347e92b1b8551b6`
-- Latest GitHub CI evidence: Web Sync CI run `28035312175` passed for `d0e37650cafe07d1598b946eb347e92b1b8551b6`
-- Latest audited repository marker: `d0e37650cafe07d1598b946eb347e92b1b8551b6`; Web Sync CI run `28035312175` passed.
+- Latest local-verified slice in this working tree: Slice 291 Dashboard CaseProof demo workflow route-summary-escalation preview summary.
+- Latest GitHub CI-verified CaseProof slice commit: `2682075a1aa117bf2cc6e626cf3ba0b038588ef6`
+- Latest GitHub CI evidence: Web Sync CI run `28036116027` passed for `2682075a1aa117bf2cc6e626cf3ba0b038588ef6`
+- Latest audited repository marker: `2682075a1aa117bf2cc6e626cf3ba0b038588ef6`; Web Sync CI run `28036116027` passed.
 - GitHub check for Slice 287: direct `gh run list --commit 9fb86de93023a0c394f715db0ab2d3fbc1ce82e7 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `28033329771` completed successfully.
 - GitHub check for Slice 286: direct `gh run list --commit f4162bf969e5e5fbe31c2e35bc386385499542ce --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
 - GitHub check for Slice 285: direct `gh run list --commit ee186a9c257df410675b6a4d3a874fd81825641a --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
@@ -2230,9 +2230,17 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Clarified the Settings-only CaseProof readiness panel so it visibly states that the panel always renders, is read-only, and is synthetic-safe.
 - The panel explicitly names backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action as its always-visible readiness contract.
 - Reused the existing Settings route, account-scope/lab-directory display state, and static draft-gate copy only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior is added.
-- Recorded hosted CI proof for Slice 289: Web Sync CI run `28035312175` passed for `d0e37650cafe07d1598b946eb347e92b1b8551b6`.
+- Recorded hosted CI proof for Slice 290: Web Sync CI run `28036116027` passed for `2682075a1aa117bf2cc6e626cf3ba0b038588ef6`.
 - Local verification passed: focused App CaseProof readiness suite 1 file / 3 tests; web full suite 20 files / 331 tests; web production build; Settings readiness runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, CaseProof readiness UI scan, and `git diff --check` with CRLF warnings only.
+
+## Slice 291 Verification Summary
+
+- Added a passive Dashboard CaseProof demo workflow route-summary-escalation preview summary inside the existing synthetic workflow detail band.
+- The summary reuses the existing pure synthetic handoff route-summary-escalation rows and shows `1 visible, 1 open item, 2 parked, 1 outside demo` plus Packet route-summary-escalation preview, Staff note route-summary-escalation preview, Delivery route-summary-escalation preview, Exchange route-summary-escalation preview, and Production route-summary-escalation preview.
+- Reused the existing pure local synthetic workflow route-summary-escalation helper and dashboard styles only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior is added.
+- Recorded hosted CI proof for Slice 290: Web Sync CI run `28036116027` passed for `2682075a1aa117bf2cc6e626cf3ba0b038588ef6`.
+- Local verification passed: focused App dashboard suite 1 file / 9 tests; web full suite 20 files / 331 tests; web production build; dashboard runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, and `git diff --check` with CRLF warnings only.
 
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow route-summary-escalation preview summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow route-summary-resolution preview summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

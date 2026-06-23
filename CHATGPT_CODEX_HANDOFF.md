@@ -7,9 +7,9 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 290 Settings-only CaseProof readiness visibility contract.
-- Most recent audited coordination marker before this status update: `d0e37650cafe07d1598b946eb347e92b1b8551b6`; direct GitHub run lookup returned Web Sync CI run `28035312175` completed successfully.
-- Latest CI-verified CaseProof slice: Slice 289 at `d0e37650cafe07d1598b946eb347e92b1b8551b6`, with Web Sync CI run `28035312175` passed.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 291 Dashboard CaseProof demo workflow route-summary-escalation preview summary.
+- Most recent audited coordination marker before this status update: `2682075a1aa117bf2cc6e626cf3ba0b038588ef6`; direct GitHub run lookup returned Web Sync CI run `28036116027` completed successfully.
+- Latest CI-verified CaseProof slice: Slice 290 at `2682075a1aa117bf2cc6e626cf3ba0b038588ef6`, with Web Sync CI run `28036116027` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
@@ -116,7 +116,7 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 237 direct GitHub check: `gh run view 27987550676 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27987550676` completed successfully for `5aa8ded138ad32b5612d3a32006e5c66d8da366a`.
 - Slice 236 direct GitHub check: `gh run view 27986937344 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27986937344` completed successfully for `01708c4e49a0c9c627acb90390ee7313524355d2`.
 - Slice 235 direct GitHub check: `gh run list --commit 14b6673fff7433c71ef586a7a1d18c659558869d --limit 10 --json databaseId,name,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27982449108` completed successfully.
-- Current action: prioritize visible local/dev CaseProof product progress after Slice 290. The Settings-only readiness panel now visibly states that it always renders, is read-only, and is synthetic-safe; the dashboard still exposes the CaseProof readiness shortcut, the read-only CaseProof Demo shortcut, and the passive synthetic workflow detail band through route-summary-attention. The next safe target should add a dashboard-level synthetic workflow route-summary-escalation preview summary, still without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+- Current action: prioritize visible local/dev CaseProof product progress after Slice 291. The Settings-only readiness panel visibly states that it always renders, is read-only, and is synthetic-safe; the dashboard exposes the CaseProof readiness shortcut, the read-only CaseProof Demo shortcut, and the passive synthetic workflow detail band through route-summary-escalation. The next safe target should add a dashboard-level synthetic workflow route-summary-resolution preview summary, still without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 - Historical external-exchange checkpoints remain complete and recorded, including External exchange/send planning is complete, Pure external exchange/send non-dispatch contract is complete, the disabled external exchange/send runtime flag scaffold, External exchange/send route-manifest and disabled-route planning is complete, pure external exchange/send route-policy contract, and enabled synthetic metadata-only route policy adoption is complete.
 
 ## 2026-06-22 CaseProof Slice 215 Settings-Only Packet Handoff Route-Summary-Card Preview Summary
@@ -733,8 +733,16 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Clarified the Settings-only CaseProof readiness panel so it visibly states that the panel always renders, is read-only, and is synthetic-safe.
 - The panel explicitly names backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action as its always-visible readiness contract.
 - Reused the existing Settings route, account-scope/lab-directory display state, and static draft-gate copy only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior is added.
-- Recorded hosted CI proof for Slice 289: Web Sync CI run `28035312175` passed for `d0e37650cafe07d1598b946eb347e92b1b8551b6`.
+- Recorded hosted CI proof for Slice 290: Web Sync CI run `28036116027` passed for `2682075a1aa117bf2cc6e626cf3ba0b038588ef6`.
 - Local verification passed: focused App CaseProof readiness suite 1 file / 3 tests; web full suite 20 files / 331 tests; web production build; Settings readiness runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, CaseProof readiness UI scan, and `git diff --check` with CRLF warnings only.
+
+## 2026-06-23 CaseProof Slice 291 Dashboard Route-Summary-Escalation Preview Summary
+
+- Added a passive Dashboard CaseProof demo workflow route-summary-escalation preview summary inside the existing synthetic workflow detail band.
+- The summary reuses the existing pure synthetic handoff route-summary-escalation rows and shows `1 visible, 1 open item, 2 parked, 1 outside demo` plus Packet route-summary-escalation preview, Staff note route-summary-escalation preview, Delivery route-summary-escalation preview, Exchange route-summary-escalation preview, and Production route-summary-escalation preview.
+- Reused the existing pure local synthetic workflow helper and dashboard styles only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior is added.
+- Recorded hosted CI proof for Slice 290: Web Sync CI run `28036116027` passed for `2682075a1aa117bf2cc6e626cf3ba0b038588ef6`.
+- Local verification passed: focused App dashboard suite 1 file / 9 tests; web full suite 20 files / 331 tests; web production build; dashboard runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, and `git diff --check` with CRLF warnings only.
 
 ## 2026-06-22 CaseProof Slice 214 Settings-Only Packet Handoff Route-Final-Check Preview Summary
 

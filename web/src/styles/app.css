@@ -886,6 +886,7 @@ label {
 .dashboard-cp-demo-route-summary-statuses,
 .dashboard-cp-demo-route-summary-verdicts,
 .dashboard-cp-demo-route-summary-attentions,
+.dashboard-cp-demo-route-summary-escalations,
 .dashboard-cp-demo-route-summary-watchlists {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
@@ -943,6 +944,8 @@ label {
 .dashboard-cp-demo-route-summary-verdict,
 .dashboard-cp-demo-route-summary-attention-summary,
 .dashboard-cp-demo-route-summary-attention,
+.dashboard-cp-demo-route-summary-escalation-summary,
+.dashboard-cp-demo-route-summary-escalation,
 .dashboard-cp-demo-route-summary-watchlist-summary,
 .dashboard-cp-demo-route-summary-watchlist {
   display: grid;
@@ -999,6 +1002,8 @@ label {
 .dashboard-cp-demo-route-summary-verdict div,
 .dashboard-cp-demo-route-summary-attention-summary div,
 .dashboard-cp-demo-route-summary-attention div,
+.dashboard-cp-demo-route-summary-escalation-summary div,
+.dashboard-cp-demo-route-summary-escalation div,
 .dashboard-cp-demo-route-summary-watchlist-summary div,
 .dashboard-cp-demo-route-summary-watchlist div {
   display: grid;
@@ -1030,6 +1035,7 @@ label {
 .dashboard-cp-demo-route-summary-status-list,
 .dashboard-cp-demo-route-summary-verdict-list,
 .dashboard-cp-demo-route-summary-attention-list,
+.dashboard-cp-demo-route-summary-escalation-list,
 .dashboard-cp-demo-route-summary-watchlist-list {
   display: grid;
   gap: 8px;
@@ -1059,6 +1065,7 @@ label {
 .dashboard-cp-demo-route-summary-status,
 .dashboard-cp-demo-route-summary-verdict,
 .dashboard-cp-demo-route-summary-attention,
+.dashboard-cp-demo-route-summary-escalation,
 .dashboard-cp-demo-route-summary-watchlist {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
@@ -1088,6 +1095,7 @@ label {
 .dashboard-cp-demo-route-summary-statuses small,
 .dashboard-cp-demo-route-summary-verdicts small,
 .dashboard-cp-demo-route-summary-attentions small,
+.dashboard-cp-demo-route-summary-escalations small,
 .dashboard-cp-demo-route-summary-watchlists small {
   color: var(--ccm-secondary-text);
 }

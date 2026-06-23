@@ -1481,6 +1481,43 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryAttentions).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryAttentions).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryAttentions).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryEscalations = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-escalation preview summary"
+    });
+    expect(
+      within(workflowRouteSummaryEscalations).getByText("Workflow route-summary-escalation preview")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryEscalations).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryEscalations).getByRole("list", {
+        name: "CaseProof workflow route-summary-escalation preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryEscalations).getByRole("list", {
+          name: "CaseProof workflow route-summary-escalation preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummaryEscalations).getByText("Packet route-summary-escalation preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).getByText("Staff note route-summary-escalation preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).getByText("Delivery route-summary-escalation preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).getByText("Exchange route-summary-escalation preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).getByText("Production route-summary-escalation preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryEscalations).getByText(
+        "Synthetic staff note remains the open route-summary-escalation preview item."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryEscalations).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

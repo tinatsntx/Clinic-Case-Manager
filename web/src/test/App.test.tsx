@@ -1104,6 +1104,37 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRoutePreflights).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRoutePreflights).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRoutePreflights).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteFinalChecks = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-final-check preview summary"
+    });
+    expect(within(workflowRouteFinalChecks).getByText("Workflow route-final-check preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteFinalChecks).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteFinalChecks).getByRole("list", {
+        name: "CaseProof workflow route-final-check preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteFinalChecks).getByRole("list", {
+          name: "CaseProof workflow route-final-check preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteFinalChecks).getByText("Packet route-final-check preview")).toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).getByText("Staff note route-final-check preview")).toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).getByText("Delivery route-final-check preview")).toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).getByText("Exchange route-final-check preview")).toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).getByText("Production route-final-check preview")).toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).getByText("Synthetic staff note remains the open final-check preview item.")).toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteFinalChecks).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

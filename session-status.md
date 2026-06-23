@@ -16,10 +16,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 297 Dashboard CaseProof demo workflow route-summary-digest preview summary.
-- Latest GitHub CI-verified CaseProof slice commit: `0646435d2961f7b249e0fbd4f02ac2630872004a`
-- Latest GitHub CI evidence: Web Sync CI run `28042358485` passed for `0646435d2961f7b249e0fbd4f02ac2630872004a`
-- Latest audited repository marker: `0646435d2961f7b249e0fbd4f02ac2630872004a`; Web Sync CI run `28042358485` passed.
+- Latest local-verified slice in this working tree: Slice 298 Dashboard CaseProof demo workflow route-summary-snapshot preview summary.
+- Latest GitHub CI-verified CaseProof slice commit: `831cba38ab5a28a6180a1479c216842ed27799a9`
+- Latest GitHub CI evidence: Web Sync CI run `28043005751` passed for `831cba38ab5a28a6180a1479c216842ed27799a9`
+- Latest audited repository marker: `831cba38ab5a28a6180a1479c216842ed27799a9`; Web Sync CI run `28043005751` passed.
+- GitHub check for Slice 297: direct `gh run view 28043005751 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `28043005751` completed successfully for `831cba38ab5a28a6180a1479c216842ed27799a9`.
 - GitHub check for Slice 287: direct `gh run list --commit 9fb86de93023a0c394f715db0ab2d3fbc1ce82e7 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `28033329771` completed successfully.
 - GitHub check for Slice 286: direct `gh run list --commit f4162bf969e5e5fbe31c2e35bc386385499542ce --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
 - GitHub check for Slice 285: direct `gh run list --commit ee186a9c257df410675b6a4d3a874fd81825641a --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
@@ -2290,6 +2291,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Recorded hosted CI proof for Slice 296: Web Sync CI run `28042358485` passed for `0646435d2961f7b249e0fbd4f02ac2630872004a`.
 - Local verification passed: focused App dashboard suite 1 file / 1 test; web full suite 20 files / 332 tests; web production build; focused backend docs guard 1 file / 7 tests; backend full suite 153 files / 1391 tests; backend build; dashboard runtime side-effect scan; added-line secret-value scan; added-line sensitive-boundary scan; route/config/API-client diff scan; stale-current marker scan; and `git diff --check` with CRLF warnings only.
 
+## Slice 298 Verification Summary
+
+- Added a passive Dashboard CaseProof demo workflow route-summary-snapshot preview summary inside the existing synthetic workflow detail band.
+- The summary reuses the existing pure synthetic handoff route-summary-snapshot rows and shows `1 visible, 1 open item, 2 parked, 1 outside demo` plus Packet route-summary-snapshot preview, Staff note route-summary-snapshot preview, Delivery route-summary-snapshot preview, Exchange route-summary-snapshot preview, and Production route-summary-snapshot preview.
+- Reused the existing pure local synthetic workflow route-summary-snapshot helper and dashboard styles only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior is added.
+- Recorded hosted CI proof for Slice 297: Web Sync CI run `28043005751` passed for `831cba38ab5a28a6180a1479c216842ed27799a9`.
+- Local verification passed: focused App dashboard suite 1 file / 1 test; web full suite 20 files / 332 tests; web production build; focused backend docs guard 1 file / 7 tests; backend full suite 153 files / 1391 tests; backend build; dashboard runtime side-effect scan; added-line secret-value scan; code sensitive-boundary scan; route/config/API-client diff scan; stale-current marker scan; literal CRLF-marker scan; and `git diff --check` with CRLF warnings only.
+
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow route-summary-snapshot preview summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow route-summary-overview preview summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

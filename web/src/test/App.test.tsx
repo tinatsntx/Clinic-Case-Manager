@@ -3066,6 +3066,22 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
+    const readinessRegion = screen.getByRole("region", { name: "CaseProof readiness" });
+    expect(within(readinessRegion).getByRole("heading", { name: "CaseProof readiness" })).toBeInTheDocument();
+    expect(within(readinessRegion).getAllByText("Backend availability").length).toBeGreaterThan(0);
+    expect(within(readinessRegion).getAllByText("Account-scope status").length).toBeGreaterThan(0);
+    expect(within(readinessRegion).getAllByText("Lab-directory status").length).toBeGreaterThan(0);
+    expect(within(readinessRegion).getAllByText("External-exchange draft status").length).toBeGreaterThan(0);
+    expect(within(readinessRegion).getAllByText("Feature flag/gate status").length).toBeGreaterThan(0);
+    expect(within(readinessRegion).getByText("Next setup action:")).toBeInTheDocument();
+    expect(
+      within(readinessRegion).getByText(
+        "Writes, sending, uploads, storage, AI review, public links, and production flags remain off."
+      )
+    ).toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "CaseProof account scopes" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "CaseProof lab directory" })).toBeInTheDocument();
     expect(screen.getByText("CaseProof lab directory is not enabled in this environment.")).toBeInTheDocument();
@@ -3139,7 +3155,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessDashboard).getByText("Off")).toBeInTheDocument();
     expect(
       within(readinessDashboard).getByText(
-        "Sending, file intake, storage, model review, public links, and production flags remain off."
+        "Writes, sending, uploads, storage, AI review, public links, and production flags remain off."
       )
     ).toBeInTheDocument();
     expect(within(readinessDashboard).getByText("Next setup action")).toBeInTheDocument();
@@ -3212,7 +3228,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessDashboard).getByText("Disabled safeguards")).toBeInTheDocument();
     expect(
       within(readinessDashboard).getByText(
-        "Sending, file intake, storage, model review, public links, and production flags remain off."
+        "Writes, sending, uploads, storage, AI review, public links, and production flags remain off."
       )
     ).toBeInTheDocument();
     const readinessDetails = within(readinessRegion).getByRole("group", { name: "CaseProof readiness detail checks" });

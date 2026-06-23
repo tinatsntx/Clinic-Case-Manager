@@ -904,7 +904,7 @@ export function SettingsPage({
         label: "Disabled safeguards",
         status: "Off",
         tone: "neutral",
-        detail: "Sending, file intake, storage, model review, public links, and production flags remain off."
+        detail: "Writes, sending, uploads, storage, AI review, public links, and production flags remain off."
       },
       {
         label: "Next setup action",

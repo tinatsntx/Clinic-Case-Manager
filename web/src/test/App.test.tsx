@@ -775,6 +775,25 @@ describe("Clinic Case Manager web app", () => {
       within(setupChecklistStatus).getByText("Synthetic checklist is visible in Settings; no action path is enabled.")
     ).toBeInTheDocument();
     expect(within(setupChecklistStatus).getByText("Visible")).toBeInTheDocument();
+    const workflowReadinessChecklist = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow readiness mini-checklist"
+    });
+    expect(within(workflowReadinessChecklist).getByText("Workflow readiness checklist")).toBeInTheDocument();
+    expect(within(workflowReadinessChecklist).getByText("2 ready, 2 needs review, 1 locked")).toBeInTheDocument();
+    expect(
+      within(workflowReadinessChecklist).getByRole("list", { name: "CaseProof workflow readiness checklist items" })
+    ).toBeInTheDocument();
+    expect(
+      within(within(workflowReadinessChecklist).getByRole("list", { name: "CaseProof workflow readiness checklist items" })).getAllByRole(
+        "listitem"
+      )
+    ).toHaveLength(5);
+    expect(within(workflowReadinessChecklist).getByText("Packet foundation")).toBeInTheDocument();
+    expect(within(workflowReadinessChecklist).getByText("Required items")).toBeInTheDocument();
+    expect(within(workflowReadinessChecklist).getByText("Lab route")).toBeInTheDocument();
+    expect(within(workflowReadinessChecklist).getByText("Exchange controls")).toBeInTheDocument();
+    expect(within(workflowReadinessChecklist).getByText("Release safety")).toBeInTheDocument();
+    expect(within(workflowReadinessChecklist).getByText("Review needed")).toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);

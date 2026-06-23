@@ -20,8 +20,10 @@ import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, status
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import {
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
+  getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffGuardrails,
+  summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
 import type { CaseRouteFilter } from "../routes/routes";
@@ -265,6 +267,9 @@ export function DashboardPage({
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const caseProofDemoWorkflowPreview = getSyntheticCaseProofDemoWorkflowPreview();
   const caseProofDemoWorkflowSummary = summarizeCaseProofDemoWorkflowPreview(caseProofDemoWorkflowPreview);
+  const caseProofDemoWorkflowChecklist = getSyntheticCaseProofDemoWorkflowChecklist();
+  const caseProofDemoWorkflowChecklistSummary =
+    summarizeCaseProofDemoWorkflowChecklist(caseProofDemoWorkflowChecklist);
   const caseProofDemoGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails().filter(
     (item) => item.key !== "runtime-expansion"
   );
@@ -558,6 +563,28 @@ export function DashboardPage({
               <small>Synthetic checklist is visible in Settings; no action path is enabled.</small>
             </div>
             <StatusPill tone="good">Visible</StatusPill>
+          </div>
+          <div className="dashboard-cp-demo-readiness" role="group" aria-label="CaseProof demo workflow readiness mini-checklist">
+            <div className="dashboard-cp-demo-readiness-summary">
+              <div>
+                <strong>Workflow readiness checklist</strong>
+                <small>
+                  {caseProofDemoWorkflowChecklistSummary.ready} ready, {caseProofDemoWorkflowChecklistSummary.attention} needs review, {caseProofDemoWorkflowChecklistSummary.locked} locked
+                </small>
+              </div>
+              <StatusPill tone="warn">Review needed</StatusPill>
+            </div>
+            <div className="dashboard-cp-demo-readiness-list" role="list" aria-label="CaseProof workflow readiness checklist items">
+              {caseProofDemoWorkflowChecklist.map((item) => (
+                <div key={item.key} role="listitem" className="dashboard-cp-demo-readiness-item">
+                  <div>
+                    <strong>{item.requirement}</strong>
+                    <small>{item.ownerLabel} - {item.detail}</small>
+                  </div>
+                  <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 

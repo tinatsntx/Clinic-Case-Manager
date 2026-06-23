@@ -47,6 +47,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryMetrics,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryIndicators,
   getSyntheticCaseProofDemoPacketHandoffRouteSummarySignals,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -107,6 +108,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryMetrics,
   summarizeCaseProofDemoPacketHandoffRouteSummaryIndicators,
   summarizeCaseProofDemoPacketHandoffRouteSummarySignals,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryMarkers,
   summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
   summarizeCaseProofDemoPacketHandoffRouteSummaryBoards,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -211,7 +213,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryValues: getSyntheticCaseProofDemoPacketHandoffRouteSummaryValues(),
       handoffRouteSummaryMetrics: getSyntheticCaseProofDemoPacketHandoffRouteSummaryMetrics(),
       handoffRouteSummaryIndicators: getSyntheticCaseProofDemoPacketHandoffRouteSummaryIndicators(),
-      handoffRouteSummarySignals: getSyntheticCaseProofDemoPacketHandoffRouteSummarySignals()
+      handoffRouteSummarySignals: getSyntheticCaseProofDemoPacketHandoffRouteSummarySignals(),
+      handoffRouteSummaryMarkers: getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers()
     });
 
     expect(serialized).not.toMatch(
@@ -1869,6 +1872,38 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-marker rows", () => {
+    const handoffRouteSummaryMarkers = getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers();
+
+    expect(handoffRouteSummaryMarkers.map((item) => item.key)).toEqual([
+      "packet-route-summary-marker",
+      "staff-note-route-summary-marker",
+      "delivery-route-summary-marker",
+      "exchange-route-summary-marker",
+      "production-route-summary-marker"
+    ]);
+    expect(handoffRouteSummaryMarkers.find((item) => item.key === "staff-note-route-summary-marker")).toMatchObject({
+      routeSummaryMarkerArea: "Staff note route-summary-marker preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-marker preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryMarkers.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-marker context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-marker preview item.",
+      "Delivery route-summary-marker context stays parked in this demo.",
+      "Exchange route-summary-marker context stays parked in this demo.",
+      "Production route-summary-marker context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryMarkers(handoffRouteSummaryMarkers)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -2302,6 +2337,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummarySignals()[0]?.routeSummarySignalArea).toBe(
       "Packet route-summary-signal preview"
+    );
+    const handoffRouteSummaryMarkers = getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers();
+    handoffRouteSummaryMarkers[0] = {
+      ...handoffRouteSummaryMarkers[0],
+      routeSummaryMarkerArea: "Mutated route-summary-marker"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers()[0]?.routeSummaryMarkerArea).toBe(
+      "Packet route-summary-marker preview"
     );
   });
 });

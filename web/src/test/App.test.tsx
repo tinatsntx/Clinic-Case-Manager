@@ -1905,6 +1905,54 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
     const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
     expect(within(readinessRegion).getByRole("heading", { name: "CaseProof readiness" })).toBeInTheDocument();
+    expect(within(readinessRegion).getByText("Always visible, read-only, synthetic-safe")).toBeInTheDocument();
+    expect(within(readinessRegion).getAllByText("Read-only").length).toBeGreaterThan(0);
+    expect(
+      within(readinessRegion).getByText(
+        /backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag\/gate status, and the next setup action/i
+      )
+    ).toBeInTheDocument();
+    const readinessDashboard = within(readinessRegion).getByRole("group", { name: "CaseProof readiness dashboard" });
+    expect(within(readinessDashboard).getByText("CaseProof status")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Setup needed")).toBeInTheDocument();
+    expect(within(readinessDashboard).getAllByText("Backend availability").length).toBeGreaterThan(0);
+    expect(within(readinessDashboard).getByText("Connected")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText("clinic-case-manager-sync-backend health check has responded.")
+    ).toBeInTheDocument();
+    expect(within(readinessDashboard).getAllByText("Account-scope status").length).toBeGreaterThan(0);
+    expect(within(readinessDashboard).getAllByText("Lab-directory status").length).toBeGreaterThan(0);
+    expect(within(readinessDashboard).getAllByText("External-exchange draft status").length).toBeGreaterThan(0);
+    expect(within(readinessDashboard).getByText("Gated off")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText("Draft preparation and exchange routes remain disabled here; this panel does not call draft APIs or create drafts.")
+    ).toBeInTheDocument();
+    expect(within(readinessDashboard).getAllByText("Feature flag/gate status").length).toBeGreaterThan(0);
+    expect(within(readinessDashboard).getByText("Partly off")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText(
+        "accounts off or inaccessible; lab directory off or inaccessible; external-exchange drafts gated off; production and PHI behavior disabled"
+      )
+    ).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Enabled in this view")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText("Settings display, read-only probes, and the synthetic demo workflow.")
+    ).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Disabled safeguards")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText("Writes, sending, uploads, storage, AI review, public links, PHI behavior, and production flags remain off.")
+    ).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Next setup action")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText("Enable the local/dev account-scope route with synthetic memberships.")
+    ).toBeInTheDocument();
+    const readinessDetails = within(readinessRegion).getByRole("group", { name: "CaseProof readiness detail checks" });
+    expect(within(readinessDetails).getByText("The account-scope probe returned no display data.")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("The lab-directory probe returned no display data.")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("No synthetic lab entries are visible yet; add demo rows before previewing a workflow.")).toBeInTheDocument();
+    expect(within(readinessRegion).getByRole("status")).toHaveTextContent(
+      /Next setup action:\s*Enable the local\/dev account-scope route with synthetic memberships\./
+    );
     await waitFor(() => expect(api.listCaseProofAccountScopes).toHaveBeenCalledTimes(1));
     expect(api.listCaseProofAccountScopes).toHaveBeenCalledWith();
     expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);

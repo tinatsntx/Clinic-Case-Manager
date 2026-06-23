@@ -1015,6 +1015,7 @@ export function SettingsPage({
             <h2>CaseProof readiness</h2>
             <span>Always visible, read-only, synthetic-safe</span>
           </div>
+          <StatusPill tone="neutral">Read-only</StatusPill>
         </div>
         <p className="settings-readiness-boundary">
           This Settings-only panel always renders with backend availability, account-scope status, lab-directory

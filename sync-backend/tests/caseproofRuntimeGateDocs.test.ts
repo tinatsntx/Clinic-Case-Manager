@@ -248,9 +248,9 @@ describe("CaseProof runtime gate planning docs", () => {
   it("keeps the root handoff aligned with the current no-browser CaseProof loop", () => {
     const handoff = readRepoFile("CHATGPT_CODEX_HANDOFF.md");
 
-    expect(handoff).toContain("## 2026-06-20 Current Continuation Note");
+    expect(handoff).toContain("## 2026-06-23 Current Continuation Note");
     expect(handoff).toContain("Do not use Chrome or browser control for this loop.");
-    const currentNoteStart = handoff.indexOf("## 2026-06-20 Current Continuation Note");
+    const currentNoteStart = handoff.indexOf("## 2026-06-23 Current Continuation Note");
     const nextNoteStart = handoff.indexOf("## 2026-06-09 Claude Loop Continuation");
     const currentNote = handoff.slice(currentNoteStart, nextNoteStart);
     const latestLocalMatch = currentNote.match(/Latest local-verified CaseProof slice .*: Slice (?<slice>\d+)\b/u);

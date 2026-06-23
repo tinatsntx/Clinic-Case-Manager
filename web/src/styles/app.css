@@ -878,7 +878,8 @@ label {
 .dashboard-cp-demo-route-preflights,
 .dashboard-cp-demo-route-final-checks,
 .dashboard-cp-demo-route-summary-cards,
-.dashboard-cp-demo-route-summary-details {
+.dashboard-cp-demo-route-summary-details,
+.dashboard-cp-demo-route-summary-notes {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   background: var(--ccm-card);
@@ -920,7 +921,9 @@ label {
 .dashboard-cp-demo-route-summary-card-summary,
 .dashboard-cp-demo-route-summary-card,
 .dashboard-cp-demo-route-summary-detail-summary,
-.dashboard-cp-demo-route-summary-detail {
+.dashboard-cp-demo-route-summary-detail,
+.dashboard-cp-demo-route-summary-note-summary,
+.dashboard-cp-demo-route-summary-note {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -960,7 +963,9 @@ label {
 .dashboard-cp-demo-route-summary-card-summary div,
 .dashboard-cp-demo-route-summary-card div,
 .dashboard-cp-demo-route-summary-detail-summary div,
-.dashboard-cp-demo-route-summary-detail div {
+.dashboard-cp-demo-route-summary-detail div,
+.dashboard-cp-demo-route-summary-note-summary div,
+.dashboard-cp-demo-route-summary-note div {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -982,7 +987,8 @@ label {
 .dashboard-cp-demo-route-preflight-list,
 .dashboard-cp-demo-route-final-check-list,
 .dashboard-cp-demo-route-summary-card-list,
-.dashboard-cp-demo-route-summary-detail-list {
+.dashboard-cp-demo-route-summary-detail-list,
+.dashboard-cp-demo-route-summary-note-list {
   display: grid;
   gap: 8px;
 }
@@ -1003,7 +1009,8 @@ label {
 .dashboard-cp-demo-route-preflight,
 .dashboard-cp-demo-route-final-check,
 .dashboard-cp-demo-route-summary-card,
-.dashboard-cp-demo-route-summary-detail {
+.dashboard-cp-demo-route-summary-detail,
+.dashboard-cp-demo-route-summary-note {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
 }
@@ -1024,7 +1031,8 @@ label {
 .dashboard-cp-demo-route-preflights small,
 .dashboard-cp-demo-route-final-checks small,
 .dashboard-cp-demo-route-summary-cards small,
-.dashboard-cp-demo-route-summary-details small {
+.dashboard-cp-demo-route-summary-details small,
+.dashboard-cp-demo-route-summary-notes small {
   color: var(--ccm-secondary-text);
 }
 

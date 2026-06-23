@@ -480,6 +480,45 @@ export function DashboardPage({
           />
         </section>
 
+        <section className="content-band dashboard-cp-demo-detail" aria-label="CaseProof demo workflow detail">
+          <div className="section-heading">
+            <div>
+              <h2>CaseProof demo workflow</h2>
+              <span>{caseProofDemoWorkflowPreview.packetLabel}</span>
+            </div>
+            <StatusPill tone={caseProofDemoWorkflowPreview.readinessTone}>{caseProofDemoWorkflowPreview.readinessLabel}</StatusPill>
+          </div>
+          <div className="dashboard-cp-demo-summary" role="group" aria-label="CaseProof demo workflow facts">
+            <div>
+              <span>Clinic</span>
+              <strong>{caseProofDemoWorkflowPreview.accountLabel}</strong>
+            </div>
+            <div>
+              <span>Lab</span>
+              <strong>{caseProofDemoWorkflowPreview.labLabel}</strong>
+            </div>
+            <div>
+              <span>Route</span>
+              <strong>{caseProofDemoWorkflowPreview.routeLabel}</strong>
+            </div>
+            <div>
+              <span>Ready steps</span>
+              <strong>{caseProofDemoWorkflowSummary.ready}/{caseProofDemoWorkflowSummary.total}</strong>
+            </div>
+          </div>
+          <div className="dashboard-cp-demo-steps" role="list" aria-label="CaseProof demo workflow steps">
+            {caseProofDemoWorkflowPreview.steps.map((step) => (
+              <div key={step.key} role="listitem" className="dashboard-cp-demo-step">
+                <div>
+                  <strong>{step.label}</strong>
+                  <small>{step.detail}</small>
+                </div>
+                <StatusPill tone={step.tone}>{step.statusLabel}</StatusPill>
+              </div>
+            ))}
+          </div>
+        </section>
+
         <section className="content-band dashboard-focus-panel" aria-label="Focused queue preview">
           <div className="section-heading">
             <h2>Focused Queue: {focusQueueLabel(selectedFocus)}</h2>

@@ -12,7 +12,7 @@ Updated: 2026-06-22
 
 ## Latest Local-Verified Slice
 
-Slice 259: Dashboard CaseProof demo workflow shortcut.
+Slice 260: Dashboard CaseProof demo workflow detail.
 
 Commit identity:
 
@@ -23,17 +23,17 @@ current commit containing this packet
 Commit message:
 
 ```text
-feat: surface CaseProof demo workflow on dashboard
+feat: show CaseProof demo workflow detail on dashboard
 ```
 
 Observed results:
 
-- Added a first-screen Dashboard metric card for CaseProof Demo that shows the synthetic workflow readiness count and packet label.
-- Reused the existing pure local synthetic workflow preview helper and existing Settings route; the shortcut opens the Settings-only synthetic demo workflow and does not add backend routes, API client methods, new API calls, route types, storage, URL state, writes, or production enablement.
-- Recorded hosted CI proof for Slice 258: Web Sync CI run `27997284168` passed for `60ce849dbf8e5740d0736d8899ea4fea94107045`.
+- Added a Dashboard CaseProof demo workflow detail band showing the synthetic account, lab, route, readiness, ready-step count, and workflow step statuses.
+- Reused the existing pure local synthetic workflow preview helper; the detail band is passive/read-only and does not add backend routes, API client methods, new API calls, route types, storage, URL state, writes, or production enablement.
+- Recorded hosted CI proof for Slice 259: Web Sync CI run `27997730319` passed for `87f8f315b98ef37f0723358304e6049a2bce05ba`.
 - This slice adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, upload/storage behavior, public link, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
-- Slice 258 hosted CI proof is now recorded after the follow-up guard correction: Web Sync CI run `27997284168` passed for `60ce849dbf8e5740d0736d8899ea4fea94107045`.
-- Local verification passed: focused App suite 1 file / 100 tests, web full suite 20 files / 331 tests, web production build, focused backend guard pair 2 files / 16 tests, backend full suite 153 files / 1391 tests, backend build, `git diff --check` with CRLF warnings only, added-line secret scan, added-line sensitive-boundary scan with intentional guardrail/docs language only, and stale current-marker scan.
+- Local verification passed: focused App suite 1 file / 100 tests, focused account-scope boundary suite 1 file / 4 tests, web full suite 20 files / 331 tests, web production build, focused backend guard suite 3 files / 20 tests, backend full suite 153 files / 1391 tests, backend build, git diff --check with CRLF warnings only, added-line secret scan, added-line sensitive-boundary scan with intentional guardrail/docs language only, and stale current-marker scan.
+- Slice 259 added a first-screen Dashboard metric card for CaseProof Demo that shows the synthetic workflow readiness count and packet label.
 - Slice 258 added a first-screen Dashboard metric card for CaseProof that opens the existing read-only Settings readiness panel.
 - Slice 257 added a read-only packet handoff route-summary-pill preview summary with packet route-summary-pill preview, staff note route-summary-pill preview, delivery route-summary-pill preview, exchange route-summary-pill preview, and production route-summary-pill preview rows.
 - Slice 256 added a read-only packet handoff route-summary-label preview summary with packet route-summary-label preview, staff note route-summary-label preview, delivery route-summary-label preview, exchange route-summary-label preview, and production route-summary-label preview rows.
@@ -356,6 +356,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 259 should keep visible local/dev CaseProof product progress moving, preferably by adding dashboard-level synthetic workflow detail to the existing read-only CaseProof demo shortcut, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 260 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow guardrail/disabled-safeguards summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

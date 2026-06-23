@@ -746,6 +746,15 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Readiness panel")).toBeInTheDocument();
     expect(screen.getByText("CaseProof Demo")).toBeInTheDocument();
     expect(screen.getByText("SYN-WORKFLOW-001 - Demo readiness only")).toBeInTheDocument();
+    const demoDetail = screen.getByRole("region", { name: "CaseProof demo workflow detail" });
+    expect(within(demoDetail).getByRole("heading", { name: "CaseProof demo workflow" })).toBeInTheDocument();
+    expect(within(demoDetail).getByText("Synthetic Doctor Office")).toBeInTheDocument();
+    expect(within(demoDetail).getByText("Synthetic Ready Lab")).toBeInTheDocument();
+    expect(within(demoDetail).getByText("Universal packet preview")).toBeInTheDocument();
+    expect(within(demoDetail).getByText("Clinic capture")).toBeInTheDocument();
+    expect(within(demoDetail).getByText("Blocked before send")).toBeInTheDocument();
+    expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);
     expect(screen.getByRole("complementary", { name: "Data status" })).toBeInTheDocument();
     expect(screen.getByText("Phone capture")).toBeInTheDocument();

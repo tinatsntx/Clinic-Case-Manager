@@ -745,6 +745,61 @@ label {
   gap: 14px;
 }
 
+.dashboard-cp-demo-detail {
+  display: grid;
+  gap: 14px;
+}
+
+.dashboard-cp-demo-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.dashboard-cp-demo-summary div,
+.dashboard-cp-demo-step {
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+  padding: 12px;
+}
+
+.dashboard-cp-demo-summary span,
+.dashboard-cp-demo-step small {
+  color: var(--ccm-secondary-text);
+}
+
+.dashboard-cp-demo-summary span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.dashboard-cp-demo-summary strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-cp-demo-steps {
+  display: grid;
+  gap: 8px;
+}
+
+.dashboard-cp-demo-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.dashboard-cp-demo-step div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
 .attention-band {
   display: grid;
   gap: 14px;

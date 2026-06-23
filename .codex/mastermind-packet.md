@@ -12,27 +12,28 @@ Updated: 2026-06-23
 
 ## Latest Local-Verified Slice
 
-Slice 283: Dashboard CaseProof demo workflow route-summary-verdict preview summary.
+Slice 284: Dashboard CaseProof demo workflow route-summary-decision preview summary.
 
 Commit identity:
 
 ```text
-uncommitted working tree for Slice 283; latest pushed and CI-backed marker is ee04cc4b5ebb82c81d187654681e90091bc876ff
+uncommitted working tree for Slice 284; latest pushed marker is 3fe212eaf02a883678b5e9ae0fd8896ef40f107c; latest CI-backed marker is ee04cc4b5ebb82c81d187654681e90091bc876ff
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof demo route-summary-verdicts on dashboard
+feat: show CaseProof demo route-summary-decisions on dashboard
 ```
 
 Observed results:
 
-- Added a Dashboard CaseProof demo workflow route-summary-verdict preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-verdict rows and summary.
-- Reused the existing local dashboard state, pure synthetic workflow route-summary-verdict helper, and styles only; no route, client, store, or backend behavior was added.
-- Recorded hosted CI proof for Slice 282: Web Sync CI run `28030253922` passed for `ee04cc4b5ebb82c81d187654681e90091bc876ff` with backend, web, compose-config, security-scan, and artifact-guard jobs all successful.
+- Added a Dashboard CaseProof demo workflow route-summary-decision preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-decision rows and summary.
+- Reused the existing local dashboard state, pure synthetic workflow route-summary-decision helper, and styles only; no route, client, store, or backend behavior was added.
+- Recorded that direct GitHub run lookup for Slice 283 commit `3fe212eaf02a883678b5e9ae0fd8896ef40f107c` returned no workflow runs yet; latest hosted CI proof remains Slice 282 at Web Sync CI run `28030253922` for `ee04cc4b5ebb82c81d187654681e90091bc876ff`.
 - This slice adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, upload/storage behavior, public link behavior, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
-- Local verification passed: focused App suite 1 file / 100 tests, helper audit with no findings, web full suite 20 files / 331 tests, web production build, backend full suite 153 files / 1391 tests, backend build, dashboard runtime side-effect scan with no matches, `git diff --check` with CRLF warnings only, added-line secret scan clear, added-line sensitive-boundary scan clear, and route-summary-verdict UI scan.
+- Local verification passed: focused App CaseProof demo workflow suite 1 file / 2 tests; full App suite 1 file / 100 tests; isolated offline-outbox rerun 1 file / 3 tests after an initial concurrent full-suite timeout; web full-suite rerun 20 files / 331 tests; web production build; backend full suite 153 files / 1391 tests; backend build; focused docs static guard 1 file / 7 tests; dashboard runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, route-summary-decision UI scan, and `git diff --check` with CRLF warnings only.
+- Slice 283 added a Dashboard CaseProof demo workflow route-summary-verdict preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-verdict rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 282 added a Dashboard CaseProof demo workflow route-summary-status preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-status rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 281 added a Dashboard CaseProof demo workflow route-summary-note preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-note rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 280 added a Dashboard CaseProof demo workflow route-summary-detail preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-detail rows and showing the visible, open-item, parked, and outside-demo counts.
@@ -379,6 +380,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 283 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow route-summary-decision preview summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 284 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow route-summary-staff-review preview summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

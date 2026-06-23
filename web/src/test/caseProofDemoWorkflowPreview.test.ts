@@ -51,6 +51,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryBadges,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryChips,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryTokens,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryTags,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -115,6 +116,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryBadges,
   summarizeCaseProofDemoPacketHandoffRouteSummaryChips,
   summarizeCaseProofDemoPacketHandoffRouteSummaryTokens,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryTags,
   summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
   summarizeCaseProofDemoPacketHandoffRouteSummaryBoards,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -223,7 +225,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryMarkers: getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers(),
       handoffRouteSummaryBadges: getSyntheticCaseProofDemoPacketHandoffRouteSummaryBadges(),
       handoffRouteSummaryChips: getSyntheticCaseProofDemoPacketHandoffRouteSummaryChips(),
-      handoffRouteSummaryTokens: getSyntheticCaseProofDemoPacketHandoffRouteSummaryTokens()
+      handoffRouteSummaryTokens: getSyntheticCaseProofDemoPacketHandoffRouteSummaryTokens(),
+      handoffRouteSummaryTags: getSyntheticCaseProofDemoPacketHandoffRouteSummaryTags()
     });
 
     expect(serialized).not.toMatch(
@@ -2009,6 +2012,38 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-tag rows", () => {
+    const handoffRouteSummaryTags = getSyntheticCaseProofDemoPacketHandoffRouteSummaryTags();
+
+    expect(handoffRouteSummaryTags.map((item) => item.key)).toEqual([
+      "packet-route-summary-tag",
+      "staff-note-route-summary-tag",
+      "delivery-route-summary-tag",
+      "exchange-route-summary-tag",
+      "production-route-summary-tag"
+    ]);
+    expect(handoffRouteSummaryTags.find((item) => item.key === "staff-note-route-summary-tag")).toMatchObject({
+      routeSummaryTagArea: "Staff note route-summary-tag preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-tag preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryTags.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-tag context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-tag preview item.",
+      "Delivery route-summary-tag context stays parked in this demo.",
+      "Exchange route-summary-tag context stays parked in this demo.",
+      "Production route-summary-tag context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryTags(handoffRouteSummaryTags)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -2474,6 +2509,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryTokens()[0]?.routeSummaryTokenArea).toBe(
       "Packet route-summary-token preview"
+    );
+    const handoffRouteSummaryTags = getSyntheticCaseProofDemoPacketHandoffRouteSummaryTags();
+    handoffRouteSummaryTags[0] = {
+      ...handoffRouteSummaryTags[0],
+      routeSummaryTagArea: "Mutated route-summary-tag"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryTags()[0]?.routeSummaryTagArea).toBe(
+      "Packet route-summary-tag preview"
     );
   });
 });

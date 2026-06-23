@@ -498,6 +498,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryMarkerItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteSummaryBadgeItem {
+  key: string;
+  routeSummaryBadgeArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -967,6 +975,14 @@ export interface CaseProofDemoPacketHandoffRouteSummarySignalSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteSummaryMarkerSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteSummaryBadgeSummary {
   total: number;
   visible: number;
   open: number;
@@ -3282,6 +3298,45 @@ const syntheticPacketHandoffRouteSummaryMarkers: readonly CaseProofDemoPacketHan
     )
   ]);
 
+const syntheticPacketHandoffRouteSummaryBadges: readonly CaseProofDemoPacketHandoffRouteSummaryBadgeItem[] =
+  Object.freeze([
+    packetHandoffRouteSummaryBadgeItem(
+      "packet-route-summary-badge",
+      "Packet route-summary-badge preview",
+      "Visible",
+      "Synthetic packet route-summary-badge context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "good"
+    ),
+    packetHandoffRouteSummaryBadgeItem(
+      "staff-note-route-summary-badge",
+      "Staff note route-summary-badge preview",
+      "Open item",
+      "Synthetic staff note remains the open route-summary-badge preview item.",
+      "warn"
+    ),
+    packetHandoffRouteSummaryBadgeItem(
+      "delivery-route-summary-badge",
+      "Delivery route-summary-badge preview",
+      "Parked",
+      "Delivery route-summary-badge context stays parked in this demo.",
+      "neutral"
+    ),
+    packetHandoffRouteSummaryBadgeItem(
+      "exchange-route-summary-badge",
+      "Exchange route-summary-badge preview",
+      "Parked",
+      "Exchange route-summary-badge context stays parked in this demo.",
+      "neutral"
+    ),
+    packetHandoffRouteSummaryBadgeItem(
+      "production-route-summary-badge",
+      "Production route-summary-badge preview",
+      "Outside demo",
+      "Production route-summary-badge context remains outside this synthetic Settings preview.",
+      "neutral"
+    )
+  ]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -3543,6 +3598,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteSummarySignals(): Cas
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers(): CaseProofDemoPacketHandoffRouteSummaryMarkerItem[] {
   return syntheticPacketHandoffRouteSummaryMarkers.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryBadges(): CaseProofDemoPacketHandoffRouteSummaryBadgeItem[] {
+  return syntheticPacketHandoffRouteSummaryBadges.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -4408,6 +4467,21 @@ export function summarizeCaseProofDemoPacketHandoffRouteSummaryMarkers(
     visible,
     open,
     parked: markers.length - visible - open - outsideDemo,
+    outsideDemo
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteSummaryBadges(
+  badges: CaseProofDemoPacketHandoffRouteSummaryBadgeItem[]
+): CaseProofDemoPacketHandoffRouteSummaryBadgeSummary {
+  const visible = badges.filter((item) => item.statusLabel === "Visible").length;
+  const open = badges.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = badges.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: badges.length,
+    visible,
+    open,
+    parked: badges.length - visible - open - outsideDemo,
     outsideDemo
   };
 }
@@ -5352,6 +5426,22 @@ function packetHandoffRouteSummaryMarkerItem(
   return Object.freeze({
     key,
     routeSummaryMarkerArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteSummaryBadgeItem(
+  key: string,
+  routeSummaryBadgeArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteSummaryBadgeItem {
+  return Object.freeze({
+    key,
+    routeSummaryBadgeArea,
     statusLabel,
     detail,
     tone

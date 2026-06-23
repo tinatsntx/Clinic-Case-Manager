@@ -48,6 +48,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryIndicators,
   getSyntheticCaseProofDemoPacketHandoffRouteSummarySignals,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers,
+  getSyntheticCaseProofDemoPacketHandoffRouteSummaryBadges,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryQueues,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryBoards,
   getSyntheticCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -109,6 +110,7 @@ import {
   summarizeCaseProofDemoPacketHandoffRouteSummaryIndicators,
   summarizeCaseProofDemoPacketHandoffRouteSummarySignals,
   summarizeCaseProofDemoPacketHandoffRouteSummaryMarkers,
+  summarizeCaseProofDemoPacketHandoffRouteSummaryBadges,
   summarizeCaseProofDemoPacketHandoffRouteSummaryQueues,
   summarizeCaseProofDemoPacketHandoffRouteSummaryBoards,
   summarizeCaseProofDemoPacketHandoffRouteSummaryStaffReviews,
@@ -214,7 +216,8 @@ describe("CaseProof demo workflow preview", () => {
       handoffRouteSummaryMetrics: getSyntheticCaseProofDemoPacketHandoffRouteSummaryMetrics(),
       handoffRouteSummaryIndicators: getSyntheticCaseProofDemoPacketHandoffRouteSummaryIndicators(),
       handoffRouteSummarySignals: getSyntheticCaseProofDemoPacketHandoffRouteSummarySignals(),
-      handoffRouteSummaryMarkers: getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers()
+      handoffRouteSummaryMarkers: getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers(),
+      handoffRouteSummaryBadges: getSyntheticCaseProofDemoPacketHandoffRouteSummaryBadges()
     });
 
     expect(serialized).not.toMatch(
@@ -1904,6 +1907,38 @@ describe("CaseProof demo workflow preview", () => {
     });
   });
 
+  it("returns synthetic packet handoff route-summary-badge rows", () => {
+    const handoffRouteSummaryBadges = getSyntheticCaseProofDemoPacketHandoffRouteSummaryBadges();
+
+    expect(handoffRouteSummaryBadges.map((item) => item.key)).toEqual([
+      "packet-route-summary-badge",
+      "staff-note-route-summary-badge",
+      "delivery-route-summary-badge",
+      "exchange-route-summary-badge",
+      "production-route-summary-badge"
+    ]);
+    expect(handoffRouteSummaryBadges.find((item) => item.key === "staff-note-route-summary-badge")).toMatchObject({
+      routeSummaryBadgeArea: "Staff note route-summary-badge preview",
+      statusLabel: "Open item",
+      detail: "Synthetic staff note remains the open route-summary-badge preview item.",
+      tone: "warn"
+    });
+    expect(handoffRouteSummaryBadges.map((item) => item.detail)).toEqual([
+      "Synthetic packet route-summary-badge context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "Synthetic staff note remains the open route-summary-badge preview item.",
+      "Delivery route-summary-badge context stays parked in this demo.",
+      "Exchange route-summary-badge context stays parked in this demo.",
+      "Production route-summary-badge context remains outside this synthetic Settings preview."
+    ]);
+    expect(summarizeCaseProofDemoPacketHandoffRouteSummaryBadges(handoffRouteSummaryBadges)).toEqual({
+      total: 5,
+      visible: 1,
+      open: 1,
+      parked: 2,
+      outsideDemo: 1
+    });
+  });
+
   it("returns defensive copies so callers cannot mutate the shared workflow", () => {
     const first = getSyntheticCaseProofDemoWorkflowPreview();
     first.steps[0] = { ...first.steps[0], label: "Mutated" };
@@ -2345,6 +2380,14 @@ describe("CaseProof demo workflow preview", () => {
     };
     expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryMarkers()[0]?.routeSummaryMarkerArea).toBe(
       "Packet route-summary-marker preview"
+    );
+    const handoffRouteSummaryBadges = getSyntheticCaseProofDemoPacketHandoffRouteSummaryBadges();
+    handoffRouteSummaryBadges[0] = {
+      ...handoffRouteSummaryBadges[0],
+      routeSummaryBadgeArea: "Mutated route-summary-badge"
+    };
+    expect(getSyntheticCaseProofDemoPacketHandoffRouteSummaryBadges()[0]?.routeSummaryBadgeArea).toBe(
+      "Packet route-summary-badge preview"
     );
   });
 });

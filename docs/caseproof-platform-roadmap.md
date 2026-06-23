@@ -636,8 +636,10 @@ Runtime gate ladder status:
 213. Dashboard CaseProof demo workflow route-summary-snapshot preview summary.
 214. Dashboard CaseProof demo workflow route-summary-overview preview summary.
 215. Dashboard CaseProof demo workflow route-summary-state preview summary.
+216. Settings-only CaseProof readiness visibility contract guard.
+217. Dashboard CaseProof demo workflow route-summary-queue preview summary.
 
-Current next slice: after Slice 300, prioritize visible local/dev CaseProof product progress by adding a dashboard-level synthetic workflow route-summary-queue preview summary, and must not bundle production routing decisions, send path, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
+Current next slice: after Slice 302, prioritize visible local/dev CaseProof product progress by adding a dashboard-level synthetic workflow route-summary-board preview summary, and must not bundle production routing decisions, send path, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, upload/storage behavior, AI call, public link issuance, pilot start, live lookup, lab onboarding, lab acceptance, status event write, production flag enablement, operational exchange, broader terminal behavior, additional terminal draft writes, broader POST draft persistence, account switching runtime, account-scoped case filtering, or PHI behavior.
 
 Create migrations, routes, UI, auth changes, public links, sending, uploads, storage, AI execution, live lab lookup, or PHI behavior only as documented, reviewed, verified, narrow slices with the relevant disabled/default-false, synthetic, PHI, production, and rollback evidence recorded. Tina's standing approval keeps the loop moving; missing operational facts should redirect work to another small verified slice rather than create an idle wait.
 

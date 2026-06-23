@@ -474,6 +474,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryMetricItem {
   tone: CaseProofDemoWorkflowTone;
 }
 
+export interface CaseProofDemoPacketHandoffRouteSummaryIndicatorItem {
+  key: string;
+  routeSummaryIndicatorArea: string;
+  statusLabel: string;
+  detail: string;
+  tone: CaseProofDemoWorkflowTone;
+}
+
 export interface CaseProofDemoWorkflowPreview {
   workflowId: string;
   packetLabel: string;
@@ -919,6 +927,14 @@ export interface CaseProofDemoPacketHandoffRouteSummaryValueSummary {
 }
 
 export interface CaseProofDemoPacketHandoffRouteSummaryMetricSummary {
+  total: number;
+  visible: number;
+  open: number;
+  parked: number;
+  outsideDemo: number;
+}
+
+export interface CaseProofDemoPacketHandoffRouteSummaryIndicatorSummary {
   total: number;
   visible: number;
   open: number;
@@ -3117,6 +3133,45 @@ const syntheticPacketHandoffRouteSummaryMetrics: readonly CaseProofDemoPacketHan
     )
   ]);
 
+const syntheticPacketHandoffRouteSummaryIndicators: readonly CaseProofDemoPacketHandoffRouteSummaryIndicatorItem[] =
+  Object.freeze([
+    packetHandoffRouteSummaryIndicatorItem(
+      "packet-route-summary-indicator",
+      "Packet route-summary-indicator preview",
+      "Visible",
+      "Synthetic packet route-summary-indicator context is visible for staff review; Settings does not send, assign, close, archive, or write status.",
+      "good"
+    ),
+    packetHandoffRouteSummaryIndicatorItem(
+      "staff-note-route-summary-indicator",
+      "Staff note route-summary-indicator preview",
+      "Open item",
+      "Synthetic staff note remains the open route-summary-indicator preview item.",
+      "warn"
+    ),
+    packetHandoffRouteSummaryIndicatorItem(
+      "delivery-route-summary-indicator",
+      "Delivery route-summary-indicator preview",
+      "Parked",
+      "Delivery route-summary-indicator context stays parked in this demo.",
+      "neutral"
+    ),
+    packetHandoffRouteSummaryIndicatorItem(
+      "exchange-route-summary-indicator",
+      "Exchange route-summary-indicator preview",
+      "Parked",
+      "Exchange route-summary-indicator context stays parked in this demo.",
+      "neutral"
+    ),
+    packetHandoffRouteSummaryIndicatorItem(
+      "production-route-summary-indicator",
+      "Production route-summary-indicator preview",
+      "Outside demo",
+      "Production route-summary-indicator context remains outside this synthetic Settings preview.",
+      "neutral"
+    )
+  ]);
+
 const syntheticPreview: Readonly<CaseProofDemoWorkflowPreview> = Object.freeze({
   workflowId: "workflow.synthetic-settings",
   packetLabel: "SYN-WORKFLOW-001",
@@ -3366,6 +3421,10 @@ export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryValues(): Case
 
 export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryMetrics(): CaseProofDemoPacketHandoffRouteSummaryMetricItem[] {
   return syntheticPacketHandoffRouteSummaryMetrics.map((item) => ({ ...item }));
+}
+
+export function getSyntheticCaseProofDemoPacketHandoffRouteSummaryIndicators(): CaseProofDemoPacketHandoffRouteSummaryIndicatorItem[] {
+  return syntheticPacketHandoffRouteSummaryIndicators.map((item) => ({ ...item }));
 }
 
 export function summarizeCaseProofDemoWorkflowPreview(
@@ -4186,6 +4245,21 @@ export function summarizeCaseProofDemoPacketHandoffRouteSummaryMetrics(
     visible,
     open,
     parked: metrics.length - visible - open - outsideDemo,
+    outsideDemo
+  };
+}
+
+export function summarizeCaseProofDemoPacketHandoffRouteSummaryIndicators(
+  indicators: CaseProofDemoPacketHandoffRouteSummaryIndicatorItem[]
+): CaseProofDemoPacketHandoffRouteSummaryIndicatorSummary {
+  const visible = indicators.filter((item) => item.statusLabel === "Visible").length;
+  const open = indicators.filter((item) => item.statusLabel === "Open item").length;
+  const outsideDemo = indicators.filter((item) => item.statusLabel === "Outside demo").length;
+  return {
+    total: indicators.length,
+    visible,
+    open,
+    parked: indicators.length - visible - open - outsideDemo,
     outsideDemo
   };
 }
@@ -5082,6 +5156,22 @@ function packetHandoffRouteSummaryMetricItem(
   return Object.freeze({
     key,
     routeSummaryMetricArea,
+    statusLabel,
+    detail,
+    tone
+  });
+}
+
+function packetHandoffRouteSummaryIndicatorItem(
+  key: string,
+  routeSummaryIndicatorArea: string,
+  statusLabel: string,
+  detail: string,
+  tone: CaseProofDemoWorkflowTone
+): CaseProofDemoPacketHandoffRouteSummaryIndicatorItem {
+  return Object.freeze({
+    key,
+    routeSummaryIndicatorArea,
     statusLabel,
     detail,
     tone

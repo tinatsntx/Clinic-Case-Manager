@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 272 Dashboard CaseProof demo workflow route-blocker summary.
-- Latest GitHub CI-verified CaseProof slice commit: `14c5f62ca9daadc72094f4101cbb9ca6df5075f3`
-- Latest GitHub CI evidence: Web Sync CI run `28020191536` passed for `14c5f62ca9daadc72094f4101cbb9ca6df5075f3`
+- Latest local-verified slice in this working tree: Slice 273 Dashboard CaseProof demo workflow route-choice summary.
+- Latest GitHub CI-verified CaseProof slice commit: `b591886024461b79ec53dfeda7658c9e36f6ec6f`
+- Latest GitHub CI evidence: Web Sync CI run `28025732283` passed for `b591886024461b79ec53dfeda7658c9e36f6ec6f`
+- GitHub check for Slice 272: direct `gh run watch 28025732283 --exit-status --interval 10` returned Web Sync CI run `28025732283` completed successfully for `b591886024461b79ec53dfeda7658c9e36f6ec6f`.
 - GitHub check for Slice 271: direct `gh run watch 28020191536 --exit-status --interval 10` returned Web Sync CI run `28020191536` completed successfully for `14c5f62ca9daadc72094f4101cbb9ca6df5075f3`.
 - GitHub check for Slice 270: direct `gh run watch 28019815006 --exit-status --interval 10` returned Web Sync CI run `28019815006` completed successfully for `a8bb09e0663b7c370e50d7fcf1d2b16c0ecd2779`.
 - GitHub check for Slice 269: direct `gh run watch 28019429305 --exit-status --interval 10` returned Web Sync CI run `28019429305` completed successfully for `b647ab27d76eb66502c3fcb2f15946035e5809e7`.
@@ -2073,6 +2074,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Recorded hosted CI proof for Slice 271: Web Sync CI run `28020191536` passed for `14c5f62ca9daadc72094f4101cbb9ca6df5075f3`.
 - Local verification passed: focused App suite 1 file / 100 tests, focused synthetic workflow helper suite 1 file / 70 tests, web full suite 20 files / 331 tests, web production build, backend full suite 153 files / 1391 tests, backend build, focused backend guard suite 3 files / 20 tests, dashboard runtime side-effect scan with no matches, `git diff --check` with CRLF warnings only, added-line secret scan clear, added-line sensitive-boundary scan clear, and route-blocker UI scan.
 
+## Slice 273 Verification Summary
+
+- Added a passive Dashboard CaseProof demo workflow route-choice summary inside the existing synthetic workflow detail band, reusing the existing pure synthetic handoff route-choice rows.
+- The summary shows `1 clear, 1 needs review, 3 blocked` and lists Packet route choice, Staff note route choice, Delivery route choice, Exchange route choice, and Production route choice.
+- Reused the existing pure local synthetic workflow route-choice helper and dashboard styles only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, or PHI behavior is added.
+- Recorded hosted CI proof for Slice 272: Web Sync CI run `28025732283` passed for `b591886024461b79ec53dfeda7658c9e36f6ec6f`.
+- Local verification passed: focused App suite 1 file / 100 tests, web full suite 20 files / 331 tests, web production build, backend full suite 153 files / 1391 tests, backend build, dashboard runtime side-effect scan with no matches, `git diff --check` with CRLF warnings only, added-line secret scan clear, added-line sensitive-boundary scan clear, and route-choice UI scan.
+
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow route-choice summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow route-review summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

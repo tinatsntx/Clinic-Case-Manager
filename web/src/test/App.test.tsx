@@ -1864,6 +1864,16 @@ describe("Clinic Case Manager web app", () => {
     expect(api.updateCase).not.toHaveBeenCalled();
     expect(api.deleteCase).not.toHaveBeenCalled();
     expect(api.extractCaseFields).not.toHaveBeenCalled();
+    expect(api.exportBackendData).not.toHaveBeenCalled();
+    expect(api.commitIphoneBackup).not.toHaveBeenCalled();
+    expect(api.createIphoneImportSession).not.toHaveBeenCalled();
+    expect(api.aiExtractAvailable).not.toHaveBeenCalled();
+    expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
   });
 
   it("opens the synthetic CaseProof demo workflow from the dashboard shortcut", async () => {

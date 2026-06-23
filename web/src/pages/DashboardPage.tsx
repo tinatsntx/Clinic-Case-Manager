@@ -19,7 +19,9 @@ import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import {
+  getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
 import type { CaseRouteFilter } from "../routes/routes";
@@ -263,6 +265,10 @@ export function DashboardPage({
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const caseProofDemoWorkflowPreview = getSyntheticCaseProofDemoWorkflowPreview();
   const caseProofDemoWorkflowSummary = summarizeCaseProofDemoWorkflowPreview(caseProofDemoWorkflowPreview);
+  const caseProofDemoGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails().filter(
+    (item) => item.key !== "runtime-expansion"
+  );
+  const caseProofDemoGuardrailSummary = summarizeCaseProofDemoPacketHandoffGuardrails(caseProofDemoGuardrails);
   const caseProofDemoTone =
     caseProofDemoWorkflowPreview.readinessTone === "neutral" ? "default" : caseProofDemoWorkflowPreview.readinessTone;
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
@@ -516,6 +522,28 @@ export function DashboardPage({
                 <StatusPill tone={step.tone}>{step.statusLabel}</StatusPill>
               </div>
             ))}
+          </div>
+          <div className="dashboard-cp-demo-guardrails" role="group" aria-label="CaseProof demo workflow safeguards">
+            <div className="dashboard-cp-demo-guardrail-summary">
+              <div>
+                <strong>Disabled safeguards</strong>
+                <small>
+                  {caseProofDemoGuardrailSummary.clear} clear, {caseProofDemoGuardrailSummary.blocked} parked
+                </small>
+              </div>
+              <StatusPill tone="neutral">Read-only</StatusPill>
+            </div>
+            <div className="dashboard-cp-demo-guardrail-list" role="list" aria-label="CaseProof disabled safeguards">
+              {caseProofDemoGuardrails.map((item) => (
+                <div key={item.key} role="listitem" className="dashboard-cp-demo-guardrail">
+                  <div>
+                    <strong>{item.guardrail}</strong>
+                    <small>{item.evidence}</small>
+                  </div>
+                  <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 

@@ -800,6 +800,44 @@ label {
   min-width: 0;
 }
 
+.dashboard-cp-demo-guardrails {
+  display: grid;
+  gap: 10px;
+}
+
+.dashboard-cp-demo-guardrail-summary,
+.dashboard-cp-demo-guardrail {
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: var(--ccm-card);
+  padding: 12px;
+}
+
+.dashboard-cp-demo-guardrail-summary,
+.dashboard-cp-demo-guardrail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.dashboard-cp-demo-guardrail-list {
+  display: grid;
+  gap: 8px;
+}
+
+.dashboard-cp-demo-guardrail div,
+.dashboard-cp-demo-guardrail-summary div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dashboard-cp-demo-guardrail small,
+.dashboard-cp-demo-guardrail-summary small {
+  color: var(--ccm-secondary-text);
+}
+
 .attention-band {
   display: grid;
   gap: 14px;

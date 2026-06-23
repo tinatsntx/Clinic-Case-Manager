@@ -1333,6 +1333,43 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryDecisions).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryDecisions).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryDecisions).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryStaffReviews = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-staff-review preview summary"
+    });
+    expect(
+      within(workflowRouteSummaryStaffReviews).getByText("Workflow route-summary-staff-review preview")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryStaffReviews).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryStaffReviews).getByRole("list", {
+        name: "CaseProof workflow route-summary-staff-review preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryStaffReviews).getByRole("list", {
+          name: "CaseProof workflow route-summary-staff-review preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummaryStaffReviews).getByText("Packet route-summary-staff-review preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).getByText("Staff note route-summary-staff-review preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).getByText("Delivery route-summary-staff-review preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).getByText("Exchange route-summary-staff-review preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).getByText("Production route-summary-staff-review preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryStaffReviews).getByText(
+        "Synthetic staff note remains the open route-summary-staff-review preview item."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryStaffReviews).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

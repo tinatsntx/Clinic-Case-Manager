@@ -12,27 +12,28 @@ Updated: 2026-06-23
 
 ## Latest Local-Verified Slice
 
-Slice 284: Dashboard CaseProof demo workflow route-summary-decision preview summary.
+Slice 285: Dashboard CaseProof demo workflow route-summary-staff-review preview summary.
 
 Commit identity:
 
 ```text
-uncommitted working tree for Slice 284; latest pushed marker is 3fe212eaf02a883678b5e9ae0fd8896ef40f107c; latest CI-backed marker is ee04cc4b5ebb82c81d187654681e90091bc876ff
+uncommitted working tree for Slice 285; latest pushed marker is d7e41f85161e0533ca5b5c37707e92b31b304527; latest CI-backed marker is ee04cc4b5ebb82c81d187654681e90091bc876ff
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof demo route-summary-decisions on dashboard
+feat: show CaseProof demo route-summary-staff-reviews on dashboard
 ```
 
 Observed results:
 
-- Added a Dashboard CaseProof demo workflow route-summary-decision preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-decision rows and summary.
-- Reused the existing local dashboard state, pure synthetic workflow route-summary-decision helper, and styles only; no route, client, store, or backend behavior was added.
-- Recorded that direct GitHub run lookup for Slice 283 commit `3fe212eaf02a883678b5e9ae0fd8896ef40f107c` returned no workflow runs yet; latest hosted CI proof remains Slice 282 at Web Sync CI run `28030253922` for `ee04cc4b5ebb82c81d187654681e90091bc876ff`.
+- Added a Dashboard CaseProof demo workflow route-summary-staff-review preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-staff-review rows and summary.
+- Reused the existing local dashboard state, pure synthetic workflow route-summary-staff-review helper, and styles only; no route, client, store, or backend behavior was added.
+- Recorded that direct GitHub run lookup for Slice 284 commit `d7e41f85161e0533ca5b5c37707e92b31b304527` returned no workflow runs yet; latest hosted CI proof remains Slice 282 at Web Sync CI run `28030253922` for `ee04cc4b5ebb82c81d187654681e90091bc876ff`.
 - This slice adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, upload/storage behavior, public link behavior, AI/model call, production flag enablement, owner gate, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
-- Local verification passed: focused App CaseProof demo workflow suite 1 file / 2 tests; full App suite 1 file / 100 tests; isolated offline-outbox rerun 1 file / 3 tests after an initial concurrent full-suite timeout; web full-suite rerun 20 files / 331 tests; web production build; backend full suite 153 files / 1391 tests; backend build; focused docs static guard 1 file / 7 tests; dashboard runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, route-summary-decision UI scan, and `git diff --check` with CRLF warnings only.
+- Local verification passed: focused App CaseProof demo workflow suite 1 file / 2 tests; web full suite 20 files / 331 tests; web production build; backend full suite 153 files / 1391 tests; backend build; focused docs static guard 1 file / 7 tests; dashboard runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, route-summary-staff-review UI scan, and `git diff --check` with CRLF warnings only.
+- Slice 284 added a Dashboard CaseProof demo workflow route-summary-decision preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-decision rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 283 added a Dashboard CaseProof demo workflow route-summary-verdict preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-verdict rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 282 added a Dashboard CaseProof demo workflow route-summary-status preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-status rows and showing the visible, open-item, parked, and outside-demo counts.
 - Slice 281 added a Dashboard CaseProof demo workflow route-summary-note preview summary inside the existing passive demo detail band, reusing the existing pure synthetic handoff route-summary-note rows and showing the visible, open-item, parked, and outside-demo counts.
@@ -380,6 +381,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 284 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow route-summary-staff-review preview summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 285 should keep visible local/dev CaseProof product progress moving, preferably by adding a dashboard-level synthetic workflow route-summary-follow-up preview summary, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

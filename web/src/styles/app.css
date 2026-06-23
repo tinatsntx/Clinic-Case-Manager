@@ -890,6 +890,7 @@ label {
 .dashboard-cp-demo-route-summary-resolutions,
 .dashboard-cp-demo-route-summary-closures,
 .dashboard-cp-demo-route-summary-recaps,
+.dashboard-cp-demo-route-summary-readouts,
 .dashboard-cp-demo-route-summary-watchlists {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
@@ -955,6 +956,8 @@ label {
 .dashboard-cp-demo-route-summary-closure,
 .dashboard-cp-demo-route-summary-recap-summary,
 .dashboard-cp-demo-route-summary-recap,
+.dashboard-cp-demo-route-summary-readout-summary,
+.dashboard-cp-demo-route-summary-readout,
 .dashboard-cp-demo-route-summary-watchlist-summary,
 .dashboard-cp-demo-route-summary-watchlist {
   display: grid;
@@ -1019,6 +1022,8 @@ label {
 .dashboard-cp-demo-route-summary-closure div,
 .dashboard-cp-demo-route-summary-recap-summary div,
 .dashboard-cp-demo-route-summary-recap div,
+.dashboard-cp-demo-route-summary-readout-summary div,
+.dashboard-cp-demo-route-summary-readout div,
 .dashboard-cp-demo-route-summary-watchlist-summary div,
 .dashboard-cp-demo-route-summary-watchlist div {
   display: grid;
@@ -1054,6 +1059,7 @@ label {
 .dashboard-cp-demo-route-summary-resolution-list,
 .dashboard-cp-demo-route-summary-closure-list,
 .dashboard-cp-demo-route-summary-recap-list,
+.dashboard-cp-demo-route-summary-readout-list,
 .dashboard-cp-demo-route-summary-watchlist-list {
   display: grid;
   gap: 8px;
@@ -1087,6 +1093,7 @@ label {
 .dashboard-cp-demo-route-summary-resolution,
 .dashboard-cp-demo-route-summary-closure,
 .dashboard-cp-demo-route-summary-recap,
+.dashboard-cp-demo-route-summary-readout,
 .dashboard-cp-demo-route-summary-watchlist {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
@@ -1120,6 +1127,7 @@ label {
 .dashboard-cp-demo-route-summary-resolutions small,
 .dashboard-cp-demo-route-summary-closures small,
 .dashboard-cp-demo-route-summary-recaps small,
+.dashboard-cp-demo-route-summary-readouts small,
 .dashboard-cp-demo-route-summary-watchlists small {
   color: var(--ccm-secondary-text);
 }

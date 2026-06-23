@@ -884,7 +884,8 @@ label {
 .dashboard-cp-demo-route-summary-notes,
 .dashboard-cp-demo-route-summary-staff-reviews,
 .dashboard-cp-demo-route-summary-statuses,
-.dashboard-cp-demo-route-summary-verdicts {
+.dashboard-cp-demo-route-summary-verdicts,
+.dashboard-cp-demo-route-summary-watchlists {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   background: var(--ccm-card);
@@ -938,7 +939,9 @@ label {
 .dashboard-cp-demo-route-summary-status-summary,
 .dashboard-cp-demo-route-summary-status,
 .dashboard-cp-demo-route-summary-verdict-summary,
-.dashboard-cp-demo-route-summary-verdict {
+.dashboard-cp-demo-route-summary-verdict,
+.dashboard-cp-demo-route-summary-watchlist-summary,
+.dashboard-cp-demo-route-summary-watchlist {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -990,7 +993,9 @@ label {
 .dashboard-cp-demo-route-summary-status-summary div,
 .dashboard-cp-demo-route-summary-status div,
 .dashboard-cp-demo-route-summary-verdict-summary div,
-.dashboard-cp-demo-route-summary-verdict div {
+.dashboard-cp-demo-route-summary-verdict div,
+.dashboard-cp-demo-route-summary-watchlist-summary div,
+.dashboard-cp-demo-route-summary-watchlist div {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -1018,7 +1023,8 @@ label {
 .dashboard-cp-demo-route-summary-note-list,
 .dashboard-cp-demo-route-summary-staff-review-list,
 .dashboard-cp-demo-route-summary-status-list,
-.dashboard-cp-demo-route-summary-verdict-list {
+.dashboard-cp-demo-route-summary-verdict-list,
+.dashboard-cp-demo-route-summary-watchlist-list {
   display: grid;
   gap: 8px;
 }
@@ -1045,7 +1051,8 @@ label {
 .dashboard-cp-demo-route-summary-note,
 .dashboard-cp-demo-route-summary-staff-review,
 .dashboard-cp-demo-route-summary-status,
-.dashboard-cp-demo-route-summary-verdict {
+.dashboard-cp-demo-route-summary-verdict,
+.dashboard-cp-demo-route-summary-watchlist {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
 }
@@ -1072,7 +1079,8 @@ label {
 .dashboard-cp-demo-route-summary-notes small,
 .dashboard-cp-demo-route-summary-staff-reviews small,
 .dashboard-cp-demo-route-summary-statuses small,
-.dashboard-cp-demo-route-summary-verdicts small {
+.dashboard-cp-demo-route-summary-verdicts small,
+.dashboard-cp-demo-route-summary-watchlists small {
   color: var(--ccm-secondary-text);
 }
 

@@ -16,9 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 265 Dashboard CaseProof demo workflow readiness blocker summary.
-- Latest GitHub CI-verified CaseProof slice commit: `80fa9c7d093d6005bf3969b5c4e82586fbea5857`
-- Latest GitHub CI evidence: Web Sync CI run `27999970738` passed for `80fa9c7d093d6005bf3969b5c4e82586fbea5857`
+- Latest local-verified slice in this working tree: Slice 266 Dashboard CaseProof demo workflow readiness dependency summary.
+- Latest GitHub CI-verified CaseProof slice commit: `3c1354fa7ec3f177fdf0c21277e52164d2bb8f4c`
+- Latest GitHub CI evidence: Web Sync CI run `28000376609` passed for `3c1354fa7ec3f177fdf0c21277e52164d2bb8f4c`
+- GitHub check for Slice 265: direct `gh run view 28000376609 --json databaseId,status,conclusion,headSha,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `28000376609` completed successfully for `3c1354fa7ec3f177fdf0c21277e52164d2bb8f4c`.
 - GitHub check for Slice 264: direct `gh run view 27999970738 --json databaseId,status,conclusion,headSha,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27999970738` completed successfully for `80fa9c7d093d6005bf3969b5c4e82586fbea5857`.
 - GitHub check for Slice 263: direct `gh run view 27999468534 --json databaseId,status,conclusion,headSha,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27999468534` completed successfully for `16876379c91c26ecb5a3be9ec538294bcb6618ce`.
 - GitHub check for Slice 262: direct `gh run view 27999059452 --json databaseId,status,conclusion,headSha,url,workflowName,createdAt,updatedAt` returned Web Sync CI run `27999059452` completed successfully for `7f2b8994019fa74e32dfd38be35f455299306356`.
@@ -2010,6 +2011,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Recorded hosted CI proof for Slice 264: Web Sync CI run `27999970738` passed for `80fa9c7d093d6005bf3969b5c4e82586fbea5857`.
 - Local verification passed: focused App suite 1 file / 100 tests, focused synthetic workflow helper suite 1 file / 70 tests, web full suite 20 files / 331 tests, web production build, backend full suite 153 files / 1391 tests, backend build, focused backend guard suite 3 files / 20 tests, dashboard runtime side-effect scan with no matches, `git diff --check` with CRLF warnings only, added-line secret scan clear, added-line sensitive-boundary scan with intentional guardrail/docs/status language only, and stale current-marker scan.
 
+## Slice 266 Verification Summary
+
+- Added a passive Dashboard CaseProof demo workflow readiness dependency summary inside the existing synthetic workflow detail band, reusing the existing pure synthetic handoff dependency rows.
+- The summary shows `1 clear, 1 needs review, 3 blocked` and lists Packet preview, Staff review, Delivery control, Exchange path, and Production release.
+- Reused the existing pure local synthetic workflow dependency helper and dashboard styles only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, or PHI behavior is added.
+- Recorded hosted CI proof for Slice 265: Web Sync CI run `28000376609` passed for `3c1354fa7ec3f177fdf0c21277e52164d2bb8f4c`.
+- Local verification passed: focused App suite 1 file / 100 tests, focused synthetic workflow helper suite 1 file / 70 tests, web full suite 20 files / 331 tests, web production build, backend full suite 153 files / 1391 tests, backend build, focused backend guard suite 3 files / 20 tests, dashboard runtime side-effect scan with no matches, `git diff --check` with CRLF warnings only, added-line secret scan clear, added-line sensitive-boundary scan with intentional guardrail/docs/status language only, and stale current-marker scan.
+
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow readiness dependency summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow readiness review-state summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

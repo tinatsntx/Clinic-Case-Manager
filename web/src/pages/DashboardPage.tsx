@@ -19,9 +19,11 @@ import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import {
+  getSyntheticCaseProofDemoPacketHandoffDependencies,
   getSyntheticCaseProofDemoPacketHandoffGuardrails,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoPacketHandoffDependencies,
   summarizeCaseProofDemoPacketHandoffGuardrails,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
@@ -271,6 +273,9 @@ export function DashboardPage({
   const caseProofDemoWorkflowChecklistSummary =
     summarizeCaseProofDemoWorkflowChecklist(caseProofDemoWorkflowChecklist);
   const caseProofDemoWorkflowBlockers = caseProofDemoWorkflowChecklist.filter((item) => item.tone !== "good");
+  const caseProofDemoWorkflowDependencies = getSyntheticCaseProofDemoPacketHandoffDependencies();
+  const caseProofDemoWorkflowDependencySummary =
+    summarizeCaseProofDemoPacketHandoffDependencies(caseProofDemoWorkflowDependencies);
   const caseProofDemoGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails().filter(
     (item) => item.key !== "runtime-expansion"
   );
@@ -603,6 +608,29 @@ export function DashboardPage({
                   <div>
                     <strong>{item.requirement}</strong>
                     <small>{item.ownerLabel} - {item.detail}</small>
+                  </div>
+                  <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="dashboard-cp-demo-dependencies" role="group" aria-label="CaseProof demo workflow readiness dependencies">
+            <div className="dashboard-cp-demo-dependency-summary">
+              <div>
+                <strong>Workflow dependencies</strong>
+                <small>
+                  {caseProofDemoWorkflowDependencySummary.clear} clear, {caseProofDemoWorkflowDependencySummary.review} needs review,{" "}
+                  {caseProofDemoWorkflowDependencySummary.blocked} blocked
+                </small>
+              </div>
+              <StatusPill tone="neutral">Read-only</StatusPill>
+            </div>
+            <div className="dashboard-cp-demo-dependency-list" role="list" aria-label="CaseProof workflow readiness dependency items">
+              {caseProofDemoWorkflowDependencies.map((item) => (
+                <div key={item.key} role="listitem" className="dashboard-cp-demo-dependency">
+                  <div>
+                    <strong>{item.dependency}</strong>
+                    <small>{item.detail}</small>
                   </div>
                   <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
                 </div>

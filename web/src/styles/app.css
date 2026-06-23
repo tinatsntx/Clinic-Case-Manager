@@ -863,7 +863,8 @@ label {
 }
 
 .dashboard-cp-demo-readiness,
-.dashboard-cp-demo-blockers {
+.dashboard-cp-demo-blockers,
+.dashboard-cp-demo-dependencies {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   background: var(--ccm-card);
@@ -875,7 +876,9 @@ label {
 .dashboard-cp-demo-readiness-summary,
 .dashboard-cp-demo-readiness-item,
 .dashboard-cp-demo-blocker-summary,
-.dashboard-cp-demo-blocker {
+.dashboard-cp-demo-blocker,
+.dashboard-cp-demo-dependency-summary,
+.dashboard-cp-demo-dependency {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -885,26 +888,31 @@ label {
 .dashboard-cp-demo-readiness-summary div,
 .dashboard-cp-demo-readiness-item div,
 .dashboard-cp-demo-blocker-summary div,
-.dashboard-cp-demo-blocker div {
+.dashboard-cp-demo-blocker div,
+.dashboard-cp-demo-dependency-summary div,
+.dashboard-cp-demo-dependency div {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
 
 .dashboard-cp-demo-readiness-list,
-.dashboard-cp-demo-blocker-list {
+.dashboard-cp-demo-blocker-list,
+.dashboard-cp-demo-dependency-list {
   display: grid;
   gap: 8px;
 }
 
 .dashboard-cp-demo-readiness-item,
-.dashboard-cp-demo-blocker {
+.dashboard-cp-demo-blocker,
+.dashboard-cp-demo-dependency {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
 }
 
 .dashboard-cp-demo-readiness small,
-.dashboard-cp-demo-blockers small {
+.dashboard-cp-demo-blockers small,
+.dashboard-cp-demo-dependencies small {
   color: var(--ccm-secondary-text);
 }
 

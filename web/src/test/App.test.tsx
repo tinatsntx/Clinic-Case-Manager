@@ -735,7 +735,9 @@ describe("Clinic Case Manager web app", () => {
   });
 
   it("renders the dashboard from backend data", async () => {
-    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    const api = makeApi();
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
     expect(await screen.findByRole("heading", { name: "Clinic Case Manager" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open active queue" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open executive report" })).toBeInTheDocument();
@@ -818,8 +820,37 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowReadinessBlockers).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowReadinessBlockers).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowReadinessBlockers).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowReadinessDependencies = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow readiness dependencies"
+    });
+    expect(within(workflowReadinessDependencies).getByText("Workflow dependencies")).toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).getByText("1 clear, 1 needs review, 3 blocked")).toBeInTheDocument();
+    expect(
+      within(workflowReadinessDependencies).getByRole("list", { name: "CaseProof workflow readiness dependency items" })
+    ).toBeInTheDocument();
+    expect(
+      within(within(workflowReadinessDependencies).getByRole("list", { name: "CaseProof workflow readiness dependency items" })).getAllByRole(
+        "listitem"
+      )
+    ).toHaveLength(5);
+    expect(within(workflowReadinessDependencies).getByText("Packet preview")).toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).getByText("Staff review")).toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).getByText("Delivery control")).toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).getByText("Exchange path")).toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).getByText("Production release")).toBeInTheDocument();
+    expect(
+      within(workflowReadinessDependencies).getByText("Synthetic staff note remains the open dependency.")
+    ).toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowReadinessDependencies).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
+    expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
+    expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(screen.getAllByText("Patients").length).toBeGreaterThan(0);
     expect(screen.getByRole("complementary", { name: "Data status" })).toBeInTheDocument();
     expect(screen.getByText("Phone capture")).toBeInTheDocument();

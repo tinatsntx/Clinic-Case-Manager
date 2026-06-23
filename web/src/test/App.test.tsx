@@ -1518,6 +1518,43 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryEscalations).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryEscalations).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryEscalations).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryResolutions = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-resolution preview summary"
+    });
+    expect(
+      within(workflowRouteSummaryResolutions).getByText("Workflow route-summary-resolution preview")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryResolutions).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryResolutions).getByRole("list", {
+        name: "CaseProof workflow route-summary-resolution preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryResolutions).getByRole("list", {
+          name: "CaseProof workflow route-summary-resolution preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummaryResolutions).getByText("Packet route-summary-resolution preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).getByText("Staff note route-summary-resolution preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).getByText("Delivery route-summary-resolution preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).getByText("Exchange route-summary-resolution preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).getByText("Production route-summary-resolution preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryResolutions).getByText(
+        "Synthetic staff note remains the open route-summary-resolution preview item."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryResolutions).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
@@ -3344,6 +3381,45 @@ describe("Clinic Case Manager web app", () => {
     expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
   });
 
+  it("keeps the CaseProof readiness panel visible when backend health is unavailable", async () => {
+    const api = makeApi({
+      health: vi.fn().mockResolvedValue({
+        ok: false,
+        service: "clinic-case-manager-sync-backend",
+        time: "2026-05-26T00:00:00.000Z"
+      }),
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
+    await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+
+    const readinessDashboard = within(readinessRegion).getByRole("group", { name: "CaseProof readiness dashboard" });
+    expect(within(readinessDashboard).getByText("CaseProof status")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Backend offline")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText("Settings is waiting for the sync backend before checking CaseProof readiness.")
+    ).toBeInTheDocument();
+    const readinessDetails = within(readinessRegion).getByRole("group", { name: "CaseProof readiness detail checks" });
+    expect(within(readinessDetails).getByText("Backend availability")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("The sync backend health check has not completed successfully.")).toBeInTheDocument();
+    expect(within(readinessRegion).getAllByText("Start the sync backend and reload Settings.")).toHaveLength(2);
+    expect(within(readinessRegion).getAllByText("External-exchange draft status")).toHaveLength(2);
+    expect(within(readinessRegion).getAllByText("Feature flag/gate status")).toHaveLength(2);
+    expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
+  });
+
   it("shows an empty CaseProof account-scope state without crashing", async () => {
     render(
       <App
@@ -3467,7 +3543,14 @@ describe("Clinic Case Manager web app", () => {
     render(
       <App
         apiClient={makeApi({
-          listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+          listCaseProofAccountScopes: vi.fn().mockResolvedValue([
+            {
+              accountId: "acct-synthetic-clinic",
+              accountKind: "doctor_office",
+              userId: "synthetic-operator",
+              membershipRole: "operator"
+            }
+          ]),
           listCaseProofLabDirectoryEntries: vi.fn().mockRejectedValue(new ApiError(503, { error: "raw-payload-do-not-render" }))
         })}
         initialSession={operatorSession}
@@ -3477,6 +3560,22 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
 
     const labDirectoryRegion = await screen.findByRole("region", { name: "CaseProof lab directory" });
+    const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
+    const readinessDashboard = within(readinessRegion).getByRole("group", { name: "CaseProof readiness dashboard" });
+    expect(within(readinessDashboard).getByText("Needs backend check")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("A read-only display check failed; raw backend details stay hidden.")).toBeInTheDocument();
+    const readinessDetails = within(readinessRegion).getByRole("group", { name: "CaseProof readiness detail checks" });
+    expect(within(readinessDetails).getByText("Lab-directory status")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Error")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("The route failed to load; raw backend payloads are not displayed here.")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Route error")).toBeInTheDocument();
+    expect(within(readinessRegion).getAllByText("Check the read-only lab directory route and store wiring.")).toHaveLength(2);
+    expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
     expect(within(labDirectoryRegion).getByText("CaseProof lab directory could not be loaded.")).toBeInTheDocument();
     expect(screen.queryByText("raw-payload-do-not-render")).not.toBeInTheDocument();
   });

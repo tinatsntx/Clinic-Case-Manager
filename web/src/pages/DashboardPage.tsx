@@ -28,6 +28,7 @@ import {
   getSyntheticCaseProofDemoPacketHandoffReviewStates,
   getSyntheticCaseProofDemoPacketHandoffRouteBlockers,
   getSyntheticCaseProofDemoPacketHandoffRouteChoices,
+  getSyntheticCaseProofDemoPacketHandoffRouteReviews,
   getSyntheticCaseProofDemoWorkflowChecklist,
   getSyntheticCaseProofDemoWorkflowPreview,
   summarizeCaseProofDemoPacketHandoffDependencies,
@@ -39,6 +40,7 @@ import {
   summarizeCaseProofDemoPacketHandoffReviewStates,
   summarizeCaseProofDemoPacketHandoffRouteBlockers,
   summarizeCaseProofDemoPacketHandoffRouteChoices,
+  summarizeCaseProofDemoPacketHandoffRouteReviews,
   summarizeCaseProofDemoWorkflowChecklist,
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
@@ -311,6 +313,9 @@ export function DashboardPage({
   const caseProofDemoWorkflowRouteChoices = getSyntheticCaseProofDemoPacketHandoffRouteChoices();
   const caseProofDemoWorkflowRouteChoiceSummary =
     summarizeCaseProofDemoPacketHandoffRouteChoices(caseProofDemoWorkflowRouteChoices);
+  const caseProofDemoWorkflowRouteReviews = getSyntheticCaseProofDemoPacketHandoffRouteReviews();
+  const caseProofDemoWorkflowRouteReviewSummary =
+    summarizeCaseProofDemoPacketHandoffRouteReviews(caseProofDemoWorkflowRouteReviews);
   const caseProofDemoGuardrails = getSyntheticCaseProofDemoPacketHandoffGuardrails().filter(
     (item) => item.key !== "runtime-expansion"
   );
@@ -826,6 +831,29 @@ export function DashboardPage({
                 <div key={item.key} role="listitem" className="dashboard-cp-demo-route-choice">
                   <div>
                     <strong>{item.choiceArea}</strong>
+                    <small>{item.detail}</small>
+                  </div>
+                  <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="dashboard-cp-demo-route-reviews" role="group" aria-label="CaseProof demo workflow route-review summary">
+            <div className="dashboard-cp-demo-route-review-summary">
+              <div>
+                <strong>Workflow route reviews</strong>
+                <small>
+                  {caseProofDemoWorkflowRouteReviewSummary.clear} clear, {caseProofDemoWorkflowRouteReviewSummary.review} needs review,{" "}
+                  {caseProofDemoWorkflowRouteReviewSummary.blocked} blocked
+                </small>
+              </div>
+              <StatusPill tone="neutral">Read-only</StatusPill>
+            </div>
+            <div className="dashboard-cp-demo-route-review-list" role="list" aria-label="CaseProof workflow route-review items">
+              {caseProofDemoWorkflowRouteReviews.map((item) => (
+                <div key={item.key} role="listitem" className="dashboard-cp-demo-route-review">
+                  <div>
+                    <strong>{item.routeReviewArea}</strong>
                     <small>{item.detail}</small>
                   </div>
                   <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>

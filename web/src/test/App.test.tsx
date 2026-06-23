@@ -1000,6 +1000,27 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteChoices).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteChoices).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteChoices).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteReviews = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-review summary"
+    });
+    expect(within(workflowRouteReviews).getByText("Workflow route reviews")).toBeInTheDocument();
+    expect(within(workflowRouteReviews).getByText("1 clear, 1 needs review, 3 blocked")).toBeInTheDocument();
+    expect(within(workflowRouteReviews).getByRole("list", { name: "CaseProof workflow route-review items" })).toBeInTheDocument();
+    expect(
+      within(within(workflowRouteReviews).getByRole("list", { name: "CaseProof workflow route-review items" })).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteReviews).getByText("Packet route review")).toBeInTheDocument();
+    expect(within(workflowRouteReviews).getByText("Staff note route review")).toBeInTheDocument();
+    expect(within(workflowRouteReviews).getByText("Delivery route review")).toBeInTheDocument();
+    expect(within(workflowRouteReviews).getByText("Exchange route review")).toBeInTheDocument();
+    expect(within(workflowRouteReviews).getByText("Production route review")).toBeInTheDocument();
+    expect(within(workflowRouteReviews).getByText("Synthetic staff note remains the open route-review item.")).toBeInTheDocument();
+    expect(within(workflowRouteReviews).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteReviews).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteReviews).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteReviews).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteReviews).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteReviews).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

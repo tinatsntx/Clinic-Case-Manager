@@ -3105,6 +3105,14 @@ label.ai-filled {
   gap: 10px;
 }
 
+.settings-readiness-boundary {
+  margin: 0 0 14px;
+  color: var(--ccm-secondary-text);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  max-width: 920px;
+}
+
 .settings-readiness-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

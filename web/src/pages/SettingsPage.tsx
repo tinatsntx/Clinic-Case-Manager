@@ -904,7 +904,7 @@ export function SettingsPage({
         label: "Disabled safeguards",
         status: "Off",
         tone: "neutral",
-        detail: "Writes, sending, uploads, storage, AI review, public links, and production flags remain off."
+        detail: "Writes, sending, uploads, storage, AI review, public links, PHI behavior, and production flags remain off."
       },
       {
         label: "Next setup action",
@@ -1013,9 +1013,14 @@ export function SettingsPage({
         <div className="section-heading">
           <div>
             <h2>CaseProof readiness</h2>
-            <span>Local/dev synthetic progress only</span>
+            <span>Always visible, read-only, synthetic-safe</span>
           </div>
         </div>
+        <p className="settings-readiness-boundary">
+          This Settings-only panel always renders with backend availability, account-scope status, lab-directory
+          status, external-exchange draft status, feature flag/gate status, and the next setup action. It exposes no
+          writes, PHI behavior, sending, uploads, AI, or production enablement.
+        </p>
         <div className="settings-readiness-dashboard" role="group" aria-label="CaseProof readiness dashboard">
           {readinessDashboardItems.map((item) => (
             <div className="settings-readiness-dashboard-item" key={item.label}>

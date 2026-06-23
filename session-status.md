@@ -16,10 +16,10 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 289 Dashboard CaseProof demo workflow route-summary-attention preview summary.
-- Latest GitHub CI-verified CaseProof slice commit: `116f760fd8ae7ebd06fc98949abc8a0b16b9acd3`
-- Latest GitHub CI evidence: Web Sync CI run `28033946770` passed for `116f760fd8ae7ebd06fc98949abc8a0b16b9acd3`
-- Latest audited repository marker: `e0ffde1a3d4cf08a3b0a1cd13898a98a667e59c3`; Web Sync CI run `28034385070` passed.
+- Latest local-verified slice in this working tree: Slice 290 Settings-only CaseProof readiness visibility contract.
+- Latest GitHub CI-verified CaseProof slice commit: `d0e37650cafe07d1598b946eb347e92b1b8551b6`
+- Latest GitHub CI evidence: Web Sync CI run `28035312175` passed for `d0e37650cafe07d1598b946eb347e92b1b8551b6`
+- Latest audited repository marker: `d0e37650cafe07d1598b946eb347e92b1b8551b6`; Web Sync CI run `28035312175` passed.
 - GitHub check for Slice 287: direct `gh run list --commit 9fb86de93023a0c394f715db0ab2d3fbc1ce82e7 --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `28033329771` completed successfully.
 - GitHub check for Slice 286: direct `gh run list --commit f4162bf969e5e5fbe31c2e35bc386385499542ce --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
 - GitHub check for Slice 285: direct `gh run list --commit ee186a9c257df410675b6a4d3a874fd81825641a --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` returned no workflow runs yet.
@@ -2222,8 +2222,16 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Added a passive Dashboard CaseProof demo workflow route-summary-attention preview summary inside the existing synthetic workflow detail band.
 - The summary reuses the existing pure synthetic handoff route-summary-attention rows and shows `1 visible, 1 open item, 2 parked, 1 outside demo` plus Packet route-summary-attention preview, Staff note route-summary-attention preview, Delivery route-summary-attention preview, Exchange route-summary-attention preview, and Production route-summary-attention preview.
 - Reused the existing pure local synthetic workflow route-summary-attention helper and dashboard styles only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior is added.
-- Recorded hosted CI proof for Slice 288: Web Sync CI run `28033946770` passed for `116f760fd8ae7ebd06fc98949abc8a0b16b9acd3`; latest audited safeguard marker `e0ffde1a3d4cf08a3b0a1cd13898a98a667e59c3` passed Web Sync CI run `28034385070`.
+- Recorded hosted CI proof for Slice 289: Web Sync CI run `28035312175` passed for `d0e37650cafe07d1598b946eb347e92b1b8551b6`.
 - Local verification passed: focused App CaseProof demo workflow suite 1 file / 3 tests; web full suite 20 files / 331 tests; web production build; backend full suite 153 files / 1391 tests; backend build; focused docs static guard 1 file / 7 tests; Docker compose config; dashboard runtime side-effect scan, added-line secret scan, code sensitive-boundary scan, route-summary-attention UI scan, stale-marker scan, and `git diff --check` with CRLF warnings only.
+
+## Slice 290 Verification Summary
+
+- Clarified the Settings-only CaseProof readiness panel so it visibly states that the panel always renders, is read-only, and is synthetic-safe.
+- The panel explicitly names backend availability, account-scope status, lab-directory status, external-exchange draft status, feature flag/gate status, and the next setup action as its always-visible readiness contract.
+- Reused the existing Settings route, account-scope/lab-directory display state, and static draft-gate copy only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior is added.
+- Recorded hosted CI proof for Slice 289: Web Sync CI run `28035312175` passed for `d0e37650cafe07d1598b946eb347e92b1b8551b6`.
+- Local verification passed: focused App CaseProof readiness suite 1 file / 3 tests; web full suite 20 files / 331 tests; web production build; Settings readiness runtime side-effect scan, added-line secret scan, added-line sensitive-boundary scan, CaseProof readiness UI scan, and `git diff --check` with CRLF warnings only.
 
 ## Next Action
 

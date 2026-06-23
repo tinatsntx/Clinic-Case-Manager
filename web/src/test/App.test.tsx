@@ -1168,6 +1168,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryCards).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryCards).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryCards).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryDetails = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-detail preview summary"
+    });
+    expect(within(workflowRouteSummaryDetails).getByText("Workflow route-summary-detail preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryDetails).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryDetails).getByRole("list", {
+        name: "CaseProof workflow route-summary-detail preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryDetails).getByRole("list", {
+          name: "CaseProof workflow route-summary-detail preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummaryDetails).getByText("Packet route-summary-detail preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).getByText("Staff note route-summary-detail preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).getByText("Delivery route-summary-detail preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).getByText("Exchange route-summary-detail preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).getByText("Production route-summary-detail preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryDetails).getByText("Synthetic staff note remains the open summary-detail preview item.")
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryDetails).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

@@ -877,7 +877,8 @@ label {
 .dashboard-cp-demo-route-readiness-reviews,
 .dashboard-cp-demo-route-preflights,
 .dashboard-cp-demo-route-final-checks,
-.dashboard-cp-demo-route-summary-cards {
+.dashboard-cp-demo-route-summary-cards,
+.dashboard-cp-demo-route-summary-details {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   background: var(--ccm-card);
@@ -917,7 +918,9 @@ label {
 .dashboard-cp-demo-route-final-check-summary,
 .dashboard-cp-demo-route-final-check,
 .dashboard-cp-demo-route-summary-card-summary,
-.dashboard-cp-demo-route-summary-card {
+.dashboard-cp-demo-route-summary-card,
+.dashboard-cp-demo-route-summary-detail-summary,
+.dashboard-cp-demo-route-summary-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -955,7 +958,9 @@ label {
 .dashboard-cp-demo-route-final-check-summary div,
 .dashboard-cp-demo-route-final-check div,
 .dashboard-cp-demo-route-summary-card-summary div,
-.dashboard-cp-demo-route-summary-card div {
+.dashboard-cp-demo-route-summary-card div,
+.dashboard-cp-demo-route-summary-detail-summary div,
+.dashboard-cp-demo-route-summary-detail div {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -976,7 +981,8 @@ label {
 .dashboard-cp-demo-route-readiness-review-list,
 .dashboard-cp-demo-route-preflight-list,
 .dashboard-cp-demo-route-final-check-list,
-.dashboard-cp-demo-route-summary-card-list {
+.dashboard-cp-demo-route-summary-card-list,
+.dashboard-cp-demo-route-summary-detail-list {
   display: grid;
   gap: 8px;
 }
@@ -996,7 +1002,8 @@ label {
 .dashboard-cp-demo-route-readiness-review,
 .dashboard-cp-demo-route-preflight,
 .dashboard-cp-demo-route-final-check,
-.dashboard-cp-demo-route-summary-card {
+.dashboard-cp-demo-route-summary-card,
+.dashboard-cp-demo-route-summary-detail {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
 }
@@ -1016,7 +1023,8 @@ label {
 .dashboard-cp-demo-route-readiness-reviews small,
 .dashboard-cp-demo-route-preflights small,
 .dashboard-cp-demo-route-final-checks small,
-.dashboard-cp-demo-route-summary-cards small {
+.dashboard-cp-demo-route-summary-cards small,
+.dashboard-cp-demo-route-summary-details small {
   color: var(--ccm-secondary-text);
 }
 

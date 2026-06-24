@@ -3498,6 +3498,33 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofLabOwnerScorecard).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(caseProofLabOwnerScorecard).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofLabOwnerScorecard).queryByRole("radio")).not.toBeInTheDocument();
+    const caseProofRemakeReadiness = screen.getByRole("region", {
+      name: "Executive CaseProof remake rework readiness"
+    });
+    expect(
+      within(caseProofRemakeReadiness).getByRole("heading", { name: "CaseProof Remake/Rework Readiness" })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofRemakeReadiness).getByRole("group", {
+        name: "Executive CaseProof remake rework readiness summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).getByText("Synthetic remake/rework readiness")).toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).getByText("Hold-impact preview")).toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).getByText("Root-cause input readiness")).toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).getByText("Waiver signal")).toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).getByText("Reporting boundary")).toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).getByText("No event write")).toBeInTheDocument();
+    expect(
+      within(caseProofRemakeReadiness).getByText(
+        "Report-only remake/rework readiness preview - uses synthetic proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, work assignment, resolution, closure, archive, remake event creation, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofRemakeReadiness).queryByRole("radio")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -3514,6 +3541,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Practice submission-quality scorecard");
     expect(preview.value).not.toContain("Synthetic missing-item trend");
     expect(preview.value).not.toContain("Synthetic lab-owner readiness scorecard");
+    expect(preview.value).not.toContain("Synthetic remake/rework readiness");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();

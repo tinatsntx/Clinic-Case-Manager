@@ -99,6 +99,14 @@ export interface ExecutiveReportCaseProofLabOwnerReadinessScorecard {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofRemakeReworkReadiness {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -111,6 +119,7 @@ export interface ExecutiveReport {
   caseProofPracticeScorecard: ExecutiveReportCaseProofPracticeScorecard;
   caseProofMissingItemTrend: ExecutiveReportCaseProofMissingItemTrend;
   caseProofLabOwnerReadinessScorecard: ExecutiveReportCaseProofLabOwnerReadinessScorecard;
+  caseProofRemakeReworkReadiness: ExecutiveReportCaseProofRemakeReworkReadiness;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -467,6 +476,56 @@ function buildCaseProofLabOwnerReadinessScorecard(): ExecutiveReportCaseProofLab
   };
 }
 
+function buildCaseProofRemakeReworkReadiness(): ExecutiveReportCaseProofRemakeReworkReadiness {
+  const reviewPreview = getSyntheticCaseProofHumanReviewPreview();
+  const reviewSummary = summarizeCaseProofHumanReviewPreview(reviewPreview);
+  const decisionSummary = summarizeCaseProofHumanReviewDecisions(
+    reviewPreview,
+    initialCaseProofHumanReviewDecisions(reviewPreview)
+  );
+  const missingRequirement = reviewPreview.requirements.find((item) => item.status === "missing");
+
+  return {
+    summaryLabel: "Synthetic remake/rework readiness",
+    summaryValue: "Preview only",
+    summaryNote: `${reviewSummary.attention} active hold; ${decisionSummary.waived} waived signal; no remake/rework events wired.`,
+    safetyNote:
+      "Report-only remake/rework readiness preview - uses synthetic proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, work assignment, resolution, closure, archive, remake event creation, and PHI behavior.",
+    rows: [
+      {
+        label: "Hold-impact preview",
+        value: `${reviewSummary.attention} active hold`,
+        statusLabel: missingRequirement?.label ?? "Clear",
+        note: missingRequirement
+          ? `${missingRequirement.label} shows future office-owner hold impact without sending a missing-info request, changing schedules, or assigning work.`
+          : "Synthetic packet has no active hold to preview.",
+        tone: missingRequirement ? "warn" : "good"
+      },
+      {
+        label: "Root-cause input readiness",
+        value: `${reviewSummary.cleared}/${reviewSummary.total}`,
+        statusLabel: "Inputs partial",
+        note: "Requirement statuses can seed future root-cause reporting, but no remake/rework event store or live case history is queried.",
+        tone: "neutral"
+      },
+      {
+        label: "Waiver signal",
+        value: `${decisionSummary.waived} waived`,
+        statusLabel: `${decisionSummary.held} held`,
+        note: "Waived and held review decisions stay local preview facts only; no audited production decision or lab action is created.",
+        tone: decisionSummary.held ? "warn" : "neutral"
+      },
+      {
+        label: "Reporting boundary",
+        value: "No event write",
+        statusLabel: "Report-only",
+        note: "Preview does not create remake, rework, resolution, closure, archive, notification, or work-assignment records.",
+        tone: "neutral"
+      }
+    ]
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -591,6 +650,7 @@ export function buildExecutiveReport(
   const caseProofPracticeScorecard = buildCaseProofPracticeScorecard();
   const caseProofMissingItemTrend = buildCaseProofMissingItemTrend();
   const caseProofLabOwnerReadinessScorecard = buildCaseProofLabOwnerReadinessScorecard();
+  const caseProofRemakeReworkReadiness = buildCaseProofRemakeReworkReadiness();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -629,6 +689,7 @@ export function buildExecutiveReport(
     caseProofPracticeScorecard,
     caseProofMissingItemTrend,
     caseProofLabOwnerReadinessScorecard,
+    caseProofRemakeReworkReadiness,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

@@ -181,6 +181,25 @@ describe("executive report metrics", () => {
     });
     expect(report.caseProofLabOwnerReadinessScorecard.safetyNote).toContain("live lab exchange");
     expect(report.textBody).not.toContain("Synthetic lab-owner readiness scorecard");
+    expect(report.caseProofRemakeReworkReadiness.summaryLabel).toBe("Synthetic remake/rework readiness");
+    expect(report.caseProofRemakeReworkReadiness.summaryValue).toBe("Preview only");
+    expect(report.caseProofRemakeReworkReadiness.summaryNote).toContain("1 active hold");
+    expect(report.caseProofRemakeReworkReadiness.rows.map((row) => row.label)).toEqual([
+      "Hold-impact preview",
+      "Root-cause input readiness",
+      "Waiver signal",
+      "Reporting boundary"
+    ]);
+    expect(report.caseProofRemakeReworkReadiness.rows.find((row) => row.label === "Hold-impact preview")).toMatchObject({
+      value: "1 active hold",
+      statusLabel: "Shade"
+    });
+    expect(report.caseProofRemakeReworkReadiness.rows.find((row) => row.label === "Reporting boundary")).toMatchObject({
+      value: "No event write",
+      statusLabel: "Report-only"
+    });
+    expect(report.caseProofRemakeReworkReadiness.safetyNote).toContain("remake event creation");
+    expect(report.textBody).not.toContain("Synthetic remake/rework readiness");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

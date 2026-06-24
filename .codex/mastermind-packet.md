@@ -14,25 +14,27 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 339: Executive Report CaseProof lab-owner readiness scorecard.
+Slice 340: Executive Report CaseProof remake/rework readiness preview.
 
 Commit identity:
 
 ```text
-Slice 339 local working tree in this commit; latest pushed marker before this slice is 8d9d12cdf9e5ad4d209dc14d85eb770c0706d766; latest CI-verified CaseProof repository marker remains 26f942b5916c26e4e3e865e9954b0bcd58394623
+Slice 340 local working tree in this commit; latest pushed marker before this slice is 82eec5d05d0ac51dc5edd6d090dd2a573b00176f; latest CI-verified CaseProof repository marker is 82eec5d05d0ac51dc5edd6d090dd2a573b00176f
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof lab-owner readiness on executive report
+feat: show CaseProof remake readiness on executive report
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof Lab-Owner Readiness band that reuses existing synthetic human-review, account-isolation, and draft-gate proof to show packet handoff readiness, lab-side blocker view, draft exchange posture, and ownership boundary rows.
-- Kept the scorecard report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API call, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, no live lab owner, no work assignment, and no PHI behavior.
-- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend CaseProof/account-scope/reporting docs guard suite 3 files / 14 tests after one assertion-wording fix; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page API/fetch surface scan returned no matches.
+- Added a passive Executive Report CaseProof Remake/Rework Readiness band that reuses existing synthetic human-review proof to show hold-impact preview, root-cause input readiness, waiver signal, and reporting-boundary rows.
+- Recorded hosted CI proof for Slice 339: Web Sync CI run `28127334589` passed for `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API call, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend CaseProof/account-scope/reporting docs guard suite 3 files / 14 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page API/fetch surface scan returned no matches.
+- Previous visible app slice: Slice 339 added a passive Executive Report CaseProof Lab-Owner Readiness band that reuses existing synthetic human-review, account-isolation, and draft-gate proof to show packet handoff readiness, lab-side blocker view, draft exchange posture, and ownership boundary rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof lab-owner scorecard content added to the report copy/download/export body.
 - Previous implementation marker `8d9d12cdf9e5ad4d209dc14d85eb770c0706d766` has GitHub iOS Tests run `28126104258` and Build iOS IPA (unsigned) run `28126104270` passed.
 - Previous visible app slice: Slice 338 added a passive Executive Report CaseProof Missing-Item Trend band that reuses existing synthetic human-review proof to show a three-month aggregate completeness trend, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof trend content added to the report copy/download/export body.
 - Previous docs slice: Slice 337 recorded hosted CI proof for Slice 336: Web Sync CI run `28123216125` passed for `26f942b5916c26e4e3e865e9954b0bcd58394623`, with `artifact-guard`, `backend`, `compose-config`, `web`, and `security-scan` jobs successful.

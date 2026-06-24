@@ -109,6 +109,9 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain(
       'aria-label="Executive CaseProof lab-owner readiness scorecard"'
     );
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain(
+      'aria-label="Executive CaseProof remake rework readiness"'
+    );
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(
       /\b(?:listCaseProofAccountScopes|listCaseProofLabDirectoryEntries|accountScopes?|activeAccount|selectedAccount|accountChoice)\b/u
     );

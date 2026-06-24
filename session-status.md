@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 339 Executive Report CaseProof lab-owner readiness scorecard.
-- Latest GitHub CI-verified CaseProof repository marker: `26f942b5916c26e4e3e865e9954b0bcd58394623`
-- Latest GitHub CI evidence: Web Sync CI run `28123216125` passed for `26f942b5916c26e4e3e865e9954b0bcd58394623`
-- Latest audited repository marker: `26f942b5916c26e4e3e865e9954b0bcd58394623`; Web Sync CI run `28123216125` passed.
-- Current main marker before Slice 339: `8d9d12cdf9e5ad4d209dc14d85eb770c0706d766`; latest hosted CI-verified CaseProof marker remains `26f942b5916c26e4e3e865e9954b0bcd58394623` with Web Sync CI run `28123216125` passed.
-- Current worktree note before staging Slice 339: only the CaseProof Executive Report lab-owner readiness slice files are intentionally modified.
+- Latest local-verified slice in this working tree: Slice 340 Executive Report CaseProof remake/rework readiness preview.
+- Latest GitHub CI-verified CaseProof repository marker: `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`
+- Latest GitHub CI evidence: Web Sync CI run `28127334589` passed for `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`
+- Latest audited repository marker: `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`; Web Sync CI run `28127334589` passed.
+- Current main marker before Slice 340: `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`; latest hosted CI-verified CaseProof marker is `82eec5d05d0ac51dc5edd6d090dd2a573b00176f` with Web Sync CI run `28127334589` passed.
+- Current worktree note before staging Slice 340: only the CaseProof Executive Report remake/rework readiness slice files are intentionally modified.
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
 - GitHub check for Slice 331: direct `gh run view 28119623308 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28119623308` completed successfully for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.
 - GitHub check for Slice 330: direct `gh run view 28118380453 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28118380453` completed successfully for `e05ac251876275bd675d1bd12c5143f7d6396c89`, with `artifact-guard`, `web`, `compose-config`, `backend`, and `security-scan` jobs successful.
@@ -2645,6 +2645,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend CaseProof/account-scope/reporting docs guard suite 3 files / 14 tests after one assertion-wording fix; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page API/fetch surface scan returned no matches.
 - Current worktree note: only the CaseProof Slice 339 files are intentionally modified.
 
+## Slice 340 Verification Summary
+
+- Added a passive Executive Report CaseProof Remake/Rework Readiness band that reuses existing synthetic human-review proof to show hold-impact preview, root-cause input readiness, waiver signal, and reporting-boundary rows.
+- Recorded hosted CI proof for Slice 339: Web Sync CI run `28127334589` passed for `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`, with Web Sync CI jobs passing.
+- Kept the preview report-only and synthetic-safe: no controls, no new backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no export/AI client calls, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend CaseProof/account-scope/reporting docs guard suite 3 files / 14 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page API/fetch surface scan returned no matches.
+- Current worktree note: only the CaseProof Slice 340 files are intentionally modified.
+
 ## Next Action
 
-Continue only in verified slices, but prioritize visible product progress unless fixing a failing guard. The next implementation candidate after Slice 339 should continue a read-only reporting/owner-visibility surface, such as a synthetic remake/rework readiness trend or office-owner hold-impact preview, while remaining local/dev bounded, read-only, no writes, no exports, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible product progress unless fixing a failing guard. The next implementation candidate after Slice 340 should continue a read-only reporting/owner-visibility surface while remaining local/dev bounded, read-only, no writes, no exports, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no remake/rework event writes, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

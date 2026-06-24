@@ -913,6 +913,7 @@ label {
 .dashboard-cp-demo-route-summary-indicators,
 .dashboard-cp-demo-route-summary-signals,
 .dashboard-cp-demo-route-summary-markers,
+.dashboard-cp-demo-route-summary-badges,
 .dashboard-cp-demo-route-summary-watchlists {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
@@ -1024,6 +1025,8 @@ label {
 .dashboard-cp-demo-route-summary-signal,
 .dashboard-cp-demo-route-summary-marker-summary,
 .dashboard-cp-demo-route-summary-marker,
+.dashboard-cp-demo-route-summary-badge-summary,
+.dashboard-cp-demo-route-summary-badge,
 .dashboard-cp-demo-route-summary-watchlist-summary,
 .dashboard-cp-demo-route-summary-watchlist {
   display: grid;
@@ -1134,6 +1137,8 @@ label {
 .dashboard-cp-demo-route-summary-signal div,
 .dashboard-cp-demo-route-summary-marker-summary div,
 .dashboard-cp-demo-route-summary-marker div,
+.dashboard-cp-demo-route-summary-badge-summary div,
+.dashboard-cp-demo-route-summary-badge div,
 .dashboard-cp-demo-route-summary-watchlist-summary div,
 .dashboard-cp-demo-route-summary-watchlist div {
   display: grid;
@@ -1192,6 +1197,7 @@ label {
 .dashboard-cp-demo-route-summary-indicator-list,
 .dashboard-cp-demo-route-summary-signal-list,
 .dashboard-cp-demo-route-summary-marker-list,
+.dashboard-cp-demo-route-summary-badge-list,
 .dashboard-cp-demo-route-summary-watchlist-list {
   display: grid;
   gap: 8px;
@@ -1248,6 +1254,7 @@ label {
 .dashboard-cp-demo-route-summary-indicator,
 .dashboard-cp-demo-route-summary-signal,
 .dashboard-cp-demo-route-summary-marker,
+.dashboard-cp-demo-route-summary-badge,
 .dashboard-cp-demo-route-summary-watchlist {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
@@ -1304,6 +1311,7 @@ label {
 .dashboard-cp-demo-route-summary-indicators small,
 .dashboard-cp-demo-route-summary-signals small,
 .dashboard-cp-demo-route-summary-markers small,
+.dashboard-cp-demo-route-summary-badges small,
 .dashboard-cp-demo-route-summary-watchlists small {
   color: var(--ccm-secondary-text);
 }

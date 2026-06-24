@@ -2738,6 +2738,57 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryMarkers).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryMarkers).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryMarkers).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryBadges = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-badge preview summary"
+    });
+    expect(within(workflowRouteSummaryBadges).getByText("Workflow route-summary-badge preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryBadges).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryBadges).getByRole("list", {
+        name: "CaseProof workflow route-summary-badge preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryBadges).getByRole("list", {
+          name: "CaseProof workflow route-summary-badge preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummaryBadges).getByText("Packet route-summary-badge preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).getByText("Staff note route-summary-badge preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).getByText("Delivery route-summary-badge preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).getByText("Exchange route-summary-badge preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).getByText("Production route-summary-badge preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryBadges).getByText(
+        "Synthetic packet route-summary-badge context is visible for staff review; Settings does not send, assign, close, archive, or write status."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryBadges).getByText(
+        "Synthetic staff note remains the open route-summary-badge preview item."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryBadges).getByText("Delivery route-summary-badge context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryBadges).getByText("Exchange route-summary-badge context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryBadges).getByText(
+        "Production route-summary-badge context remains outside this synthetic Settings preview."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryBadges).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

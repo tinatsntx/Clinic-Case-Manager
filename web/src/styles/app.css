@@ -840,6 +840,7 @@ label {
 
 .dashboard-cp-account-scope,
 .dashboard-cp-account-isolation,
+.dashboard-cp-external-exchange,
 .dashboard-cp-lab-directory {
   display: grid;
   gap: 12px;
@@ -849,6 +850,8 @@ label {
 .dashboard-cp-account-scope-item,
 .dashboard-cp-account-isolation-summary,
 .dashboard-cp-account-isolation-item,
+.dashboard-cp-external-exchange-summary,
+.dashboard-cp-external-exchange-item,
 .dashboard-cp-lab-directory-summary,
 .dashboard-cp-lab-directory-item {
   border: 1px solid var(--ccm-divider);
@@ -865,6 +868,8 @@ label {
 .dashboard-cp-account-scope-item div,
 .dashboard-cp-account-isolation-summary div,
 .dashboard-cp-account-isolation-item div,
+.dashboard-cp-external-exchange-summary div,
+.dashboard-cp-external-exchange-item div,
 .dashboard-cp-lab-directory-summary div,
 .dashboard-cp-lab-directory-item div {
   display: grid;
@@ -874,6 +879,7 @@ label {
 
 .dashboard-cp-account-scope-summary span,
 .dashboard-cp-account-isolation-summary span,
+.dashboard-cp-external-exchange-summary span,
 .dashboard-cp-lab-directory-summary span,
 .dashboard-cp-lab-directory-counts span {
   color: var(--ccm-muted-text);
@@ -888,6 +894,9 @@ label {
 .dashboard-cp-account-isolation-summary small,
 .dashboard-cp-account-isolation-item small,
 .dashboard-cp-account-isolation-note,
+.dashboard-cp-external-exchange-summary small,
+.dashboard-cp-external-exchange-item small,
+.dashboard-cp-external-exchange-note,
 .dashboard-cp-lab-directory-summary small,
 .dashboard-cp-lab-directory-item small,
 .dashboard-cp-lab-directory-note {
@@ -896,6 +905,7 @@ label {
 
 .dashboard-cp-account-scope-list,
 .dashboard-cp-account-isolation-list,
+.dashboard-cp-external-exchange-list,
 .dashboard-cp-lab-directory-list {
   display: grid;
   gap: 8px;

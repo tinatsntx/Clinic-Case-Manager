@@ -792,6 +792,35 @@ describe("Clinic Case Manager web app", () => {
     expect(within(dashboardAccountIsolation).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(dashboardAccountIsolation).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(dashboardAccountIsolation).queryByRole("radio")).not.toBeInTheDocument();
+    const dashboardExternalExchange = screen.getByRole("region", {
+      name: "CaseProof dashboard external-exchange draft snapshot"
+    });
+    expect(within(dashboardExternalExchange).getByRole("heading", { name: "CaseProof external exchange" })).toBeInTheDocument();
+    expect(within(dashboardExternalExchange).getByText("Draft gate status for local/dev visibility")).toBeInTheDocument();
+    expect(within(dashboardExternalExchange).getByText("External-exchange drafts gated off")).toBeInTheDocument();
+    expect(within(dashboardExternalExchange).getByText("3 safeguards visible before runtime.")).toBeInTheDocument();
+    expect(within(dashboardExternalExchange).getByText("No draft calls")).toBeInTheDocument();
+    const externalExchangeRows = within(
+      within(dashboardExternalExchange).getByRole("list", { name: "CaseProof external-exchange draft dashboard rows" })
+    ).getAllByRole("listitem");
+    expect(externalExchangeRows).toHaveLength(3);
+    expect(within(dashboardExternalExchange).getByText("Draft preparation")).toBeInTheDocument();
+    expect(within(dashboardExternalExchange).getByText("Exchange runtime path")).toBeInTheDocument();
+    expect(within(dashboardExternalExchange).getByText("Production boundary")).toBeInTheDocument();
+    expect(
+      within(dashboardExternalExchange).getByText("Dashboard does not create, prepare, read, or store external-exchange drafts.")
+    ).toBeInTheDocument();
+    expect(within(dashboardExternalExchange).getAllByText("Gated off")).toHaveLength(2);
+    expect(
+      within(dashboardExternalExchange).getByText(
+        "Dashboard snapshot only - this does not call draft APIs, create drafts, transfer cases, upload files, run AI, or enable production behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(dashboardExternalExchange).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(dashboardExternalExchange).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(dashboardExternalExchange).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(dashboardExternalExchange).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(dashboardExternalExchange).queryByRole("radio")).not.toBeInTheDocument();
     const dashboardLabDirectory = screen.getByRole("region", { name: "CaseProof dashboard lab-directory snapshot" });
     expect(within(dashboardLabDirectory).getByRole("heading", { name: "CaseProof lab directory" })).toBeInTheDocument();
     expect(within(dashboardLabDirectory).getByText("Minimized lab-directory inventory for local/dev visibility")).toBeInTheDocument();

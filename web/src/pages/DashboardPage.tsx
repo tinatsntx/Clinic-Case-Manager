@@ -23,6 +23,10 @@ import {
   summarizeCaseProofAccountIsolationSnapshot
 } from "../domain/caseProofAccountIsolationSnapshot";
 import {
+  getSyntheticCaseProofDraftGateSnapshot,
+  summarizeCaseProofDraftGateSnapshot
+} from "../domain/caseProofDraftGateSnapshot";
+import {
   formatCaseProofHumanReviewDecisionSummary,
   getSyntheticCaseProofHumanReviewPreview,
   initialCaseProofHumanReviewDecisions,
@@ -478,6 +482,8 @@ export function DashboardPage({
   const caseProofAccountIsolationSnapshot = getSyntheticCaseProofAccountIsolationSnapshot();
   const caseProofAccountIsolationSummary =
     summarizeCaseProofAccountIsolationSnapshot(caseProofAccountIsolationSnapshot);
+  const caseProofDraftGateSnapshot = getSyntheticCaseProofDraftGateSnapshot();
+  const caseProofDraftGateSummary = summarizeCaseProofDraftGateSnapshot(caseProofDraftGateSnapshot);
   const caseProofLabDirectoryVisible =
     !caseProofLabDirectoryError &&
     Array.isArray(caseProofLabDirectoryEntries) &&
@@ -1001,6 +1007,40 @@ export function DashboardPage({
           </div>
           <p className="dashboard-cp-account-isolation-note">
             Synthetic snapshot only - this does not switch accounts, authorize access, filter cases, store choices, route work, read sensitive data, or enable production behavior.
+          </p>
+        </section>
+
+        <section className="content-band dashboard-cp-external-exchange" aria-label="CaseProof dashboard external-exchange draft snapshot">
+          <div className="section-heading">
+            <div>
+              <h2>CaseProof external exchange</h2>
+              <span>Draft gate status for local/dev visibility</span>
+            </div>
+            <StatusPill tone="neutral">Synthetic</StatusPill>
+          </div>
+          <div className="dashboard-cp-external-exchange-summary" role="group" aria-label="CaseProof external-exchange draft dashboard status">
+            <div>
+              <span>Status</span>
+              <strong>{caseProofDraftGateSummary.label}</strong>
+              <small>{caseProofDraftGateSummary.detail}</small>
+            </div>
+            <StatusPill tone={caseProofDraftGateSummary.tone}>
+              {caseProofDraftGateSummary.statusLabel}
+            </StatusPill>
+          </div>
+          <div className="dashboard-cp-external-exchange-list" role="list" aria-label="CaseProof external-exchange draft dashboard rows">
+            {caseProofDraftGateSnapshot.map((item) => (
+              <div key={item.key} role="listitem" className="dashboard-cp-external-exchange-item">
+                <div>
+                  <strong>{item.area}</strong>
+                  <small>{item.detail}</small>
+                </div>
+                <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+              </div>
+            ))}
+          </div>
+          <p className="dashboard-cp-external-exchange-note">
+            Dashboard snapshot only - this does not call draft APIs, create drafts, transfer cases, upload files, run AI, or enable production behavior.
           </p>
         </section>
 

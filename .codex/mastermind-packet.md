@@ -14,28 +14,29 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 331: Dashboard CaseProof account-isolation snapshot.
+Slice 332: Dashboard CaseProof external-exchange draft-gate snapshot.
 
 Commit identity:
 
 ```text
-Slice 331 local working tree in this commit; latest pushed marker before this slice is e05ac251876275bd675d1bd12c5143f7d6396c89; latest CI-verified CaseProof repository marker before this slice is e05ac251876275bd675d1bd12c5143f7d6396c89
+Slice 332 local working tree in this commit; latest pushed marker before this slice is f83dbfef92be955b878cadd1e123e05303f795c0; latest CI-verified CaseProof repository marker before this slice is f83dbfef92be955b878cadd1e123e05303f795c0
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof account isolation on dashboard
+feat: show CaseProof external exchange on dashboard
 ```
 
 Observed results:
 
-- Added a passive Dashboard CaseProof account-isolation snapshot that shows synthetic account-boundary outcomes: same-account allowed, cross-account blocked, VA/commercial comparison blocked, and demo/production comparison blocked.
-- Added a pure web snapshot helper and focused coverage proving the synthetic rows summarize to `1 allowed, 3 blocked before runtime.` and return cloned UI rows.
-- Hardened App-level coverage that the Dashboard account-isolation snapshot is visible and exposes no button, link, textbox, checkbox, or radio controls.
-- Recorded hosted CI proof for Slice 330: Web Sync CI run `28118380453` passed for `e05ac251876275bd675d1bd12c5143f7d6396c89`, with `artifact-guard`, `web`, `compose-config`, `backend`, and `security-scan` jobs successful.
-- Local verification passed: focused pure account-isolation snapshot suite 1 file / 2 tests; focused App Dashboard render suite 1 file / 1 test; focused backend runtime-docs guard 1 file / 7 tests; backend full suite 153 files / 1391 tests; web full suite 21 files / 340 tests on rerun after one isolated offline-outbox timeout, with the offline-outbox file passing solo 1 file / 3 tests; backend build; web production build; Docker compose config; runtime route/storage/write/sensitive added-line scans; and `git diff --check` with CRLF warnings only.
-- This slice adds no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, account-scoped case filtering, account-scoped authorization, operational routing decision, send, verify, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
+- Added a passive Dashboard CaseProof external-exchange draft-gate snapshot that shows synthetic gates for draft preparation, exchange runtime path, and production boundary.
+- Added a pure web snapshot helper and focused coverage proving the synthetic rows summarize to `3 safeguards visible before runtime.` and return cloned UI rows.
+- Hardened App-level coverage that the Dashboard external-exchange draft-gate snapshot is visible and exposes no button, link, textbox, checkbox, or radio controls.
+- Recorded hosted CI proof for Slice 331: Web Sync CI run `28119623308` passed for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.
+- Local verification passed: focused pure draft-gate snapshot suite 1 file / 2 tests; focused App Dashboard render suite 1 file / 1 test; focused backend external-exchange/runtime-docs guard suite 3 files / 25 tests; backend full suite 153 files / 1391 tests; web full suite 22 files / 342 tests with `--testTimeout 10000` after the default full web run hit isolated offline-outbox timeouts; focused offline-outbox rerun 1 file / 3 tests; focused case-slip photo aid rerun 1 file / 8 tests; backend build; web production build; Docker compose config; route-shaped web identifier scan; runtime storage/API boundary scan; and `git diff --check` with CRLF warnings only.
+- This slice adds no backend route, API client method, new API call, storage, URL state, action control, form control, draft API call, draft create/read/prepare/store behavior, write path, production flag enablement, account switching, account-scoped case filtering, account-scoped authorization, operational routing decision, send, verify, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
+- Previous visible app slice: Slice 331 added a passive Dashboard CaseProof account-isolation snapshot with synthetic boundary outcomes.
 - Previous visible app slice: Slice 330 added a passive Dashboard CaseProof lab-directory snapshot from existing minimized Settings-probe state.
 - Previous visible app slice: Slice 328 added a passive Dashboard CaseProof human-review requirement snapshot under the existing synthetic checkpoint.
 - Previous visible app slice: Slice 327 added a passive Dashboard CaseProof human-review checkpoint summary inside the existing synthetic workflow detail band.
@@ -449,6 +450,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 331 should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 332 should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

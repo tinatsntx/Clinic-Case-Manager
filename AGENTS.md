@@ -88,6 +88,8 @@
 - When adding `.mjs` helpers that tests import through Vitest/vite-node, avoid shebangs in the imported module; put CLI entrypoints in a wrapper if needed.
 - Avoid committing secrets/tokens; document required env/config placeholders instead.
 - Prefer focused, low-risk diffs; avoid broad refactors that change behavior without tests.
+
+## Standing Codex Operating Preferences
 - Do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark.
 - Use the standard Codex model for implementation work and smaller/faster models for routine edits.
 - Run local tests before any push.

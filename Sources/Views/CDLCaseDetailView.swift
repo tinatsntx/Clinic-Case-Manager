@@ -50,274 +50,19 @@ struct CDLCaseDetailView: View {
     }
     
     var body: some View {
-        let _ = syncStatusRefreshToken
-        let syncState = WebCDLSyncStatusService.loadState(settings: syncSettings)
-        let syncStatus = WebCDLSyncStatusService.status(for: row, state: syncState)
-
         Form {
-            Section("Identity") {
-                TextField("Patient ID", text: $row.patientId)
-                TextField("Provider", text: $row.provider)
-                TextField("DOC/CN ID", text: Binding($row.docCaseId, default: ""))
-                Picker("Direction", selection: $row.direction) {
-                    Text("Outgoing").tag("Outgoing")
-                    Text("Incoming").tag("Incoming")
-                }
-            }
-            Section("Case") {
-                TextField("Case Type", text: $row.caseType)
-                TextField("Lab", text: Binding($row.labName, default: CDLCaseLog.defaultLabName))
-                TextField("Product", text: Binding($row.product, default: ""))
-                TextField("Tooth", text: Binding($row.tooth, default: ""))
-                TextField("Shade", text: Binding($row.shade, default: ""))
-                Toggle("Digital Case", isOn: Binding(get: { row.digitalCase ?? false }, set: { row.digitalCase = $0 }))
-                TextField("Delivery Mode", text: Binding($row.deliveryMode, default: ""))
-                Picker("Priority", selection: $row.priority) {
-                    Text("routine").tag("routine")
-                    Text("rush").tag("rush")
-                }
-                Picker("Status", selection: $row.status) {
-                    Text("at Lab").tag("at-CDL")
-                    Text("completed").tag("completed")
-                    Text("rework").tag("rework")
-                    Text("intake").tag("intake")
-                }
-            }
+            identitySection
+            caseSection
             datesSection
-            Section("CDL follow-up") {
-                if let sentAt = row.cdlLastStatusRequestSentAt {
-                    LabeledContent(
-                        "Last request sent",
-                        value: sentAt.formatted(date: .abbreviated, time: .shortened)
-                    )
-                }
-                TextEditor(text: Binding($row.cdlFollowUpResponseSummary, default: ""))
-                    .frame(minHeight: 90)
-                Toggle("CDL gave return ETA", isOn: Binding(
-                    get: { row.cdlPromisedReturnDate != nil },
-                    set: { isEnabled in
-                        if isEnabled {
-                            row.cdlPromisedReturnDate = row.cdlPromisedReturnDate ?? row.requestedReturnDate ?? Date()
-                        } else {
-                            row.cdlPromisedReturnDate = nil
-                        }
-                        if isEnabled {
-                            row.cdlFollowUpRecordedAt = Date()
-                        }
-                    }
-                ))
-                if row.cdlPromisedReturnDate != nil {
-                    DatePicker(
-                        "Promised return",
-                        selection: Binding(
-                            get: { row.cdlPromisedReturnDate ?? Date() },
-                            set: {
-                                row.cdlPromisedReturnDate = $0
-                                row.cdlFollowUpRecordedAt = Date()
-                            }
-                        ),
-                        displayedComponents: .date
-                    )
-                }
-                Toggle("Recheck on a later date", isOn: Binding(
-                    get: { row.cdlFollowUpAfterDate != nil },
-                    set: { isEnabled in
-                        if isEnabled {
-                            row.cdlFollowUpAfterDate = row.cdlFollowUpAfterDate ?? row.cdlPromisedReturnDate ?? Date()
-                        } else {
-                            row.cdlFollowUpAfterDate = nil
-                        }
-                        if isEnabled {
-                            row.cdlFollowUpRecordedAt = Date()
-                        }
-                    }
-                ))
-                if row.cdlFollowUpAfterDate != nil {
-                    DatePicker(
-                        "Recheck on/after",
-                        selection: Binding(
-                            get: { row.cdlFollowUpAfterDate ?? Date() },
-                            set: {
-                                row.cdlFollowUpAfterDate = $0
-                                row.cdlFollowUpRecordedAt = Date()
-                            }
-                        ),
-                        displayedComponents: .date
-                    )
-                }
-                if let status = CDLLateCaseFollowUpService.followUpStatusLabel(for: row, asOf: Date()) {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let recordedAt = row.cdlFollowUpRecordedAt {
-                    LabeledContent(
-                        "Response recorded",
-                        value: recordedAt.formatted(date: .abbreviated, time: .shortened)
-                    )
-                }
-                Button("Clear CDL follow-up response", role: .destructive) {
-                    clearCDLFollowUpResponse()
-                }
-            }
-            Section("Privacy") {
-                Text("Stored OCR excerpts are retained for case-type repair. Operational case photos are retained.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Web Sync Status") {
-                WebCDLSyncCaseStatusView(status: syncStatus)
-                NavigationLink("Open sync settings") {
-                    WebCDLSyncSettingsView()
-                }
-                .font(.caption)
-            }
-            Section("Case photos (send/receive)") {
-                if let attachments = row.attachments, !attachments.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) {
-                        ForEach(Array(attachments.enumerated()), id: \.element) { index, filename in
-                            ZStack(alignment: .topTrailing) {
-                                Button {
-                                    photoViewerStartIndex = index
-                                    showPhotoViewer = true
-                                } label: {
-                                    if let image = ImageStorageService.shared.load(filename: filename) {
-                                        Image(uiImage: image)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: 90, height: 90)
-                                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    } else {
-                                        RoundedRectangle(cornerRadius: 8)
-                    .fill(ClinicVAColor.divider.opacity(0.85))
-                                            .frame(width: 90, height: 90)
-                                            .overlay {
-                                                Image(systemName: "photo")
-                                            }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-
-                                Button(role: .destructive) {
-                                    pendingDeletePhotoFilename = filename
-                                    showDeletePhotoConfirm = true
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(.white, .red)
-                                        .padding(4)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                } else {
-                    Text("No case photos yet.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Button {
-                    presentCamera()
-                } label: {
-                    Label("Take photo", systemImage: "camera")
-                }
-                PhotosPicker(selection: $selectedItem, matching: .images) {
-                    Label("Choose photo", systemImage: "photo.on.rectangle")
-                }
-            }
-            if showsDeliveryProofSection {
-                Section("Delivery proof") {
-                    if row.isQueuedForWalkover, let nextWalkoverDate = row.nextWalkoverDate {
-                        LabeledContent(
-                            "Queued for",
-                            value: nextWalkoverDate.formatted(date: .abbreviated, time: .shortened)
-                        )
-                    }
-                    if let batchCode = CDLCaseLog.trimmedValue(row.handoffBatchCode) {
-                        LabeledContent("Batch ID", value: batchCode)
-                    }
-                    if let deliveredTo = CDLCaseLog.trimmedValue(row.handoffDeliveredTo) {
-                        LabeledContent("Accepted by", value: deliveredTo)
-                    }
-                    if let deliveredAt = row.handoffDeliveredAt {
-                        LabeledContent(
-                            "Delivered",
-                            value: deliveredAt.formatted(date: .abbreviated, time: .shortened)
-                        )
-                    }
-                    if let handoffNote = CDLCaseLog.trimmedValue(row.handoffNote) {
-                        Text(handoffNote)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if !walkoverProofFilenames.isEmpty {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) {
-                            ForEach(walkoverProofFilenames, id: \.self) { filename in
-                                proofThumbnail(filename: filename)
-                            }
-                        }
-                        Text("Walkover proof photos stay with the case record.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    if row.isWalkoverDelivery && !row.hasWalkoverProof {
-                        Text(
-                            row.isQueuedForWalkover
-                                ? "This case is queued for walkover. Capture proof when you hand it to CDL."
-                                : "Walkover delivery is missing proof details or proof photo."
-                        )
-                            .font(.caption2)
-                            .foregroundStyle(ClinicVAColor.statusDueSoon)
-                    }
-                    if let proofSummary = CDLWalkoverBatchService.proofSummary(for: row) {
-                        Button("Copy proof summary") {
-                            UIPasteboard.general.string = proofSummary
-                            showSaveToast("Copied proof")
-                        }
-                    }
-                }
-            }
-            Section("Notes") {
-                TextEditor(text: Binding($row.notes, default: ""))
-                    .frame(minHeight: 120)
-            }
-            Section("Quality checks") {
-                let issues = CDLCaseQualityService.issues(for: row)
-                if issues.isEmpty {
-                    Text("Case is clean and ready to post.")
-                        .foregroundStyle(ClinicVAColor.statusCompleted)
-                } else {
-                    ForEach(issues, id: \.self) { issue in
-                        Text(issue).foregroundStyle(ClinicVAColor.statusDueSoon)
-                    }
-                }
-            }
-            Section("Audit trail") {
-                if auditEvents.isEmpty {
-                    Text("No audit entries yet.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(auditEvents) { event in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("\(event.action.capitalized) - \(event.actor)")
-                                .font(.caption)
-                                .bold()
-                            Text(event.timestamp.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Text(event.details)
-                                .font(.caption)
-                        }
-                        Divider()
-                    }
-                }
-            }
-            if turnaroundPolicy.isOverdueAtCDL(row, comparisonRows: allCases) {
-                Section {
-                    Text("Overdue at lab (> \(turnaroundPolicy.effectiveWorkdays(for: row, comparisonRows: allCases)) workdays since sent)")
-                        .foregroundStyle(ClinicVAColor.statusLate)
-                }
-            }
+            cdlFollowUpSection
+            privacySection
+            webSyncStatusSection
+            casePhotosSection
+            deliveryProofSection
+            notesSection
+            qualityChecksSection
+            auditSection
+            overdueSection
         }
         .clinicScreenSurface()
         .navigationTitle(caseTitle)
@@ -481,6 +226,48 @@ struct CDLCaseDetailView: View {
         auditEvents = CDLCaseAuditService.events(for: row.id)
     }
 
+    private var currentSyncStatus: WebCDLSyncCaseStatus {
+        _ = syncStatusRefreshToken
+        let syncState = WebCDLSyncStatusService.loadState(settings: syncSettings)
+        return WebCDLSyncStatusService.status(for: row, state: syncState)
+    }
+
+    @ViewBuilder
+    private var identitySection: some View {
+        Section("Identity") {
+            TextField("Patient ID", text: $row.patientId)
+            TextField("Provider", text: $row.provider)
+            TextField("DOC/CN ID", text: Binding($row.docCaseId, default: ""))
+            Picker("Direction", selection: $row.direction) {
+                Text("Outgoing").tag("Outgoing")
+                Text("Incoming").tag("Incoming")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var caseSection: some View {
+        Section("Case") {
+            TextField("Case Type", text: $row.caseType)
+            TextField("Lab", text: Binding($row.labName, default: CDLCaseLog.defaultLabName))
+            TextField("Product", text: Binding($row.product, default: ""))
+            TextField("Tooth", text: Binding($row.tooth, default: ""))
+            TextField("Shade", text: Binding($row.shade, default: ""))
+            Toggle("Digital Case", isOn: Binding(get: { row.digitalCase ?? false }, set: { row.digitalCase = $0 }))
+            TextField("Delivery Mode", text: Binding($row.deliveryMode, default: ""))
+            Picker("Priority", selection: $row.priority) {
+                Text("routine").tag("routine")
+                Text("rush").tag("rush")
+            }
+            Picker("Status", selection: $row.status) {
+                Text("at Lab").tag("at-CDL")
+                Text("completed").tag("completed")
+                Text("rework").tag("rework")
+                Text("intake").tag("intake")
+            }
+        }
+    }
+
     @ViewBuilder
     private var datesSection: some View {
         Section("Dates") {
@@ -537,6 +324,235 @@ struct CDLCaseDetailView: View {
                 Text(String(format: "Turnaround: %.1f workdays", t))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var cdlFollowUpSection: some View {
+        Section("CDL follow-up") {
+            if let sentAt = row.cdlLastStatusRequestSentAt {
+                LabeledContent(
+                    "Last request sent",
+                    value: sentAt.formatted(date: .abbreviated, time: .shortened)
+                )
+            }
+            TextEditor(text: Binding($row.cdlFollowUpResponseSummary, default: ""))
+                .frame(minHeight: 90)
+            Toggle("CDL gave return ETA", isOn: Binding(
+                get: { row.cdlPromisedReturnDate != nil },
+                set: { isEnabled in
+                    if isEnabled {
+                        row.cdlPromisedReturnDate = row.cdlPromisedReturnDate ?? row.requestedReturnDate ?? Date()
+                    } else {
+                        row.cdlPromisedReturnDate = nil
+                    }
+                    if isEnabled {
+                        row.cdlFollowUpRecordedAt = Date()
+                    }
+                }
+            ))
+            if row.cdlPromisedReturnDate != nil {
+                DatePicker(
+                    "Promised return",
+                    selection: Binding(
+                        get: { row.cdlPromisedReturnDate ?? Date() },
+                        set: {
+                            row.cdlPromisedReturnDate = $0
+                            row.cdlFollowUpRecordedAt = Date()
+                        }
+                    ),
+                    displayedComponents: .date
+                )
+            }
+            Toggle("Recheck on a later date", isOn: Binding(
+                get: { row.cdlFollowUpAfterDate != nil },
+                set: { isEnabled in
+                    if isEnabled {
+                        row.cdlFollowUpAfterDate = row.cdlFollowUpAfterDate ?? row.cdlPromisedReturnDate ?? Date()
+                    } else {
+                        row.cdlFollowUpAfterDate = nil
+                    }
+                    if isEnabled {
+                        row.cdlFollowUpRecordedAt = Date()
+                    }
+                }
+            ))
+            if row.cdlFollowUpAfterDate != nil {
+                DatePicker(
+                    "Recheck on/after",
+                    selection: Binding(
+                        get: { row.cdlFollowUpAfterDate ?? Date() },
+                        set: {
+                            row.cdlFollowUpAfterDate = $0
+                            row.cdlFollowUpRecordedAt = Date()
+                        }
+                    ),
+                    displayedComponents: .date
+                )
+            }
+            if let status = CDLLateCaseFollowUpService.followUpStatusLabel(for: row, asOf: Date()) {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let recordedAt = row.cdlFollowUpRecordedAt {
+                LabeledContent(
+                    "Response recorded",
+                    value: recordedAt.formatted(date: .abbreviated, time: .shortened)
+                )
+            }
+            Button("Clear CDL follow-up response", role: .destructive) {
+                clearCDLFollowUpResponse()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var privacySection: some View {
+        Section("Privacy") {
+            Text("Stored OCR excerpts are retained for case-type repair. Operational case photos are retained.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var webSyncStatusSection: some View {
+        Section("Web Sync Status") {
+            WebCDLSyncCaseStatusView(status: currentSyncStatus)
+            NavigationLink("Open sync settings") {
+                WebCDLSyncSettingsView()
+            }
+            .font(.caption)
+        }
+    }
+
+    @ViewBuilder
+    private var casePhotosSection: some View {
+        Section("Case photos (send/receive)") {
+            if let attachments = row.attachments, !attachments.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) {
+                    ForEach(Array(attachments.enumerated()), id: \.element) { index, filename in
+                        casePhotoThumbnail(index: index, filename: filename)
+                    }
+                }
+            } else {
+                Text("No case photos yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                presentCamera()
+            } label: {
+                Label("Take photo", systemImage: "camera")
+            }
+            PhotosPicker(selection: $selectedItem, matching: .images) {
+                Label("Choose photo", systemImage: "photo.on.rectangle")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var deliveryProofSection: some View {
+        if showsDeliveryProofSection {
+            Section("Delivery proof") {
+                if row.isQueuedForWalkover, let nextWalkoverDate = row.nextWalkoverDate {
+                    LabeledContent(
+                        "Queued for",
+                        value: nextWalkoverDate.formatted(date: .abbreviated, time: .shortened)
+                    )
+                }
+                if let batchCode = CDLCaseLog.trimmedValue(row.handoffBatchCode) {
+                    LabeledContent("Batch ID", value: batchCode)
+                }
+                if let deliveredTo = CDLCaseLog.trimmedValue(row.handoffDeliveredTo) {
+                    LabeledContent("Accepted by", value: deliveredTo)
+                }
+                if let deliveredAt = row.handoffDeliveredAt {
+                    LabeledContent(
+                        "Delivered",
+                        value: deliveredAt.formatted(date: .abbreviated, time: .shortened)
+                    )
+                }
+                if let handoffNote = CDLCaseLog.trimmedValue(row.handoffNote) {
+                    Text(handoffNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if !walkoverProofFilenames.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) {
+                        ForEach(walkoverProofFilenames, id: \.self) { filename in
+                            proofThumbnail(filename: filename)
+                        }
+                    }
+                    Text("Walkover proof photos stay with the case record.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if row.isWalkoverDelivery && !row.hasWalkoverProof {
+                    Text(
+                        row.isQueuedForWalkover
+                            ? "This case is queued for walkover. Capture proof when you hand it to CDL."
+                            : "Walkover delivery is missing proof details or proof photo."
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+                }
+                if let proofSummary = CDLWalkoverBatchService.proofSummary(for: row) {
+                    Button("Copy proof summary") {
+                        UIPasteboard.general.string = proofSummary
+                        showSaveToast("Copied proof")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var notesSection: some View {
+        Section("Notes") {
+            TextEditor(text: Binding($row.notes, default: ""))
+                .frame(minHeight: 120)
+        }
+    }
+
+    @ViewBuilder
+    private var qualityChecksSection: some View {
+        Section("Quality checks") {
+            let issues = CDLCaseQualityService.issues(for: row)
+            if issues.isEmpty {
+                Text("Case is clean and ready to post.")
+                    .foregroundStyle(ClinicVAColor.statusCompleted)
+            } else {
+                ForEach(issues, id: \.self) { issue in
+                    Text(issue).foregroundStyle(ClinicVAColor.statusDueSoon)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var auditSection: some View {
+        Section("Audit trail") {
+            if auditEvents.isEmpty {
+                Text("No audit entries yet.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(auditEvents) { event in
+                    auditEventRow(event)
+                    Divider()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var overdueSection: some View {
+        if turnaroundPolicy.isOverdueAtCDL(row, comparisonRows: allCases) {
+            Section {
+                Text("Overdue at lab (> \(turnaroundPolicy.effectiveWorkdays(for: row, comparisonRows: allCases)) workdays since sent)")
+                    .foregroundStyle(ClinicVAColor.statusLate)
             }
         }
     }
@@ -688,6 +704,57 @@ struct CDLCaseDetailView: View {
         }
         saveToastWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    @ViewBuilder
+    private func casePhotoThumbnail(index: Int, filename: String) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Button {
+                photoViewerStartIndex = index
+                showPhotoViewer = true
+            } label: {
+                if let image = ImageStorageService.shared.load(filename: filename) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 90, height: 90)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(ClinicVAColor.divider.opacity(0.85))
+                        .frame(width: 90, height: 90)
+                        .overlay {
+                            Image(systemName: "photo")
+                        }
+                }
+            }
+            .buttonStyle(.plain)
+
+            Button(role: .destructive) {
+                pendingDeletePhotoFilename = filename
+                showDeletePhotoConfirm = true
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.white, .red)
+                    .padding(4)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func auditEventRow(_ event: CDLCaseAuditEvent) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(event.action.capitalized) - \(event.actor)")
+                .font(.caption)
+                .bold()
+            Text(event.timestamp.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(event.details)
+                .font(.caption)
+        }
     }
 
     @discardableResult

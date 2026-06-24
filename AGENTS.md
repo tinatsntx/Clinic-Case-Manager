@@ -94,7 +94,7 @@
 - Use the standard Codex model for implementation work and smaller/faster models for routine edits.
 - Run local tests before any push.
 - Do not trigger GitHub Code Review automatically.
-- Batch related changes into fewer commits when that preserves review clarity and safety.
+- Batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
 ## Review guidelines
 - Focus review comments on correctness, security, data handling, deployment, migration, and test risks.

@@ -122,7 +122,7 @@ A passing slice is not completion. Keep looping.
 - Use smaller/faster models for routine edits.
 - Run local tests before any push.
 - Do not trigger GitHub Code Review automatically.
-- Batch related changes into fewer commits when that keeps the history clear and safe.
+- Batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
 ## Mainline And Writer Rules
 

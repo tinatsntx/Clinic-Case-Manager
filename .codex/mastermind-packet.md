@@ -10,7 +10,7 @@ Updated: 2026-06-24
 - Browser control: do not use Chrome or browser control for this loop.
 - Coordination channels: this packet, `session-status.md`, commits on `origin/main`, and GitHub checks.
 - Model preference: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use the standard Codex model for implementation and smaller/faster models for routine edits.
-- Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits when clarity and safety allow.
+- Push preference: run local tests before any push, do not trigger GitHub Code Review automatically, and batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
 ## Latest Local-Verified Slice
 

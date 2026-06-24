@@ -16,6 +16,15 @@ Work directly on `main` tracking `origin/main`. Pull latest `origin/main` before
 
 Use multiple agents where useful: planner, implementer, reviewer, tester, security/privacy reviewer, and docs/handoff updater. Only one writer commits at a time.
 
+## Standing Codex Operating Preferences
+
+- Do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark.
+- Use the standard Codex model for implementation work.
+- Use smaller/faster models for routine edits.
+- Run local tests before any push.
+- Do not trigger GitHub Code Review automatically.
+- Batch related changes into fewer commits by default; split only when review clarity or safety requires it.
+
 ## Required Goal Backlog
 
 Before feature work, create or update `docs/vision-goal-loop-status.md`. It must list every goal from `VISION.md`, current status, blocker, next smallest safe slice, tests needed, and parity status for web/iOS/phone browser.

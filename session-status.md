@@ -6,7 +6,7 @@ Updated: 2026-06-24
 
 Use Smooth Stack. Coordinate with Tina's exact GPT-5.5 Pro Standard mastermind thread only, without Chrome/browser control, through `.codex/mastermind-packet.md`, this status file, and GitHub.
 
-Standing model/push preferences: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use standard Codex for implementation; use smaller/faster models for routine edits; run local tests before any push; do not trigger GitHub Code Review automatically; batch related changes into fewer commits when that preserves review clarity and safety.
+Standing model/push preferences: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use standard Codex for implementation; use smaller/faster models for routine edits; run local tests before any push; do not trigger GitHub Code Review automatically; batch related changes into fewer commits by default; split only when review clarity or safety requires it.
 
 Mastermind thread:
 

@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 340 Executive Report CaseProof remake/rework readiness preview.
-- Latest GitHub CI-verified CaseProof repository marker: `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`
-- Latest GitHub CI evidence: Web Sync CI run `28127334589` passed for `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`
-- Latest audited repository marker: `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`; Web Sync CI run `28127334589` passed.
-- Current main marker before Slice 340: `82eec5d05d0ac51dc5edd6d090dd2a573b00176f`; latest hosted CI-verified CaseProof marker is `82eec5d05d0ac51dc5edd6d090dd2a573b00176f` with Web Sync CI run `28127334589` passed.
-- Current worktree note before staging Slice 340: only the CaseProof Executive Report remake/rework readiness slice files are intentionally modified.
+- Latest local-verified slice in this working tree: Slice 341 hosted CI evidence refresh for Slice 340.
+- Latest GitHub CI-verified CaseProof repository marker: `7176ad2ac5eff648785fecee3fdcac27d836f7ff`
+- Latest GitHub CI evidence: Web Sync CI run `28128129756` passed for `7176ad2ac5eff648785fecee3fdcac27d836f7ff`
+- Latest audited repository marker: `7176ad2ac5eff648785fecee3fdcac27d836f7ff`; Web Sync CI run `28128129756` passed.
+- Current main marker before Slice 341: `7176ad2ac5eff648785fecee3fdcac27d836f7ff`; latest hosted CI-verified CaseProof marker is `7176ad2ac5eff648785fecee3fdcac27d836f7ff` with Web Sync CI run `28128129756` passed.
+- Current worktree note before staging Slice 341: only docs/status coordination files are intentionally modified.
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
 - GitHub check for Slice 331: direct `gh run view 28119623308 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28119623308` completed successfully for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.
 - GitHub check for Slice 330: direct `gh run view 28118380453 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28118380453` completed successfully for `e05ac251876275bd675d1bd12c5143f7d6396c89`, with `artifact-guard`, `web`, `compose-config`, `backend`, and `security-scan` jobs successful.
@@ -2653,6 +2653,13 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend CaseProof/account-scope/reporting docs guard suite 3 files / 14 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page API/fetch surface scan returned no matches.
 - Current worktree note: only the CaseProof Slice 340 files are intentionally modified.
 
+## Slice 341 Verification Summary
+
+- Recorded hosted CI proof for Slice 340: Web Sync CI run `28128129756` passed for `7176ad2ac5eff648785fecee3fdcac27d836f7ff`, with `artifact-guard`, `backend`, `web`, `security-scan`, and `compose-config` jobs successful.
+- Kept the update docs/status-only: no runtime source, tests, routes, stores, API client, UI, config, migration, write path, export content, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, account switching runtime, account-scoped case filtering, operational routing decision, remake/rework event write, work assignment, resolution, closure, archive, or PHI behavior.
+- Local verification passed: focused backend docs guard suite 3 files / 14 tests; `git diff --check` with CRLF warnings only; stale current-marker scan returned no matches.
+- Current worktree note: only Slice 341 docs/status coordination files are intentionally modified.
+
 ## Next Action
 
-Continue only in verified slices, but prioritize visible product progress unless fixing a failing guard. The next implementation candidate after Slice 340 should continue a read-only reporting/owner-visibility surface while remaining local/dev bounded, read-only, no writes, no exports, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no remake/rework event writes, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible product progress unless fixing a failing guard. The next implementation candidate after Slice 341 should continue a read-only reporting/owner-visibility surface while remaining local/dev bounded, read-only, no writes, no exports, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no remake/rework event writes, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

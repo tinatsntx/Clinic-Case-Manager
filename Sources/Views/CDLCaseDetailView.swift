@@ -142,7 +142,11 @@ struct CDLCaseDetailView: View {
                 Toggle("CDL gave return ETA", isOn: Binding(
                     get: { row.cdlPromisedReturnDate != nil },
                     set: { isEnabled in
-                        row.cdlPromisedReturnDate = isEnabled ? (row.cdlPromisedReturnDate ?? row.requestedReturnDate ?? Date()) : nil
+                        if isEnabled {
+                            row.cdlPromisedReturnDate = row.cdlPromisedReturnDate ?? row.requestedReturnDate ?? Date()
+                        } else {
+                            row.cdlPromisedReturnDate = nil
+                        }
                         if isEnabled {
                             row.cdlFollowUpRecordedAt = Date()
                         }
@@ -164,7 +168,11 @@ struct CDLCaseDetailView: View {
                 Toggle("Recheck on a later date", isOn: Binding(
                     get: { row.cdlFollowUpAfterDate != nil },
                     set: { isEnabled in
-                        row.cdlFollowUpAfterDate = isEnabled ? (row.cdlFollowUpAfterDate ?? row.cdlPromisedReturnDate ?? Date()) : nil
+                        if isEnabled {
+                            row.cdlFollowUpAfterDate = row.cdlFollowUpAfterDate ?? row.cdlPromisedReturnDate ?? Date()
+                        } else {
+                            row.cdlFollowUpAfterDate = nil
+                        }
                         if isEnabled {
                             row.cdlFollowUpRecordedAt = Date()
                         }

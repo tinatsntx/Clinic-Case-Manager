@@ -158,6 +158,29 @@ describe("executive report metrics", () => {
     });
     expect(report.caseProofMissingItemTrend.safetyNote).toContain("stays out of copy/download output");
     expect(report.textBody).not.toContain("Synthetic missing-item trend");
+    expect(report.caseProofLabOwnerReadinessScorecard.summaryLabel).toBe("Synthetic lab-owner readiness scorecard");
+    expect(report.caseProofLabOwnerReadinessScorecard.summaryValue).toBe("Preview only");
+    expect(report.caseProofLabOwnerReadinessScorecard.summaryNote).toContain("1 lab-side blocker visible");
+    expect(report.caseProofLabOwnerReadinessScorecard.rows.map((row) => row.label)).toEqual([
+      "Packet handoff readiness",
+      "Lab-side blocker view",
+      "Draft exchange posture",
+      "Ownership boundary"
+    ]);
+    expect(
+      report.caseProofLabOwnerReadinessScorecard.rows.find((row) => row.label === "Lab-side blocker view")
+    ).toMatchObject({
+      value: "1 blocker",
+      statusLabel: "Shade"
+    });
+    expect(
+      report.caseProofLabOwnerReadinessScorecard.rows.find((row) => row.label === "Draft exchange posture")
+    ).toMatchObject({
+      value: "3/3",
+      statusLabel: "No draft calls"
+    });
+    expect(report.caseProofLabOwnerReadinessScorecard.safetyNote).toContain("live lab exchange");
+    expect(report.textBody).not.toContain("Synthetic lab-owner readiness scorecard");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

@@ -91,6 +91,14 @@ export interface ExecutiveReportCaseProofMissingItemTrend {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofLabOwnerReadinessScorecard {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -102,6 +110,7 @@ export interface ExecutiveReport {
   caseProofStatus: ExecutiveReportCaseProofStatus;
   caseProofPracticeScorecard: ExecutiveReportCaseProofPracticeScorecard;
   caseProofMissingItemTrend: ExecutiveReportCaseProofMissingItemTrend;
+  caseProofLabOwnerReadinessScorecard: ExecutiveReportCaseProofLabOwnerReadinessScorecard;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -406,6 +415,58 @@ function buildCaseProofMissingItemTrend(): ExecutiveReportCaseProofMissingItemTr
   };
 }
 
+function buildCaseProofLabOwnerReadinessScorecard(): ExecutiveReportCaseProofLabOwnerReadinessScorecard {
+  const reviewPreview = getSyntheticCaseProofHumanReviewPreview();
+  const reviewSummary = summarizeCaseProofHumanReviewPreview(reviewPreview);
+  const decisionSummary = summarizeCaseProofHumanReviewDecisions(
+    reviewPreview,
+    initialCaseProofHumanReviewDecisions(reviewPreview)
+  );
+  const missingRequirement = reviewPreview.requirements.find((item) => item.status === "missing");
+  const accountIsolationSummary = summarizeCaseProofAccountIsolationSnapshot(getSyntheticCaseProofAccountIsolationSnapshot());
+  const draftGateSummary = summarizeCaseProofDraftGateSnapshot(getSyntheticCaseProofDraftGateSnapshot());
+
+  return {
+    summaryLabel: "Synthetic lab-owner readiness scorecard",
+    summaryValue: "Preview only",
+    summaryNote: `${reviewSummary.cleared} of ${reviewSummary.total} requirements clear; ${reviewSummary.attention} lab-side blocker visible; ${draftGateSummary.gated} draft gates held.`,
+    safetyNote:
+      "Report-only lab-owner readiness preview - uses synthetic proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, account switching, work assignment, and PHI behavior.",
+    rows: [
+      {
+        label: "Packet handoff readiness",
+        value: `${reviewSummary.cleared}/${reviewSummary.total}`,
+        statusLabel: reviewSummary.attention ? "Hold visible" : "Ready",
+        note: "Lab-owner lens shows packet completeness only; no lab assignment, acceptance, or routing decision is activated.",
+        tone: reviewSummary.attention ? "warn" : "good"
+      },
+      {
+        label: "Lab-side blocker view",
+        value: `${reviewSummary.attention} blocker`,
+        statusLabel: missingRequirement?.label ?? "Clear",
+        note: missingRequirement
+          ? `${missingRequirement.label} remains a synthetic hold reason; no missing-info send, exchange, or lab work action is available.`
+          : "Synthetic packet has no blocker visible to the lab-owner preview.",
+        tone: missingRequirement ? "warn" : "good"
+      },
+      {
+        label: "Draft exchange posture",
+        value: `${draftGateSummary.gated}/${draftGateSummary.total}`,
+        statusLabel: draftGateSummary.statusLabel,
+        note: `${draftGateSummary.detail} The preview never prepares, stores, or sends a draft.`,
+        tone: draftGateSummary.tone
+      },
+      {
+        label: "Ownership boundary",
+        value: `${accountIsolationSummary.blocked} blocked`,
+        statusLabel: `${decisionSummary.held} held review`,
+        note: "Account isolation and human-review holds stay synthetic; no live lab owner, account switch, or work assignment is created.",
+        tone: accountIsolationSummary.blocked ? "good" : "neutral"
+      }
+    ]
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -529,6 +590,7 @@ export function buildExecutiveReport(
   const caseProofStatus = buildCaseProofStatus();
   const caseProofPracticeScorecard = buildCaseProofPracticeScorecard();
   const caseProofMissingItemTrend = buildCaseProofMissingItemTrend();
+  const caseProofLabOwnerReadinessScorecard = buildCaseProofLabOwnerReadinessScorecard();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -566,6 +628,7 @@ export function buildExecutiveReport(
     caseProofStatus,
     caseProofPracticeScorecard,
     caseProofMissingItemTrend,
+    caseProofLabOwnerReadinessScorecard,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

@@ -3470,8 +3470,39 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofTrend).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(caseProofTrend).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofTrend).queryByRole("radio")).not.toBeInTheDocument();
+    const caseProofLabOwnerScorecard = screen.getByRole("region", {
+      name: "Executive CaseProof lab-owner readiness scorecard"
+    });
+    expect(
+      within(caseProofLabOwnerScorecard).getByRole("heading", { name: "CaseProof Lab-Owner Readiness" })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofLabOwnerScorecard).getByRole("group", {
+        name: "Executive CaseProof lab-owner readiness scorecard summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).getByText("Synthetic lab-owner readiness scorecard")).toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).getByText("Preview only")).toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).getByText("Packet handoff readiness")).toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).getByText("Lab-side blocker view")).toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).getByText("Draft exchange posture")).toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).getByText("Ownership boundary")).toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).getByText("No draft calls")).toBeInTheDocument();
+    expect(
+      within(caseProofLabOwnerScorecard).getByText(
+        "Report-only lab-owner readiness preview - uses synthetic proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, account switching, work assignment, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofLabOwnerScorecard).queryByRole("radio")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
+    expect(api.exportBackendData).not.toHaveBeenCalled();
+    expect(api.extractCaseFields).not.toHaveBeenCalled();
+    expect(api.aiExtractAvailable).not.toHaveBeenCalled();
     expect(screen.getByText("Recommended Actions")).toBeInTheDocument();
     expect(screen.getByText("In-House Lab Snapshot")).toBeInTheDocument();
     expect(screen.getByText("Provider Workload")).toBeInTheDocument();
@@ -3482,6 +3513,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("CaseProof platform status");
     expect(preview.value).not.toContain("Practice submission-quality scorecard");
     expect(preview.value).not.toContain("Synthetic missing-item trend");
+    expect(preview.value).not.toContain("Synthetic lab-owner readiness scorecard");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();

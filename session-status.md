@@ -18,12 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 342 Executive Report CaseProof office readiness preview.
-- Latest GitHub CI-verified CaseProof repository marker: `7176ad2ac5eff648785fecee3fdcac27d836f7ff`
-- Latest GitHub CI evidence: Web Sync CI run `28128129756` passed for `7176ad2ac5eff648785fecee3fdcac27d836f7ff`
-- Latest audited repository marker: `7176ad2ac5eff648785fecee3fdcac27d836f7ff`; Web Sync CI run `28128129756` passed.
-- Current main marker before Slice 342: `2880b9a8c455184633cf2c418068fe2d51988692`; latest hosted CI-verified CaseProof marker is `7176ad2ac5eff648785fecee3fdcac27d836f7ff` with Web Sync CI run `28128129756` passed.
-- Current worktree note before staging Slice 342: only the CaseProof Executive Report office readiness slice files are intentionally modified.
+- Latest local-verified slice in this working tree: Slice 343 Executive Report CaseProof next setup actions preview.
+- Latest GitHub CI-verified CaseProof repository marker: `c7ee4dfeb3730e1a85fe988351b4635c01e8b2e4`
+- Latest GitHub CI evidence: Web Sync CI run `28136533170` passed for `c7ee4dfeb3730e1a85fe988351b4635c01e8b2e4`
+- Latest audited repository marker: `c7ee4dfeb3730e1a85fe988351b4635c01e8b2e4`; Web Sync CI run `28136533170` passed.
+- Current main marker before Slice 343: `c7ee4dfeb3730e1a85fe988351b4635c01e8b2e4`; latest hosted CI-verified CaseProof marker is `c7ee4dfeb3730e1a85fe988351b4635c01e8b2e4` with Web Sync CI run `28136533170` passed.
+- Current worktree note before staging Slice 343: only the CaseProof Executive Report next setup actions slice files are intentionally modified.
 - GitHub check for Slice 332: direct `gh run view 28120590167 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28120590167` completed successfully for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
 - GitHub check for Slice 331: direct `gh run view 28119623308 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28119623308` completed successfully for `f83dbfef92be955b878cadd1e123e05303f795c0`, with `artifact-guard`, `security-scan`, `web`, `compose-config`, and `backend` jobs successful.
 - GitHub check for Slice 330: direct `gh run view 28118380453 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28118380453` completed successfully for `e05ac251876275bd675d1bd12c5143f7d6396c89`, with `artifact-guard`, `web`, `compose-config`, `backend`, and `security-scan` jobs successful.
@@ -2664,10 +2664,18 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 ## Slice 342 Verification Summary
 
 - Added a passive Executive Report CaseProof Office Readiness band that reuses existing synthetic workflow, checklist, human-review, and draft-gate proof to show workflow readiness, setup attention, review coverage, and safeguard posture rows.
+- Hosted CI proof passed after push: Web Sync CI run `28136533170` passed for `c7ee4dfeb3730e1a85fe988351b4635c01e8b2e4`, with `backend`, `web`, `security-scan`, `artifact-guard`, and `compose-config` jobs successful.
 - Kept the preview report-only and synthetic-safe: no controls, no new backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no export/AI client calls, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
 - Local verification passed: focused web Executive Report suite 2 files / 107 tests after one expectation fix; focused backend Executive Report/CaseProof guard suite 5 files / 24 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch surface scan returned no matches.
-- Current worktree note: only the CaseProof Slice 342 files are intentionally modified.
+- Current worktree note: only the CaseProof Slice 342 files were intentionally modified.
+
+## Slice 343 Verification Summary
+
+- Added a passive Executive Report CaseProof Next Setup Actions band that reuses existing synthetic checklist, human-review, account-isolation, and draft-gate proof to show next setup action, packet action posture, exchange action posture, and account action posture rows.
+- Kept the preview report-only and synthetic-safe: no controls, no new backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no export/AI client calls, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no follow-up/reminder/notification, no lab exchange, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend docs/static guard suite 4 files / 21 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch/export/AI surface scan returned no matches; stale-current scan returned no matches.
+- Helper review identified the next recommended visible read-only reporting slice as an Executive Report CaseProof handoff boundary band using existing synthetic handoff-boundary proof.
 
 ## Next Action
 
-Continue only in verified slices, but prioritize visible product progress unless fixing a failing guard. The next implementation candidate after Slice 342 should continue a read-only reporting/owner-visibility surface while remaining local/dev bounded, read-only, no writes, no exports, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no remake/rework event writes, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible product progress unless fixing a failing guard. The next implementation candidate after Slice 343 should add an Executive Report CaseProof handoff boundary preview from existing synthetic proof while remaining local/dev bounded, read-only, no writes, no exports, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no remake/rework event writes, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

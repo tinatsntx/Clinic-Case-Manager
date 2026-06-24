@@ -219,6 +219,29 @@ describe("executive report metrics", () => {
     });
     expect(report.caseProofOfficeReadiness.safetyNote).toContain("operational routing");
     expect(report.textBody).not.toContain("Synthetic office readiness");
+    expect(report.caseProofNextSetupActions.summaryLabel).toBe("Synthetic next setup actions");
+    expect(report.caseProofNextSetupActions.summaryValue).toBe("Preview only");
+    expect(report.caseProofNextSetupActions.summaryNote).toContain("setup items need review");
+    expect(report.caseProofNextSetupActions.rows.map((row) => row.label)).toEqual([
+      "Next setup action",
+      "Packet action posture",
+      "Exchange action posture",
+      "Account action posture"
+    ]);
+    expect(report.caseProofNextSetupActions.rows.find((row) => row.label === "Next setup action")).toMatchObject({
+      value: "Shade",
+      statusLabel: "Needs review"
+    });
+    expect(report.caseProofNextSetupActions.rows.find((row) => row.label === "Packet action posture")).toMatchObject({
+      value: "Blocked until review",
+      statusLabel: "Staff review required"
+    });
+    expect(report.caseProofNextSetupActions.rows.find((row) => row.label === "Exchange action posture")).toMatchObject({
+      value: "No draft calls",
+      statusLabel: "3/3 closed"
+    });
+    expect(report.caseProofNextSetupActions.safetyNote).toContain("follow-up");
+    expect(report.textBody).not.toContain("Synthetic next setup actions");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

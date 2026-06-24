@@ -115,6 +115,14 @@ export interface ExecutiveReportCaseProofOfficeReadiness {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofNextSetupActions {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -129,6 +137,7 @@ export interface ExecutiveReport {
   caseProofLabOwnerReadinessScorecard: ExecutiveReportCaseProofLabOwnerReadinessScorecard;
   caseProofRemakeReworkReadiness: ExecutiveReportCaseProofRemakeReworkReadiness;
   caseProofOfficeReadiness: ExecutiveReportCaseProofOfficeReadiness;
+  caseProofNextSetupActions: ExecutiveReportCaseProofNextSetupActions;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -586,6 +595,56 @@ function buildCaseProofOfficeReadiness(): ExecutiveReportCaseProofOfficeReadines
   };
 }
 
+function buildCaseProofNextSetupActions(): ExecutiveReportCaseProofNextSetupActions {
+  const checklistSummary = summarizeCaseProofDemoWorkflowChecklist(getSyntheticCaseProofDemoWorkflowChecklist());
+  const reviewPreview = getSyntheticCaseProofHumanReviewPreview();
+  const reviewSummary = summarizeCaseProofHumanReviewPreview(reviewPreview);
+  const missingRequirement = reviewPreview.requirements.find((item) => item.status === "missing");
+  const accountIsolationSummary = summarizeCaseProofAccountIsolationSnapshot(getSyntheticCaseProofAccountIsolationSnapshot());
+  const draftGateSummary = summarizeCaseProofDraftGateSnapshot(getSyntheticCaseProofDraftGateSnapshot());
+  const attentionItemLabel = checklistSummary.attention === 1 ? "item" : "items";
+
+  return {
+    summaryLabel: "Synthetic next setup actions",
+    summaryValue: "Preview only",
+    summaryNote: `${checklistSummary.attention} setup ${attentionItemLabel} need review; ${reviewSummary.attention} packet hold; ${draftGateSummary.gated} safeguards stay closed.`,
+    safetyNote:
+      "Report-only next setup preview - uses synthetic checklist and review proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, account switching, operational routing, follow-up, reminders, notifications, work assignment, and PHI behavior.",
+    rows: [
+      {
+        label: "Next setup action",
+        value: missingRequirement?.label ?? "None",
+        statusLabel: missingRequirement?.statusLabel ?? "Clear",
+        note: missingRequirement
+          ? `Review the synthetic ${missingRequirement.label} requirement before any future handoff; no task, reminder, notification, or assignment is created.`
+          : "Synthetic packet has no setup action to review.",
+        tone: missingRequirement ? "warn" : "good"
+      },
+      {
+        label: "Packet action posture",
+        value: reviewPreview.manualPacketLabel,
+        statusLabel: reviewPreview.reviewStatusLabel,
+        note: "Packet action remains a leadership preview only; the report does not add case packet copy, download, or send behavior.",
+        tone: reviewPreview.reviewTone
+      },
+      {
+        label: "Exchange action posture",
+        value: draftGateSummary.statusLabel,
+        statusLabel: `${draftGateSummary.gated}/${draftGateSummary.total} closed`,
+        note: "Draft preparation, external transfer, lab exchange, and status-event paths remain unavailable from this report.",
+        tone: draftGateSummary.tone
+      },
+      {
+        label: "Account action posture",
+        value: accountIsolationSummary.statusLabel,
+        statusLabel: `${accountIsolationSummary.blocked} blocked`,
+        note: "Account boundary proof stays visible without selecting accounts, filtering cases, authorizing resources, or changing routes.",
+        tone: accountIsolationSummary.tone
+      }
+    ]
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -712,6 +771,7 @@ export function buildExecutiveReport(
   const caseProofLabOwnerReadinessScorecard = buildCaseProofLabOwnerReadinessScorecard();
   const caseProofRemakeReworkReadiness = buildCaseProofRemakeReworkReadiness();
   const caseProofOfficeReadiness = buildCaseProofOfficeReadiness();
+  const caseProofNextSetupActions = buildCaseProofNextSetupActions();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -752,6 +812,7 @@ export function buildExecutiveReport(
     caseProofLabOwnerReadinessScorecard,
     caseProofRemakeReworkReadiness,
     caseProofOfficeReadiness,
+    caseProofNextSetupActions,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

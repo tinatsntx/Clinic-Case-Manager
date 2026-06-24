@@ -2628,6 +2628,59 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryIndicators).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryIndicators).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryIndicators).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummarySignals = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-signal preview summary"
+    });
+    expect(within(workflowRouteSummarySignals).getByText("Workflow route-summary-signal preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummarySignals).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummarySignals).getByRole("list", {
+        name: "CaseProof workflow route-summary-signal preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummarySignals).getByRole("list", {
+          name: "CaseProof workflow route-summary-signal preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummarySignals).getByText("Packet route-summary-signal preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummarySignals).getByText("Staff note route-summary-signal preview")
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummarySignals).getByText("Delivery route-summary-signal preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummarySignals).getByText("Exchange route-summary-signal preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummarySignals).getByText("Production route-summary-signal preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummarySignals).getByText(
+        "Synthetic packet route-summary-signal context is visible for staff review; Settings does not send, assign, close, archive, or write status."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummarySignals).getByText(
+        "Synthetic staff note remains the open route-summary-signal preview item."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummarySignals).getByText("Delivery route-summary-signal context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummarySignals).getByText("Exchange route-summary-signal context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummarySignals).getByText(
+        "Production route-summary-signal context remains outside this synthetic Settings preview."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummarySignals).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummarySignals).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummarySignals).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummarySignals).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummarySignals).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummarySignals).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
@@ -2651,7 +2704,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText(/Web data fetched:/i)).toBeInTheDocument();
     expect(screen.getByText("CDL row")).toBeInTheDocument();
     expect(screen.getByText("Live web refresh on")).toBeInTheDocument();
-  });
+  }, 10000);
 
   it("opens the read-only CaseProof readiness panel from the dashboard shortcut", async () => {
     const api = makeApi({

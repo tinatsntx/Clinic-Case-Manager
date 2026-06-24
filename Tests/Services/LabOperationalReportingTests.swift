@@ -307,8 +307,8 @@ final class LabOperationalReportingTests: XCTestCase {
                 LabWorkTaskType.scanImpressionSendOut.rawValue,
                 LabWorkTaskType.basePlate.rawValue
             ],
-            statusKey: LabWorkStatus.inProgress.rawValue,
             activeTaskStepKey: LabWorkTaskType.scanImpressionSendOut.rawValue,
+            statusKey: LabWorkStatus.inProgress.rawValue,
             activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 30)
         )
 
@@ -322,7 +322,7 @@ final class LabOperationalReportingTests: XCTestCase {
 
         XCTAssertEqual(result?.completedStepKey, LabWorkTaskType.scanImpressionSendOut.rawValue)
         XCTAssertFalse(result?.completedWholeCase ?? true)
-        XCTAssertEqual(row.status, .onHold)
+        XCTAssertEqual(row.status, LabWorkStatus.onHold)
         XCTAssertNil(row.completedAt)
         XCTAssertNotNil(row.taskStepTiming(for: LabWorkTaskType.scanImpressionSendOut.rawValue))
         XCTAssertEqual(row.incompleteTaskStepKeys, [LabWorkTaskType.basePlate.rawValue])
@@ -344,8 +344,8 @@ final class LabOperationalReportingTests: XCTestCase {
                 LabWorkTaskType.basePlate.rawValue
             ],
             taskStepTimingRecords: [completedFirstStep.recordValue],
-            statusKey: LabWorkStatus.inProgress.rawValue,
             activeTaskStepKey: LabWorkTaskType.basePlate.rawValue,
+            statusKey: LabWorkStatus.inProgress.rawValue,
             activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0)
         )
 
@@ -358,7 +358,7 @@ final class LabOperationalReportingTests: XCTestCase {
         )
 
         XCTAssertTrue(result?.completedWholeCase ?? false)
-        XCTAssertEqual(row.status, .completed)
+        XCTAssertEqual(row.status, LabWorkStatus.completed)
         XCTAssertNotNil(row.completedAt)
         XCTAssertTrue(row.incompleteTaskStepKeys.isEmpty)
     }

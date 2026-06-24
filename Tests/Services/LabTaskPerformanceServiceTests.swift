@@ -134,8 +134,8 @@ final class LabTaskPerformanceServiceTests: XCTestCase {
             taskTypeKeys: [LabWorkTaskType.customTray.rawValue, LabWorkTaskType.basePlate.rawValue],
             primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
             batchWorkCount: 2,
-            statusKey: LabWorkStatus.inProgress.rawValue,
             activeTaskStepKey: LabWorkTaskType.basePlate.rawValue,
+            statusKey: LabWorkStatus.inProgress.rawValue,
             activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0)
         )
 

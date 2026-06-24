@@ -79,6 +79,9 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertEqual(snapshot.atCDL.count, 2)
         XCTAssertEqual(snapshot.lateCases.count, 1)
         XCTAssertEqual(Set(snapshot.atCDL.map(\.caseNumber)).count, snapshot.atCDL.count)
+        XCTAssertTrue(snapshot.textBody.contains("Over CDL Standard"))
+        XCTAssertTrue(snapshot.textBody.contains("workdays over standard"))
+        XCTAssertFalse(snapshot.textBody.contains("workdays late"))
     }
 
     func testBuildSnapshotUsesChicagoDayBoundaries() {
@@ -146,6 +149,8 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertTrue(snapshot.htmlBody.contains("@media (max-width: 720px)"))
         XCTAssertTrue(snapshot.textBody.contains("SMITH, J1234"))
         XCTAssertTrue(snapshot.textBody.contains("Case # | Patient | Status"))
+        XCTAssertTrue(snapshot.textBody.contains("Turnaround Status"))
+        XCTAssertTrue(snapshot.htmlBody.contains("Turnaround Status"))
     }
 
     func testBuildSnapshotMatchesSurnameOnlyProviderToFullDoctorName() {
@@ -349,7 +354,9 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         let html = report?.htmlBody ?? ""
         XCTAssertTrue(html.contains(DoctorDailyReportService.consolidatedReportTitle))
         XCTAssertTrue(html.contains("Doctor Index"))
-        XCTAssertTrue(html.contains("open the attached HTML report"))
+        XCTAssertTrue(html.contains("Over Standard"))
+        XCTAssertTrue(html.contains("not the requested Due date"))
+        XCTAssertTrue(html.contains("Turnaround Status"))
         XCTAssertTrue(html.contains("data-label=\"Doctor\""))
         XCTAssertTrue(html.contains("href=\"#doctor-alpha\""))
         XCTAssertTrue(html.contains("name=\"doctor-alpha\""))

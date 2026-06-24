@@ -58,7 +58,8 @@ struct DoctorDailyReportSnapshot: Identifiable {
         lines.append("- In-House Lab requests: \(labReceivedToday.count + labOpenItems.count)")
         lines.append("- Completed today: \(receivedToday.count + labCompletedToday.count)")
         lines.append("- Open items: \(atCDL.count + labOpenItems.count)")
-        lines.append("- Late cases: \(lateCases.count + labOverdueItems.count)")
+        lines.append("- Over standard: \(lateCases.count + labOverdueItems.count)")
+        lines.append("Over standard is based on the current turnaround standard, not the requested Due date.")
         lines.append("")
 
         if !receivedToday.isEmpty {
@@ -80,7 +81,7 @@ struct DoctorDailyReportSnapshot: Identifiable {
         }
 
         if !lateCases.isEmpty {
-            lines.append("Late Cases")
+            lines.append("Over CDL Standard")
             lines.append(DoctorDailyReportService.tableHeader())
             for item in lateCases {
                 lines.append(DoctorDailyReportService.tableRow(item, timeZone: timeZone))
@@ -690,11 +691,11 @@ enum DoctorDailyReportService {
     }
 
     fileprivate static func tableHeader() -> String {
-        "Case # | Patient | Status | Sent | Due | Received | Late"
+        "Case # | Patient | Status | Sent | Due | Received | Turnaround Status"
     }
 
     fileprivate static func labTableHeader() -> String {
-        "Item # | Patient | Work | Status | Received | Due | Completed | Late"
+        "Item # | Patient | Work | Status | Received | Due | Completed | Turnaround Status"
     }
 
     fileprivate static func tableRow(_ item: DoctorReportCaseItem, timeZone: TimeZone) -> String {
@@ -747,8 +748,8 @@ enum DoctorDailyReportService {
         }
         if !snapshot.lateCases.isEmpty {
             sections.append(htmlSection(
-                title: "Late Cases",
-                subtitle: "Open cases past expected return timing.",
+                title: "Over CDL Standard",
+                subtitle: "Open cases past the dynamic CDL turnaround standard. This is separate from the requested Due date.",
                 items: snapshot.lateCases,
                 timeZone: snapshot.timeZone,
                 accentColor: "#D54309"
@@ -761,7 +762,7 @@ enum DoctorDailyReportService {
         let emptyState = """
         <div class="panel">
           <h3>No cases to report today</h3>
-          <p>There were no received, open-at-CDL, or late cases for this doctor on this report date.</p>
+          <p>There were no received, open-at-CDL, or over-standard cases for this doctor on this report date.</p>
         </div>
         """
 
@@ -944,7 +945,7 @@ enum DoctorDailyReportService {
                   <td><span class="label">Doctors</span><span class="value">\(report.snapshots.count)</span></td>
                   <td><span class="label">Received Today</span><span class="value">\(report.receivedTodayCount)</span></td>
                   <td><span class="label">At CDL</span><span class="value">\(report.atCDLCount)</span></td>
-                  <td><span class="label">Late</span><span class="value">\(report.lateCaseCount)</span></td>
+                  <td><span class="label">Over Standard</span><span class="value">\(report.lateCaseCount)</span></td>
                   <td><span class="label">Lab Open</span><span class="value">\(report.labOpenCount)</span></td>
                 </tr>
               </table>
@@ -973,7 +974,7 @@ enum DoctorDailyReportService {
               <td data-label="Doctor"><a class="jump-link" href="#\(anchor)">\(htmlEscaped(snapshot.doctor.name))</a></td>
               <td data-label="Received Today">\(snapshot.receivedToday.count)</td>
               <td data-label="At CDL">\(snapshot.atCDL.count)</td>
-              <td data-label="Late">\(snapshot.lateCases.count + snapshot.labOverdueItems.count)</td>
+              <td data-label="Over Standard">\(snapshot.lateCases.count + snapshot.labOverdueItems.count)</td>
               <td data-label="Lab Open">\(snapshot.labOpenItems.count)</td>
             </tr>
             """
@@ -982,14 +983,14 @@ enum DoctorDailyReportService {
         return """
         <div class="panel" id="doctor-index">
           <h2>Doctor Index</h2>
-          <p class="subtitle">Doctor names link to their sections. If your mail app does not jump inside the email, open the attached HTML report.</p>
+          <p class="subtitle">Doctor names link to their sections. If your mail app does not jump inside the email, open the attached HTML report. Over Standard is based on the current turnaround standard from configured workdays and actual case-type averages, not the requested Due date.</p>
           <table class="data compact">
             <thead>
               <tr>
                 <th>Doctor</th>
                 <th>Received Today</th>
                 <th>At CDL</th>
-                <th>Late</th>
+                <th>Over Standard</th>
                 <th>Lab Open</th>
               </tr>
             </thead>
@@ -1019,8 +1020,8 @@ enum DoctorDailyReportService {
                 timeZone: snapshot.timeZone
             ),
             htmlConsolidatedCDLSection(
-                title: "Late Cases",
-                subtitle: "Open cases past expected return timing.",
+                title: "Over CDL Standard",
+                subtitle: "Open cases past the dynamic CDL turnaround standard. This is separate from the requested Due date.",
                 items: snapshot.lateCases,
                 timeZone: snapshot.timeZone
             ),
@@ -1028,7 +1029,7 @@ enum DoctorDailyReportService {
         ].compactMap { $0 }
 
         let body = cdlSections.isEmpty
-            ? "<p class=\"empty-line\">No received, open-at-CDL, late, or in-house lab items for this doctor.</p>"
+            ? "<p class=\"empty-line\">No received, open-at-CDL, over-standard, or in-house lab items for this doctor.</p>"
             : cdlSections.joined(separator: "\n")
 
         return """
@@ -1043,7 +1044,7 @@ enum DoctorDailyReportService {
             <tr>
               <td><span class="label">Received Today</span><span class="value">\(snapshot.receivedToday.count)</span></td>
               <td><span class="label">At CDL</span><span class="value">\(snapshot.atCDL.count)</span></td>
-              <td><span class="label">Late</span><span class="value">\(snapshot.lateCases.count + snapshot.labOverdueItems.count)</span></td>
+              <td><span class="label">Over Standard</span><span class="value">\(snapshot.lateCases.count + snapshot.labOverdueItems.count)</span></td>
               <td><span class="label">Lab Open</span><span class="value">\(snapshot.labOpenItems.count)</span></td>
               <td><span class="label">Lab Done Today</span><span class="value">\(snapshot.labCompletedToday.count)</span></td>
             </tr>
@@ -1092,7 +1093,7 @@ enum DoctorDailyReportService {
             let late = (item.lateBusinessDays ?? 0) > 0
             let lateBadge = late
                 ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
-                : "<span class=\"badge badge-ok\">On time</span>"
+                : "<span class=\"badge badge-ok\">Within standard</span>"
             return """
             <tr style="background: \(background);">
               <td data-label="Case #">\(htmlEscaped(item.caseNumber))</td>
@@ -1102,7 +1103,7 @@ enum DoctorDailyReportService {
               <td data-label="Sent">\(htmlEscaped(dayLabel(item.sentAt, timeZone: timeZone)))</td>
               <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: timeZone)))</td>
               <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: timeZone)))</td>
-              <td data-label="Late">\(lateBadge)</td>
+              <td data-label="Turnaround Status">\(lateBadge)</td>
             </tr>
             """
         }.joined(separator: "\n")
@@ -1120,7 +1121,7 @@ enum DoctorDailyReportService {
               <th>Sent</th>
               <th>Due</th>
               <th>Received</th>
-              <th>Late</th>
+              <th>Turnaround Status</th>
             </tr>
           </thead>
           <tbody>
@@ -1141,7 +1142,7 @@ enum DoctorDailyReportService {
             let late = (item.lateBusinessDays ?? 0) > 0
             let lateBadge = late
                 ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
-                : "<span class=\"badge badge-ok\">On time</span>"
+                : "<span class=\"badge badge-ok\">Within standard</span>"
             return """
             <tr style="background: \(background);">
               <td data-label="Item #">\(htmlEscaped(item.caseNumber))</td>
@@ -1151,7 +1152,7 @@ enum DoctorDailyReportService {
               <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: snapshot.timeZone)))</td>
               <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: snapshot.timeZone)))</td>
               <td data-label="Completed">\(htmlEscaped(dayLabel(item.sentAt, timeZone: snapshot.timeZone)))</td>
-              <td data-label="Late">\(lateBadge)</td>
+              <td data-label="Turnaround Status">\(lateBadge)</td>
             </tr>
             """
         }.joined(separator: "\n")
@@ -1174,7 +1175,7 @@ enum DoctorDailyReportService {
               <th>Received</th>
               <th>Due</th>
               <th>Completed</th>
-              <th>Late</th>
+              <th>Turnaround Status</th>
             </tr>
           </thead>
           <tbody>
@@ -1205,7 +1206,7 @@ enum DoctorDailyReportService {
             let late = (item.lateBusinessDays ?? 0) > 0
             let lateBadge = late
                 ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
-                : "<span class=\"badge badge-ok\">On time</span>"
+                : "<span class=\"badge badge-ok\">Within standard</span>"
             return """
             <tr style="background: \(background);">
               <td data-label="Case #">\(htmlEscaped(item.caseNumber))</td>
@@ -1214,7 +1215,7 @@ enum DoctorDailyReportService {
               <td data-label="Sent">\(htmlEscaped(dayLabel(item.sentAt, timeZone: timeZone)))</td>
               <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: timeZone)))</td>
               <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: timeZone)))</td>
-              <td data-label="Late">\(lateBadge)</td>
+              <td data-label="Turnaround Status">\(lateBadge)</td>
             </tr>
             """
         }
@@ -1232,7 +1233,7 @@ enum DoctorDailyReportService {
                 <th>Sent</th>
                 <th>Due</th>
                 <th>Received</th>
-                <th>Late</th>
+                <th>Turnaround Status</th>
               </tr>
             </thead>
             <tbody>
@@ -1250,7 +1251,7 @@ enum DoctorDailyReportService {
             let late = (item.lateBusinessDays ?? 0) > 0
             let lateBadge = late
                 ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
-                : "<span class=\"badge badge-ok\">On time</span>"
+                : "<span class=\"badge badge-ok\">Within standard</span>"
             return """
             <tr style="background: \(background);">
               <td data-label="Item #">\(htmlEscaped(item.caseNumber))</td>
@@ -1260,7 +1261,7 @@ enum DoctorDailyReportService {
               <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: snapshot.timeZone)))</td>
               <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: snapshot.timeZone)))</td>
               <td data-label="Completed">\(htmlEscaped(dayLabel(item.sentAt, timeZone: snapshot.timeZone)))</td>
-              <td data-label="Late">\(lateBadge)</td>
+              <td data-label="Turnaround Status">\(lateBadge)</td>
             </tr>
             """
         }
@@ -1284,7 +1285,7 @@ enum DoctorDailyReportService {
                 <th>Received</th>
                 <th>Due</th>
                 <th>Completed</th>
-                <th>Late</th>
+                <th>Turnaround Status</th>
               </tr>
             </thead>
             <tbody>
@@ -1297,7 +1298,7 @@ enum DoctorDailyReportService {
 
     private static func lateLabel(_ item: DoctorReportCaseItem) -> String {
         guard let late = item.lateBusinessDays, late > 0 else { return "-" }
-        return "\(late) workday\(late == 1 ? "" : "s") late"
+        return "\(late) workday\(late == 1 ? "" : "s") over standard"
     }
 
     private static func labLateBusinessDays(for item: ReportWorkItem) -> Int? {

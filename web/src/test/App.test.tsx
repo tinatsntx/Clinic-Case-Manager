@@ -2408,6 +2408,57 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryCells).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryCells).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryCells).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryFields = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-field preview summary"
+    });
+    expect(within(workflowRouteSummaryFields).getByText("Workflow route-summary-field preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryFields).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryFields).getByRole("list", {
+        name: "CaseProof workflow route-summary-field preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryFields).getByRole("list", {
+          name: "CaseProof workflow route-summary-field preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummaryFields).getByText("Packet route-summary-field preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).getByText("Staff note route-summary-field preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).getByText("Delivery route-summary-field preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).getByText("Exchange route-summary-field preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).getByText("Production route-summary-field preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryFields).getByText(
+        "Synthetic packet route-summary-field context is visible for staff review; Settings does not send, assign, close, archive, or write status."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryFields).getByText(
+        "Synthetic staff note remains the open route-summary-field preview item."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryFields).getByText("Delivery route-summary-field context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryFields).getByText("Exchange route-summary-field context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryFields).getByText(
+        "Production route-summary-field context remains outside this synthetic Settings preview."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryFields).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

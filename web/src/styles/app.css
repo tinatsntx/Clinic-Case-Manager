@@ -901,6 +901,7 @@ label {
 .dashboard-cp-demo-route-summary-grids,
 .dashboard-cp-demo-route-summary-layouts,
 .dashboard-cp-demo-route-summary-panels,
+.dashboard-cp-demo-route-summary-stacks,
 .dashboard-cp-demo-route-summary-watchlists {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
@@ -988,6 +989,8 @@ label {
 .dashboard-cp-demo-route-summary-layout,
 .dashboard-cp-demo-route-summary-panel-summary,
 .dashboard-cp-demo-route-summary-panel,
+.dashboard-cp-demo-route-summary-stack-summary,
+.dashboard-cp-demo-route-summary-stack,
 .dashboard-cp-demo-route-summary-watchlist-summary,
 .dashboard-cp-demo-route-summary-watchlist {
   display: grid;
@@ -1074,6 +1077,8 @@ label {
 .dashboard-cp-demo-route-summary-layout div,
 .dashboard-cp-demo-route-summary-panel-summary div,
 .dashboard-cp-demo-route-summary-panel div,
+.dashboard-cp-demo-route-summary-stack-summary div,
+.dashboard-cp-demo-route-summary-stack div,
 .dashboard-cp-demo-route-summary-watchlist-summary div,
 .dashboard-cp-demo-route-summary-watchlist div {
   display: grid;
@@ -1120,6 +1125,7 @@ label {
 .dashboard-cp-demo-route-summary-grid-list,
 .dashboard-cp-demo-route-summary-layout-list,
 .dashboard-cp-demo-route-summary-panel-list,
+.dashboard-cp-demo-route-summary-stack-list,
 .dashboard-cp-demo-route-summary-watchlist-list {
   display: grid;
   gap: 8px;
@@ -1164,6 +1170,7 @@ label {
 .dashboard-cp-demo-route-summary-grid,
 .dashboard-cp-demo-route-summary-layout,
 .dashboard-cp-demo-route-summary-panel,
+.dashboard-cp-demo-route-summary-stack,
 .dashboard-cp-demo-route-summary-watchlist {
   border-top: 1px solid var(--ccm-divider);
   padding-top: 8px;
@@ -1208,6 +1215,7 @@ label {
 .dashboard-cp-demo-route-summary-grids small,
 .dashboard-cp-demo-route-summary-layouts small,
 .dashboard-cp-demo-route-summary-panels small,
+.dashboard-cp-demo-route-summary-stacks small,
 .dashboard-cp-demo-route-summary-watchlists small {
   color: var(--ccm-secondary-text);
 }

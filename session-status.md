@@ -16,11 +16,11 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 306 Dashboard CaseProof demo workflow route-summary-layout preview summary plus Settings readiness rejected-health proof.
-- Latest GitHub CI-verified repository marker: `a30e27006d4fb613205398b2baed1a0f3219f192`
-- Latest GitHub CI evidence: Web Sync CI run `28048796032` passed for `a30e27006d4fb613205398b2baed1a0f3219f192`
-- Latest audited repository marker: `a30e27006d4fb613205398b2baed1a0f3219f192`; Web Sync CI run `28048796032` passed.
-- GitHub check for latest pre-slice marker: direct `gh run view 28048796032 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `28048796032` completed successfully for `a30e27006d4fb613205398b2baed1a0f3219f192`.
+- Latest local-verified slice in this working tree: Slice 307 Dashboard CaseProof demo workflow route-summary-stack preview summary.
+- Latest GitHub CI-verified repository marker: `0f00e8f488c39f2d1aaa845f1f398c0fa7e70042`
+- Latest GitHub CI evidence: Web Sync CI run `28098533013` passed for `0f00e8f488c39f2d1aaa845f1f398c0fa7e70042`
+- Latest audited repository marker: `0f00e8f488c39f2d1aaa845f1f398c0fa7e70042`; Web Sync CI run `28098533013` passed.
+- GitHub check for latest pre-slice marker: direct `gh run view 28098533013 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `28098533013` completed successfully for `0f00e8f488c39f2d1aaa845f1f398c0fa7e70042`.
 - GitHub check for Slice 303: direct `gh run list --commit 9f551f54026075d8e32ceba28175df5692dde6cf --workflow "Web Sync CI" --limit 5 --json databaseId,status,conclusion,headSha,url,updatedAt,createdAt,name` returned Web Sync CI run `28047466593` completed successfully for `9f551f54026075d8e32ceba28175df5692dde6cf`.
 - GitHub check for Slice 302: direct `gh run view 28046808090 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `28046808090` completed successfully for `10bb5fd2beac31ac21bb7bfcf53ca2c75d9d0ca2`.
 - GitHub check for Slice 301: direct `gh run view 28046011026 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `28046011026` completed successfully for `b1872ee8f1250e3b955779275bd8d33001256b44`.
@@ -2367,6 +2367,14 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Recorded hosted CI proof for Slice 305: Web Sync CI run `28048796032` passed for `a30e27006d4fb613205398b2baed1a0f3219f192`.
 - Local verification passed: focused App CaseProof readiness suite 1 file / 5 tests; focused App dashboard suite 1 file / 1 test for the new route-summary-layout preview; focused synthetic workflow test rerun 1 file / 1 test after an initial full-suite timeout; focused backend runtime-docs guard 1 file / 7 tests; web production build; web full suite 20 files / 333 tests; and `git diff --check` with CRLF warnings only.
 
+## Slice 307 Verification Summary
+
+- Added a passive Dashboard CaseProof demo workflow route-summary-stack preview summary inside the existing synthetic workflow detail band.
+- The summary reuses the existing pure synthetic handoff route-summary-stack rows and shows `1 visible, 1 open item, 2 parked, 1 outside demo` plus Packet route-summary-stack preview, Staff note route-summary-stack preview, Delivery route-summary-stack preview, Exchange route-summary-stack preview, and Production route-summary-stack preview.
+- Reused the existing pure local synthetic workflow route-summary-stack helper and dashboard styles only; no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior is added.
+- Recorded hosted CI proof for Slice 306: Web Sync CI run `28098533013` passed for `0f00e8f488c39f2d1aaa845f1f398c0fa7e70042`.
+- Local verification passed: focused App dashboard suite 1 file / 1 test for the new route-summary-stack preview; focused backend runtime-docs guard 1 file / 7 tests; web full suite 20 files / 333 tests; web production build; and `git diff --check` with CRLF warnings only.
+
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow route-summary-stack preview summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate should add a dashboard-level synthetic workflow route-summary-list preview summary while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

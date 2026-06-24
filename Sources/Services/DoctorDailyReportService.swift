@@ -311,9 +311,20 @@ enum DoctorDailyReportService {
         })
         let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: cases)
 
-        let receivedToday = doctorCases
+        let wholeReceivedToday = doctorCases
             .filter { isInInterval($0.receivedFromCdlAt, interval: interval) }
             .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone, evaluationContext: turnaroundContext) }
+        let componentReceivedToday = doctorCases
+            .flatMap {
+                componentReturnItems(
+                    from: $0,
+                    interval: interval,
+                    asOf: asOf,
+                    timeZone: timeZone,
+                    evaluationContext: turnaroundContext
+                )
+            }
+        let receivedToday = (wholeReceivedToday + componentReceivedToday)
             .sorted { lhs, rhs in
                 sortDate(lhs.receivedAt, fallback: .distantPast) > sortDate(rhs.receivedAt, fallback: .distantPast)
             }
@@ -611,13 +622,61 @@ enum DoctorDailyReportService {
             source: .cdl,
             caseNumber: caseNumber(row),
             patientInfo: patientInfo(row),
-            workSummary: row.caseType,
+            workSummary: workSummary(for: row),
             sentAt: row.sentToCdlAt,
             receivedAt: row.receivedFromCdlAt,
             dueAt: row.requestedReturnDate,
             status: row.status.uppercased(),
             lateBusinessDays: lateBusinessDays(for: row, asOf: asOf, timeZone: timeZone, evaluationContext: evaluationContext)
         )
+    }
+
+    private static func componentReturnItems(
+        from row: CDLCaseLog,
+        interval: DateInterval,
+        asOf: Date,
+        timeZone: TimeZone,
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext
+    ) -> [DoctorReportCaseItem] {
+        guard row.receivedFromCdlAt == nil else { return [] }
+        let records = CDLCaseComponentService.partialReturnRecords(for: row)
+            .filter { isInInterval($0.receivedAt, interval: interval) }
+        guard !records.isEmpty else { return [] }
+
+        let latest = records.max { $0.receivedAt < $1.receivedAt }
+        return [
+            DoctorReportCaseItem(
+                id: row.id,
+                source: .cdl,
+                caseNumber: caseNumber(row),
+                patientInfo: patientInfo(row),
+                workSummary: partialReturnWorkSummary(for: row),
+                sentAt: row.sentToCdlAt,
+                receivedAt: latest?.receivedAt,
+                dueAt: row.requestedReturnDate,
+                status: "PARTIAL RETURN",
+                lateBusinessDays: lateBusinessDays(
+                    for: row,
+                    asOf: asOf,
+                    timeZone: timeZone,
+                    evaluationContext: evaluationContext
+                )
+            )
+        ]
+    }
+
+    private static func workSummary(for row: CDLCaseLog) -> String {
+        let base = CDLTurnaroundPolicyService.turnaroundCaseType(for: row)
+        guard CDLCaseComponentService.hasPartialReturn(row),
+              let summary = CDLCaseComponentService.partialReturnSummary(for: row) else {
+            return base
+        }
+        return "\(base) - \(summary)"
+    }
+
+    private static func partialReturnWorkSummary(for row: CDLCaseLog) -> String {
+        let summary = CDLCaseComponentService.partialReturnSummary(for: row) ?? "Component received"
+        return "Partial return - \(summary)"
     }
 
     private static func doctorLabItem(from item: ReportWorkItem) -> DoctorReportCaseItem {
@@ -656,6 +715,9 @@ enum DoctorDailyReportService {
         let status = row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if status == "completed" { return false }
         if row.receivedFromCdlAt != nil { return false }
+        if status == CDLCaseComponentService.partialReturnStatus {
+            return true
+        }
         if status == "at-cdl" || status == "at cdl" || status == "atcdl" {
             return true
         }
@@ -691,7 +753,7 @@ enum DoctorDailyReportService {
     }
 
     fileprivate static func tableHeader() -> String {
-        "Case # | Patient | Status | Sent | Due | Received | Turnaround Status"
+        "Case # | Patient | Status | Work | Sent | Due | Received | Turnaround Status"
     }
 
     fileprivate static func labTableHeader() -> String {
@@ -703,6 +765,7 @@ enum DoctorDailyReportService {
             item.caseNumber,
             item.patientInfo,
             item.status,
+            item.workSummary,
             dayLabel(item.sentAt, timeZone: timeZone),
             dayLabel(item.dueAt, timeZone: timeZone),
             dayLabel(item.receivedAt, timeZone: timeZone),
@@ -1212,6 +1275,7 @@ enum DoctorDailyReportService {
               <td data-label="Case #">\(htmlEscaped(item.caseNumber))</td>
               <td data-label="Patient">\(htmlEscaped(item.patientInfo))</td>
               <td data-label="Status">\(htmlEscaped(item.status))</td>
+              <td data-label="Work">\(htmlEscaped(item.workSummary))</td>
               <td data-label="Sent">\(htmlEscaped(dayLabel(item.sentAt, timeZone: timeZone)))</td>
               <td data-label="Due">\(htmlEscaped(dayLabel(item.dueAt, timeZone: timeZone)))</td>
               <td data-label="Received">\(htmlEscaped(dayLabel(item.receivedAt, timeZone: timeZone)))</td>
@@ -1230,6 +1294,7 @@ enum DoctorDailyReportService {
                 <th>Case #</th>
                 <th>Patient</th>
                 <th>Status</th>
+                <th>Work</th>
                 <th>Sent</th>
                 <th>Due</th>
                 <th>Received</th>
@@ -1237,7 +1302,7 @@ enum DoctorDailyReportService {
               </tr>
             </thead>
             <tbody>
-              \(rows.isEmpty ? "<tr><td colspan=\"7\">No cases.</td></tr>" : rows.joined(separator: "\n"))
+              \(rows.isEmpty ? "<tr><td colspan=\"8\">No cases.</td></tr>" : rows.joined(separator: "\n"))
             </tbody>
           </table>
         </div>

@@ -126,6 +126,18 @@ function optionalString(record: Record<string, unknown>, field: string): string 
   return trimmed ? trimmed : null;
 }
 
+function optionalStringArray(record: Record<string, unknown>, field: string): string[] | null {
+  const value = record[field];
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const strings = value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return strings.length ? strings : null;
+}
+
 function isoDate(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
     return null;
@@ -161,6 +173,9 @@ function status(value: string | null): CDLCaseRecord["status"] | null {
   if (normalized === "at-cdl" || normalized === "at cdl" || normalized === "atcdl") return "at-CDL";
   if (normalized === "completed") return "completed";
   if (normalized === "rework") return "rework";
+  if (normalized === "partial-return" || normalized === "partial return" || normalized === "partialreturn") {
+    return "partial-return";
+  }
   return null;
 }
 
@@ -200,15 +215,23 @@ function recordFieldNames(): (keyof CDLCaseRecord)[] {
     "cdlPromisedReturnDate",
     "cdlFollowUpAfterDate",
     "cdlFollowUpRecordedAt",
+    "cdlPartialReturnRecords",
     "needsReview"
   ];
+}
+
+function sameRecordField(current: CDLCaseRecord, incoming: CDLCaseRecord, field: keyof CDLCaseRecord): boolean {
+  if (field === "cdlPartialReturnRecords") {
+    return JSON.stringify(current[field] ?? null) === JSON.stringify(incoming[field] ?? null);
+  }
+  return current[field] === incoming[field];
 }
 
 function changedRecordFields(current: CDLCaseRecord | null, incoming: CDLCaseRecord): string[] {
   if (!current) {
     return recordFieldNames();
   }
-  return recordFieldNames().filter((field) => current[field] !== incoming[field]);
+  return recordFieldNames().filter((field) => !sameRecordField(current, incoming, field));
 }
 
 function sameRecord(current: CDLCaseRecord, incoming: CDLCaseRecord): boolean {
@@ -420,6 +443,7 @@ function prepareCase(raw: unknown, seenIds: Set<string>): PreparedCase | null {
       cdlPromisedReturnDate: optionalIsoDate(record, "cdlPromisedReturnDate"),
       cdlFollowUpAfterDate: optionalIsoDate(record, "cdlFollowUpAfterDate"),
       cdlFollowUpRecordedAt: optionalIsoDate(record, "cdlFollowUpRecordedAt"),
+      cdlPartialReturnRecords: optionalStringArray(record, "cdlPartialReturnRecords"),
       needsReview: booleanField(record, "needsReview", false)
     },
     sync: {

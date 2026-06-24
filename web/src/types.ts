@@ -42,7 +42,7 @@ export interface CDLCaseRecord {
   id: string;
   caseDate: string;
   direction: "Incoming" | "Outgoing";
-  status: "intake" | "at-CDL" | "completed" | "rework";
+  status: "intake" | "at-CDL" | "completed" | "rework" | "partial-return";
   providerName: string;
   patientIdentifier: string;
   caseType: string;
@@ -66,6 +66,7 @@ export interface CDLCaseRecord {
   cdlPromisedReturnDate: string | null;
   cdlFollowUpAfterDate: string | null;
   cdlFollowUpRecordedAt: string | null;
+  cdlPartialReturnRecords?: string[] | null;
   needsReview: boolean;
 }
 

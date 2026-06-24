@@ -135,8 +135,8 @@ describe("PostgresCaseStore compare-and-swap writes", () => {
     expect(result).toBeNull();
     expect(pool.queries).toHaveLength(1);
     expect(pool.queries[0].text).toContain("UPDATE cdl_cases SET");
-    expect(pool.queries[0].text).toContain("WHERE stable_id = $1 AND sync_version = $39");
-    expect(pool.queries[0].values?.[38]).toBe(1);
+    expect(pool.queries[0].text).toContain("WHERE stable_id = $1 AND sync_version = $40");
+    expect(pool.queries[0].values?.[39]).toBe(1);
   });
 
   it("does not overwrite an existing row on create unless an idempotent seed upsert is explicit", async () => {

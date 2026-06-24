@@ -33,6 +33,7 @@ final class CDLCaseLog: Identifiable {
     var cdlPromisedReturnDate: Date?
     var cdlFollowUpAfterDate: Date?
     var cdlFollowUpRecordedAt: Date?
+    var cdlPartialReturnRecords: [String]?
     var rxInstructionsRaw: String?
     var chartingNotesRaw: String?
     var needsReview: Bool
@@ -75,6 +76,7 @@ final class CDLCaseLog: Identifiable {
          cdlPromisedReturnDate: Date? = nil,
          cdlFollowUpAfterDate: Date? = nil,
          cdlFollowUpRecordedAt: Date? = nil,
+         cdlPartialReturnRecords: [String]? = nil,
          rxInstructionsRaw: String? = nil,
          chartingNotesRaw: String? = nil,
          needsReview: Bool = false,
@@ -117,6 +119,7 @@ final class CDLCaseLog: Identifiable {
         self.cdlPromisedReturnDate = cdlPromisedReturnDate
         self.cdlFollowUpAfterDate = cdlFollowUpAfterDate
         self.cdlFollowUpRecordedAt = cdlFollowUpRecordedAt
+        self.cdlPartialReturnRecords = cdlPartialReturnRecords
         self.rxInstructionsRaw = rxInstructionsRaw
         self.chartingNotesRaw = chartingNotesRaw
         self.needsReview = needsReview
@@ -195,6 +198,8 @@ final class CDLCaseLog: Identifiable {
             return "completed"
         case "rework":
             return "rework"
+        case "partial-return", "partial return", "partialreturn":
+            return "partial return"
         case "intake":
             return "intake"
         default:

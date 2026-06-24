@@ -297,6 +297,72 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertNil(row.activeTaskStepKeyForTiming)
     }
 
+    func testStepCompletionServiceKeepsMultiStepCaseOpenWhenStepsRemain() {
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "STONE, D3346",
+            taskTypeKeys: [
+                LabWorkTaskType.scanImpressionSendOut.rawValue,
+                LabWorkTaskType.basePlate.rawValue
+            ],
+            statusKey: LabWorkStatus.inProgress.rawValue,
+            activeTaskStepKey: LabWorkTaskType.scanImpressionSendOut.rawValue,
+            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 30)
+        )
+
+        let result = LabWorkStepCompletionService.completeStep(
+            LabWorkTaskType.scanImpressionSendOut.rawValue,
+            for: row,
+            actorName: "Tech A",
+            timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 45),
+            pauseWhenRemaining: true
+        )
+
+        XCTAssertEqual(result?.completedStepKey, LabWorkTaskType.scanImpressionSendOut.rawValue)
+        XCTAssertFalse(result?.completedWholeCase ?? true)
+        XCTAssertEqual(row.status, .onHold)
+        XCTAssertNil(row.completedAt)
+        XCTAssertNotNil(row.taskStepTiming(for: LabWorkTaskType.scanImpressionSendOut.rawValue))
+        XCTAssertEqual(row.incompleteTaskStepKeys, [LabWorkTaskType.basePlate.rawValue])
+    }
+
+    func testStepCompletionServiceClosesCaseWhenFinalStepCompletes() {
+        let completedFirstStep = LabTaskStepTiming(
+            taskKey: LabWorkTaskType.scanImpressionSendOut.rawValue,
+            completedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 45),
+            durationMinutes: 15
+        )
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "STONE, D3346",
+            taskTypeKeys: [
+                LabWorkTaskType.scanImpressionSendOut.rawValue,
+                LabWorkTaskType.basePlate.rawValue
+            ],
+            taskStepTimingRecords: [completedFirstStep.recordValue],
+            statusKey: LabWorkStatus.inProgress.rawValue,
+            activeTaskStepKey: LabWorkTaskType.basePlate.rawValue,
+            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0)
+        )
+
+        let result = LabWorkStepCompletionService.completeStep(
+            LabWorkTaskType.basePlate.rawValue,
+            for: row,
+            actorName: "Tech A",
+            timestamp: makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 0),
+            pauseWhenRemaining: true
+        )
+
+        XCTAssertTrue(result?.completedWholeCase ?? false)
+        XCTAssertEqual(row.status, .completed)
+        XCTAssertNotNil(row.completedAt)
+        XCTAssertTrue(row.incompleteTaskStepKeys.isEmpty)
+    }
+
     func testOverlongStoredScanStepUsesExpectedDuration() {
         let completedAt = makeDate(year: 2026, month: 4, day: 3, hour: 11, minute: 47)
         let row = LabWorkLog(
@@ -752,6 +818,20 @@ final class LabOperationalReportingTests: XCTestCase {
                 caseType: "New Case"
             ),
             "Denture"
+        )
+        XCTAssertEqual(
+            CDLCaseClassificationService.reportableCaseMixLabel(
+                product: "Denture upper and lower partial denture",
+                caseType: "RPD"
+            ),
+            CDLCaseClassificationService.dentureRPDComboCaseType
+        )
+        XCTAssertEqual(
+            CDLCaseClassificationService.reportableCaseMixLabel(
+                product: "Lower partial denture",
+                caseType: "RPD"
+            ),
+            "RPD"
         )
     }
 

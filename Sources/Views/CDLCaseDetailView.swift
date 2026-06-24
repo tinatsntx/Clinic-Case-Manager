@@ -352,7 +352,7 @@ struct CDLCaseDetailView: View {
             }
             if turnaroundPolicy.isOverdueAtCDL(row, comparisonRows: allCases) {
                 Section {
-                    Text("Overdue at lab (> \(turnaroundPolicy.effectiveWorkdays(forCaseType: row.caseType, comparisonRows: allCases)) workdays since sent)")
+                    Text("Overdue at lab (> \(turnaroundPolicy.effectiveWorkdays(for: row, comparisonRows: allCases)) workdays since sent)")
                         .foregroundStyle(ClinicVAColor.statusLate)
                 }
             }
@@ -637,6 +637,7 @@ struct CDLCaseDetailView: View {
         let sent = row.sentToCdlAt ?? row.date
         return turnaroundPolicy.requestedReturnWarning(
             caseType: row.caseType,
+            product: row.product,
             sentToCdlAt: sent,
             requestedReturnDate: row.requestedReturnDate,
             comparisonRows: allCases

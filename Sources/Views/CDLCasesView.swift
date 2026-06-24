@@ -669,8 +669,8 @@ struct CDLCasesView: View {
         metadataByID: [UUID: CDLCaseListMetadata]
     ) -> Bool {
         if selectedFilter == .receivedToday {
-            let leftReceivedAt = lhs.receivedFromCdlAt ?? lhs.updatedAt
-            let rightReceivedAt = rhs.receivedFromCdlAt ?? rhs.updatedAt
+            let leftReceivedAt = receivedSortDate(for: lhs)
+            let rightReceivedAt = receivedSortDate(for: rhs)
             if leftReceivedAt != rightReceivedAt {
                 return leftReceivedAt > rightReceivedAt
             }
@@ -724,8 +724,18 @@ struct CDLCasesView: View {
     }
 
     private func isReceivedToday(_ row: CDLCaseLog, calendar: Calendar) -> Bool {
-        guard let receivedAt = row.receivedFromCdlAt else { return false }
-        return calendar.isDateInToday(receivedAt)
+        if let receivedAt = row.receivedFromCdlAt, calendar.isDateInToday(receivedAt) {
+            return true
+        }
+        return CDLCaseComponentService.partialReturnRecords(for: row)
+            .contains { calendar.isDateInToday($0.receivedAt) }
+    }
+
+    private func receivedSortDate(for row: CDLCaseLog) -> Date {
+        let componentReceivedAt = CDLCaseComponentService.partialReturnRecords(for: row)
+            .map(\.receivedAt)
+            .max()
+        return row.receivedFromCdlAt ?? componentReceivedAt ?? row.updatedAt
     }
 
     private func sortPriority(for row: CDLCaseLog, isOverdue: Bool, needsReview: Bool) -> Int {
@@ -745,6 +755,12 @@ struct CDLCasesView: View {
     }
 
     private func quickMarkReceived(_ row: CDLCaseLog) {
+        if CDLCaseComponentService.isComboCase(row),
+           !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
+            listAlertMessage = "Combo case matched. Choose which component came back in Receive Case so the case pin stays open when only part of the case returned."
+            openReceiveSheet(prefillCaseNumber: row.docCaseId ?? "")
+            return
+        }
         let before = CDLCaseSnapshot(row: row)
         let now = Date()
         CDLCaseWorkflowService.applyReceive(
@@ -1183,12 +1199,18 @@ struct AddCDLCaseSheet: View {
             return
         }
 
+        let productValue = product.isEmpty ? nil : product
+        let storedCaseType = CDLCaseClassificationService.reportableCaseMixLabel(
+            product: productValue,
+            caseType: trimmedCaseType
+        ) ?? trimmedCaseType
+
         let row = CDLCaseLog(
             direction: direction,
             status: resolvedStatus,
             provider: trimmedProvider,
             patientId: patientId,
-            caseType: trimmedCaseType,
+            caseType: storedCaseType,
             priority: priority,
             sentToCdlAt: direction == "Outgoing" && manualQueuedWalkoverDate == nil ? sentToCDL : nil,
             receivedFromCdlAt: direction == "Incoming" ? .now : nil,
@@ -1198,7 +1220,7 @@ struct AddCDLCaseSheet: View {
             digitalCase: digital,
             deliveryMode: manualDeliveryMode,
             labName: resolvedLabName,
-            product: product.isEmpty ? nil : product,
+            product: productValue,
             requestedReturnDate: requestedReturn,
             nextWalkoverDate: manualQueuedWalkoverDate
         )
@@ -1248,6 +1270,7 @@ struct AddCDLCaseSheet: View {
         let sent = isQueuedWalkoverCase ? Date() : sentToCDL
         return turnaroundPolicy.requestedReturnWarning(
             caseType: caseType,
+            product: product,
             sentToCdlAt: sent,
             requestedReturnDate: requestedReturn,
             comparisonRows: existingRows
@@ -1709,8 +1732,7 @@ struct ImportPaperworkSheet: View {
         let product = cleanString(draftProduct)
         let importedRxInstructions = cleanString(result.rxInstructionsRaw) ?? cleanString(result.ocrTextRaw)
         let importedChartingNotes = cleanString(result.chartingNotesRaw)
-        let caseType = CDLCaseClassificationService.normalizedCaseType(draftCaseType)
-            ?? CDLCaseClassificationService.derivedCaseType(fromProduct: product)
+        let caseType = CDLCaseClassificationService.reportableCaseMixLabel(product: product, caseType: draftCaseType)
             ?? "Unspecified"
         let labName = CDLCaseLog.normalizedLabName(draftLabName) ?? CDLCaseLog.defaultLabName
         let tooth = cleanString(draftTooth)
@@ -2100,8 +2122,7 @@ struct ImportPaperworkSheet: View {
             provider: cleanString(draftDoctor),
             docCaseId: cleanString(draftDocCaseId),
             product: cleanString(draftProduct),
-            caseType: CDLCaseClassificationService.normalizedCaseType(draftCaseType)
-                ?? CDLCaseClassificationService.derivedCaseType(fromProduct: cleanString(draftProduct)),
+            caseType: CDLCaseClassificationService.reportableCaseMixLabel(product: cleanString(draftProduct), caseType: draftCaseType),
             requestedReturnDate: draftRequestedReturnEnabled ? draftRequestedReturnDate : nil,
             nextWalkoverDate: queuedWalkoverDate,
             sentToCdlAt: recordDirection == "Outgoing" && draftDigitalCase ? .now : nil,
@@ -2112,11 +2133,11 @@ struct ImportPaperworkSheet: View {
 
     private var importRequestedReturnWarning: CDLRequestedTurnaroundWarning? {
         guard recordDirection == "Outgoing", draftRequestedReturnEnabled else { return nil }
-        let caseType = CDLCaseClassificationService.normalizedCaseType(draftCaseType)
-            ?? CDLCaseClassificationService.derivedCaseType(fromProduct: cleanString(draftProduct))
+        let caseType = CDLCaseClassificationService.reportableCaseMixLabel(product: cleanString(draftProduct), caseType: draftCaseType)
             ?? draftCaseType
         return turnaroundPolicy.requestedReturnWarning(
             caseType: caseType,
+            product: cleanString(draftProduct),
             sentToCdlAt: Date(),
             requestedReturnDate: draftRequestedReturnDate,
             comparisonRows: existingRows
@@ -2153,8 +2174,7 @@ struct ImportPaperworkSheet: View {
             ?? ""
         draftDoctor = result.doctor ?? ""
         draftProduct = result.product ?? ""
-        draftCaseType = CDLCaseClassificationService.normalizedCaseType(result.caseType)
-            ?? CDLCaseClassificationService.derivedCaseType(fromProduct: result.product)
+        draftCaseType = CDLCaseClassificationService.reportableCaseMixLabel(product: result.product, caseType: result.caseType)
             ?? ""
         draftTooth = result.tooth?.joined(separator: ", ") ?? ""
         draftShade = result.shade ?? ""
@@ -2224,8 +2244,10 @@ struct ImportPaperworkSheet: View {
             fields.append(.product)
         }
 
-        let draftCaseTypeForFallback = CDLCaseClassificationService.normalizedCaseType(draftCaseType)
-            ?? CDLCaseClassificationService.derivedCaseType(fromProduct: cleanString(draftProduct))
+        let draftCaseTypeForFallback = CDLCaseClassificationService.reportableCaseMixLabel(
+            product: cleanString(draftProduct),
+            caseType: draftCaseType
+        )
         if draftCaseTypeForFallback == nil {
             fields.append(.caseType)
         }
@@ -2267,8 +2289,7 @@ struct ImportPaperworkSheet: View {
             ),
             doctor: cleanString(draftDoctor),
             product: cleanString(draftProduct),
-            caseType: CDLCaseClassificationService.normalizedCaseType(draftCaseType)
-                ?? CDLCaseClassificationService.derivedCaseType(fromProduct: cleanString(draftProduct)),
+            caseType: CDLCaseClassificationService.reportableCaseMixLabel(product: cleanString(draftProduct), caseType: draftCaseType),
             tooth: cleanString(draftTooth),
             shade: cleanString(draftShade)
         )
@@ -2800,10 +2821,25 @@ struct ReceiveCDLCaseSheet: View {
                         Text(row.docCaseId ?? row.patientId).bold()
                         Text(row.patientId).font(.caption).foregroundStyle(.secondary)
                         Text("Current status: \(row.statusDisplayName)").font(.caption).foregroundStyle(.secondary)
+                        if let componentSummary = CDLCaseComponentService.partialReturnSummary(for: row) {
+                            Text(componentSummary)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                         if receivePhotoRequired(for: row), !hasReceivePhoto {
                             Text("Photo required before marking this case received.")
                                 .font(.caption2)
                                 .foregroundStyle(ClinicVAColor.statusDueSoon)
+                        }
+                        if CDLCaseComponentService.isComboCase(row),
+                           !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
+                            ForEach(CDLCaseComponentService.outstandingComponents(for: row)) { component in
+                                Button("Receive \(component.label) only") {
+                                    markPartialComponentReceived(row: row, component: component)
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
+                            }
                         }
                         Button(receiveDisposition.buttonLabel) {
                             markReceived(row: row)
@@ -3060,6 +3096,11 @@ struct ReceiveCDLCaseSheet: View {
             receiveAlertMessage = "Case found (\(normalized)). Add a receive photo, then mark received."
             return false
         }
+        if CDLCaseComponentService.isComboCase(row),
+           !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
+            receiveAlertMessage = "Combo case found (\(normalized)). Choose which component came back below, or use Receive + close only if both parts returned."
+            return false
+        }
         if scanDebugEnabled {
             logger.debug("[ReceiveScan] source=\(source, privacy: .public) auto-mark-received")
         }
@@ -3121,6 +3162,57 @@ struct ReceiveCDLCaseSheet: View {
             receivedAt: receivedAt,
             note: trimmedNote
         )
+        persistReceiveUpdate(
+            row: row,
+            before: before,
+            auditAction: "received",
+            auditFallbackDetails: disposition.auditSummary,
+            successMessage: disposition.successMessage
+        )
+    }
+
+    private func markPartialComponentReceived(row: CDLCaseLog, component: CDLPartialReturnComponent) {
+        if receivePhotoRequired(for: row), proofImage == nil {
+            receiveAlertMessage = "Take a case photo before marking this component received."
+            restoreScannerFocus()
+            return
+        }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let before = CDLCaseSnapshot(row: row)
+        guard CDLCaseComponentService.recordPartialReturn(
+            componentKey: component.key,
+            on: row,
+            receivedAt: receivedAt,
+            note: trimmedNote
+        ) else {
+            receiveAlertMessage = "This case does not support component receive tracking."
+            restoreScannerFocus()
+            return
+        }
+
+        let stillOutstanding = !CDLCaseComponentService.outstandingComponents(for: row).isEmpty
+        let fallback = stillOutstanding
+            ? "Marked \(component.label) as received and kept combo case open"
+            : "Marked final combo component as received and closed case"
+        let success = stillOutstanding
+            ? "\(component.label) received. Case pin kept open for the remaining combo component."
+            : "\(component.label) received. All combo components are back, and the case is closed."
+        persistReceiveUpdate(
+            row: row,
+            before: before,
+            auditAction: "component-received",
+            auditFallbackDetails: fallback,
+            successMessage: success
+        )
+    }
+
+    private func persistReceiveUpdate(
+        row: CDLCaseLog,
+        before: CDLCaseSnapshot,
+        auditAction: String,
+        auditFallbackDetails: String,
+        successMessage: String
+    ) {
         row.updatedAt = .now
         if let requested = row.requestedReturnDate, receivedAt > requested {
             row.needsReview = true
@@ -3146,9 +3238,9 @@ struct ReceiveCDLCaseSheet: View {
         WebCDLSyncChangeTracker.recordUpsert(row: row)
         let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
         CDLCaseAuditService.log(
-            action: "received",
+            action: auditAction,
             row: row,
-            details: summary.isEmpty ? disposition.auditSummary : summary
+            details: summary.isEmpty ? auditFallbackDetails : summary
         )
         SheetsService.shared.autoPostIfEnabled(row: row)
         AppHaptics.success()
@@ -3159,7 +3251,7 @@ struct ReceiveCDLCaseSheet: View {
         pickedProofPhoto = nil
         proofImage = nil
         receivedAt = .now
-        receiveAlertMessage = disposition.successMessage
+        receiveAlertMessage = successMessage
         restoreScannerFocus()
     }
 

@@ -47,6 +47,7 @@ enum WebCDLSyncLocalCaseMapper {
             cdlPromisedReturnDate: record.cdlPromisedReturnDate,
             cdlFollowUpAfterDate: record.cdlFollowUpAfterDate,
             cdlFollowUpRecordedAt: record.cdlFollowUpRecordedAt,
+            cdlPartialReturnRecords: record.cdlPartialReturnRecords,
             needsReview: record.needsReview,
             attachments: nil,
             handoffBatchCode: nil,
@@ -96,6 +97,7 @@ enum WebCDLSyncLocalCaseMapper {
         row.cdlPromisedReturnDate = record.cdlPromisedReturnDate
         row.cdlFollowUpAfterDate = record.cdlFollowUpAfterDate
         row.cdlFollowUpRecordedAt = record.cdlFollowUpRecordedAt
+        row.cdlPartialReturnRecords = record.cdlPartialReturnRecords
         row.needsReview = record.needsReview
         row.createdAt = sync.createdAt
         row.updatedAt = sync.updatedAt

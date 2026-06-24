@@ -76,6 +76,8 @@ enum WebCDLSyncCanonicalCaseValues {
             return "completed"
         case "rework":
             return "rework"
+        case "partial-return", "partial return", "partialreturn":
+            return "partial-return"
         default:
             return nil
         }
@@ -464,6 +466,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
                 cdlPromisedReturnDate: nil,
                 cdlFollowUpAfterDate: nil,
                 cdlFollowUpRecordedAt: nil,
+                cdlPartialReturnRecords: nil,
                 needsReview: false
             ),
             sync: SyncMetadata(
@@ -510,6 +513,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
         var cdlPromisedReturnDate: Date?
         var cdlFollowUpAfterDate: Date?
         var cdlFollowUpRecordedAt: Date?
+        var cdlPartialReturnRecords: [String]?
         var needsReview: Bool
 
         init(
@@ -540,6 +544,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             cdlPromisedReturnDate: Date?,
             cdlFollowUpAfterDate: Date?,
             cdlFollowUpRecordedAt: Date?,
+            cdlPartialReturnRecords: [String]?,
             needsReview: Bool
         ) {
             self.id = id
@@ -569,6 +574,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             self.cdlPromisedReturnDate = cdlPromisedReturnDate
             self.cdlFollowUpAfterDate = cdlFollowUpAfterDate
             self.cdlFollowUpRecordedAt = cdlFollowUpRecordedAt
+            self.cdlPartialReturnRecords = cdlPartialReturnRecords
             self.needsReview = needsReview
         }
 
@@ -601,6 +607,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             cdlPromisedReturnDate = row.cdlPromisedReturnDate
             cdlFollowUpAfterDate = row.cdlFollowUpAfterDate
             cdlFollowUpRecordedAt = row.cdlFollowUpRecordedAt
+            cdlPartialReturnRecords = row.cdlPartialReturnRecords
             needsReview = row.needsReview
         }
 
@@ -632,6 +639,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             case cdlPromisedReturnDate
             case cdlFollowUpAfterDate
             case cdlFollowUpRecordedAt
+            case cdlPartialReturnRecords
             case needsReview
         }
 
@@ -664,6 +672,7 @@ struct WebCDLCaseSyncEnvelope: Codable, Equatable {
             try encodeNullable(cdlPromisedReturnDate, forKey: .cdlPromisedReturnDate, into: &container)
             try encodeNullable(cdlFollowUpAfterDate, forKey: .cdlFollowUpAfterDate, into: &container)
             try encodeNullable(cdlFollowUpRecordedAt, forKey: .cdlFollowUpRecordedAt, into: &container)
+            try encodeNullable(cdlPartialReturnRecords, forKey: .cdlPartialReturnRecords, into: &container)
             try container.encode(needsReview, forKey: .needsReview)
         }
     }

@@ -143,7 +143,12 @@ struct LabView: View {
                             snoozeQueueReminder(reminder)
                         }
                     }
-                    Button("Mark Complete") {
+                    if reminderCompletionStepKey(reminder) != nil {
+                        Button("Complete Current Step") {
+                            completeReminderStep(reminder)
+                        }
+                    }
+                    Button("Complete Whole Case") {
                         completeReminderCase(reminder)
                     }
                     Button("Remind Later", role: .cancel) {
@@ -279,7 +284,11 @@ struct LabView: View {
         let elapsed = labDurationLabel(reminder.elapsedMinutes)
         let expected = labDurationLabel(reminder.expectedMinutes)
         let agePhrase = reminder.status == .received ? "has been waiting" : "has been in progress"
-        return "\(reminder.patientDisplayKey) for \(reminder.doctorName) \(agePhrase) \(elapsed). \(reminder.taskLabel) usually takes about \(expected)."
+        let base = "\(reminder.patientDisplayKey) for \(reminder.doctorName) \(agePhrase) \(elapsed). \(reminder.taskLabel) usually takes about \(expected)."
+        if let stepLabel = reminderCompletionStepLabel(reminder) {
+            return "\(base) Is the \(stepLabel) step finished, or is the whole case complete?"
+        }
+        return base
     }
 
     private func snoozeQueueReminder(_ reminder: LabQueueAgingReminder, minutes: Int = 30) {
@@ -300,8 +309,81 @@ struct LabView: View {
         updateReminderCase(
             reminder,
             to: .completed,
-            successMessage: "Marked lab case completed."
+            successMessage: "Marked whole lab case completed."
         )
+    }
+
+    private func completeReminderStep(_ reminder: LabQueueAgingReminder) {
+        guard let row = labRows.first(where: { $0.id == reminder.rowID }) else {
+            activeQueueReminder = nil
+            handleQuickLogSaved(message: "That lab case is no longer in the queue.", isError: true)
+            return
+        }
+        guard let stepKey = reminderCompletionStepKey(for: row) else {
+            completeReminderCase(reminder)
+            return
+        }
+
+        let before = LabWorkSnapshot(row: row)
+        let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
+        let timestamp = Date()
+        if labSettings.autoPauseEnabled {
+            _ = LabTimerAutoPauseService.applyEligibleTransitionsBeforeStatusChange(
+                for: row,
+                targetStatus: .inProgress,
+                referenceDate: timestamp,
+                cutoffMinutesAfterMidnight: labSettings.autoPauseCutoffMinutesAfterMidnight,
+                resumeMinutesAfterMidnight: labSettings.autoResumeMinutesAfterMidnight,
+                actorName: actorName
+            )
+        }
+        guard let result = LabWorkStepCompletionService.completeStep(
+            stepKey,
+            for: row,
+            actorName: actorName,
+            timestamp: timestamp,
+            pauseWhenRemaining: true
+        ) else {
+            activeQueueReminder = nil
+            handleQuickLogSaved(message: "That lab step is no longer available.", isError: true)
+            return
+        }
+
+        do {
+            try modelContext.save()
+            let stepLabel = labSettings.displayName(forTaskKey: stepKey)
+            let summary = LabWorkAuditService.changeSummary(from: before, to: row)
+            LabWorkAuditService.log(
+                action: "step-completed",
+                row: row,
+                details: summary.isEmpty ? stepLabel : summary
+            )
+            SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
+            queueReminderSnoozedUntil.removeValue(forKey: reminder.rowID)
+            activeQueueReminder = nil
+            let message = result.completedWholeCase
+                ? "Completed \(stepLabel) and marked the whole lab case completed."
+                : "Completed \(stepLabel). Case remains open for the remaining steps."
+            handleQuickLogSaved(message: message, isError: false)
+        } catch {
+            activeQueueReminder = nil
+            handleQuickLogSaved(message: "Could not update lab step: \(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func reminderCompletionStepKey(_ reminder: LabQueueAgingReminder) -> String? {
+        guard let row = labRows.first(where: { $0.id == reminder.rowID }) else { return nil }
+        return reminderCompletionStepKey(for: row)
+    }
+
+    private func reminderCompletionStepKey(for row: LabWorkLog) -> String? {
+        guard row.workflowTaskStepKeys.count > 1 else { return nil }
+        return row.activeTaskStepKeyForTiming ?? row.incompleteTaskStepKeys.first
+    }
+
+    private func reminderCompletionStepLabel(_ reminder: LabQueueAgingReminder) -> String? {
+        guard let stepKey = reminderCompletionStepKey(reminder) else { return nil }
+        return labSettings.displayName(forTaskKey: stepKey)
     }
 
     private func updateReminderCase(
@@ -900,6 +982,10 @@ private struct QueueSection: View {
             TextField("Search queue", text: $searchText)
         }
 
+        TechnicianDashboardSection(rows: dashboardRows) { row, status, message in
+            update(row: row, to: status, successMessage: message)
+        }
+
         Section("Open Queue") {
             if rows.isEmpty {
                 Text("No open lab work matches the current filters.")
@@ -935,9 +1021,9 @@ private struct QueueSection: View {
 
                         if row.status != .completed {
                             Button {
-                                update(row: row, to: .completed, successMessage: "Marked completed.")
+                                update(row: row, to: .completed, successMessage: "Marked whole case completed.")
                             } label: {
-                                Label("Complete", systemImage: "checkmark.circle.fill")
+                                Label("Complete Case", systemImage: "checkmark.circle.fill")
                             }
                             .tint(ClinicVAColor.statusCompleted)
                         }
@@ -966,6 +1052,10 @@ private struct QueueSection: View {
         }
     }
 
+    private var dashboardRows: [LabWorkLog] {
+        rows.filter { $0.status == .inProgress || $0.status == .onHold }
+    }
+
     private func update(row: LabWorkLog, to newStatus: LabWorkStatus, successMessage: String) {
         let before = LabWorkSnapshot(row: row)
         let settings = LabSettingsService.shared
@@ -979,6 +1069,11 @@ private struct QueueSection: View {
             settings: settings
         )
         row.updateStatus(newStatus, actorName: actorName, timestamp: timestamp)
+        if newStatus == .inProgress,
+           row.activeTaskStepKeyForTiming == nil,
+           let nextStep = row.incompleteTaskStepKeys.first {
+            row.startTaskStep(nextStep, actorName: actorName, timestamp: timestamp)
+        }
 
         do {
             try modelContext.save()
@@ -1007,6 +1102,143 @@ private struct QueueSection: View {
             resumeMinutesAfterMidnight: settings.autoResumeMinutesAfterMidnight,
             actorName: actorName
         )
+    }
+}
+
+private struct TechnicianDashboardSection: View {
+    let rows: [LabWorkLog]
+    let onStatusChange: (LabWorkLog, LabWorkStatus, String) -> Void
+
+    var body: some View {
+        Section("Technician Dashboard") {
+            if rows.isEmpty {
+                Text("No active lab timers.")
+                    .foregroundStyle(.secondary)
+            } else {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(rows) { row in
+                            TechnicianDashboardRow(
+                                row: row,
+                                now: context.date,
+                                onStatusChange: onStatusChange
+                            )
+                            if row.id != rows.last?.id {
+                                Divider()
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+}
+
+private struct TechnicianDashboardRow: View {
+    let row: LabWorkLog
+    let now: Date
+    let onStatusChange: (LabWorkLog, LabWorkStatus, String) -> Void
+
+    private var taskKey: String? {
+        row.activeTaskStepKeyForTiming
+            ?? row.incompleteTaskStepKeys.first
+            ?? row.primaryTaskKeyForAnalytics
+    }
+
+    private var taskLabel: String {
+        guard let taskKey else { return row.primaryTaskLabel ?? "Lab work" }
+        return LabSettingsService.shared.displayName(forTaskKey: taskKey)
+    }
+
+    private var expectedMinutes: Double {
+        guard let taskKey else {
+            return LabTimingSanityService.defaultExpectedBenchMinutes(for: row) ?? 60
+        }
+        let perCase = LabTimingSanityService.defaultExpectedBenchMinutes(
+            forTaskKey: taskKey,
+            workUnitCount: row.workUnitCountForTimingAnalytics(taskKey: taskKey)
+        )
+        return perCase * Double(row.resolvedBatchWorkCount)
+    }
+
+    private var elapsedMinutes: Double {
+        if let activeDuration = row.currentActiveTaskStepDurationMinutes(referenceDate: now) {
+            return activeDuration
+        }
+        guard row.status == .inProgress, let startedAt = row.startedAt, now > startedAt else { return 0 }
+        return now.timeIntervalSince(startedAt) / 60
+    }
+
+    private var remainingMinutes: Double {
+        expectedMinutes - elapsedMinutes
+    }
+
+    private var progressValue: Double {
+        guard expectedMinutes > 0 else { return 0 }
+        return min(max(elapsedMinutes / expectedMinutes, 0), 1)
+    }
+
+    private var timerTint: Color {
+        if remainingMinutes < 0 { return ClinicVAColor.statusLate }
+        if remainingMinutes <= 5 { return ClinicVAColor.statusDueSoon }
+        return ClinicVAColor.healthAccent
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.patientDisplayKey)
+                        .font(.subheadline.weight(.semibold))
+                    Text("\(row.doctorName) - \(taskLabel)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(row.status == .onHold ? "Paused" : countdownLabel)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(row.status == .onHold ? ClinicVAColor.statusDueSoon : timerTint)
+                    .monospacedDigit()
+            }
+
+            ProgressView(value: progressValue)
+                .tint(timerTint)
+
+            HStack(spacing: 8) {
+                Label(labDurationLabel(elapsedMinutes), systemImage: "timer")
+                Text("of \(labDurationLabel(expectedMinutes))")
+                if row.resolvedBatchWorkCount > 1 {
+                    Text("Batch x\(row.resolvedBatchWorkCount)")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(ClinicVAColor.primaryBlue.opacity(0.12), in: Capsule())
+                        .foregroundStyle(ClinicVAColor.primaryBlue)
+                }
+                Spacer()
+                Button {
+                    if row.status == .onHold {
+                        onStatusChange(row, .inProgress, "Resumed lab timer.")
+                    } else {
+                        onStatusChange(row, .onHold, "Paused lab timer.")
+                    }
+                } label: {
+                    Label(row.status == .onHold ? "Resume" : "Pause", systemImage: row.status == .onHold ? "play.fill" : "pause.fill")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private var countdownLabel: String {
+        if remainingMinutes < 0 {
+            return "Over by \(labDurationLabel(abs(remainingMinutes)))"
+        }
+        return "\(labDurationLabel(remainingMinutes)) left"
     }
 }
 
@@ -1491,8 +1723,8 @@ private struct LabWorkDetailView: View {
                         .buttonStyle(.bordered)
                         .tint(ClinicVAColor.statusDueSoon)
 
-                        Button("Complete now") {
-                            saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
+                        Button("Complete whole case") {
+                            saveChanges(statusOverride: .completed, successMessage: "Marked whole case completed.")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(ClinicVAColor.statusCompleted)
@@ -1503,8 +1735,8 @@ private struct LabWorkDetailView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(ClinicVAColor.healthAccent)
 
-                        Button("Complete now") {
-                            saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
+                        Button("Complete whole case") {
+                            saveChanges(statusOverride: .completed, successMessage: "Marked whole case completed.")
                         }
                         .buttonStyle(.bordered)
                     case .sentOut:
@@ -1514,8 +1746,8 @@ private struct LabWorkDetailView: View {
                         .buttonStyle(.bordered)
                         .tint(ClinicVAColor.healthAccent)
 
-                        Button("Complete now") {
-                            saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
+                        Button("Complete whole case") {
+                            saveChanges(statusOverride: .completed, successMessage: "Marked whole case completed.")
                         }
                         .buttonStyle(.bordered)
                     case .received:
@@ -1525,8 +1757,8 @@ private struct LabWorkDetailView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(ClinicVAColor.healthAccent)
 
-                        Button("Complete now") {
-                            saveChanges(statusOverride: .completed, successMessage: "Marked completed.")
+                        Button("Complete whole case") {
+                            saveChanges(statusOverride: .completed, successMessage: "Marked whole case completed.")
                         }
                         .buttonStyle(.bordered)
                     case .completed, .cancelled:
@@ -1875,9 +2107,15 @@ private struct LabWorkDetailView: View {
         let before = LabWorkSnapshot(row: row)
         let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
         let timestamp = Date()
-        row.completeTaskStep(taskKey, actorName: actorName, timestamp: timestamp)
-        if row.incompleteTaskStepKeys.isEmpty {
-            row.updateStatus(.completed, actorName: actorName, timestamp: timestamp)
+        guard let result = LabWorkStepCompletionService.completeStep(
+            taskKey,
+            for: row,
+            actorName: actorName,
+            timestamp: timestamp,
+            pauseWhenRemaining: false
+        ) else {
+            onUpdated("Could not update service step: step is no longer available.", true)
+            return
         }
 
         do {
@@ -1890,10 +2128,9 @@ private struct LabWorkDetailView: View {
             )
             refreshAuditEvents()
             AppHaptics.success()
-            let remainingSteps = row.incompleteTaskStepKeys
             selectedStatus = row.status
             onUpdated("Completed \(labSettings.displayName(forTaskKey: taskKey)).", false)
-            if !remainingSteps.isEmpty {
+            if !result.remainingStepKeys.isEmpty {
                 isChoosingNextStep = true
             }
         } catch {

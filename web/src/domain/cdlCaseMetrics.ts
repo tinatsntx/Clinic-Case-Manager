@@ -16,7 +16,8 @@ export function statusDisplayLabel(status: string | null | undefined): string {
     intake: "Intake",
     "at-cdl": "At CDL",
     completed: "Completed",
-    rework: "Rework"
+    rework: "Rework",
+    "partial-return": "Partial return"
   };
   return labels[normalized] ?? (status?.trim() || "Not set");
 }
@@ -26,7 +27,8 @@ export function isOpenCdlCase(item: CDLCaseSyncEnvelope): boolean {
 }
 
 export function isAtCdlCase(item: CDLCaseSyncEnvelope): boolean {
-  return normalizedStatus(item) === "at-cdl";
+  const status = normalizedStatus(item);
+  return status === "at-cdl" || status === "partial-return";
 }
 
 export function isOverdueAtCdl(

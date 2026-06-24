@@ -1,6 +1,8 @@
 import Foundation
 
 enum CDLCaseClassificationService {
+    static let dentureRPDComboCaseType = "Denture + RPD Combo"
+
     static func normalizedCaseType(_ value: String?) -> String? {
         guard let cleaned = cleanedDisplayValue(value) else { return nil }
         guard !invalidCaseTypeKeys.contains(comparisonKey(cleaned)) else { return nil }
@@ -8,6 +10,10 @@ enum CDLCaseClassificationService {
     }
 
     static func reportableCaseMixLabel(product: String?, caseType: String?) -> String? {
+        if isDentureRPDCombo(product: product, caseType: caseType) {
+            return dentureRPDComboCaseType
+        }
+
         if let cleanedCaseType = normalizedCaseType(caseType) {
             return cleanedCaseType
         }
@@ -29,6 +35,9 @@ enum CDLCaseClassificationService {
         guard let cleaned = cleanedDisplayValue(product) else { return nil }
         let key = comparisonKey(cleaned)
 
+        if isDentureRPDCombo(product: cleaned, caseType: nil) {
+            return dentureRPDComboCaseType
+        }
         if key.contains("implant") { return "Implant" }
         if key.contains("denture")
             || key.contains("avadent")
@@ -74,6 +83,7 @@ enum CDLCaseClassificationService {
         "bridge": "Bridge",
         "crown": "Crown",
         "denture": "Denture",
+        "denture rpd combo": dentureRPDComboCaseType,
         "flipper": "Flipper",
         "implant": "Implant",
         "model": "Model",
@@ -100,5 +110,41 @@ enum CDLCaseClassificationService {
 
     private static func canonicalCaseType(_ value: String) -> String {
         canonicalCaseTypes[comparisonKey(value)] ?? value
+    }
+
+    private static func isDentureRPDCombo(product: String?, caseType: String?) -> Bool {
+        let text = [caseType, product]
+            .compactMap(cleanedDisplayValue)
+            .joined(separator: " ")
+        let key = comparisonKey(text)
+        guard !key.isEmpty, hasPartialSignal(key) else { return false }
+        return hasCompleteDentureSignal(key)
+    }
+
+    private static func hasPartialSignal(_ key: String) -> Bool {
+        key.contains("rpd")
+            || key.contains("partial")
+            || key.contains("partials")
+    }
+
+    private static func hasCompleteDentureSignal(_ key: String) -> Bool {
+        let completeDentureSignals = [
+            "complete denture",
+            "complete dentures",
+            "full denture",
+            "full dentures",
+            "upper denture",
+            "lower denture",
+            "denture upper",
+            "denture lower",
+            "maxillary denture",
+            "mandibular denture",
+            "denture maxillary",
+            "denture mandibular",
+            "avadent",
+            "acrylic setup",
+            "setup process"
+        ]
+        return completeDentureSignals.contains { key.contains($0) }
     }
 }

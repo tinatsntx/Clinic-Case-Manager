@@ -84,6 +84,97 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertFalse(snapshot.textBody.contains("workdays late"))
     }
 
+    func testBuildSnapshotUsesComboCaseMixForTurnaroundStandard() {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 4, day: 24, hour: 10, minute: 0, timeZone: timeZone)
+        let doctor = DoctorContact(name: "Dr Combo", emailTo: "combo@example.com", preferredTimezone: "America/Chicago")
+        let comboProduct = "Denture upper and lower partial denture"
+        let completedCombo = CDLCaseLog(
+            date: makeDate(year: 2026, month: 4, day: 24, hour: 9, minute: 0, timeZone: timeZone),
+            direction: "Incoming",
+            status: "completed",
+            provider: "Dr Combo",
+            patientId: "REDACTED",
+            caseType: "RPD",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 6, hour: 9, minute: 0, timeZone: timeZone),
+            receivedFromCdlAt: makeDate(year: 2026, month: 4, day: 24, hour: 9, minute: 0, timeZone: timeZone),
+            completedAt: makeDate(year: 2026, month: 4, day: 24, hour: 9, minute: 0, timeZone: timeZone),
+            docCaseId: "CN400004-1",
+            product: comboProduct,
+            requestedReturnDate: makeDate(year: 2026, month: 5, day: 1, hour: 0, minute: 0, timeZone: timeZone)
+        )
+        let openCombo = CDLCaseLog(
+            date: makeDate(year: 2026, month: 4, day: 6, hour: 9, minute: 0, timeZone: timeZone),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Combo",
+            patientId: "REDACTED",
+            caseType: "RPD",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 6, hour: 9, minute: 0, timeZone: timeZone),
+            docCaseId: "CN500005-1",
+            product: comboProduct,
+            requestedReturnDate: makeDate(year: 2026, month: 5, day: 1, hour: 0, minute: 0, timeZone: timeZone)
+        )
+
+        let snapshot = DoctorDailyReportService.buildSnapshot(
+            doctor: doctor,
+            cases: [completedCombo, openCombo],
+            reportDate: reportDate
+        )
+
+        XCTAssertEqual(snapshot.atCDL.first?.workSummary, CDLCaseClassificationService.dentureRPDComboCaseType)
+        XCTAssertEqual(snapshot.lateCases.count, 0)
+        XCTAssertTrue(snapshot.textBody.contains(CDLCaseClassificationService.dentureRPDComboCaseType))
+        XCTAssertTrue(snapshot.htmlBody.contains(CDLCaseClassificationService.dentureRPDComboCaseType))
+    }
+
+    func testPartialComboReturnShowsReceivedComponentAndOutstandingComponent() {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 4, day: 24, hour: 10, minute: 0, timeZone: timeZone)
+        let doctor = DoctorContact(name: "Dr Combo", emailTo: "combo@example.com", preferredTimezone: "America/Chicago")
+        let combo = CDLCaseLog(
+            date: makeDate(year: 2026, month: 4, day: 6, hour: 9, minute: 0, timeZone: timeZone),
+            direction: "Outgoing",
+            status: "at-CDL",
+            provider: "Dr Combo",
+            patientId: "REDACTED",
+            caseType: "RPD",
+            sentToCdlAt: makeDate(year: 2026, month: 4, day: 6, hour: 9, minute: 0, timeZone: timeZone),
+            docCaseId: "CN600006-1",
+            product: "Denture upper and lower partial denture",
+            requestedReturnDate: makeDate(year: 2026, month: 5, day: 1, hour: 0, minute: 0, timeZone: timeZone)
+        )
+        let upperDenture = CDLCaseComponentService.expectedComponents(for: combo)[0]
+        XCTAssertTrue(
+            CDLCaseComponentService.recordPartialReturn(
+                componentKey: upperDenture.key,
+                on: combo,
+                receivedAt: makeDate(year: 2026, month: 4, day: 24, hour: 8, minute: 30, timeZone: timeZone),
+                note: "Only the upper denture came back."
+            )
+        )
+
+        let snapshot = DoctorDailyReportService.buildSnapshot(
+            doctor: doctor,
+            cases: [combo],
+            reportDate: reportDate
+        )
+
+        XCTAssertEqual(snapshot.receivedToday.count, 1)
+        XCTAssertEqual(snapshot.receivedToday.first?.status, "PARTIAL RETURN")
+        XCTAssertTrue(snapshot.receivedToday.first?.workSummary.contains("Upper denture received") ?? false)
+        XCTAssertTrue(snapshot.receivedToday.first?.workSummary.contains("Lower partial/RPD outstanding") ?? false)
+        XCTAssertEqual(snapshot.atCDL.count, 1)
+        XCTAssertEqual(snapshot.atCDL.first?.status, "PARTIAL-RETURN")
+        XCTAssertTrue(snapshot.atCDL.first?.workSummary.contains(CDLCaseClassificationService.dentureRPDComboCaseType) ?? false)
+        XCTAssertTrue(snapshot.atCDL.first?.workSummary.contains("Lower partial/RPD outstanding") ?? false)
+        XCTAssertNil(combo.receivedFromCdlAt)
+        XCTAssertTrue(snapshot.textBody.contains("Partial return"))
+        XCTAssertTrue(snapshot.textBody.contains("Lower partial/RPD outstanding"))
+        XCTAssertTrue(snapshot.htmlBody.contains("Upper denture received"))
+        XCTAssertTrue(snapshot.htmlBody.contains("Lower partial/RPD outstanding"))
+    }
+
     func testBuildSnapshotUsesChicagoDayBoundaries() {
         let timeZone = TimeZone(identifier: "America/Chicago")!
         let reportDate = makeDate(year: 2026, month: 2, day: 27, hour: 12, minute: 0, timeZone: timeZone)

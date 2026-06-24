@@ -36,6 +36,8 @@ enum ClinicVAColor {
             return statusCompleted
         case "at-cdl", "sent-to-cdl", "sent out", "sent-out":
             return statusOutsourced
+        case "partial-return", "partial return", "partialreturn":
+            return statusDueSoon
         case "in-house", "in-house lab", "bench":
             return statusInHouseLab
         case "intake", "received", "new":

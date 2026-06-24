@@ -1115,6 +1115,9 @@ enum CDLFreeTextParser {
 
     private static func classifyCaseType(from text: String?) -> String? {
         guard let t = text?.lowercased() else { return nil }
+        if CDLCaseClassificationService.derivedCaseType(fromProduct: text) == CDLCaseClassificationService.dentureRPDComboCaseType {
+            return CDLCaseClassificationService.dentureRPDComboCaseType
+        }
         if t.contains("implant") { return "Implant" }
         if t.contains("crown") { return "Crown" }
         if t.contains("rpd") || t.contains("partial") { return "RPD" }

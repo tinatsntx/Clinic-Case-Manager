@@ -40,6 +40,75 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
         XCTAssertTrue(policy.isOverdueAtCDL(open, asOf: makeDate(2026, 4, 24), calendar: calendar, comparisonRows: [completed, open]))
     }
 
+    func testDenturePartialComboUsesOwnTurnaroundAverage() {
+        let policy = makePolicy()
+        let comboProduct = "Denture upper and lower partial denture"
+        let completedCombo = makeCase(
+            caseType: "RPD",
+            product: comboProduct,
+            status: "completed",
+            sent: makeDate(2026, 4, 6),
+            received: makeDate(2026, 4, 24),
+            completed: makeDate(2026, 4, 24)
+        )
+        let openCombo = makeCase(
+            caseType: "RPD",
+            product: comboProduct,
+            sent: makeDate(2026, 4, 6)
+        )
+
+        XCTAssertEqual(
+            CDLTurnaroundPolicyService.turnaroundCaseType(for: openCombo),
+            CDLCaseClassificationService.dentureRPDComboCaseType
+        )
+        XCTAssertEqual(policy.effectiveWorkdays(for: openCombo, comparisonRows: [completedCombo, openCombo]), 14)
+        XCTAssertFalse(policy.isOverdueAtCDL(openCombo, asOf: makeDate(2026, 4, 24), calendar: calendar, comparisonRows: [completedCombo, openCombo]))
+        XCTAssertTrue(policy.isOverdueAtCDL(openCombo, asOf: makeDate(2026, 4, 27), calendar: calendar, comparisonRows: [completedCombo, openCombo]))
+    }
+
+    func testPartialComboReturnKeepsCaseOpenUntilFinalComponentReturns() {
+        let comboProduct = "Denture upper and lower partial denture"
+        let row = makeCase(
+            caseType: "RPD",
+            product: comboProduct,
+            sent: makeDate(2026, 4, 6)
+        )
+        let components = CDLCaseComponentService.expectedComponents(for: row)
+
+        XCTAssertEqual(components.map(\.label), ["Upper denture", "Lower partial/RPD"])
+        XCTAssertTrue(
+            CDLCaseComponentService.recordPartialReturn(
+                componentKey: components[0].key,
+                on: row,
+                receivedAt: makeDate(2026, 4, 16),
+                note: "Upper came back first."
+            )
+        )
+
+        XCTAssertEqual(row.status, CDLCaseComponentService.partialReturnStatus)
+        XCTAssertEqual(row.direction, "Outgoing")
+        XCTAssertNil(row.receivedFromCdlAt)
+        XCTAssertNil(row.completedAt)
+        XCTAssertEqual(CDLCaseComponentService.outstandingComponents(for: row).map(\.label), ["Lower partial/RPD"])
+        XCTAssertTrue(row.notes?.contains("keep case pin open") ?? false)
+
+        let remaining = CDLCaseComponentService.outstandingComponents(for: row)[0]
+        XCTAssertTrue(
+            CDLCaseComponentService.recordPartialReturn(
+                componentKey: remaining.key,
+                on: row,
+                receivedAt: makeDate(2026, 4, 20),
+                note: nil
+            )
+        )
+
+        XCTAssertEqual(row.status, "completed")
+        XCTAssertEqual(row.direction, "Incoming")
+        XCTAssertNotNil(row.receivedFromCdlAt)
+        XCTAssertNotNil(row.completedAt)
+        XCTAssertTrue(CDLCaseComponentService.outstandingComponents(for: row).isEmpty)
+    }
+
     func testEvaluationContextMatchesPerCallOverduePolicy() {
         let policy = makePolicy()
         let completed = makeCase(
@@ -126,6 +195,7 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
 
     private func makeCase(
         caseType: String,
+        product: String? = nil,
         status: String = "at-CDL",
         sent: Date,
         requestedReturn: Date? = nil,
@@ -143,6 +213,7 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
             receivedFromCdlAt: received,
             completedAt: completed,
             labName: CDLCaseLog.defaultLabName,
+            product: product,
             requestedReturnDate: requestedReturn
         )
     }

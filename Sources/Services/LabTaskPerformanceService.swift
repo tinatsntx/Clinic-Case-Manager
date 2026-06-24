@@ -140,19 +140,25 @@ enum LabTaskPerformanceService {
         guard row.isOpen, !row.isArchived else { return nil }
         guard row.status == .received || row.status == .inProgress else { return nil }
 
+        let taskKey = row.activeTaskStepKeyForTiming
+            ?? row.incompleteTaskStepKeys.first
+            ?? row.primaryTaskKeyForAnalytics
+            ?? LabWorkTaskType.other.rawValue
+
         let startedAt: Date
         switch row.status {
         case .inProgress:
-            startedAt = row.startedAt ?? row.receivedAt
+            startedAt = row.activeTaskStepKeyForTiming == nil
+                ? (row.startedAt ?? row.receivedAt)
+                : (row.activeTaskStepStartedAt ?? row.startedAt ?? row.receivedAt)
         default:
             startedAt = row.receivedAt
         }
 
         guard now > startedAt else { return nil }
 
-        let taskKey = row.primaryTaskKeyForAnalytics ?? LabWorkTaskType.other.rawValue
         let workUnitCount = row.workUnitCountForTimingAnalytics(taskKey: taskKey)
-        let expectedMinutes = max(
+        let expectedPerCaseMinutes = max(
             minimumQueueAgingReminderMinutes,
             metricsByTask[taskKey]?.estimatedBenchMinutes(forWorkUnitCount: workUnitCount)
                 ?? LabTimingSanityService.defaultExpectedBenchMinutes(
@@ -160,6 +166,7 @@ enum LabTaskPerformanceService {
                     workUnitCount: workUnitCount
                 )
         )
+        let expectedMinutes = expectedPerCaseMinutes * Double(row.resolvedBatchWorkCount)
         let elapsedMinutes = now.timeIntervalSince(startedAt) / 60
         guard elapsedMinutes > expectedMinutes else { return nil }
 

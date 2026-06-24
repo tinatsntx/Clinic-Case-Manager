@@ -137,6 +137,15 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         overrideWorkdays(forCaseType: caseType) ?? Self.normalizedWorkdays(globalOverdueWorkdays)
     }
 
+    static func turnaroundCaseType(for row: CDLCaseLog) -> String {
+        turnaroundCaseType(product: row.product, caseType: row.caseType)
+    }
+
+    static func turnaroundCaseType(product: String?, caseType: String?) -> String {
+        CDLCaseClassificationService.reportableCaseMixLabel(product: product, caseType: caseType)
+            ?? displayCaseType(caseType)
+    }
+
     func effectiveWorkdays(
         forCaseType caseType: String?,
         comparisonRows: [CDLCaseLog] = []
@@ -148,12 +157,19 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         return max(configured, Int(ceil(stats.average)))
     }
 
+    func effectiveWorkdays(
+        for row: CDLCaseLog,
+        comparisonRows: [CDLCaseLog] = []
+    ) -> Int {
+        effectiveWorkdays(forCaseType: Self.turnaroundCaseType(for: row), comparisonRows: comparisonRows)
+    }
+
     func evaluationContext(comparisonRows: [CDLCaseLog]) -> CDLTurnaroundPolicyEvaluationContext {
         var displayNameByKey: [String: String] = [:]
         var aggregatesByKey: [String: CDLTurnaroundPolicyAggregate] = [:]
 
         for row in comparisonRows {
-            let displayName = Self.displayCaseType(row.caseType)
+            let displayName = Self.turnaroundCaseType(for: row)
             let key = Self.normalizedCaseTypeKey(displayName)
             guard !key.isEmpty else { continue }
 
@@ -197,7 +213,7 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         guard Self.isAwaitingCDLReturn(row, asOf: asOf) else { return false }
         guard let sent = row.sentToCdlAt else { return false }
         let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
-        return elapsed > effectiveWorkdays(forCaseType: row.caseType, comparisonRows: comparisonRows)
+        return elapsed > effectiveWorkdays(for: row, comparisonRows: comparisonRows)
     }
 
     func isOverdueAtCDL(
@@ -209,7 +225,7 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         guard Self.isAwaitingCDLReturn(row, asOf: asOf) else { return false }
         guard let sent = row.sentToCdlAt else { return false }
         let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
-        return elapsed > effectiveWorkdays(forCaseType: row.caseType, evaluationContext: evaluationContext)
+        return elapsed > effectiveWorkdays(forCaseType: Self.turnaroundCaseType(for: row), evaluationContext: evaluationContext)
     }
 
     func lateBusinessDays(
@@ -221,7 +237,7 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         guard Self.isAwaitingCDLReturn(row, asOf: asOf) else { return nil }
         guard let sent = row.sentToCdlAt else { return nil }
         let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
-        let threshold = effectiveWorkdays(forCaseType: row.caseType, comparisonRows: comparisonRows)
+        let threshold = effectiveWorkdays(for: row, comparisonRows: comparisonRows)
         let late = elapsed - threshold
         return late > 0 ? late : nil
     }
@@ -235,13 +251,14 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         guard Self.isAwaitingCDLReturn(row, asOf: asOf) else { return nil }
         guard let sent = row.sentToCdlAt else { return nil }
         let elapsed = BusinessDayCalendar.elapsedBusinessDays(from: sent, to: asOf, calendar: calendar)
-        let threshold = effectiveWorkdays(forCaseType: row.caseType, evaluationContext: evaluationContext)
+        let threshold = effectiveWorkdays(forCaseType: Self.turnaroundCaseType(for: row), evaluationContext: evaluationContext)
         let late = elapsed - threshold
         return late > 0 ? late : nil
     }
 
     func requestedReturnWarning(
         caseType: String?,
+        product: String? = nil,
         sentToCdlAt: Date,
         requestedReturnDate: Date?,
         comparisonRows: [CDLCaseLog] = [],
@@ -249,7 +266,8 @@ final class CDLTurnaroundPolicyService: ObservableObject {
     ) -> CDLRequestedTurnaroundWarning? {
         guard let requestedReturnDate else { return nil }
         let requestedDay = BusinessDayCalendar.nextBusinessDay(onOrAfter: requestedReturnDate, calendar: calendar)
-        let effective = effectiveWorkdays(forCaseType: caseType, comparisonRows: comparisonRows)
+        let turnaroundCaseType = Self.turnaroundCaseType(product: product, caseType: caseType)
+        let effective = effectiveWorkdays(forCaseType: turnaroundCaseType, comparisonRows: comparisonRows)
         let earliest = BusinessDayCalendar.addingBusinessDays(effective, to: sentToCdlAt, calendar: calendar)
         guard calendar.startOfDay(for: requestedDay) < calendar.startOfDay(for: earliest) else { return nil }
 
@@ -258,8 +276,8 @@ final class CDLTurnaroundPolicyService: ObservableObject {
             to: requestedDay,
             calendar: calendar
         )
-        let stats = completedTurnaroundStats(forCaseType: caseType, rows: comparisonRows)
-        let label = Self.displayCaseType(caseType)
+        let stats = completedTurnaroundStats(forCaseType: turnaroundCaseType, rows: comparisonRows)
+        let label = Self.displayCaseType(turnaroundCaseType)
         let averageLine: String
         if let stats {
             averageLine = String(format: " Completed %@ average is %.1f workdays.", label, stats.average)
@@ -281,7 +299,7 @@ final class CDLTurnaroundPolicyService: ObservableObject {
     func policySummaries(from rows: [CDLCaseLog]) -> [CDLCaseTypeTurnaroundPolicySummary] {
         var displayNamesByKey: [String: String] = [:]
         for row in rows {
-            let displayName = Self.displayCaseType(row.caseType)
+            let displayName = Self.turnaroundCaseType(for: row)
             let key = Self.normalizedCaseTypeKey(displayName)
             guard !key.isEmpty else { continue }
             displayNamesByKey[key] = displayNamesByKey[key] ?? displayName
@@ -312,7 +330,7 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         let key = Self.normalizedCaseTypeKey(caseType)
         guard !key.isEmpty else { return nil }
         let values = rows.compactMap { row -> Double? in
-            guard Self.normalizedCaseTypeKey(row.caseType) == key else { return nil }
+            guard Self.normalizedCaseTypeKey(Self.turnaroundCaseType(for: row)) == key else { return nil }
             guard row.receivedFromCdlAt != nil || row.completedAt != nil else { return nil }
             return row.turnaroundDays
         }

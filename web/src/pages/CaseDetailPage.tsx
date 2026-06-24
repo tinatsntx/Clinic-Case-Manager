@@ -2,7 +2,14 @@ import { AlertCircle, Archive, CalendarClock, CheckCircle2, ClipboardList, Edit3
 import type { ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { StatusPill } from "../components/StatusPill";
-import { hasCdlQualityIssues, isCdlFollowUpOnHold, isOverdueAtCdl, nextCdlFollowUpEligibleDate, statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import {
+  hasCdlQualityIssues,
+  isAtCdlCase,
+  isCdlFollowUpOnHold,
+  isOverdueAtCdl,
+  nextCdlFollowUpEligibleDate,
+  statusDisplayLabel
+} from "../domain/cdlCaseMetrics";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
@@ -146,6 +153,7 @@ function fieldLabel(value: string): string {
     cdlPromisedReturnDate: "CDL promised return",
     cdlFollowUpAfterDate: "CDL recheck date",
     cdlFollowUpRecordedAt: "CDL response recorded",
+    cdlPartialReturnRecords: "CDL component returns",
     needsReview: "review flag",
     deletedAt: "archive status",
     syncVersion: "sync version",
@@ -187,7 +195,7 @@ export function CaseDetailPage({
   onReceive: (status: "completed" | "rework") => void;
 }) {
   const { canEdit, canArchive } = useAuth();
-  const canReceive = canEdit && item.record.status === "at-CDL" && item.record.receivedFromCdlAt === null;
+  const canReceive = canEdit && isAtCdlCase(item) && item.record.receivedFromCdlAt === null;
   const qualityIssue = hasCdlQualityIssues(item);
   const returnFeasibility = requestedReturnFeasibility(item.record, turnaroundSettings, cases);
   const overdueByRule = isOverdueAtCdl(item, new Date(), turnaroundSettings);

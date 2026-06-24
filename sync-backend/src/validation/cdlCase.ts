@@ -18,7 +18,7 @@ export const cdlCaseRecordSchema = z
     id: z.string().uuid(),
     caseDate: isoDateTime,
     direction: z.enum(["Incoming", "Outgoing"]),
-    status: z.enum(["intake", "at-CDL", "completed", "rework"]),
+    status: z.enum(["intake", "at-CDL", "completed", "rework", "partial-return"]),
     providerName: z.string().max(160),
     patientIdentifier,
     caseType: z.string().max(120),
@@ -42,6 +42,7 @@ export const cdlCaseRecordSchema = z
     cdlPromisedReturnDate: nullableIsoDateTime.default(null),
     cdlFollowUpAfterDate: nullableIsoDateTime.default(null),
     cdlFollowUpRecordedAt: nullableIsoDateTime.default(null),
+    cdlPartialReturnRecords: z.array(z.string().max(2000)).nullable().default(null),
     needsReview: z.boolean()
   })
   .strict();

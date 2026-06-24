@@ -64,7 +64,7 @@ function isActive(item: CDLCaseSyncEnvelope): boolean {
 }
 
 function isAtCdl(item: CDLCaseSyncEnvelope): boolean {
-  return isActive(item) && item.record.status === "at-CDL";
+  return isActive(item) && (item.record.status === "at-CDL" || item.record.status === "partial-return");
 }
 
 function isCdlLabCase(item: CDLCaseSyncEnvelope): boolean {

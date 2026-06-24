@@ -125,6 +125,32 @@ final class LabTaskPerformanceServiceTests: XCTestCase {
         XCTAssertEqual(reminder?.expectedMinutes ?? 0, LabWorkTaskType.addTooth.defaultBenchMinutesPerUnit, accuracy: 0.001)
     }
 
+    func testQueueAgingReminderUsesActiveStepAndBatchAdjustedExpectedTime() {
+        let openCase = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "JONES, B5678",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue, LabWorkTaskType.basePlate.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            batchWorkCount: 2,
+            statusKey: LabWorkStatus.inProgress.rawValue,
+            activeTaskStepKey: LabWorkTaskType.basePlate.rawValue,
+            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0)
+        )
+
+        let reminder = LabTaskPerformanceService.queueAgingReminder(
+            for: openCase,
+            metricsByTask: [:],
+            now: makeDate(year: 2026, month: 4, day: 7, hour: 10, minute: 1)
+        )
+
+        XCTAssertNotNil(reminder)
+        XCTAssertEqual(reminder?.taskLabel, LabWorkTaskType.basePlate.displayName)
+        XCTAssertEqual(reminder?.expectedMinutes ?? 0, 120, accuracy: 0.001)
+        XCTAssertEqual(reminder?.elapsedMinutes ?? 0, 121, accuracy: 0.001)
+    }
+
     func testQueueAgingReminderIgnoresCasesBeforeThresholdAndPausedWork() {
         let activeCase = LabWorkLog(
             receivedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),

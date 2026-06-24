@@ -73,6 +73,7 @@ struct CDLCaseSyncDTO: Codable, Equatable {
         let cdlPromisedReturnDate: Date?
         let cdlFollowUpAfterDate: Date?
         let cdlFollowUpRecordedAt: Date?
+        let cdlPartialReturnRecords: [String]?
         let needsReview: Bool
 
         init(row: CDLCaseLog) {
@@ -103,6 +104,7 @@ struct CDLCaseSyncDTO: Codable, Equatable {
             cdlPromisedReturnDate = row.cdlPromisedReturnDate
             cdlFollowUpAfterDate = row.cdlFollowUpAfterDate
             cdlFollowUpRecordedAt = row.cdlFollowUpRecordedAt
+            cdlPartialReturnRecords = row.cdlPartialReturnRecords
             needsReview = row.needsReview
         }
 
@@ -134,6 +136,7 @@ struct CDLCaseSyncDTO: Codable, Equatable {
             case cdlPromisedReturnDate
             case cdlFollowUpAfterDate
             case cdlFollowUpRecordedAt
+            case cdlPartialReturnRecords
             case needsReview
         }
 
@@ -166,6 +169,7 @@ struct CDLCaseSyncDTO: Codable, Equatable {
             try encodeOptional(cdlPromisedReturnDate, to: &container, forKey: .cdlPromisedReturnDate)
             try encodeOptional(cdlFollowUpAfterDate, to: &container, forKey: .cdlFollowUpAfterDate)
             try encodeOptional(cdlFollowUpRecordedAt, to: &container, forKey: .cdlFollowUpRecordedAt)
+            try encodeOptional(cdlPartialReturnRecords, to: &container, forKey: .cdlPartialReturnRecords)
             try container.encode(needsReview, forKey: .needsReview)
         }
     }

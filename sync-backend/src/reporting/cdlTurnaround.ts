@@ -85,7 +85,8 @@ export function isOpenCdlCase(item: CDLCaseSyncEnvelope): boolean {
 }
 
 export function isAtCdlCase(item: CDLCaseSyncEnvelope): boolean {
-  return normalizedStatus(item) === "at-cdl";
+  const status = normalizedStatus(item);
+  return status === "at-cdl" || status === "partial-return";
 }
 
 function returnedAtIso(record: CDLCaseRecord): string | null {

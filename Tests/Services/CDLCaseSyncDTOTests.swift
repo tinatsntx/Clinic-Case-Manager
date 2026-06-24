@@ -39,6 +39,7 @@ final class CDLCaseSyncDTOTests: XCTestCase {
         XCTAssertEqual(dto.record.sentToCdlAt, makeDate(2026, 5, 26, 9, 30))
         XCTAssertEqual(dto.record.receivedFromCdlAt, makeDate(2026, 5, 28, 10, 15))
         XCTAssertEqual(dto.record.completedAt, makeDate(2026, 5, 28, 11, 45))
+        XCTAssertNil(dto.record.cdlPartialReturnRecords)
         XCTAssertFalse(dto.record.needsReview)
     }
 
@@ -92,6 +93,7 @@ final class CDLCaseSyncDTOTests: XCTestCase {
         XCTAssertNil(dto.record.cdlPromisedReturnDate)
         XCTAssertNil(dto.record.cdlFollowUpAfterDate)
         XCTAssertNil(dto.record.cdlFollowUpRecordedAt)
+        XCTAssertNil(dto.record.cdlPartialReturnRecords)
         XCTAssertTrue(json.contains("\"doctorCaseId\":null"))
         XCTAssertTrue(json.contains("\"digitalCase\":null"))
         XCTAssertTrue(json.contains("\"deliveryMode\":null"))
@@ -104,6 +106,7 @@ final class CDLCaseSyncDTOTests: XCTestCase {
         XCTAssertTrue(json.contains("\"cdlPromisedReturnDate\":null"))
         XCTAssertTrue(json.contains("\"cdlFollowUpAfterDate\":null"))
         XCTAssertTrue(json.contains("\"cdlFollowUpRecordedAt\":null"))
+        XCTAssertTrue(json.contains("\"cdlPartialReturnRecords\":null"))
         XCTAssertTrue(json.contains("\"deletedAt\":null"))
         XCTAssertTrue(json.contains("\"conflict\":null"))
     }

@@ -37,6 +37,7 @@ struct CDLCaseSnapshot {
     let cdlPromisedReturnDate: Date?
     let cdlFollowUpAfterDate: Date?
     let cdlFollowUpRecordedAt: Date?
+    let cdlPartialReturnRecords: [String]?
     let sentToCdlAt: Date?
     let receivedFromCdlAt: Date?
     let handoffBatchCode: String?
@@ -67,6 +68,7 @@ struct CDLCaseSnapshot {
         cdlPromisedReturnDate = row.cdlPromisedReturnDate
         cdlFollowUpAfterDate = row.cdlFollowUpAfterDate
         cdlFollowUpRecordedAt = row.cdlFollowUpRecordedAt
+        cdlPartialReturnRecords = row.cdlPartialReturnRecords
         sentToCdlAt = row.sentToCdlAt
         receivedFromCdlAt = row.receivedFromCdlAt
         handoffBatchCode = row.handoffBatchCode
@@ -156,6 +158,11 @@ enum CDLCaseAuditService {
         addDate("cdlPromisedReturnDate", before.cdlPromisedReturnDate, after.cdlPromisedReturnDate)
         addDate("cdlFollowUpAfterDate", before.cdlFollowUpAfterDate, after.cdlFollowUpAfterDate)
         addDate("cdlFollowUpRecordedAt", before.cdlFollowUpRecordedAt, after.cdlFollowUpRecordedAt)
+        add(
+            "cdlPartialReturns",
+            String(before.cdlPartialReturnRecords?.count ?? 0),
+            String(after.cdlPartialReturnRecords?.count ?? 0)
+        )
         addDate("sentToCdlAt", before.sentToCdlAt, after.sentToCdlAt)
         addDate("receivedFromCdlAt", before.receivedFromCdlAt, after.receivedFromCdlAt)
         add("handoffBatchCode", before.handoffBatchCode ?? "-", after.handoffBatchCode ?? "-")

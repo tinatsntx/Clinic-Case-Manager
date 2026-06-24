@@ -358,6 +358,7 @@ private struct WebImportMetadataPayload: Codable {
         var cdlPromisedReturnDate: Date?
         var cdlFollowUpAfterDate: Date?
         var cdlFollowUpRecordedAt: Date?
+        var cdlPartialReturnRecords: [String]?
         var needsReview: Bool
         var createdAt: Date
         var updatedAt: Date
@@ -385,6 +386,7 @@ private struct WebImportMetadataPayload: Codable {
             cdlPromisedReturnDate = model.cdlPromisedReturnDate
             cdlFollowUpAfterDate = model.cdlFollowUpAfterDate
             cdlFollowUpRecordedAt = model.cdlFollowUpRecordedAt
+            cdlPartialReturnRecords = model.cdlPartialReturnRecords
             needsReview = model.needsReview
             createdAt = model.createdAt
             updatedAt = model.updatedAt
@@ -577,6 +579,7 @@ private struct BackupPayload: Codable {
         var cdlPromisedReturnDate: Date?
         var cdlFollowUpAfterDate: Date?
         var cdlFollowUpRecordedAt: Date?
+        var cdlPartialReturnRecords: [String]?
         var rxInstructionsRaw: String?
         var chartingNotesRaw: String?
         var needsReview: Bool
@@ -621,6 +624,7 @@ private struct BackupPayload: Codable {
             cdlPromisedReturnDate = model.cdlPromisedReturnDate
             cdlFollowUpAfterDate = model.cdlFollowUpAfterDate
             cdlFollowUpRecordedAt = model.cdlFollowUpRecordedAt
+            cdlPartialReturnRecords = model.cdlPartialReturnRecords
             rxInstructionsRaw = model.rxInstructionsRaw
             chartingNotesRaw = model.chartingNotesRaw
             needsReview = model.needsReview
@@ -666,6 +670,7 @@ private struct BackupPayload: Codable {
                 cdlPromisedReturnDate: cdlPromisedReturnDate,
                 cdlFollowUpAfterDate: cdlFollowUpAfterDate,
                 cdlFollowUpRecordedAt: cdlFollowUpRecordedAt,
+                cdlPartialReturnRecords: cdlPartialReturnRecords,
                 rxInstructionsRaw: rxInstructionsRaw,
                 chartingNotesRaw: chartingNotesRaw,
                 needsReview: needsReview,

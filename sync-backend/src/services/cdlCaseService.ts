@@ -68,15 +68,23 @@ function recordFieldNames(): (keyof CDLCaseRecord)[] {
     "cdlPromisedReturnDate",
     "cdlFollowUpAfterDate",
     "cdlFollowUpRecordedAt",
+    "cdlPartialReturnRecords",
     "needsReview"
   ];
+}
+
+function sameRecordField(current: CDLCaseRecord, attempted: CDLCaseRecord, field: keyof CDLCaseRecord): boolean {
+  if (field === "cdlPartialReturnRecords") {
+    return JSON.stringify(current[field] ?? null) === JSON.stringify(attempted[field] ?? null);
+  }
+  return current[field] === attempted[field];
 }
 
 function changedRecordFields(current: CDLCaseRecord | null, attempted: CDLCaseRecord): string[] {
   if (!current) {
     return recordFieldNames();
   }
-  return recordFieldNames().filter((field) => current[field] !== attempted[field]);
+  return recordFieldNames().filter((field) => !sameRecordField(current, attempted, field));
 }
 
 function sourceClientFor(envelope: CDLCaseSyncEnvelope): string {

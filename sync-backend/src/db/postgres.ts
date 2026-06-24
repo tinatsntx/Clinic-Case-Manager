@@ -40,6 +40,24 @@ function nullableIso(value: unknown): string | null {
   return new Date(value as string).toISOString();
 }
 
+function nullableStringArray(value: unknown): string[] | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    const strings = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+    return strings.length ? strings : null;
+  }
+  if (typeof value === "string") {
+    try {
+      return nullableStringArray(JSON.parse(value));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function rowToEnvelope(row: CaseRow): CDLCaseSyncEnvelope {
   const stableId = String(row.stable_id);
   return {
@@ -49,7 +67,7 @@ function rowToEnvelope(row: CaseRow): CDLCaseSyncEnvelope {
       id: stableId,
       caseDate: new Date(row.case_date as string).toISOString(),
       direction: row.direction as "Incoming" | "Outgoing",
-      status: row.status as "intake" | "at-CDL" | "completed" | "rework",
+      status: row.status as "intake" | "at-CDL" | "completed" | "rework" | "partial-return",
       providerName: String(row.provider_name),
       patientIdentifier: String(row.patient_identifier),
       caseType: String(row.case_type),
@@ -73,6 +91,7 @@ function rowToEnvelope(row: CaseRow): CDLCaseSyncEnvelope {
       cdlPromisedReturnDate: nullableIso(row.cdl_promised_return_date),
       cdlFollowUpAfterDate: nullableIso(row.cdl_follow_up_after_date),
       cdlFollowUpRecordedAt: nullableIso(row.cdl_follow_up_recorded_at),
+      cdlPartialReturnRecords: nullableStringArray(row.cdl_partial_return_records),
       needsReview: Boolean(row.needs_review)
     },
     sync: {
@@ -566,6 +585,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       record.cdlPromisedReturnDate,
       record.cdlFollowUpAfterDate,
       record.cdlFollowUpRecordedAt,
+      record.cdlPartialReturnRecords ? JSON.stringify(record.cdlPartialReturnRecords) : null,
       record.needsReview,
       sync.createdAt,
       sync.updatedAt,
@@ -608,18 +628,19 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
           cdl_promised_return_date = $25,
           cdl_follow_up_after_date = $26,
           cdl_follow_up_recorded_at = $27,
-          needs_review = $28,
-          created_at = $29,
-          updated_at = $30,
-          deleted_at = $31,
-          last_synced_at = $32,
-          sync_version = $33,
-          base_sync_version = $34,
-          update_source = $35,
-          source_device_id = $36,
-          updated_by_user_id = $37,
-          conflict_metadata = $38
-        WHERE stable_id = $1 AND sync_version = $39
+          cdl_partial_return_records = $28::jsonb,
+          needs_review = $29,
+          created_at = $30,
+          updated_at = $31,
+          deleted_at = $32,
+          last_synced_at = $33,
+          sync_version = $34,
+          base_sync_version = $35,
+          update_source = $36,
+          source_device_id = $37,
+          updated_by_user_id = $38,
+          conflict_metadata = $39
+        WHERE stable_id = $1 AND sync_version = $40
         RETURNING *`,
         [...values, options.expectedSyncVersion]
       );
@@ -654,6 +675,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         cdl_promised_return_date = EXCLUDED.cdl_promised_return_date,
         cdl_follow_up_after_date = EXCLUDED.cdl_follow_up_after_date,
         cdl_follow_up_recorded_at = EXCLUDED.cdl_follow_up_recorded_at,
+        cdl_partial_return_records = EXCLUDED.cdl_partial_return_records,
         needs_review = EXCLUDED.needs_review,
         created_at = EXCLUDED.created_at,
         updated_at = EXCLUDED.updated_at,
@@ -674,13 +696,13 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         product, tooth, shade, ship_date, estimated_arrival_at_cdl,
         requested_return_date, next_walkover_date, sent_to_cdl_at, received_from_cdl_at, completed_at,
         cdl_last_status_request_sent_at, cdl_follow_up_response_summary, cdl_promised_return_date,
-        cdl_follow_up_after_date, cdl_follow_up_recorded_at, needs_review, created_at, updated_at, deleted_at, last_synced_at,
+        cdl_follow_up_after_date, cdl_follow_up_recorded_at, cdl_partial_return_records, needs_review, created_at, updated_at, deleted_at, last_synced_at,
         sync_version, base_sync_version, update_source, source_device_id,
         updated_by_user_id, conflict_metadata
       ) VALUES (
         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
         $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,
-        $35,$36,$37,$38
+        $35,$36,$37,$38,$39
       )
       ${conflictClause}
       RETURNING *`,

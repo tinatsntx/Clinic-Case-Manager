@@ -190,8 +190,8 @@ describe("CaseProof runtime gate planning docs", () => {
     expect(runtimePlan).toContain("No send, exchange, lab acceptance, status event, confirm/cancel store write");
     expect(runtimePlan).toContain("Explicit Non-Enablement");
     const roadmap = readRepoFile("docs/caseproof-platform-roadmap.md");
-    expect(roadmap).toContain("approved Settings read-only lab directory web display/client plus passive Dashboard snapshot");
-    expect(roadmap).toContain("No additional web client/UI beyond the approved Settings read-only display/client, passive Dashboard lab-directory snapshot");
+    expect(roadmap).toContain("approved Settings read-only lab directory web display/client plus passive Dashboard snapshots");
+    expect(roadmap).toContain("No additional web client/UI beyond the approved Settings read-only display/client, passive Dashboard lab-directory snapshot, passive Dashboard account-isolation snapshot");
     expect(roadmap).not.toContain("docs-only read-only lab directory web display plan");
     expect(roadmap).not.toContain("absent runtime/web surfaces");
     expect(roadmap).not.toContain("web-unwired");

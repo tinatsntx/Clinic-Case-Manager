@@ -766,6 +766,32 @@ describe("Clinic Case Manager web app", () => {
     expect(within(dashboardAccountScope).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(dashboardAccountScope).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(dashboardAccountScope).queryByRole("radio")).not.toBeInTheDocument();
+    const dashboardAccountIsolation = screen.getByRole("region", { name: "CaseProof dashboard account-isolation snapshot" });
+    expect(within(dashboardAccountIsolation).getByRole("heading", { name: "CaseProof account isolation" })).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).getByText("Synthetic account-boundary proof for local/dev visibility")).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).getByText("Account isolation visible")).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).getByText("1 allowed, 3 blocked before runtime.")).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).getByText("Read-only proof")).toBeInTheDocument();
+    const accountIsolationRows = within(
+      within(dashboardAccountIsolation).getByRole("list", { name: "CaseProof account-isolation dashboard rows" })
+    ).getAllByRole("listitem");
+    expect(accountIsolationRows).toHaveLength(4);
+    expect(within(dashboardAccountIsolation).getByText("Same-account resource check")).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).getByText("Cross-account resource check")).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).getByText("VA/commercial comparison")).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).getByText("Demo/production comparison")).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).getByText("Synthetic doctor-office scope matches the requested resource account.")).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).getAllByText("Blocked")).toHaveLength(3);
+    expect(
+      within(dashboardAccountIsolation).getByText(
+        "Synthetic snapshot only - this does not switch accounts, authorize access, filter cases, store choices, route work, read sensitive data, or enable production behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(dashboardAccountIsolation).queryByRole("radio")).not.toBeInTheDocument();
     const dashboardLabDirectory = screen.getByRole("region", { name: "CaseProof dashboard lab-directory snapshot" });
     expect(within(dashboardLabDirectory).getByRole("heading", { name: "CaseProof lab directory" })).toBeInTheDocument();
     expect(within(dashboardLabDirectory).getByText("Minimized lab-directory inventory for local/dev visibility")).toBeInTheDocument();

@@ -19,6 +19,10 @@ import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import {
+  getSyntheticCaseProofAccountIsolationSnapshot,
+  summarizeCaseProofAccountIsolationSnapshot
+} from "../domain/caseProofAccountIsolationSnapshot";
+import {
   formatCaseProofHumanReviewDecisionSummary,
   getSyntheticCaseProofHumanReviewPreview,
   initialCaseProofHumanReviewDecisions,
@@ -471,6 +475,9 @@ export function DashboardPage({
               detail: `${caseProofAccountScopes.length} active scope${caseProofAccountScopes.length === 1 ? "" : "s"} visible: ${summarizeAccountScopeKinds(caseProofAccountScopes)}.`,
               tone: "good" as const
             };
+  const caseProofAccountIsolationSnapshot = getSyntheticCaseProofAccountIsolationSnapshot();
+  const caseProofAccountIsolationSummary =
+    summarizeCaseProofAccountIsolationSnapshot(caseProofAccountIsolationSnapshot);
   const caseProofLabDirectoryVisible =
     !caseProofLabDirectoryError &&
     Array.isArray(caseProofLabDirectoryEntries) &&
@@ -960,6 +967,40 @@ export function DashboardPage({
           )}
           <p className="dashboard-cp-account-scope-note">
             Read-only snapshot - this does not switch accounts, authorize access, filter cases, store choices, or change routing.
+          </p>
+        </section>
+
+        <section className="content-band dashboard-cp-account-isolation" aria-label="CaseProof dashboard account-isolation snapshot">
+          <div className="section-heading">
+            <div>
+              <h2>CaseProof account isolation</h2>
+              <span>Synthetic account-boundary proof for local/dev visibility</span>
+            </div>
+            <StatusPill tone="neutral">Synthetic</StatusPill>
+          </div>
+          <div className="dashboard-cp-account-isolation-summary" role="group" aria-label="CaseProof account-isolation dashboard status">
+            <div>
+              <span>Status</span>
+              <strong>{caseProofAccountIsolationSummary.label}</strong>
+              <small>{caseProofAccountIsolationSummary.detail}</small>
+            </div>
+            <StatusPill tone={caseProofAccountIsolationSummary.tone}>
+              {caseProofAccountIsolationSummary.statusLabel}
+            </StatusPill>
+          </div>
+          <div className="dashboard-cp-account-isolation-list" role="list" aria-label="CaseProof account-isolation dashboard rows">
+            {caseProofAccountIsolationSnapshot.map((item) => (
+              <div key={item.key} role="listitem" className="dashboard-cp-account-isolation-item">
+                <div>
+                  <strong>{item.scenario}</strong>
+                  <small>{item.detail}</small>
+                </div>
+                <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+              </div>
+            ))}
+          </div>
+          <p className="dashboard-cp-account-isolation-note">
+            Synthetic snapshot only - this does not switch accounts, authorize access, filter cases, store choices, route work, read sensitive data, or enable production behavior.
           </p>
         </section>
 

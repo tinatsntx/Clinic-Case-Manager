@@ -14,25 +14,27 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 341: hosted CI evidence refresh for Executive Report CaseProof remake/rework readiness preview.
+Slice 342: Executive Report CaseProof office readiness preview.
 
 Commit identity:
 
 ```text
-Slice 341 local working tree in this commit; latest pushed marker before this slice is 7176ad2ac5eff648785fecee3fdcac27d836f7ff; latest CI-verified CaseProof repository marker is 7176ad2ac5eff648785fecee3fdcac27d836f7ff
+Slice 342 local working tree in this commit; latest pushed marker before this slice is 2880b9a8c455184633cf2c418068fe2d51988692; latest CI-verified CaseProof repository marker is 7176ad2ac5eff648785fecee3fdcac27d836f7ff
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof remake readiness CI
+feat: show CaseProof office readiness on executive report
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 340: Web Sync CI run `28128129756` passed for `7176ad2ac5eff648785fecee3fdcac27d836f7ff`, with `artifact-guard`, `backend`, `web`, `security-scan`, and `compose-config` jobs successful.
-- Kept the update docs/status-only: no runtime source, tests, routes, stores, API client, UI, config, migration, write path, export content, dispatch, lab exchange, lab acceptance, status-event write, public/no-login link, upload/storage path, AI/model call, production flag enablement, account switching runtime, account-scoped case filtering, operational routing decision, remake/rework event write, work assignment, resolution, closure, archive, or PHI behavior.
-- Local verification passed: focused backend docs guard suite 3 files / 14 tests; `git diff --check` with CRLF warnings only; stale current-slice marker scan returned no matches.
+- Added a passive Executive Report CaseProof Office Readiness band that reuses existing synthetic workflow, checklist, human-review, and draft-gate proof to show workflow readiness, setup attention, review coverage, and safeguard posture rows.
+- Recorded that Slice 341 commit `2880b9a8c455184633cf2c418068fe2d51988692` returned no attached workflow runs; hosted CI evidence remains recorded through Slice 340 at `7176ad2ac5eff648785fecee3fdcac27d836f7ff` with Web Sync CI run `28128129756`.
+- Kept the preview report-only and synthetic-safe: no controls, no backend route, no API client method, no CaseProof account-scope or lab-directory API call, no report copy/download text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, no live lab owner, no work assignment, no resolution, no closure, no archive, no remake/rework event creation, and no PHI behavior.
+- Local verification passed: focused web Executive Report suite 2 files / 107 tests after one expectation fix; focused backend Executive Report/CaseProof guard suite 5 files / 24 tests; full web suite 22 files / 342 tests; full backend suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config validation; `git diff --check` with CRLF warnings only; Executive Report page/domain API/fetch surface scan returned no matches.
+- Previous docs slice: Slice 341 recorded hosted CI proof for Slice 340, and the Slice 341 commit returned no attached workflow runs.
 - Previous visible app slice: Slice 340 added a passive Executive Report CaseProof Remake/Rework Readiness band that reuses existing synthetic human-review proof to show hold-impact preview, root-cause input readiness, waiver signal, and reporting-boundary rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof remake/rework readiness content added to the report copy/download/export body.
 - Previous visible app slice: Slice 339 added a passive Executive Report CaseProof Lab-Owner Readiness band that reuses existing synthetic human-review, account-isolation, and draft-gate proof to show packet handoff readiness, lab-side blocker view, draft exchange posture, and ownership boundary rows, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof lab-owner scorecard content added to the report copy/download/export body.
 - Previous implementation marker `8d9d12cdf9e5ad4d209dc14d85eb770c0706d766` has GitHub iOS Tests run `28126104258` and Build iOS IPA (unsigned) run `28126104270` passed.

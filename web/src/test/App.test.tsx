@@ -3525,6 +3525,33 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofRemakeReadiness).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(caseProofRemakeReadiness).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofRemakeReadiness).queryByRole("radio")).not.toBeInTheDocument();
+    const caseProofOfficeReadiness = screen.getByRole("region", {
+      name: "Executive CaseProof office readiness"
+    });
+    expect(
+      within(caseProofOfficeReadiness).getByRole("heading", { name: "CaseProof Office Readiness" })
+    ).toBeInTheDocument();
+    expect(
+      within(caseProofOfficeReadiness).getByRole("group", {
+        name: "Executive CaseProof office readiness summary"
+      })
+    ).toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).getByText("Synthetic office readiness")).toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).getByText("Workflow readiness")).toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).getByText("Setup attention")).toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).getByText("Review coverage")).toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).getByText("Safeguard posture")).toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).getByText("No draft calls")).toBeInTheDocument();
+    expect(
+      within(caseProofOfficeReadiness).getByText(
+        "Report-only office readiness preview - uses synthetic workflow and review proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, account switching, operational routing, work assignment, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofOfficeReadiness).queryByRole("radio")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(api.exportBackendData).not.toHaveBeenCalled();
@@ -3542,6 +3569,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).not.toContain("Synthetic missing-item trend");
     expect(preview.value).not.toContain("Synthetic lab-owner readiness scorecard");
     expect(preview.value).not.toContain("Synthetic remake/rework readiness");
+    expect(preview.value).not.toContain("Synthetic office readiness");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();

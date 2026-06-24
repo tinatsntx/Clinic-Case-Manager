@@ -35,6 +35,7 @@ describe("executive reporting parity docs", () => {
     expect(map).toContain("executiveReportMetrics.ts");
     expect(map).toContain("lab-owner readiness");
     expect(map).toContain("remake/rework readiness");
+    expect(map).toContain("office readiness");
     expect(map).toContain("stay out of copy/download text");
 
     expect(map).toContain("read-only Executive Report route with period metrics");

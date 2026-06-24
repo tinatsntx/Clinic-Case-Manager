@@ -107,6 +107,14 @@ export interface ExecutiveReportCaseProofRemakeReworkReadiness {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofOfficeReadiness {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -120,6 +128,7 @@ export interface ExecutiveReport {
   caseProofMissingItemTrend: ExecutiveReportCaseProofMissingItemTrend;
   caseProofLabOwnerReadinessScorecard: ExecutiveReportCaseProofLabOwnerReadinessScorecard;
   caseProofRemakeReworkReadiness: ExecutiveReportCaseProofRemakeReworkReadiness;
+  caseProofOfficeReadiness: ExecutiveReportCaseProofOfficeReadiness;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -526,6 +535,57 @@ function buildCaseProofRemakeReworkReadiness(): ExecutiveReportCaseProofRemakeRe
   };
 }
 
+function buildCaseProofOfficeReadiness(): ExecutiveReportCaseProofOfficeReadiness {
+  const workflow = getSyntheticCaseProofDemoWorkflowPreview();
+  const workflowSummary = summarizeCaseProofDemoWorkflowPreview(workflow);
+  const checklistSummary = summarizeCaseProofDemoWorkflowChecklist(getSyntheticCaseProofDemoWorkflowChecklist());
+  const reviewPreview = getSyntheticCaseProofHumanReviewPreview();
+  const reviewSummary = summarizeCaseProofHumanReviewPreview(reviewPreview);
+  const missingRequirement = reviewPreview.requirements.find((item) => item.status === "missing");
+  const draftGateSummary = summarizeCaseProofDraftGateSnapshot(getSyntheticCaseProofDraftGateSnapshot());
+  const attentionItemLabel = checklistSummary.attention === 1 ? "item" : "items";
+
+  return {
+    summaryLabel: "Synthetic office readiness",
+    summaryValue: "Preview only",
+    summaryNote: `${workflowSummary.ready} workflow steps ready; ${checklistSummary.attention} setup ${attentionItemLabel} need review; ${draftGateSummary.gated} draft safeguards visible.`,
+    safetyNote:
+      "Report-only office readiness preview - uses synthetic workflow and review proof only and stays out of copy/download output, backend calls, routes, stores, writes, sends, uploads, AI calls, production flags, live lab exchange, account switching, operational routing, work assignment, and PHI behavior.",
+    rows: [
+      {
+        label: "Workflow readiness",
+        value: `${workflowSummary.ready}/${workflowSummary.total}`,
+        statusLabel: workflow.readinessLabel,
+        note: "Office view shows demo workflow progress without enabling an operator workflow or changing any queue.",
+        tone: workflow.readinessTone
+      },
+      {
+        label: "Setup attention",
+        value: `${checklistSummary.attention} ${attentionItemLabel}`,
+        statusLabel: missingRequirement?.label ?? "Clear",
+        note: missingRequirement
+          ? `${missingRequirement.label} remains the synthetic setup item to review before any future handoff.`
+          : "Synthetic setup checklist is clear.",
+        tone: checklistSummary.attention ? "warn" : "good"
+      },
+      {
+        label: "Review coverage",
+        value: `${reviewSummary.cleared}/${reviewSummary.total}`,
+        statusLabel: reviewSummary.attention ? "Partial" : "Ready",
+        note: "Requirement coverage is shown as aggregate synthetic proof only; no live row, account, lab, or case lookup is consulted.",
+        tone: reviewSummary.attention ? "warn" : "good"
+      },
+      {
+        label: "Safeguard posture",
+        value: `${draftGateSummary.gated}/${draftGateSummary.total}`,
+        statusLabel: draftGateSummary.statusLabel,
+        note: "Draft and exchange safeguards remain visible to leadership while all operational paths stay unavailable.",
+        tone: draftGateSummary.tone
+      }
+    ]
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -651,6 +711,7 @@ export function buildExecutiveReport(
   const caseProofMissingItemTrend = buildCaseProofMissingItemTrend();
   const caseProofLabOwnerReadinessScorecard = buildCaseProofLabOwnerReadinessScorecard();
   const caseProofRemakeReworkReadiness = buildCaseProofRemakeReworkReadiness();
+  const caseProofOfficeReadiness = buildCaseProofOfficeReadiness();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -690,6 +751,7 @@ export function buildExecutiveReport(
     caseProofMissingItemTrend,
     caseProofLabOwnerReadinessScorecard,
     caseProofRemakeReworkReadiness,
+    caseProofOfficeReadiness,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

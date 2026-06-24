@@ -200,6 +200,25 @@ describe("executive report metrics", () => {
     });
     expect(report.caseProofRemakeReworkReadiness.safetyNote).toContain("remake event creation");
     expect(report.textBody).not.toContain("Synthetic remake/rework readiness");
+    expect(report.caseProofOfficeReadiness.summaryLabel).toBe("Synthetic office readiness");
+    expect(report.caseProofOfficeReadiness.summaryValue).toBe("Preview only");
+    expect(report.caseProofOfficeReadiness.summaryNote).toContain("workflow steps ready");
+    expect(report.caseProofOfficeReadiness.rows.map((row) => row.label)).toEqual([
+      "Workflow readiness",
+      "Setup attention",
+      "Review coverage",
+      "Safeguard posture"
+    ]);
+    expect(report.caseProofOfficeReadiness.rows.find((row) => row.label === "Setup attention")).toMatchObject({
+      value: "2 items",
+      statusLabel: "Shade"
+    });
+    expect(report.caseProofOfficeReadiness.rows.find((row) => row.label === "Safeguard posture")).toMatchObject({
+      value: "3/3",
+      statusLabel: "No draft calls"
+    });
+    expect(report.caseProofOfficeReadiness.safetyNote).toContain("operational routing");
+    expect(report.textBody).not.toContain("Synthetic office readiness");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

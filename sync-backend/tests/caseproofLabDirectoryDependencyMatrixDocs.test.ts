@@ -129,9 +129,9 @@ describe("CaseProof lab directory dependency matrix docs", () => {
     for (const phrase of requiredPhrases) {
       expect(combined.includes(phrase), phrase).toBe(true);
     }
-    expect(combined).toContain("read-only web API client method, and Settings-only display are implemented");
+    expect(combined).toContain("read-only web API client method, Settings display, and passive Dashboard snapshot are implemented");
     expect(combined).toContain("additional web lab-directory client method beyond the approved no-argument read-only method");
-    expect(combined).toContain("additional web lab-directory display beyond the approved Settings-only read-only display");
+    expect(combined).toContain("additional web lab-directory display beyond the approved Settings display and passive Dashboard snapshot");
     expect(combined).not.toContain("still lacking any web API client method or web display");
   });
 
@@ -187,6 +187,7 @@ describe("CaseProof lab directory dependency matrix docs", () => {
     expect(filesContaining(webRuntimeFiles, /\/v1\/caseproof\/lab-directory|listCaseProofLabDirectory|getCaseProofLabDirectory|CaseProof lab directory|labDirectoryEntries|seamlessExchangeEligible|manualPacketAllowed/iu)).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
+      "web/src/pages/DashboardPage.tsx",
       "web/src/pages/SettingsPage.tsx"
     ]);
   });

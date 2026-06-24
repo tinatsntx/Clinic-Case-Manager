@@ -65,15 +65,16 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(existsSync(pathFor(ownerReviewDocPath))).toBe(true);
   });
 
-  it("documents the approved Settings display location", () => {
+  it("documents the approved Settings display and Dashboard snapshot locations", () => {
     const source = readRepoFile(planDocPath);
     const purposeSection = section(source, "## Purpose", /\n## Allowed Display Fields/u);
 
     expect(source).toContain("Status: approved read-only web display implemented.");
     expect(source).toContain("The implemented display is read-only");
     expect(purposeSection).toContain("Settings -> CaseProof lab directory");
+    expect(purposeSection).toContain("Dashboard -> CaseProof lab directory snapshot");
     expect(purposeSection).toContain("after the SQL migration, read-only Postgres store, and internal API routes were separately approved and implemented");
-    expect(purposeSection).toContain("The web display/client is now implemented narrowly as a Settings-only display.");
+    expect(purposeSection).toContain("The web display/client is implemented narrowly as a Settings display plus a passive Dashboard snapshot");
   });
 
   it("restricts approved display rendering to the minimized DTO fields", () => {
@@ -238,6 +239,7 @@ describe("CaseProof lab directory web display planning docs", () => {
     expect(webDisplayMatches).toEqual([
       "web/src/App.tsx",
       "web/src/api/client.ts",
+      "web/src/pages/DashboardPage.tsx",
       "web/src/pages/SettingsPage.tsx"
     ]);
     expect(webClientMatches).toEqual([

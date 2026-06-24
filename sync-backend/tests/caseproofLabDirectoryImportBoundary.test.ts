@@ -367,6 +367,9 @@ describe("CaseProof lab-directory import boundary", () => {
       { relativePath: "web/src/api/client.ts", token: "manualPacketAllowed" },
       { relativePath: "web/src/api/client.ts", token: "seamlessExchangeEligible" },
       { relativePath: "web/src/App.tsx", token: "listCaseProofLabDirectoryEntries" },
+      { relativePath: "web/src/pages/DashboardPage.tsx", token: "CaseProof lab directory" },
+      { relativePath: "web/src/pages/DashboardPage.tsx", token: "manualPacketAllowed" },
+      { relativePath: "web/src/pages/DashboardPage.tsx", token: "seamlessExchangeEligible" },
       { relativePath: "web/src/pages/SettingsPage.tsx", token: "CaseProof lab directory" },
       { relativePath: "web/src/pages/SettingsPage.tsx", token: "manualPacketAllowed" },
       { relativePath: "web/src/pages/SettingsPage.tsx", token: "seamlessExchangeEligible" },
@@ -394,8 +397,8 @@ describe("CaseProof lab-directory import boundary", () => {
     expectFileToContainToken(boundaryDoc, "account-scope endpoint exists");
     expectFileToContainToken(boundaryDoc, "lab-directory SQL exists as schema-only");
     expectFileToContainToken(boundaryDoc, "lab-directory store exists as a platform-local read-only adapter");
-    expectFileToContainToken(boundaryDoc, "lab-directory API routes exist and the approved Settings-only web display/client is limited to explicit files");
-    expectFileToContainToken(boundaryDoc, "approved Settings-only display/client path");
+    expectFileToContainToken(boundaryDoc, "lab-directory API routes exist and the approved Settings web display/client plus passive Dashboard snapshot are limited to explicit files");
+    expectFileToContainToken(boundaryDoc, "approved Settings display/client path plus passive Dashboard snapshot");
     expect(readRepoFile(boundaryDoc)).not.toContain("web display surfaces remain absent");
     expectFileToContainToken(boundaryDoc, "Future slices must intentionally update this guard");
     for (const existingDoc of existingDocs) {

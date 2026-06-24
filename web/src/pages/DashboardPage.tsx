@@ -147,7 +147,13 @@ import {
   summarizeCaseProofDemoWorkflowPreview
 } from "../domain/caseProofDemoWorkflowPreview";
 import type { CaseRouteFilter } from "../routes/routes";
-import type { CaseProofAccountScope, CDLCaseSyncEnvelope, HealthResponse, IPhoneDashboardSnapshot } from "../types";
+import type {
+  CaseProofAccountScope,
+  CaseProofLabDirectoryEntry,
+  CDLCaseSyncEnvelope,
+  HealthResponse,
+  IPhoneDashboardSnapshot
+} from "../types";
 
 function formatDate(value: string | null | undefined): string {
   if (!value) {
@@ -213,6 +219,27 @@ function formatAccountKind(value: string): string {
 
 function summarizeAccountScopeKinds(scopes: readonly CaseProofAccountScope[]): string {
   const kinds = scopes.map((scope) => formatAccountKind(scope.accountKind));
+  return Array.from(new Set(kinds)).join(", ");
+}
+
+function formatLabDirectoryValue(value: string): string {
+  const labels: Record<string, string> = {
+    caseproof_lab: "CaseProof lab",
+    in_house_lab: "In-house lab",
+    unmanaged_lab: "Unmanaged lab"
+  };
+  if (labels[value]) {
+    return labels[value];
+  }
+  return value
+    .split(/[_-]+/u)
+    .filter(Boolean)
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
+
+function summarizeLabDirectoryKinds(entries: readonly CaseProofLabDirectoryEntry[]): string {
+  const kinds = entries.map((entry) => formatLabDirectoryValue(entry.entryKind));
   return Array.from(new Set(kinds)).join(", ");
 }
 
@@ -376,6 +403,8 @@ export function DashboardPage({
   health,
   iphoneDashboardSnapshot,
   caseProofAccountScopes,
+  caseProofLabDirectoryEntries,
+  caseProofLabDirectoryError,
   lastRefreshedAt,
   stale,
   onOpenCase,
@@ -390,6 +419,8 @@ export function DashboardPage({
   health: HealthResponse | null;
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
   caseProofAccountScopes: CaseProofAccountScope[] | null;
+  caseProofLabDirectoryEntries: CaseProofLabDirectoryEntry[] | null | undefined;
+  caseProofLabDirectoryError: boolean;
   lastRefreshedAt: string | null;
   stale: boolean;
   onOpenCase: (id: string) => void;
@@ -440,6 +471,54 @@ export function DashboardPage({
               detail: `${caseProofAccountScopes.length} active scope${caseProofAccountScopes.length === 1 ? "" : "s"} visible: ${summarizeAccountScopeKinds(caseProofAccountScopes)}.`,
               tone: "good" as const
             };
+  const caseProofLabDirectoryVisible =
+    !caseProofLabDirectoryError &&
+    Array.isArray(caseProofLabDirectoryEntries) &&
+    caseProofLabDirectoryEntries.length > 0;
+  const caseProofLabDirectoryRows = caseProofLabDirectoryVisible && Array.isArray(caseProofLabDirectoryEntries)
+    ? caseProofLabDirectoryEntries
+    : [];
+  const caseProofLabDirectorySummary = caseProofLabDirectoryError
+    ? {
+        label: "Error",
+        detail: "The read-only lab-directory probe failed; raw backend details stay hidden.",
+        tone: "danger" as const,
+        pill: "Unavailable"
+      }
+    : caseProofLabDirectoryEntries === undefined
+      ? {
+          label: "Not loaded",
+          detail: "No lab-directory probe data is loaded on the Dashboard yet.",
+          tone: "neutral" as const,
+          pill: "Snapshot only"
+        }
+      : caseProofLabDirectoryEntries === null
+        ? {
+            label: "Unavailable",
+            detail: "The read-only lab-directory route is disabled or inaccessible.",
+            tone: "neutral" as const,
+            pill: "Route off"
+          }
+        : caseProofLabDirectoryEntries.length === 0
+          ? {
+              label: "No entries",
+              detail: "The read-only lab-directory route responded, but no account-bound entries were returned.",
+              tone: "warn" as const,
+              pill: "Snapshot only"
+            }
+          : {
+              label: "Available",
+              detail: `${caseProofLabDirectoryEntries.length} directory entr${caseProofLabDirectoryEntries.length === 1 ? "y" : "ies"} visible: ${summarizeLabDirectoryKinds(caseProofLabDirectoryEntries)}.`,
+              tone: "good" as const,
+              pill: "Snapshot only"
+            };
+  const caseProofLabDirectoryCandidateSummary = Array.isArray(caseProofLabDirectoryEntries)
+    ? {
+        manualPacket: caseProofLabDirectoryEntries.filter((entry) => entry.manualPacketAllowed).length,
+        seamless: caseProofLabDirectoryEntries.filter((entry) => entry.seamlessExchangeEligible).length,
+        synthetic: caseProofLabDirectoryEntries.filter((entry) => entry.synthetic).length
+      }
+    : null;
   const caseProofHumanReviewPreview = getSyntheticCaseProofHumanReviewPreview();
   const caseProofHumanReviewSummary = summarizeCaseProofHumanReviewPreview(caseProofHumanReviewPreview);
   const caseProofHumanReviewDecisionSummary = summarizeCaseProofHumanReviewDecisions(
@@ -881,6 +960,65 @@ export function DashboardPage({
           )}
           <p className="dashboard-cp-account-scope-note">
             Read-only snapshot - this does not switch accounts, authorize access, filter cases, store choices, or change routing.
+          </p>
+        </section>
+
+        <section className="content-band dashboard-cp-lab-directory" aria-label="CaseProof dashboard lab-directory snapshot">
+          <div className="section-heading">
+            <div>
+              <h2>CaseProof lab directory</h2>
+              <span>Minimized lab-directory inventory for local/dev visibility</span>
+            </div>
+            <StatusPill tone="neutral">Read-only</StatusPill>
+          </div>
+          <div className="dashboard-cp-lab-directory-summary" role="group" aria-label="CaseProof lab-directory dashboard status">
+            <div>
+              <span>Status</span>
+              <strong>{caseProofLabDirectorySummary.label}</strong>
+              <small>{caseProofLabDirectorySummary.detail}</small>
+            </div>
+            <StatusPill tone={caseProofLabDirectorySummary.tone}>{caseProofLabDirectorySummary.pill}</StatusPill>
+          </div>
+          {caseProofLabDirectoryCandidateSummary ? (
+            <div className="dashboard-cp-lab-directory-counts" role="group" aria-label="CaseProof lab-directory candidate counts">
+              <div>
+                <span>Manual packet candidates</span>
+                <strong>{caseProofLabDirectoryCandidateSummary.manualPacket}</strong>
+              </div>
+              <div>
+                <span>Seamless candidates</span>
+                <strong>{caseProofLabDirectoryCandidateSummary.seamless}</strong>
+              </div>
+              <div>
+                <span>Synthetic rows</span>
+                <strong>{caseProofLabDirectoryCandidateSummary.synthetic}</strong>
+              </div>
+            </div>
+          ) : null}
+          {caseProofLabDirectoryRows.length > 0 ? (
+            <div className="dashboard-cp-lab-directory-list" role="list" aria-label="CaseProof lab-directory dashboard rows">
+              {caseProofLabDirectoryRows.map((entry) => (
+                <div key={entry.id} role="listitem" className="dashboard-cp-lab-directory-item">
+                  <div>
+                    <strong>{entry.displayName}</strong>
+                    <small>
+                      {formatLabDirectoryValue(entry.entryKind)} - {formatLabDirectoryValue(entry.connectionStatus)} - {formatLabDirectoryValue(entry.caseProofVerificationStatus)}
+                    </small>
+                    <small>ID {entry.id}</small>
+                  </div>
+                  <div className="dashboard-cp-lab-directory-pills" aria-label={`${entry.displayName} candidate status`}>
+                    {entry.manualPacketAllowed ? <StatusPill tone="neutral">Manual packet candidate</StatusPill> : null}
+                    {entry.seamlessExchangeEligible ? <StatusPill tone="warn">Seamless candidate</StatusPill> : null}
+                    {entry.synthetic ? <StatusPill tone="neutral">Synthetic</StatusPill> : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">{caseProofLabDirectorySummary.detail}</div>
+          )}
+          <p className="dashboard-cp-lab-directory-note">
+            Display names are recognition only. Candidate status does not send cases, approve lab exchange, create public links, or change routing.
           </p>
         </section>
 

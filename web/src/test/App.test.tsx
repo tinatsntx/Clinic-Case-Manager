@@ -766,6 +766,24 @@ describe("Clinic Case Manager web app", () => {
     expect(within(dashboardAccountScope).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(dashboardAccountScope).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(dashboardAccountScope).queryByRole("radio")).not.toBeInTheDocument();
+    const dashboardLabDirectory = screen.getByRole("region", { name: "CaseProof dashboard lab-directory snapshot" });
+    expect(within(dashboardLabDirectory).getByRole("heading", { name: "CaseProof lab directory" })).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).getByText("Minimized lab-directory inventory for local/dev visibility")).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).getByText("Not loaded")).toBeInTheDocument();
+    expect(
+      within(dashboardLabDirectory).getAllByText("No lab-directory probe data is loaded on the Dashboard yet.").length
+    ).toBeGreaterThan(0);
+    expect(within(dashboardLabDirectory).getByText("Snapshot only")).toBeInTheDocument();
+    expect(
+      within(dashboardLabDirectory).getByText(
+        "Display names are recognition only. Candidate status does not send cases, approve lab exchange, create public links, or change routing."
+      )
+    ).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("radio")).not.toBeInTheDocument();
     const demoDetail = screen.getByRole("region", { name: "CaseProof demo workflow detail" });
     expect(within(demoDetail).getByRole("heading", { name: "CaseProof demo workflow" })).toBeInTheDocument();
     expect(within(demoDetail).getByText("Synthetic Doctor Office")).toBeInTheDocument();
@@ -9798,6 +9816,142 @@ describe("Clinic Case Manager web app", () => {
     expect(within(dashboardAccountScope).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(dashboardAccountScope).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(dashboardAccountScope).queryByRole("radio")).not.toBeInTheDocument();
+  });
+
+  it("shows a read-only Dashboard lab-directory snapshot after the Settings probe", async () => {
+    const labEntries = [
+      {
+        id: "lab.synthetic-verified",
+        entryKind: "caseproof_lab",
+        displayName: "Synthetic Verified CaseProof Lab",
+        connectionStatus: "connected",
+        caseProofVerificationStatus: "verified",
+        manualPacketAllowed: true,
+        seamlessExchangeEligible: true,
+        synthetic: true,
+        owningAccountId: "acct-do-not-render",
+        linkedCaseProofAccountId: "linked-account-do-not-render",
+        accountId: "account-do-not-render",
+        rawDbRow: "raw-row-do-not-render",
+        patientData: "SYNTHETIC, S1234",
+        caseData: "SYN-CASE-DO-NOT-RENDER",
+        attachmentData: "attachment-do-not-render",
+        ocrText: "ocr-do-not-render",
+        aiResult: "ai-do-not-render",
+        phi: "phi-do-not-render"
+      },
+      {
+        id: "lab.synthetic-manual",
+        entryKind: "unmanaged_lab",
+        displayName: "Synthetic Manual Packet Lab",
+        connectionStatus: "manual_packet",
+        caseProofVerificationStatus: "not_verified",
+        manualPacketAllowed: true,
+        seamlessExchangeEligible: false,
+        synthetic: false
+      }
+    ] as unknown as CaseProofLabDirectoryEntry[];
+    const storageSet = vi.spyOn(Storage.prototype, "setItem");
+    const storageRemove = vi.spyOn(Storage.prototype, "removeItem");
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(labEntries)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const initialDashboardLabDirectory = screen.getByRole("region", { name: "CaseProof dashboard lab-directory snapshot" });
+    expect(within(initialDashboardLabDirectory).getByText("Not loaded")).toBeInTheDocument();
+
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+    await screen.findByRole("region", { name: "CaseProof lab directory" });
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
+
+    const dashboardLabDirectory = await screen.findByRole("region", { name: "CaseProof dashboard lab-directory snapshot" });
+    expect(within(dashboardLabDirectory).getByText("Available")).toBeInTheDocument();
+    expect(
+      within(dashboardLabDirectory).getByText("2 directory entries visible: CaseProof lab, Unmanaged lab.")
+    ).toBeInTheDocument();
+    const candidateCounts = within(dashboardLabDirectory).getByRole("group", {
+      name: "CaseProof lab-directory candidate counts"
+    });
+    expect(within(candidateCounts).getByText("Manual packet candidates")).toBeInTheDocument();
+    expect(within(candidateCounts).getByText("Seamless candidates")).toBeInTheDocument();
+    expect(within(candidateCounts).getByText("Synthetic rows")).toBeInTheDocument();
+    expect(within(candidateCounts).getAllByText("2")).toHaveLength(1);
+    expect(within(candidateCounts).getAllByText("1")).toHaveLength(2);
+    const labRows = within(dashboardLabDirectory).getAllByRole("listitem");
+    expect(labRows).toHaveLength(2);
+    expect(within(dashboardLabDirectory).getByText("Synthetic Verified CaseProof Lab")).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).getByText("CaseProof lab - Connected - Verified")).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).getByText("ID lab.synthetic-verified")).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).getAllByText("Manual packet candidate")).toHaveLength(2);
+    expect(within(dashboardLabDirectory).getByText("Seamless candidate")).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).getAllByText("Synthetic").length).toBeGreaterThanOrEqual(1);
+    expect(within(dashboardLabDirectory).getByText("Synthetic Manual Packet Lab")).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).getByText("Unmanaged lab - Manual Packet - Not Verified")).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).getByText("ID lab.synthetic-manual")).toBeInTheDocument();
+    expect(
+      within(dashboardLabDirectory).getByText(
+        "Display names are recognition only. Candidate status does not send cases, approve lab exchange, create public links, or change routing."
+      )
+    ).toBeInTheDocument();
+
+    for (const deniedText of [
+      "acct-do-not-render",
+      "linked-account-do-not-render",
+      "account-do-not-render",
+      "raw-row-do-not-render",
+      "SYNTHETIC, S1234",
+      "SYN-CASE-DO-NOT-RENDER",
+      "attachment-do-not-render",
+      "ocr-do-not-render",
+      "ai-do-not-render",
+      "phi-do-not-render"
+    ]) {
+      expect(screen.queryByText(deniedText), deniedText).not.toBeInTheDocument();
+    }
+
+    expect(within(dashboardLabDirectory).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("radio")).not.toBeInTheDocument();
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1);
+    expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledWith();
+    expect(storageSet.mock.calls.some(([key, value]) => /caseproof|lab|directory/i.test(`${String(key)} ${String(value)}`))).toBe(false);
+    expect(storageRemove.mock.calls.some(([key]) => /caseproof|lab|directory/i.test(String(key)))).toBe(false);
+    storageSet.mockRestore();
+    storageRemove.mockRestore();
+  });
+
+  it("keeps Dashboard lab-directory errors read-only and payload-free", async () => {
+    const api = makeApi({
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockRejectedValue(new ApiError(503, { error: "raw-payload-do-not-render" }))
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+    await screen.findByRole("region", { name: "CaseProof lab directory" });
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
+
+    const dashboardLabDirectory = await screen.findByRole("region", { name: "CaseProof dashboard lab-directory snapshot" });
+    expect(within(dashboardLabDirectory).getByText("Error")).toBeInTheDocument();
+    expect(within(dashboardLabDirectory).getByText("Unavailable")).toBeInTheDocument();
+    expect(
+      within(dashboardLabDirectory).getAllByText(
+        "The read-only lab-directory probe failed; raw backend details stay hidden."
+      ).length
+    ).toBeGreaterThan(0);
+    expect(within(dashboardLabDirectory).queryByRole("list")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(dashboardLabDirectory).queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.queryByText("raw-payload-do-not-render")).not.toBeInTheDocument();
   });
 
   it("previews one CaseProof account scope in Settings without switching accounts or persisting selection", async () => {

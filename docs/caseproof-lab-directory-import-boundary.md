@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: static guard and documentation hardening. The schema-only SQL migration, restore-drill count coverage, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres store, internal read-only backend API routes, and approved Settings-only web display/client now exist, but this boundary still does not add additional web API client methods, additional UI, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: static guard and documentation hardening. The schema-only SQL migration, restore-drill count coverage, disabled `CASEPROOF_LAB_DIRECTORY_ENABLED=false` config/preflight/PHI-gate scaffold, read-only Postgres store, internal read-only backend API routes, approved Settings web display/client, and passive Dashboard snapshot now exist, but this boundary still does not add additional web API client methods, additional UI actions, auth behavior changes, runtime writes, seed data, production flag enablement, public or no-login links, lab exchange, uploads/storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Why This Boundary Exists
 
@@ -38,7 +38,7 @@ Those assets are useful only if their import boundaries stay crisp. Fixtures are
 - lab-directory SQL exists as schema-only `019_caseproof_lab_directory.sql`;
 - lab-directory flag exists as disabled config-only `CASEPROOF_LAB_DIRECTORY_ENABLED=false`;
 - lab-directory store exists as a platform-local read-only adapter;
-- lab-directory API routes exist and the approved Settings-only web display/client is limited to explicit files;
+- lab-directory API routes exist and the approved Settings web display/client plus passive Dashboard snapshot are limited to explicit files;
 - no lab-directory write route, public/no-login route, lab-exchange route, production-enabled route, or PHI behavior exists;
 - no lab-directory runtime reads/writes, seed data, production flag enablement, lab exchange, or PHI behavior exists.
 
@@ -58,6 +58,6 @@ The schema boundary hardening in `docs/caseproof-lab-directory-schema-boundary-h
 
 `sync-backend/tests/caseproofLabDirectorySchemaBoundary.test.ts` separately pins the approved SQL file to schema-only statements, metadata-only columns, allowed table/account references, and table-route-inactive usage.
 
-`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately pins the approved store to read-only source, explicit columns, `created_by_account_id` predicates, wiring only through the approved disabled backend route and approved Settings-only display/client path, and disabled flag behavior.
+`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately pins the approved store to read-only source, explicit columns, `created_by_account_id` predicates, wiring only through the approved disabled backend route and approved Settings display/client path plus passive Dashboard snapshot, and disabled flag behavior.
 
 The guard is static and side-effect-free. It reads repository files only and must not import runtime `app`, route, config, database, or server modules.

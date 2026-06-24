@@ -838,13 +838,16 @@ label {
   color: var(--ccm-secondary-text);
 }
 
-.dashboard-cp-account-scope {
+.dashboard-cp-account-scope,
+.dashboard-cp-lab-directory {
   display: grid;
   gap: 12px;
 }
 
 .dashboard-cp-account-scope-summary,
-.dashboard-cp-account-scope-item {
+.dashboard-cp-account-scope-item,
+.dashboard-cp-lab-directory-summary,
+.dashboard-cp-lab-directory-item {
   border: 1px solid var(--ccm-divider);
   border-radius: 8px;
   background: var(--ccm-card);
@@ -856,13 +859,17 @@ label {
 }
 
 .dashboard-cp-account-scope-summary div,
-.dashboard-cp-account-scope-item div {
+.dashboard-cp-account-scope-item div,
+.dashboard-cp-lab-directory-summary div,
+.dashboard-cp-lab-directory-item div {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
 
-.dashboard-cp-account-scope-summary span {
+.dashboard-cp-account-scope-summary span,
+.dashboard-cp-lab-directory-summary span,
+.dashboard-cp-lab-directory-counts span {
   color: var(--ccm-muted-text);
   font-size: 0.78rem;
   text-transform: uppercase;
@@ -871,13 +878,39 @@ label {
 
 .dashboard-cp-account-scope-summary small,
 .dashboard-cp-account-scope-item small,
-.dashboard-cp-account-scope-note {
+.dashboard-cp-account-scope-note,
+.dashboard-cp-lab-directory-summary small,
+.dashboard-cp-lab-directory-item small,
+.dashboard-cp-lab-directory-note {
   color: var(--ccm-secondary-text);
 }
 
-.dashboard-cp-account-scope-list {
+.dashboard-cp-account-scope-list,
+.dashboard-cp-lab-directory-list {
   display: grid;
   gap: 8px;
+}
+
+.dashboard-cp-lab-directory-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dashboard-cp-lab-directory-counts div {
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: #f7f9fb;
+  padding: 10px;
+  display: grid;
+  gap: 4px;
+}
+
+.dashboard-cp-lab-directory-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .dashboard-cp-demo-next,

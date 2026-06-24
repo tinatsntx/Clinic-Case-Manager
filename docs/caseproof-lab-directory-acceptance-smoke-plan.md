@@ -3,7 +3,7 @@
 Generated: 2026-06-19
 Updated: 2026-06-20
 
-Status: synthetic acceptance smoke checks implemented as test-only proof in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, internal read-only backend API routes, and Settings-only read-only web display/client now exist, but this smoke proof does not add auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
+Status: synthetic acceptance smoke checks implemented as test-only proof in `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`. The schema-only SQL migration, restore-drill count coverage, disabled flag scaffold, read-only Postgres store, internal read-only backend API routes, Settings read-only web display/client, and passive Dashboard snapshot now exist, but this smoke proof does not add auth behavior changes, runtime writes, seeds, production flag enablement, public or no-login links, lab exchange, uploads or storage, AI/model calls, case packet tables, missing-info tables, routing-decision tables, or PHI behavior.
 
 ## Purpose
 
@@ -220,17 +220,17 @@ This approval covers only synthetic test/smoke checks. It does not approve produ
 
 ## Current Boundary Proof
 
-At this checkpoint, the schema, restore-drill count layer, disabled flag scaffold, approved read-only Postgres store, internal read-only backend API routes, approved no-argument web client method, Settings-only read-only display, and test-only synthetic acceptance smoke proof exist. The repo should still have no:
+At this checkpoint, the schema, restore-drill count layer, disabled flag scaffold, approved read-only Postgres store, internal read-only backend API routes, approved no-argument web client method, Settings read-only display, passive Dashboard snapshot, and test-only synthetic acceptance smoke proof exist. The repo should still have no:
 
 - additional web lab-directory client method beyond the approved no-argument read-only method;
-- additional web lab-directory display beyond the approved Settings-only read-only display.
+- additional web lab-directory display beyond the approved Settings display and passive Dashboard snapshot.
 
-The store is wired only through `sync-backend/src/app.ts`, `sync-backend/src/routes/caseProofLabDirectory.ts`, and the approved Settings-only web display/client path behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`. It remains unwired from other routes, services, web code, seeds, production enablement, writes, lab exchange, public/no-login links, and PHI behavior.
+The store is wired only through `sync-backend/src/app.ts`, `sync-backend/src/routes/caseProofLabDirectory.ts`, and the approved Settings web display/client path with the passive Dashboard snapshot behind `CASEPROOF_LAB_DIRECTORY_ENABLED=false`. It remains unwired from other routes, services, web code, seeds, production enablement, writes, lab exchange, public/no-login links, and PHI behavior.
 
 ## Static Guard
 
-`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains boundary-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the smoke-check approval phrase and test file are present, and targeted runtime paths allow only the approved read-only store, backend route, Settings-only web display/client, and test-only smoke proof while still blocking writes, production enablement, lab exchange, public links, and PHI behavior.
+`sync-backend/tests/caseproofLabDirectoryAcceptanceSmokePlanDocs.test.ts` proves this remains boundary-static. It verifies both docs exist, all eight acceptance stages are listed in order, the synthetic-only scenario is documented, pass and abort criteria are explicit, existing approval phrases are referenced, the smoke-check approval phrase and test file are present, and targeted runtime paths allow only the approved read-only store, backend route, Settings web display/client, passive Dashboard snapshot, and test-only smoke proof while still blocking writes, production enablement, lab exchange, public links, and PHI behavior.
 
 `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts` proves the current synthetic smoke path: disabled routes 404 before auth/store access, enabled list/detail routes derive account scope server-side, spoofed account/user inputs are ignored, minimized DTOs exclude account/raw/PHI fields, ambiguous active account scope fails closed, mutating methods remain unavailable, and the schema/restore/flag/store/route/web-display artifacts are tied together without runtime writes.
 
-`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately proves the approved store remains read-only, account-bound, one-table-only, explicit-column, wired only through the approved disabled backend route and approved Settings-only web display/client path, production-disabled, and PHI-free.
+`sync-backend/tests/caseproofPostgresLabDirectoryStoreBoundary.test.ts` separately proves the approved store remains read-only, account-bound, one-table-only, explicit-column, wired only through the approved disabled backend route and approved Settings web display/client path with the passive Dashboard snapshot, production-disabled, and PHI-free.

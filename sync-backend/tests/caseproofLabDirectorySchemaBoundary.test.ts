@@ -251,6 +251,7 @@ describe("CaseProof lab-directory schema boundary hardening", () => {
           "sync-backend/src/platform/caseProofPostgresLabDirectoryStore.ts",
           "web/src/App.tsx",
           "web/src/api/client.ts",
+          "web/src/pages/DashboardPage.tsx",
           "web/src/pages/SettingsPage.tsx",
           "web/src/types.ts"
         ].includes(relativePath)

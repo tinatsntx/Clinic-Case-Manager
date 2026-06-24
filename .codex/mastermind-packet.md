@@ -14,28 +14,28 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 329: Dashboard CaseProof account-scope snapshot.
+Slice 330: Dashboard CaseProof lab-directory snapshot.
 
 Commit identity:
 
 ```text
-Slice 329 local working tree in this commit; latest pushed marker before this slice is 3fb43f35608ad7e2385f4dc12a4d984641bac4a1; latest CI-verified CaseProof repository marker before this slice is 3fb43f35608ad7e2385f4dc12a4d984641bac4a1
+Slice 330 local working tree in this commit; latest pushed marker before this slice is 35cca79ecd2a51969963ea4eb0c6005088537bf4; latest CI-verified CaseProof repository marker before this slice is 35cca79ecd2a51969963ea4eb0c6005088537bf4
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof account scopes on dashboard
+feat: show CaseProof lab directory on dashboard
 ```
 
 Observed results:
 
-- Added a passive Dashboard CaseProof account-scope snapshot that renders the existing minimized account-scope state after the Settings read-only probe has loaded it.
-- Reused the existing pure account-scope selection guard so duplicate or invalid scope lists fail closed on the Dashboard instead of selecting or displaying an active account.
-- Hardened App-level coverage for the default not-loaded state, the minimized three-scope snapshot, duplicate fail-closed state, no Dashboard controls, no storage writes, and no sensitive-field leakage.
-- Recorded hosted CI proof for Slice 328: Web Sync CI run `28116301808` passed for `3fb43f35608ad7e2385f4dc12a4d984641bac4a1`, with `web`, `artifact-guard`, `compose-config`, `security-scan`, and `backend` jobs successful.
-- Local verification passed: focused App account-scope/dashboard suite 1 file / 5 tests; focused backend account-scope boundary suite 4 files / 29 tests; focused backend account-scope static boundary suite 1 file / 4 tests; web full suite 20 files / 336 tests; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; dashboard account-scope forbidden-control guard; refined secret-shaped added-line guard; PHI-shaped runtime added-line guard; stale current-marker guard; and `git diff --check` with CRLF warnings only.
-- This slice adds no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, account-scoped case filtering, account-scoped authorization, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
+- Added a passive Dashboard CaseProof lab-directory snapshot that renders the existing minimized lab-directory state after the Settings read-only probe has loaded it.
+- Preserved disabled, unavailable, empty, error, not-loaded, and available states without exposing raw backend payloads or adding another API call.
+- Hardened App-level coverage for the default not-loaded state, populated minimized rows, candidate counts, sanitized error state, no Dashboard controls, no storage writes, and no sensitive-field leakage.
+- Recorded hosted CI proof for Slice 329: Web Sync CI run `28117130471` passed for `35cca79ecd2a51969963ea4eb0c6005088537bf4`, with `compose-config`, `security-scan`, `artifact-guard`, `backend`, and `web` jobs successful.
+- Local verification passed: focused App Dashboard lab-directory/account-scope suite 1 file / 7 tests; focused backend lab-directory static/docs suite 8 files / 59 tests; web full suite 20 files / 338 tests; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; dashboard lab-directory forbidden-control guard; stale Slice 329 lab-directory-next marker guard; refined secret-shaped added-line guard; PHI-shaped runtime added-line guard; and `git diff --check` with CRLF warnings only.
+- This slice adds no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, account-scoped case filtering, account-scoped authorization, operational routing decision, send, verify, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
 - Previous visible app slice: Slice 328 added a passive Dashboard CaseProof human-review requirement snapshot under the existing synthetic checkpoint.
 - Previous visible app slice: Slice 327 added a passive Dashboard CaseProof human-review checkpoint summary inside the existing synthetic workflow detail band.
 - Previous visible app slice: Slice 326 added a Settings-only CaseProof human-review local-only boundary proof and hardened pure/App coverage for deterministic local decisions.
@@ -368,32 +368,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-3fb43f35608ad7e2385f4dc12a4d984641bac4a1
+35cca79ecd2a51969963ea4eb0c6005088537bf4
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `28116301808` completed successfully. Slice 328 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `28117130471` completed successfully. Slice 329 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 328: Dashboard CaseProof human-review requirement snapshot.
+Slice 329: Dashboard CaseProof account-scope snapshot.
 
 Commit pushed to `origin/main`:
 
 ```text
-3fb43f35608ad7e2385f4dc12a4d984641bac4a1
+35cca79ecd2a51969963ea4eb0c6005088537bf4
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof human-review requirements on dashboard
+feat: show CaseProof account scopes on dashboard
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `28116301808` passed for `3fb43f35608ad7e2385f4dc12a4d984641bac4a1`.
-- Slice 328 local verification before push passed: focused App dashboard suite 1 file / 1 test; focused backend human-review UI boundary suite 1 file / 3 tests; web full suite 20 files / 334 tests; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; dashboard human-review requirement forbidden-control guard; refined secret-shaped added-line guard; PHI-shaped runtime added-line guard; stale current-marker guard; and `git diff --check` with CRLF warnings only.
-- This proves the Slice 328 Dashboard CaseProof human-review requirement snapshot on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `28117130471` passed for `35cca79ecd2a51969963ea4eb0c6005088537bf4`.
+- Slice 329 local verification before push passed: focused App account-scope/dashboard suite 1 file / 5 tests; focused backend account-scope boundary suite 4 files / 29 tests; focused backend account-scope static boundary suite 1 file / 4 tests; web full suite 20 files / 336 tests; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; dashboard account-scope forbidden-control guard; refined secret-shaped added-line guard; PHI-shaped runtime added-line guard; stale current-marker guard; and `git diff --check` with CRLF warnings only.
+- This proves the Slice 329 Dashboard CaseProof account-scope snapshot on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, account-scoped authorization, operational routing decision, or PHI behavior.
 ## Historical Earlier Local-Verified Reference
 
 Slice 76: record hosted CI evidence for Slice 75.
@@ -448,6 +448,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 329 should prefer a read-only Dashboard lab-directory snapshot or choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 330 should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

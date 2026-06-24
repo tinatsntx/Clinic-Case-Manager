@@ -7,10 +7,10 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 334 Executive Report CaseProof status band.
-- Most recent audited coordination marker before this status update: `e307038267428afa44fb431383b688b749d3551f`; direct GitHub run lookup returned Web Sync CI run `28120590167` completed successfully.
-- Latest CI-verified CaseProof slice: Slice 332 at `e307038267428afa44fb431383b688b749d3551f`, with Web Sync CI run `28120590167` passed. Slice 331 has hosted proof at `f83dbfef92be955b878cadd1e123e05303f795c0` with Web Sync CI run `28119623308`.
-- Current main marker before Slice 334: `236252fc2e330c2c712591ee83ddfa6fb83d30cc`; this marker recorded Slice 332 CI evidence after the docs-only preference commit returned no workflow runs.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 335 hosted CI evidence refresh for Slice 334.
+- Most recent audited coordination marker before this status update: `a36421512f56ac5a1349ea729280f25eb91d3a06`; direct GitHub run lookup returned Web Sync CI run `28122146751` completed successfully.
+- Latest CI-verified CaseProof slice: Slice 334 at `a36421512f56ac5a1349ea729280f25eb91d3a06`, with Web Sync CI run `28122146751` passed.
+- Current main marker before Slice 335: `a36421512f56ac5a1349ea729280f25eb91d3a06`; this marker includes the Executive Report CaseProof status band plus static-boundary repair, and Web Sync CI passed on run `28122146751`.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
@@ -117,8 +117,13 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 237 direct GitHub check: `gh run view 27987550676 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27987550676` completed successfully for `5aa8ded138ad32b5612d3a32006e5c66d8da366a`.
 - Slice 236 direct GitHub check: `gh run view 27986937344 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27986937344` completed successfully for `01708c4e49a0c9c627acb90390ee7313524355d2`.
 - Slice 235 direct GitHub check: `gh run list --commit 14b6673fff7433c71ef586a7a1d18c659558869d --limit 10 --json databaseId,name,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27982449108` completed successfully.
-- Current action: prioritize visible local/dev CaseProof product progress after Slice 334 by continuing read-only owner/reporting visibility. The Executive Report now exposes a passive CaseProof Status band from existing synthetic packet readiness, account-isolation, lab-directory posture, and external-exchange draft-gate proof. The next safe target should stay read-only and reporting-only, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+- Current action: prioritize visible local/dev CaseProof product progress after Slice 335 by continuing read-only owner/reporting visibility. The Executive Report now exposes a passive CaseProof Status band from existing synthetic packet readiness, account-isolation, lab-directory posture, and external-exchange draft-gate proof, and hosted Web Sync CI proof is recorded for that slice. The next safe target should stay read-only and reporting-only, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 - Historical external-exchange checkpoints remain complete and recorded, including External exchange/send planning is complete, Pure external exchange/send non-dispatch contract is complete, the disabled external exchange/send runtime flag scaffold, External exchange/send route-manifest and disabled-route planning is complete, pure external exchange/send route-policy contract, and enabled synthetic metadata-only route policy adoption is complete.
+
+## 2026-06-24 CaseProof Slice 335 Hosted CI Evidence Refresh For Slice 334
+
+- Recorded hosted CI proof for Slice 334: Web Sync CI run `28122146751` passed for `a36421512f56ac5a1349ea729280f25eb91d3a06`, with `security-scan`, `compose-config`, `web`, `backend`, and `artifact-guard` jobs successful.
+- Kept the update docs/status-only: no app/runtime source, backend route, API client method, new API call, storage, URL state, action control, form control, export content, write path, production flag enablement, account switching, account-scoped authorization, account-scoped case filtering, operational routing decision, send, verify, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
 
 ## 2026-06-24 CaseProof Slice 334 Executive Report CaseProof Status Band
 

@@ -2004,22 +2004,26 @@ textarea {
 }
 
 .executive-source-band,
+.executive-caseproof-band,
 .executive-actions-panel {
   display: grid;
   gap: 14px;
 }
 
 .executive-source-grid,
+.executive-caseproof-grid,
 .executive-summary-list {
   display: grid;
   gap: 10px;
 }
 
-.executive-source-grid {
+.executive-source-grid,
+.executive-caseproof-grid {
   grid-template-columns: repeat(3, minmax(180px, 1fr));
 }
 
 .executive-source-grid div,
+.executive-caseproof-grid div,
 .executive-summary-list div,
 .executive-provider-table div {
   min-width: 0;
@@ -2029,6 +2033,7 @@ textarea {
 }
 
 .executive-source-grid div,
+.executive-caseproof-grid div,
 .executive-summary-list div {
   display: grid;
   gap: 5px;
@@ -2036,6 +2041,9 @@ textarea {
 }
 
 .executive-source-grid span,
+.executive-caseproof-grid span,
+.executive-caseproof-grid small,
+.executive-caseproof-summary span,
 .executive-summary-list span,
 .executive-summary-list small,
 .executive-action-list,
@@ -2044,9 +2052,33 @@ textarea {
 }
 
 .executive-source-grid span,
+.executive-caseproof-grid span,
+.executive-caseproof-grid small,
+.executive-caseproof-summary span,
 .executive-summary-list small,
 .executive-provider-table span {
   overflow-wrap: anywhere;
+}
+
+.executive-caseproof-summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 8px;
+  background: #f7f9fb;
+}
+
+.executive-caseproof-summary div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.executive-caseproof-note {
+  margin: 0;
 }
 
 .executive-report-metrics .metric-card {
@@ -2621,6 +2653,7 @@ textarea {
   .doctor-layout,
   .report-layout,
   .executive-source-grid,
+  .executive-caseproof-grid,
   .queue-grid,
   .queue-shortcut-grid,
   .case-list-summary,
@@ -2762,6 +2795,7 @@ textarea {
   .report-layout,
   .executive-report-toolbar,
   .executive-source-grid,
+  .executive-caseproof-grid,
   .queue-grid,
   .queue-shortcut-grid,
   .case-list-summary,

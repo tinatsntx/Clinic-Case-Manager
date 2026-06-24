@@ -14,26 +14,29 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 333: hosted CI evidence refresh for Slice 332 plus Codex operating preference coordination.
+Slice 334: Executive Report CaseProof status band.
 
 Commit identity:
 
 ```text
-Slice 333 local working tree in this commit; latest pushed marker before this slice is c37145458a49088a131742ee7810e544fb702144; latest CI-verified CaseProof repository marker before this slice is e307038267428afa44fb431383b688b749d3551f
+Slice 334 local working tree in this commit; latest pushed marker before this slice is 236252fc2e330c2c712591ee83ddfa6fb83d30cc; latest CI-verified CaseProof repository marker before this slice is e307038267428afa44fb431383b688b749d3551f
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 332 CI evidence
+feat: show CaseProof status on executive report
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 332: Web Sync CI run `28120590167` passed for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
-- Recorded that the interim docs-only preference commit `c37145458a49088a131742ee7810e544fb702144` persisted Tina's standing Codex operating preferences and returned no workflow runs for that commit.
-- Kept the slice docs/status-only: no app/runtime source, backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, account-scoped authorization, account-scoped case filtering, operational routing decision, send, verify, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
-- Local verification passed for this docs/status slice: focused coordination/static guard suite 1 file / 7 tests; backend full suite 153 files / 1391 tests; `git diff --check` with CRLF warnings only.
+- Added a passive Executive Report CaseProof Status band that reuses existing synthetic packet readiness, account-isolation, lab-directory posture, and external-exchange draft-gate proof.
+- Kept the band report-only and read-only: no controls, no CaseProof account-scope or lab-directory API calls from the Executive Report, and no CaseProof content added to the report copy/download/export body.
+- Hardened pure report coverage for the CaseProof status model and App coverage for the visible band, no controls, no CaseProof API calls, and unchanged export-preview content.
+- Local verification passed: focused executive report metrics suite 1 file / 1 test; focused App Executive Report suite 1 file / 1 test; web full suite 22 files / 342 tests; web production build with the existing large-chunk warning only; focused backend runtime-docs guard 1 file / 7 tests; `git diff --check` with CRLF warnings only; Executive Report API-boundary scan found only safety copy.
+- This slice adds no backend route, API client method, new API call, storage, URL state, action control, form control, export content, write path, production flag enablement, account switching, account-scoped authorization, account-scoped case filtering, operational routing decision, send, verify, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
+- Latest hosted CI proof remains Slice 332: Web Sync CI run `28120590167` passed for `e307038267428afa44fb431383b688b749d3551f`, with `artifact-guard`, `web`, `backend`, `compose-config`, and `security-scan` jobs successful.
+- The previous docs/status marker before this slice is `236252fc2e330c2c712591ee83ddfa6fb83d30cc`.
 - Previous visible app slice: Slice 332 added a passive Dashboard CaseProof external-exchange draft-gate snapshot that shows synthetic gates for draft preparation, exchange runtime path, and production boundary.
 - Previous visible app slice: Slice 331 added a passive Dashboard CaseProof account-isolation snapshot with synthetic boundary outcomes.
 - Previous visible app slice: Slice 330 added a passive Dashboard CaseProof lab-directory snapshot from existing minimized Settings-probe state.
@@ -449,6 +452,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 333 should move product visibility to a read-only Office Owner Dashboard / executive reporting preview on the existing reports surface, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 334 should continue visible product progress on read-only owner/reporting surfaces, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

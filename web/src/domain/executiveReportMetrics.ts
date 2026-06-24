@@ -1,5 +1,19 @@
 import type { CDLCaseSyncEnvelope, IPhoneDashboardSnapshot } from "../types";
 import { elapsedBusinessDays, parseDate, startOfLocalDay } from "./businessDays";
+import {
+  getSyntheticCaseProofAccountIsolationSnapshot,
+  summarizeCaseProofAccountIsolationSnapshot
+} from "./caseProofAccountIsolationSnapshot";
+import {
+  getSyntheticCaseProofDemoWorkflowChecklist,
+  getSyntheticCaseProofDemoWorkflowPreview,
+  summarizeCaseProofDemoWorkflowChecklist,
+  summarizeCaseProofDemoWorkflowPreview
+} from "./caseProofDemoWorkflowPreview";
+import {
+  getSyntheticCaseProofDraftGateSnapshot,
+  summarizeCaseProofDraftGateSnapshot
+} from "./caseProofDraftGateSnapshot";
 import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "./cdlCaseMetrics";
 import { observedTurnaroundForCase, type CdlTurnaroundRuleSettings } from "./cdlTurnaroundPolicy";
 
@@ -31,6 +45,22 @@ export interface ExecutiveReportProviderWorkload {
   review: number;
 }
 
+export interface ExecutiveReportCaseProofStatusRow {
+  label: string;
+  value: string;
+  statusLabel: string;
+  note: string;
+  tone: "neutral" | "good" | "warn" | "danger";
+}
+
+export interface ExecutiveReportCaseProofStatus {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofStatusRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -39,6 +69,7 @@ export interface ExecutiveReport {
   metrics: ExecutiveReportMetric[];
   cdlSummary: ExecutiveReportSummaryRow[];
   labSummary: ExecutiveReportSummaryRow[];
+  caseProofStatus: ExecutiveReportCaseProofStatus;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -203,6 +234,52 @@ function actionList({
   return actions;
 }
 
+function buildCaseProofStatus(): ExecutiveReportCaseProofStatus {
+  const workflow = getSyntheticCaseProofDemoWorkflowPreview();
+  const workflowSummary = summarizeCaseProofDemoWorkflowPreview(workflow);
+  const checklistSummary = summarizeCaseProofDemoWorkflowChecklist(getSyntheticCaseProofDemoWorkflowChecklist());
+  const accountIsolationSummary = summarizeCaseProofAccountIsolationSnapshot(getSyntheticCaseProofAccountIsolationSnapshot());
+  const draftGateSummary = summarizeCaseProofDraftGateSnapshot(getSyntheticCaseProofDraftGateSnapshot());
+
+  return {
+    summaryLabel: "CaseProof platform status",
+    summaryValue: "Synthetic / read-only",
+    summaryNote: `${workflowSummary.ready} of ${workflowSummary.total} workflow steps ready; ${checklistSummary.attention} checklist items need review; ${draftGateSummary.gated} draft gates visible.`,
+    safetyNote:
+      "Report-only status band - no CaseProof backend calls, write paths, export content, sends, uploads, AI calls, production flags, or PHI behavior are added.",
+    rows: [
+      {
+        label: "Packet readiness preview",
+        value: `${workflowSummary.ready}/${workflowSummary.total}`,
+        statusLabel: workflow.readinessLabel,
+        note: `${checklistSummary.ready} checklist ready, ${checklistSummary.attention} needs review, ${checklistSummary.locked} parked.`,
+        tone: workflow.readinessTone
+      },
+      {
+        label: "Account isolation",
+        value: `${accountIsolationSummary.blocked} blocked`,
+        statusLabel: accountIsolationSummary.statusLabel,
+        note: accountIsolationSummary.detail,
+        tone: accountIsolationSummary.tone
+      },
+      {
+        label: "Lab directory posture",
+        value: "Settings-only",
+        statusLabel: "Read-only",
+        note: "Lab-directory visibility stays minimized and report-local; no lab lookup, routing decision, or send path is performed.",
+        tone: "neutral"
+      },
+      {
+        label: "External exchange",
+        value: `${draftGateSummary.gated}/${draftGateSummary.total}`,
+        statusLabel: draftGateSummary.statusLabel,
+        note: draftGateSummary.detail,
+        tone: draftGateSummary.tone
+      }
+    ]
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -323,6 +400,7 @@ export function buildExecutiveReport(
       note: "Snapshot count; no row-level web history yet"
     }
   ];
+  const caseProofStatus = buildCaseProofStatus();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -357,6 +435,7 @@ export function buildExecutiveReport(
     metrics,
     cdlSummary,
     labSummary,
+    caseProofStatus,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

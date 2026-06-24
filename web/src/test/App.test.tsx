@@ -3323,11 +3323,12 @@ describe("Clinic Case Manager web app", () => {
   });
 
   it("renders iPhone dashboard snapshot counts when available", async () => {
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot)
+    });
     render(
       <App
-        apiClient={makeApi({
-          getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot)
-        })}
+        apiClient={api}
         initialSession={operatorSession}
       />
     );
@@ -3376,11 +3377,12 @@ describe("Clinic Case Manager web app", () => {
       configurable: true,
       value: { writeText }
     });
+    const api = makeApi({
+      getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot)
+    });
     render(
       <App
-        apiClient={makeApi({
-          getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(iphoneDashboardSnapshot)
-        })}
+        apiClient={api}
         initialSession={operatorSession}
       />
     );
@@ -3408,6 +3410,28 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getAllByText("Synced CDL rows").length).toBeGreaterThan(0);
     expect(screen.getAllByText("iPhone snapshot").length).toBeGreaterThan(0);
     expect(screen.getByText(/No backend report history, automatic email send, or row-level lab write/i)).toBeInTheDocument();
+    const caseProofStatus = screen.getByRole("region", { name: "Executive CaseProof status" });
+    expect(within(caseProofStatus).getByRole("heading", { name: "CaseProof Status" })).toBeInTheDocument();
+    expect(within(caseProofStatus).getByRole("group", { name: "Executive CaseProof status summary" })).toBeInTheDocument();
+    expect(within(caseProofStatus).getByText("CaseProof platform status")).toBeInTheDocument();
+    expect(within(caseProofStatus).getByText("Synthetic / read-only")).toBeInTheDocument();
+    expect(within(caseProofStatus).getByText("Packet readiness preview")).toBeInTheDocument();
+    expect(within(caseProofStatus).getByText("Account isolation")).toBeInTheDocument();
+    expect(within(caseProofStatus).getByText("Lab directory posture")).toBeInTheDocument();
+    expect(within(caseProofStatus).getByText("External exchange")).toBeInTheDocument();
+    expect(within(caseProofStatus).getByText("No draft calls")).toBeInTheDocument();
+    expect(
+      within(caseProofStatus).getByText(
+        "Report-only status band - no CaseProof backend calls, write paths, export content, sends, uploads, AI calls, production flags, or PHI behavior are added."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofStatus).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofStatus).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofStatus).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofStatus).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofStatus).queryByRole("radio")).not.toBeInTheDocument();
+    expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
+    expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(screen.getByText("Recommended Actions")).toBeInTheDocument();
     expect(screen.getByText("In-House Lab Snapshot")).toBeInTheDocument();
     expect(screen.getByText("Provider Workload")).toBeInTheDocument();
@@ -3415,6 +3439,7 @@ describe("Clinic Case Manager web app", () => {
     const preview = screen.getByLabelText("Executive report preview") as HTMLTextAreaElement;
     expect(preview.value).toContain("CCM Executive Report - Month ending");
     expect(preview.value).toContain("Lab metrics: latest iPhone dashboard snapshot");
+    expect(preview.value).not.toContain("CaseProof platform status");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();

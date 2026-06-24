@@ -1,4 +1,4 @@
-import { ChartBar, Clipboard, Download, FileText, Layers, ListChecks, RefreshCw, Stethoscope } from "lucide-react";
+import { ChartBar, Clipboard, Download, FileText, Layers, ListChecks, RefreshCw, ShieldCheck, Stethoscope } from "lucide-react";
 import { useMemo, useState } from "react";
 import { StatusPill } from "../components/StatusPill";
 import {
@@ -159,6 +159,34 @@ export function ExecutiveReportPage({
             <span>Read-only report. No backend report history, automatic email send, or row-level lab write is performed.</span>
           </div>
         </div>
+      </section>
+
+      <section className="content-band executive-caseproof-band" aria-label="Executive CaseProof status">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Status</h2>
+            <span>Leadership snapshot from synthetic, already-gated readiness proof.</span>
+          </div>
+          <ShieldCheck size={22} />
+        </div>
+        <div className="executive-caseproof-summary" role="group" aria-label="Executive CaseProof status summary">
+          <div>
+            <strong>{report.caseProofStatus.summaryLabel}</strong>
+            <span>{report.caseProofStatus.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofStatus.summaryValue}</StatusPill>
+        </div>
+        <div className="executive-caseproof-grid" role="list" aria-label="Executive CaseProof status rows">
+          {report.caseProofStatus.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">{report.caseProofStatus.safetyNote}</p>
       </section>
 
       <section className="metric-grid executive-report-metrics" aria-label="Executive leadership metrics">

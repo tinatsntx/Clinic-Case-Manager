@@ -110,6 +110,21 @@ describe("executive report metrics", () => {
       value: "4",
       source: "iphone_snapshot"
     });
+    expect(report.caseProofStatus.summaryLabel).toBe("CaseProof platform status");
+    expect(report.caseProofStatus.summaryValue).toBe("Synthetic / read-only");
+    expect(report.caseProofStatus.summaryNote).toContain("draft gates visible");
+    expect(report.caseProofStatus.rows.map((row) => row.label)).toEqual([
+      "Packet readiness preview",
+      "Account isolation",
+      "Lab directory posture",
+      "External exchange"
+    ]);
+    expect(report.caseProofStatus.rows.find((row) => row.label === "External exchange")).toMatchObject({
+      value: "3/3",
+      statusLabel: "No draft calls"
+    });
+    expect(report.caseProofStatus.safetyNote).toContain("no CaseProof backend calls");
+    expect(report.textBody).not.toContain("CaseProof platform status");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

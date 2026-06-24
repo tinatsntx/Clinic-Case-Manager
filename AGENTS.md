@@ -88,6 +88,11 @@
 - When adding `.mjs` helpers that tests import through Vitest/vite-node, avoid shebangs in the imported module; put CLI entrypoints in a wrapper if needed.
 - Avoid committing secrets/tokens; document required env/config placeholders instead.
 - Prefer focused, low-risk diffs; avoid broad refactors that change behavior without tests.
+- Do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark.
+- Use the standard Codex model for implementation work and smaller/faster models for routine edits.
+- Run local tests before any push.
+- Do not trigger GitHub Code Review automatically.
+- Batch related changes into fewer commits when that preserves review clarity and safety.
 
 ## Review guidelines
 - Focus review comments on correctness, security, data handling, deployment, migration, and test risks.

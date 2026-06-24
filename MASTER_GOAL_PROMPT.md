@@ -26,6 +26,8 @@ Loop: read VISION.md -> read docs/caseproof-platform-roadmap.md -> read docs/vis
 2026-06-24 current-priority addendum: Slice 306 is complete locally as the Dashboard CaseProof demo workflow route-summary-layout preview summary plus Settings readiness rejected-health proof. The next visible local/dev slice should move to the dashboard route-summary-stack preview summary without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, upload/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 2026-06-24 Slice 307 addendum: Slice 307 is complete locally as the Dashboard CaseProof demo workflow route-summary-stack preview summary. The next visible local/dev slice should move to the dashboard route-summary-list preview summary without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, upload/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+
+2026-06-24 Slice 308 addendum: Slice 308 is complete locally as the Dashboard CaseProof demo workflow route-summary-list preview summary. The next visible local/dev slice should move to the dashboard route-summary-table preview summary without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, upload/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 ```
 
 ## Required Reading Before Work (in order)
@@ -62,6 +64,15 @@ Each cycle:
 11. Name the next slice and continue.
 
 A passing slice is not completion. Keep looping.
+
+## Tina's Standing Codex Preferences
+
+- Do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark.
+- Use the standard Codex model for implementation work.
+- Use smaller/faster models for routine edits.
+- Run local tests before any push.
+- Do not trigger GitHub Code Review automatically.
+- Batch related changes into fewer commits when that keeps the history clear and safe.
 
 ## Mainline And Writer Rules
 
@@ -666,7 +677,8 @@ Slice 307 update: Dashboard CaseProof demo workflow route-summary-stack preview 
 146. Slice 304 Dashboard CaseProof demo workflow route-summary-grid preview summary is complete locally as passive dashboard UI reusing the existing pure synthetic handoff route-summary-grid rows and reporting 1 visible row, 1 open item row, 2 parked rows, and 1 outside-demo row, with hosted CI proof recorded in Slice 305.
 147. Slice 305 Dashboard CaseProof demo workflow route-summary-panel preview summary is complete locally as passive dashboard UI reusing the existing pure synthetic handoff route-summary-panel rows and reporting 1 visible row, 1 open item row, 2 parked rows, and 1 outside-demo row, with hosted CI proof recorded in Slice 306.
 148. Slice 306 Dashboard CaseProof demo workflow route-summary-layout preview summary plus Settings readiness rejected-health proof is complete locally as passive dashboard/readiness evidence reusing the existing pure synthetic handoff route-summary-layout rows and existing Settings readiness panel, with hosted CI proof recorded in Slice 307.
-149. Slice 307 Dashboard CaseProof demo workflow route-summary-stack preview summary is complete locally as passive dashboard UI reusing the existing pure synthetic handoff route-summary-stack rows and reporting 1 visible row, 1 open item row, 2 parked rows, and 1 outside-demo row. Next safe work should keep visible product progress moving by adding a dashboard-level synthetic workflow route-summary-list preview summary, without dispatch, lab exchange, status writes, lab acceptance, public links, attachments, AI, production flag enablement, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+149. Slice 307 Dashboard CaseProof demo workflow route-summary-stack preview summary is complete locally as passive dashboard UI reusing the existing pure synthetic handoff route-summary-stack rows and reporting 1 visible row, 1 open item row, 2 parked rows, and 1 outside-demo row, with hosted CI proof recorded in Slice 308.
+150. Slice 308 Dashboard CaseProof demo workflow route-summary-list preview summary is complete locally as passive dashboard UI reusing the existing pure synthetic handoff route-summary-list rows and reporting 1 visible row, 1 open item row, 2 parked rows, and 1 outside-demo row. Next safe work should keep visible product progress moving by adding a dashboard-level synthetic workflow route-summary-table preview summary, without dispatch, lab exchange, status writes, lab acceptance, public links, attachments, AI, production flag enablement, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, broader terminal behavior, additional terminal draft writes, broader POST route draft persistence, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 ### Phase 0 — Documentation and compass update
 

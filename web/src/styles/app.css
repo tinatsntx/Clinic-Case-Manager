@@ -900,6 +900,7 @@ label {
 .dashboard-cp-demo-route-summary-boards,
 .dashboard-cp-demo-route-summary-grids,
 .dashboard-cp-demo-route-summary-layouts,
+.dashboard-cp-demo-route-summary-lists,
 .dashboard-cp-demo-route-summary-panels,
 .dashboard-cp-demo-route-summary-stacks,
 .dashboard-cp-demo-route-summary-watchlists {
@@ -987,6 +988,8 @@ label {
 .dashboard-cp-demo-route-summary-grid,
 .dashboard-cp-demo-route-summary-layout-summary,
 .dashboard-cp-demo-route-summary-layout,
+.dashboard-cp-demo-route-summary-list-summary,
+.dashboard-cp-demo-route-summary-list,
 .dashboard-cp-demo-route-summary-panel-summary,
 .dashboard-cp-demo-route-summary-panel,
 .dashboard-cp-demo-route-summary-stack-summary,
@@ -1075,6 +1078,8 @@ label {
 .dashboard-cp-demo-route-summary-grid div,
 .dashboard-cp-demo-route-summary-layout-summary div,
 .dashboard-cp-demo-route-summary-layout div,
+.dashboard-cp-demo-route-summary-list-summary div,
+.dashboard-cp-demo-route-summary-list div,
 .dashboard-cp-demo-route-summary-panel-summary div,
 .dashboard-cp-demo-route-summary-panel div,
 .dashboard-cp-demo-route-summary-stack-summary div,
@@ -1124,6 +1129,7 @@ label {
 .dashboard-cp-demo-route-summary-board-list,
 .dashboard-cp-demo-route-summary-grid-list,
 .dashboard-cp-demo-route-summary-layout-list,
+.dashboard-cp-demo-route-summary-list-list,
 .dashboard-cp-demo-route-summary-panel-list,
 .dashboard-cp-demo-route-summary-stack-list,
 .dashboard-cp-demo-route-summary-watchlist-list {
@@ -1169,6 +1175,7 @@ label {
 .dashboard-cp-demo-route-summary-board,
 .dashboard-cp-demo-route-summary-grid,
 .dashboard-cp-demo-route-summary-layout,
+.dashboard-cp-demo-route-summary-list,
 .dashboard-cp-demo-route-summary-panel,
 .dashboard-cp-demo-route-summary-stack,
 .dashboard-cp-demo-route-summary-watchlist {
@@ -1214,6 +1221,7 @@ label {
 .dashboard-cp-demo-route-summary-boards small,
 .dashboard-cp-demo-route-summary-grids small,
 .dashboard-cp-demo-route-summary-layouts small,
+.dashboard-cp-demo-route-summary-lists small,
 .dashboard-cp-demo-route-summary-panels small,
 .dashboard-cp-demo-route-summary-stacks small,
 .dashboard-cp-demo-route-summary-watchlists small {

@@ -19,6 +19,13 @@ import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isOverdueAtCdl, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import {
+  formatCaseProofHumanReviewDecisionSummary,
+  getSyntheticCaseProofHumanReviewPreview,
+  initialCaseProofHumanReviewDecisions,
+  summarizeCaseProofHumanReviewDecisions,
+  summarizeCaseProofHumanReviewPreview
+} from "../domain/caseProofHumanReviewPreview";
+import {
   getSyntheticCaseProofDemoPacketHandoffDependencies,
   getSyntheticCaseProofDemoPacketHandoffCompletions,
   getSyntheticCaseProofDemoPacketHandoffExceptions,
@@ -379,6 +386,12 @@ export function DashboardPage({
   const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
   const caseProofDemoWorkflowPreview = getSyntheticCaseProofDemoWorkflowPreview();
   const caseProofDemoWorkflowSummary = summarizeCaseProofDemoWorkflowPreview(caseProofDemoWorkflowPreview);
+  const caseProofHumanReviewPreview = getSyntheticCaseProofHumanReviewPreview();
+  const caseProofHumanReviewSummary = summarizeCaseProofHumanReviewPreview(caseProofHumanReviewPreview);
+  const caseProofHumanReviewDecisionSummary = summarizeCaseProofHumanReviewDecisions(
+    caseProofHumanReviewPreview,
+    initialCaseProofHumanReviewDecisions(caseProofHumanReviewPreview)
+  );
   const caseProofDemoWorkflowChecklist = getSyntheticCaseProofDemoWorkflowChecklist();
   const caseProofDemoWorkflowChecklistSummary =
     summarizeCaseProofDemoWorkflowChecklist(caseProofDemoWorkflowChecklist);
@@ -870,6 +883,60 @@ export function DashboardPage({
                   <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
                 </div>
               ))}
+            </div>
+          </div>
+          <div
+            className="dashboard-cp-demo-human-review"
+            role="group"
+            aria-label="CaseProof demo workflow human-review checkpoint summary"
+          >
+            <div className="dashboard-cp-demo-human-review-summary">
+              <div>
+                <strong>Human-review checkpoint</strong>
+                <small>
+                  {caseProofHumanReviewSummary.cleared} clear, {caseProofHumanReviewSummary.attention} needs review;{" "}
+                  {formatCaseProofHumanReviewDecisionSummary(caseProofHumanReviewDecisionSummary)}
+                </small>
+              </div>
+              <StatusPill tone={caseProofHumanReviewPreview.reviewTone}>
+                {caseProofHumanReviewPreview.reviewStatusLabel}
+              </StatusPill>
+            </div>
+            <div
+              className="dashboard-cp-demo-human-review-list"
+              role="list"
+              aria-label="CaseProof workflow human-review checkpoint items"
+            >
+              <div role="listitem" className="dashboard-cp-demo-human-review-item">
+                <div>
+                  <strong>Packet</strong>
+                  <small>{caseProofHumanReviewPreview.packetLabel}</small>
+                </div>
+                <StatusPill tone="neutral">{caseProofHumanReviewPreview.templateLabel}</StatusPill>
+              </div>
+              <div role="listitem" className="dashboard-cp-demo-human-review-item">
+                <div>
+                  <strong>Draft boundary</strong>
+                  <small>
+                    {caseProofHumanReviewPreview.draftStateLabel}; {caseProofHumanReviewPreview.manualPacketLabel}
+                  </small>
+                </div>
+                <StatusPill tone="warn">Review first</StatusPill>
+              </div>
+              <div role="listitem" className="dashboard-cp-demo-human-review-item">
+                <div>
+                  <strong>Exchange state</strong>
+                  <small>{caseProofHumanReviewPreview.exchangeLabel}</small>
+                </div>
+                <StatusPill tone="neutral">No action</StatusPill>
+              </div>
+              <div role="listitem" className="dashboard-cp-demo-human-review-item">
+                <div>
+                  <strong>Local-only proof</strong>
+                  <small>Dashboard readout is passive and changes no packet state.</small>
+                </div>
+                <StatusPill tone="neutral">Read-only</StatusPill>
+              </div>
             </div>
           </div>
           <div className="dashboard-cp-demo-blockers" role="group" aria-label="CaseProof demo workflow readiness blockers">

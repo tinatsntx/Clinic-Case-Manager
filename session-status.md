@@ -6,6 +6,8 @@ Updated: 2026-06-24
 
 Use Smooth Stack. Coordinate with Tina's exact GPT-5.5 Pro Standard mastermind thread only, without Chrome/browser control, through `.codex/mastermind-packet.md`, this status file, and GitHub.
 
+Standing model/push preferences: do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark; use standard Codex for implementation; use smaller/faster models for routine edits; run local tests before any push; do not trigger GitHub Code Review automatically; batch related changes into fewer commits when that preserves review clarity and safety.
+
 Mastermind thread:
 
 ```text
@@ -16,11 +18,12 @@ https://chatgpt.com/g/g-p-68fb8831e1608191bfa5e78bd79c45e9/c/6a3436d2-904c-83ea-
 
 - Repository: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Branch: `main`
-- Latest local-verified slice in this working tree: Slice 326 Settings-only CaseProof human-review local-only boundary proof.
-- Latest GitHub CI-verified CaseProof repository marker: `ad324dc7e24aed74b4a620964057db507226e921`
-- Latest GitHub CI evidence: Web Sync CI run `28113128050` passed for `ad324dc7e24aed74b4a620964057db507226e921`
-- Latest audited repository marker: `ad324dc7e24aed74b4a620964057db507226e921`; Web Sync CI run `28113128050` passed.
-- Current main marker before Slice 326: `b636208d4bed229d3c85a8d1d0c7f83d91784afa`; iOS Tests run `28113257460` and Build iOS IPA (unsigned) run `28113257582` passed.
+- Latest local-verified slice in this working tree: Slice 327 Dashboard CaseProof human-review checkpoint summary.
+- Latest GitHub CI-verified CaseProof repository marker: `32023d8971a90500b1dceb0f55dc6faff3785d28`
+- Latest GitHub CI evidence: Web Sync CI run `28114607998` passed for `32023d8971a90500b1dceb0f55dc6faff3785d28`
+- Latest audited repository marker: `32023d8971a90500b1dceb0f55dc6faff3785d28`; Web Sync CI run `28114607998` passed.
+- Current main marker before Slice 327: `32023d8971a90500b1dceb0f55dc6faff3785d28`; Web Sync CI run `28114607998` passed.
+- GitHub check for Slice 326: direct `gh run view 28114607998 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28114607998` completed successfully for `32023d8971a90500b1dceb0f55dc6faff3785d28`, with `artifact-guard`, `backend`, `security-scan`, `web`, and `compose-config` jobs successful.
 - GitHub check for Slice 325: direct `gh run view 28113128050 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28113128050` completed successfully for `ad324dc7e24aed74b4a620964057db507226e921`, with `security-scan`, `web`, `artifact-guard`, `compose-config`, and `backend` jobs successful.
 - GitHub check for current non-CaseProof main marker: direct `gh run view 28113257460 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt` returned iOS Tests completed successfully for `b636208d4bed229d3c85a8d1d0c7f83d91784afa`; direct `gh run view 28113257582 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt` returned Build iOS IPA (unsigned) completed successfully for the same marker.
 - GitHub check for Slice 323: direct `gh run view 28111406024 --repo tinatsntx/Clinic-Case-Manager --json databaseId,status,conclusion,headSha,url,name,displayTitle,workflowName,updatedAt,jobs` returned Web Sync CI run `28111406024` completed successfully for `0eca585040fa259b1043bb1c60beae274a0dd7b6`.
@@ -2538,6 +2541,15 @@ The CaseProof lab-directory backend API routes, Settings-only read-only web disp
 - Recorded hosted CI proof for Slice 325: Web Sync CI run `28113128050` passed for `ad324dc7e24aed74b4a620964057db507226e921`, with `security-scan`, `web`, `artifact-guard`, `compose-config`, and `backend` jobs successful.
 - Recorded latest non-CaseProof iOS reporting marker: `b636208d4bed229d3c85a8d1d0c7f83d91784afa` includes assistant CCs in combined doctor reports, with iOS Tests run `28113257460` and Build iOS IPA (unsigned) run `28113257582` passed.
 - This slice adds no backend route, API client method, new API call, storage, URL state, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
+## Slice 327 Verification Summary
+
+- Added a passive Dashboard CaseProof human-review checkpoint summary inside the existing synthetic workflow detail band.
+- Reused the existing pure synthetic human-review preview helpers to show `7 clear, 1 needs review; 6 confirmed, 0 corrected, 1 waived, 1 held` plus packet, template, draft boundary, exchange state, and local-only proof rows.
+- Hardened the App-level dashboard proof so the readout remains visible and exposes no button, link, textbox, checkbox, or radio controls.
+- Updated the backend human-review UI boundary guard so the proof is allowed only in the existing pure preview model, Settings, Dashboard, and shared styles while remaining absent from backend runtime, API client, and routes.
+- Recorded hosted CI proof for Slice 326: Web Sync CI run `28114607998` passed for `32023d8971a90500b1dceb0f55dc6faff3785d28`, with `artifact-guard`, `backend`, `security-scan`, `web`, and `compose-config` jobs successful.
+- Local verification passed: focused backend human-review UI boundary suite 1 file / 3 tests; web full suite 20 files / 334 tests on solo rerun after one isolated parallel-load timeout; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; dashboard human-review forbidden-control guard; refined secret-shaped added-line guard; PHI-shaped runtime added-line guard; stale current-marker guard; and `git diff --check` with CRLF warnings only.
+- This slice adds no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
 ## Next Action
 
-Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate after Slice 326 should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.
+Continue only in verified slices, but prioritize visible local/dev CaseProof product progress unless fixing a failing guard. The next implementation candidate after Slice 327 should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, while remaining local/dev bounded, read-only, no writes, no sending, no reminders, no notification, no escalation action, no alerts, no work assignment, no resolution action, no closure action, no archive action, no uploads/storage, no AI/model call, no production flag enablement, no live lab exchange, no public link, no account switching runtime, no operational routing decision, and no PHI behavior.

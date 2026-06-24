@@ -796,6 +796,37 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowReadinessChecklist).getByText("Exchange controls")).toBeInTheDocument();
     expect(within(workflowReadinessChecklist).getByText("Release safety")).toBeInTheDocument();
     expect(within(workflowReadinessChecklist).getByText("Review needed")).toBeInTheDocument();
+    const workflowHumanReview = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow human-review checkpoint summary"
+    });
+    expect(within(workflowHumanReview).getByText("Human-review checkpoint")).toBeInTheDocument();
+    expect(
+      within(workflowHumanReview).getByText("7 clear, 1 needs review; 6 confirmed, 0 corrected, 1 waived, 1 held")
+    ).toBeInTheDocument();
+    expect(within(workflowHumanReview).getByText("Staff review required")).toBeInTheDocument();
+    expect(within(workflowHumanReview).getByText("Packet")).toBeInTheDocument();
+    expect(within(workflowHumanReview).getByText("SYN-REVIEW-001")).toBeInTheDocument();
+    expect(within(workflowHumanReview).getByText("Single Crown")).toBeInTheDocument();
+    expect(within(workflowHumanReview).getByText("Draft boundary")).toBeInTheDocument();
+    expect(within(workflowHumanReview).getByText("Missing-info draft only; Blocked until review")).toBeInTheDocument();
+    expect(within(workflowHumanReview).getByText("Exchange state")).toBeInTheDocument();
+    expect(within(workflowHumanReview).getByText("No exchange action")).toBeInTheDocument();
+    expect(within(workflowHumanReview).getByText("Local-only proof")).toBeInTheDocument();
+    expect(
+      within(workflowHumanReview).getByText("Dashboard readout is passive and changes no packet state.")
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowHumanReview).getByRole("list", {
+          name: "CaseProof workflow human-review checkpoint items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(4);
+    expect(within(workflowHumanReview).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowHumanReview).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowHumanReview).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowHumanReview).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowHumanReview).queryByRole("radio")).not.toBeInTheDocument();
     const workflowReadinessBlockers = within(demoDetail).getByRole("group", {
       name: "CaseProof demo workflow readiness blockers"
     });

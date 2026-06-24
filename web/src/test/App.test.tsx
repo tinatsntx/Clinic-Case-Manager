@@ -2840,6 +2840,57 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryChips).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryChips).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryChips).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryTokens = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-token preview summary"
+    });
+    expect(within(workflowRouteSummaryTokens).getByText("Workflow route-summary-token preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryTokens).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryTokens).getByRole("list", {
+        name: "CaseProof workflow route-summary-token preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryTokens).getByRole("list", {
+          name: "CaseProof workflow route-summary-token preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummaryTokens).getByText("Packet route-summary-token preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).getByText("Staff note route-summary-token preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).getByText("Delivery route-summary-token preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).getByText("Exchange route-summary-token preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).getByText("Production route-summary-token preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryTokens).getByText(
+        "Synthetic packet route-summary-token context is visible for staff review; Settings does not send, assign, close, archive, or write status."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryTokens).getByText(
+        "Synthetic staff note remains the open route-summary-token preview item."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryTokens).getByText("Delivery route-summary-token context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryTokens).getByText("Exchange route-summary-token context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryTokens).getByText(
+        "Production route-summary-token context remains outside this synthetic Settings preview."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryTokens).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

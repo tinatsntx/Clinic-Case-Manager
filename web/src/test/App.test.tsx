@@ -2561,6 +2561,73 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryMetrics).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryMetrics).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryMetrics).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryIndicators = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-indicator preview summary"
+    });
+    expect(
+      within(workflowRouteSummaryIndicators).getByText("Workflow route-summary-indicator preview")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByRole("list", {
+        name: "CaseProof workflow route-summary-indicator preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryIndicators).getByRole("list", {
+          name: "CaseProof workflow route-summary-indicator preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(
+      within(workflowRouteSummaryIndicators).getByText("Packet route-summary-indicator preview")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText("Staff note route-summary-indicator preview")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText("Delivery route-summary-indicator preview")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText("Exchange route-summary-indicator preview")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText("Production route-summary-indicator preview")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText(
+        "Synthetic packet route-summary-indicator context is visible for staff review; Settings does not send, assign, close, archive, or write status."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText(
+        "Synthetic staff note remains the open route-summary-indicator preview item."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText(
+        "Delivery route-summary-indicator context stays parked in this demo."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText(
+        "Exchange route-summary-indicator context stays parked in this demo."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryIndicators).getByText(
+        "Production route-summary-indicator context remains outside this synthetic Settings preview."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryIndicators).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryIndicators).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryIndicators).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryIndicators).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryIndicators).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryIndicators).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();

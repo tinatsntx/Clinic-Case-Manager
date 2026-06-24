@@ -7,9 +7,10 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 
 - Current checkout: `C:\Users\mstin\code\Clinic-Case-Manager`
 - Current branch for active work: `main`, tracking `origin/main`.
-- Latest local-verified CaseProof slice before the next coordination update: Slice 325 hosted CI evidence refresh for Slice 324 Dashboard CaseProof demo workflow route-summary-pill preview summary.
-- Most recent audited coordination marker before this status update: `06b01226de90ff4b69056b3e62befb07092476e4`; direct GitHub run lookup returned Web Sync CI run `28112194800` completed successfully.
-- Latest CI-verified CaseProof slice: Slice 324 at `06b01226de90ff4b69056b3e62befb07092476e4`, with Web Sync CI run `28112194800` passed. Slice 323 has hosted proof at `0eca585040fa259b1043bb1c60beae274a0dd7b6` with Web Sync CI run `28111406024`.
+- Latest local-verified CaseProof slice before the next coordination update: Slice 326 Settings-only CaseProof human-review local-only boundary proof.
+- Most recent audited coordination marker before this status update: `ad324dc7e24aed74b4a620964057db507226e921`; direct GitHub run lookup returned Web Sync CI run `28113128050` completed successfully.
+- Latest CI-verified CaseProof slice: Slice 325 at `ad324dc7e24aed74b4a620964057db507226e921`, with Web Sync CI run `28113128050` passed. Slice 324 has hosted proof at `06b01226de90ff4b69056b3e62befb07092476e4` with Web Sync CI run `28112194800`.
+- Current main marker before Slice 326: `b636208d4bed229d3c85a8d1d0c7f83d91784afa`, with iOS Tests run `28113257460` and Build iOS IPA (unsigned) run `28113257582` passed.
 - Coordination mode: use Smooth Stack through `.codex/mastermind-packet.md`, `session-status.md`, commits on `origin/main`, and GitHub checks. Do not use Chrome or browser control for this loop.
 - Owner workflow override: work directly on `main`, commit, push, and ship from `origin/main`; avoid feature branches and PRs unless direct main push is blocked.
 - Current local note: unrelated `.claude/` remains untracked and untouched.
@@ -116,13 +117,28 @@ It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw lo
 - Slice 237 direct GitHub check: `gh run view 27987550676 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27987550676` completed successfully for `5aa8ded138ad32b5612d3a32006e5c66d8da366a`.
 - Slice 236 direct GitHub check: `gh run view 27986937344 --json databaseId,name,status,conclusion,headSha,url,updatedAt` returned Web Sync CI run `27986937344` completed successfully for `01708c4e49a0c9c627acb90390ee7313524355d2`.
 - Slice 235 direct GitHub check: `gh run list --commit 14b6673fff7433c71ef586a7a1d18c659558869d --limit 10 --json databaseId,name,status,conclusion,headSha,createdAt,updatedAt,url` returned Web Sync CI run `27982449108` completed successfully.
-- Current action: prioritize visible local/dev CaseProof product progress after Slice 325. The Settings-only readiness panel visibly states that it always renders, is read-only, and is synthetic-safe; the dashboard exposes the CaseProof readiness shortcut, the read-only CaseProof Demo shortcut, and the passive synthetic workflow detail band through route-summary-pill. The next safe target should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, still without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+- Current action: prioritize visible local/dev CaseProof product progress after Slice 326. The Settings-only readiness panel visibly states that it always renders, is read-only, and is synthetic-safe; the dashboard exposes the CaseProof readiness shortcut, the read-only CaseProof Demo shortcut, and the passive synthetic workflow detail band through route-summary-pill; the Settings-only human-review proof now visibly states that choices stay local and do not persist, transmit, publish, or change packet state. The next safe target should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, still without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 - Historical external-exchange checkpoints remain complete and recorded, including External exchange/send planning is complete, Pure external exchange/send non-dispatch contract is complete, the disabled external exchange/send runtime flag scaffold, External exchange/send route-manifest and disabled-route planning is complete, pure external exchange/send route-policy contract, and enabled synthetic metadata-only route policy adoption is complete.
+
+## 2026-06-24 CaseProof Slice 326 Human-Review Local-Only Boundary Proof
+
+- Added a visible Settings-only human-review boundary note stating that choices stay local to the preview and do not persist, transmit, publish, or change packet state.
+- Hardened the pure human-review preview tests so default decisions remain deterministic and polluted external decision keys are ignored.
+- Hardened the App-level Settings proof so the local-only boundary note remains visible alongside the existing no-extra-API, no-storage, no-action-control, and sensitive-field checks.
+- Recorded hosted CI proof for Slice 325: Web Sync CI run `28113128050` passed for `ad324dc7e24aed74b4a620964057db507226e921`, with `security-scan`, `web`, `artifact-guard`, `compose-config`, and `backend` jobs successful.
+- Recorded latest non-CaseProof iOS reporting marker: `b636208d4bed229d3c85a8d1d0c7f83d91784afa` includes assistant CCs in combined doctor reports, with iOS Tests run `28113257460` and Build iOS IPA (unsigned) run `28113257582` passed.
+- This slice adds no backend route, API client method, new API call, storage, URL state, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
+
+## 2026-06-24 Main Head iOS Reporting Evidence
+
+- Current main marker before Slice 326: `b636208d4bed229d3c85a8d1d0c7f83d91784afa`.
+- iOS Tests run `28113257460` passed for `b636208d4bed229d3c85a8d1d0c7f83d91784afa`.
+- Build iOS IPA (unsigned) run `28113257582` passed for `b636208d4bed229d3c85a8d1d0c7f83d91784afa`.
 
 ## 2026-06-24 CaseProof Slice 325 Hosted CI Evidence For Slice 324
 
-- Recorded hosted CI proof for Slice 324: Web Sync CI run `28112194800` passed for `06b01226de90ff4b69056b3e62befb07092476e4`, with `compose-config`, `security-scan`, `artifact-guard`, `backend`, and `web` jobs successful.
-- Updated coordination/status docs only so the latest CI-verified repository marker points at the Slice 324 dashboard route-summary-pill preview commit.
+- Recorded hosted CI proof for Slice 325: Web Sync CI run `28113128050` passed for `ad324dc7e24aed74b4a620964057db507226e921`, with `security-scan`, `web`, `artifact-guard`, `compose-config`, and `backend` jobs successful.
+- Updated coordination/status docs only so the latest CI-verified CaseProof repository marker points at the Slice 325 hosted-proof refresh commit.
 - This slice adds no app/runtime source, backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
 
 ## 2026-06-24 CaseProof Slice 324 Dashboard Route-Summary-Pill Preview Summary

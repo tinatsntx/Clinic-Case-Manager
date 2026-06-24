@@ -14,24 +14,28 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 325: hosted CI evidence refresh for Slice 324 Dashboard CaseProof demo workflow route-summary-pill preview summary.
+Slice 326: Settings-only CaseProof human-review local-only boundary proof.
 
 Commit identity:
 
 ```text
-Slice 325 local working tree in this commit; latest pushed marker before this slice is 06b01226de90ff4b69056b3e62befb07092476e4; latest CI-verified repository marker is 06b01226de90ff4b69056b3e62befb07092476e4
+Slice 326 local working tree in this commit; latest pushed marker before this slice is b636208d4bed229d3c85a8d1d0c7f83d91784afa; latest CI-verified CaseProof repository marker before this slice is ad324dc7e24aed74b4a620964057db507226e921
 ```
 
 Commit message:
 
 ```text
-docs: record CaseProof Slice 324 CI evidence
+test: harden CaseProof human-review local preview
 ```
 
 Observed results:
 
-- Recorded hosted CI proof for Slice 324: Web Sync CI run `28112194800` passed for `06b01226de90ff4b69056b3e62befb07092476e4`, with `compose-config`, `security-scan`, `artifact-guard`, `backend`, and `web` jobs successful.
-- This coordination slice updates docs/status only; it adds no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
+- Added a visible Settings-only human-review boundary note stating that choices stay local to the preview and do not persist, transmit, publish, or change packet state.
+- Hardened the pure human-review preview tests so default decisions remain deterministic and polluted external decision keys are ignored.
+- Hardened the App-level Settings proof so the local-only boundary note remains visible alongside the existing no-extra-API, no-storage, no-action-control, and sensitive-field checks.
+- Recorded hosted CI proof for Slice 325: Web Sync CI run `28113128050` passed for `ad324dc7e24aed74b4a620964057db507226e921`, with `security-scan`, `web`, `artifact-guard`, `compose-config`, and `backend` jobs successful.
+- Recorded latest non-CaseProof iOS reporting marker: `b636208d4bed229d3c85a8d1d0c7f83d91784afa` includes assistant CCs in combined doctor reports, with iOS Tests run `28113257460` and Build iOS IPA (unsigned) run `28113257582` passed.
+- This slice adds no backend route, API client method, new API call, storage, URL state, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
 - Previous visible app slice: Slice 324 added a passive Dashboard CaseProof demo workflow route-summary-pill preview summary inside the existing synthetic workflow detail band.
 - The Slice 324 summary reuses the existing pure synthetic handoff route-summary-pill rows and shows `1 visible, 1 open item, 2 parked, 1 outside demo` plus Packet route-summary-pill preview, Staff note route-summary-pill preview, Delivery route-summary-pill preview, Exchange route-summary-pill preview, and Production route-summary-pill preview.
 - Recorded hosted CI proof for Slice 323: Web Sync CI run `28111406024` passed for `0eca585040fa259b1043bb1c60beae274a0dd7b6`.
@@ -361,32 +365,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-06b01226de90ff4b69056b3e62befb07092476e4
+ad324dc7e24aed74b4a620964057db507226e921
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `28112194800` completed successfully. Slice 324 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `28113128050` completed successfully. Slice 325 is the latest CI-verified CaseProof slice in this packet update. The current main marker immediately before Slice 326 was `b636208d4bed229d3c85a8d1d0c7f83d91784afa`, with iOS Tests run `28113257460` and Build iOS IPA (unsigned) run `28113257582` passed.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 324: Dashboard CaseProof demo workflow route-summary-pill preview summary.
+Slice 325: hosted CI evidence refresh for Slice 324 Dashboard CaseProof demo workflow route-summary-pill preview summary.
 
 Commit pushed to `origin/main`:
 
 ```text
-06b01226de90ff4b69056b3e62befb07092476e4
+ad324dc7e24aed74b4a620964057db507226e921
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof demo route-summary-pills on dashboard
+docs: record CaseProof Slice 324 CI evidence
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `28112194800` passed for `06b01226de90ff4b69056b3e62befb07092476e4`.
-- Slice 324 local verification before push passed: focused App dashboard suite 1 file / 1 test; focused backend runtime-docs guard 1 file / 7 tests; web full suite 20 files / 333 tests; focused external-exchange route rerun 1 file / 45 tests after one isolated timeout in the first backend full run; backend full suite rerun 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime side-effect scan; runtime-surface file scan; secret-shaped added-line scan; PHI-shaped added-line scan; stale next-slice marker scan; literal CRLF escape scan; and `git diff --check` with CRLF warnings only.
-- This proves the Slice 324 Dashboard CaseProof demo workflow route-summary-pill preview summary on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `28113128050` passed for `ad324dc7e24aed74b4a620964057db507226e921`.
+- Slice 325 local verification before push passed: web full suite 20 files / 333 tests; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; secret-shaped added-line guard after excluding the guard-label phrase; PHI-shaped added-line guard; stale pending-CI marker guard; and `git diff --check` with CRLF warnings only.
+- This proves the Slice 325 hosted CI evidence refresh on hosted Web Sync CI; it adds no app/runtime source, backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
 ## Historical Earlier Local-Verified Reference
 
 Slice 76: record hosted CI evidence for Slice 75.
@@ -441,6 +445,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 325 should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 326 should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

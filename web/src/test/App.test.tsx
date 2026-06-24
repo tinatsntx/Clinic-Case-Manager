@@ -9477,6 +9477,7 @@ describe("Clinic Case Manager web app", () => {
     expect(within(reviewRegion).getByText("Missing-info draft only")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("Blocked until review")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("No exchange action")).toBeInTheDocument();
+    expect(within(reviewRegion).getByText("Human review choices stay local to this Settings preview. They do not persist, transmit, publish, or change packet state.")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("7 clear, 1 needs review")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("6 confirmed, 0 corrected, 1 waived, 1 held")).toBeInTheDocument();
     expect(within(reviewRegion).getByText("Shade")).toBeInTheDocument();

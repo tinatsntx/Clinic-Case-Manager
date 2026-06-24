@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   getSyntheticCaseProofHumanReviewPreview,
+  initialCaseProofHumanReviewDecisions,
+  summarizeCaseProofHumanReviewDecisions,
   summarizeCaseProofHumanReviewPreview
 } from "../domain/caseProofHumanReviewPreview";
 
@@ -65,5 +67,34 @@ describe("CaseProof human review preview", () => {
     expect(second.requirements.map((item) => item.key)).not.toContain("mutated");
     expect(second.requirements[0]?.label).toBe("Provider");
     expect(second.requirements).toHaveLength(8);
+  });
+
+  it("keeps decision summaries deterministic and ignores external decision keys", () => {
+    const preview = getSyntheticCaseProofHumanReviewPreview();
+    const decisions = initialCaseProofHumanReviewDecisions(preview);
+
+    expect(decisions).toMatchObject({
+      provider: "confirmed",
+      doctor_case_id: "confirmed",
+      requested_return_date: "confirmed",
+      tooth_number: "confirmed",
+      shade: "held",
+      scan_or_impression: "confirmed",
+      bite: "confirmed",
+      opposing: "waived"
+    });
+    expect(
+      summarizeCaseProofHumanReviewDecisions(preview, {
+        ...decisions,
+        shade: "corrected",
+        "external_extra": "confirmed"
+      })
+    ).toEqual({
+      total: 8,
+      confirmed: 6,
+      corrected: 1,
+      waived: 1,
+      held: 0
+    });
   });
 });

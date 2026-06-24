@@ -3665,6 +3665,9 @@ export function SettingsPage({
           <StatusPill tone={humanReviewPreview.reviewTone}>{humanReviewPreview.reviewStatusLabel}</StatusPill>
         </div>
         <div className="settings-human-review-preview">
+          <p className="settings-account-scope-note">
+            Human review choices stay local to this Settings preview. They do not persist, transmit, publish, or change packet state.
+          </p>
           <div className="settings-human-review-summary" role="group" aria-label="CaseProof human review summary">
             <div className="settings-info-row">
               <span className="settings-label">Packet:</span>

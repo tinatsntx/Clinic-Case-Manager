@@ -899,6 +899,7 @@ label {
 .dashboard-cp-demo-route-summary-queues,
 .dashboard-cp-demo-route-summary-boards,
 .dashboard-cp-demo-route-summary-grids,
+.dashboard-cp-demo-route-summary-layouts,
 .dashboard-cp-demo-route-summary-panels,
 .dashboard-cp-demo-route-summary-watchlists {
   border: 1px solid var(--ccm-divider);
@@ -983,6 +984,8 @@ label {
 .dashboard-cp-demo-route-summary-board,
 .dashboard-cp-demo-route-summary-grid-summary,
 .dashboard-cp-demo-route-summary-grid,
+.dashboard-cp-demo-route-summary-layout-summary,
+.dashboard-cp-demo-route-summary-layout,
 .dashboard-cp-demo-route-summary-panel-summary,
 .dashboard-cp-demo-route-summary-panel,
 .dashboard-cp-demo-route-summary-watchlist-summary,
@@ -1067,6 +1070,8 @@ label {
 .dashboard-cp-demo-route-summary-board div,
 .dashboard-cp-demo-route-summary-grid-summary div,
 .dashboard-cp-demo-route-summary-grid div,
+.dashboard-cp-demo-route-summary-layout-summary div,
+.dashboard-cp-demo-route-summary-layout div,
 .dashboard-cp-demo-route-summary-panel-summary div,
 .dashboard-cp-demo-route-summary-panel div,
 .dashboard-cp-demo-route-summary-watchlist-summary div,
@@ -1113,6 +1118,7 @@ label {
 .dashboard-cp-demo-route-summary-queue-list,
 .dashboard-cp-demo-route-summary-board-list,
 .dashboard-cp-demo-route-summary-grid-list,
+.dashboard-cp-demo-route-summary-layout-list,
 .dashboard-cp-demo-route-summary-panel-list,
 .dashboard-cp-demo-route-summary-watchlist-list {
   display: grid;
@@ -1156,6 +1162,7 @@ label {
 .dashboard-cp-demo-route-summary-queue,
 .dashboard-cp-demo-route-summary-board,
 .dashboard-cp-demo-route-summary-grid,
+.dashboard-cp-demo-route-summary-layout,
 .dashboard-cp-demo-route-summary-panel,
 .dashboard-cp-demo-route-summary-watchlist {
   border-top: 1px solid var(--ccm-divider);
@@ -1199,6 +1206,7 @@ label {
 .dashboard-cp-demo-route-summary-queues small,
 .dashboard-cp-demo-route-summary-boards small,
 .dashboard-cp-demo-route-summary-grids small,
+.dashboard-cp-demo-route-summary-layouts small,
 .dashboard-cp-demo-route-summary-panels small,
 .dashboard-cp-demo-route-summary-watchlists small {
   color: var(--ccm-secondary-text);

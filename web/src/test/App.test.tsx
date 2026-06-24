@@ -2063,6 +2063,55 @@ describe("Clinic Case Manager web app", () => {
     expect(within(workflowRouteSummaryPanels).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryPanels).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(workflowRouteSummaryPanels).queryByRole("radio")).not.toBeInTheDocument();
+    const workflowRouteSummaryLayouts = within(demoDetail).getByRole("group", {
+      name: "CaseProof demo workflow route-summary-layout preview summary"
+    });
+    expect(within(workflowRouteSummaryLayouts).getByText("Workflow route-summary-layout preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryLayouts).getByText("1 visible, 1 open item, 2 parked, 1 outside demo")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryLayouts).getByRole("list", {
+        name: "CaseProof workflow route-summary-layout preview items"
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowRouteSummaryLayouts).getByRole("list", {
+          name: "CaseProof workflow route-summary-layout preview items"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(5);
+    expect(within(workflowRouteSummaryLayouts).getByText("Packet route-summary-layout preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).getByText("Staff note route-summary-layout preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).getByText("Delivery route-summary-layout preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).getByText("Exchange route-summary-layout preview")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).getByText("Production route-summary-layout preview")).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryLayouts).getByText(
+        "Synthetic packet route-summary-layout context is visible for staff review; Settings does not send, assign, close, archive, or write status."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryLayouts).getByText("Synthetic staff note remains the open route-summary-layout preview item.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryLayouts).getByText("Delivery route-summary-layout context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryLayouts).getByText("Exchange route-summary-layout context stays parked in this demo.")
+    ).toBeInTheDocument();
+    expect(
+      within(workflowRouteSummaryLayouts).getByText(
+        "Production route-summary-layout context remains outside this synthetic Settings preview."
+      )
+    ).toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).getByText("Read-only")).toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(workflowRouteSummaryLayouts).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("button")).not.toBeInTheDocument();
     expect(within(demoDetail).queryByRole("link")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
@@ -3976,6 +4025,42 @@ describe("Clinic Case Manager web app", () => {
     expect(within(readinessDetails).getByText("Unavailable")).toBeInTheDocument();
     expect(within(readinessDetails).getByText("The sync backend health check has not completed successfully.")).toBeInTheDocument();
     expect(within(readinessRegion).getAllByText("Start the sync backend and reload Settings.")).toHaveLength(2);
+    expect(within(readinessRegion).getAllByText("External-exchange draft status")).toHaveLength(2);
+    expect(within(readinessRegion).getAllByText("Feature flag/gate status")).toHaveLength(2);
+    expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(readinessRegion).queryByRole("radio")).not.toBeInTheDocument();
+    expect(readinessRegion.querySelector("a,button,input,select,textarea,form")).toBeNull();
+  });
+
+  it("keeps the CaseProof readiness panel visible when backend health rejects", async () => {
+    const api = makeApi({
+      health: vi.fn().mockRejectedValue(new Error("synthetic backend offline")),
+      listCaseProofAccountScopes: vi.fn().mockResolvedValue(null),
+      listCaseProofLabDirectoryEntries: vi.fn().mockResolvedValue(null)
+    });
+
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Settings" }));
+
+    const readinessRegion = await screen.findByRole("region", { name: "CaseProof readiness" });
+    await waitFor(() => expect(api.listCaseProofLabDirectoryEntries).toHaveBeenCalledTimes(1));
+
+    const readinessDashboard = within(readinessRegion).getByRole("group", { name: "CaseProof readiness dashboard" });
+    expect(within(readinessDashboard).getByText("CaseProof status")).toBeInTheDocument();
+    expect(within(readinessDashboard).getByText("Backend offline")).toBeInTheDocument();
+    expect(
+      within(readinessDashboard).getByText("Settings is waiting for the sync backend before checking CaseProof readiness.")
+    ).toBeInTheDocument();
+    const readinessDetails = within(readinessRegion).getByRole("group", { name: "CaseProof readiness detail checks" });
+    expect(within(readinessDetails).getByText("Backend availability")).toBeInTheDocument();
+    expect(within(readinessDetails).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(readinessRegion).getAllByText("Start the sync backend and reload Settings.")).toHaveLength(2);
+    expect(within(readinessRegion).getAllByText("Account-scope status")).toHaveLength(2);
+    expect(within(readinessRegion).getAllByText("Lab-directory status")).toHaveLength(2);
     expect(within(readinessRegion).getAllByText("External-exchange draft status")).toHaveLength(2);
     expect(within(readinessRegion).getAllByText("Feature flag/gate status")).toHaveLength(2);
     expect(within(readinessRegion).queryByRole("button")).not.toBeInTheDocument();

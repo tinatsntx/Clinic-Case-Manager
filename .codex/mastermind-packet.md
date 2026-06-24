@@ -14,26 +14,26 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 336: Executive Report CaseProof practice scorecard.
+Slice 337: hosted CI evidence refresh for Slice 336.
 
 Commit identity:
 
 ```text
-Slice 336 local working tree in this commit; latest pushed marker before this slice is 7ebfa58e54d3c7a0eb68304648ca26acf93b89fd; latest CI-verified CaseProof repository marker before this slice is a36421512f56ac5a1349ea729280f25eb91d3a06
+Slice 337 local working tree in this commit; latest pushed marker before this slice is 26f942b5916c26e4e3e865e9954b0bcd58394623; latest CI-verified CaseProof repository marker before this slice is 26f942b5916c26e4e3e865e9954b0bcd58394623
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof practice scorecard on executive report
+docs: record CaseProof Slice 336 CI evidence
 ```
 
 Observed results:
 
-- Added a passive Executive Report CaseProof Practice Scorecard band that reuses the existing synthetic human-review proof to show completeness preview, top missing item, local human-review decision counts, and future remake/rework input posture.
-- Kept the new scorecard report-only and synthetic-safe: no controls, no new backend route, no API client method, no CaseProof account-scope or lab-directory API calls, no copy/download/export text-body change, no storage, no URL state, no writes, no sends, no uploads, no AI/model calls, no production flag enablement, no account switching, no account-scoped case filtering, no operational routing decision, no lab exchange, no status-event write, no public-link behavior, and no PHI behavior.
-- Local verification passed: focused web Executive Report suite 2 files / 107 tests; focused backend CaseProof/reporting guard suite 9 files / 96 tests; web full suite 22 files / 342 tests; backend full suite 153 files / 1391 tests; web production build with the existing large-chunk warning only; backend build; Docker compose config; `git diff --check` with CRLF warnings only; runtime/API/storage/export-boundary scan; and credential-shaped added-line scan.
-- Current worktree note before staging: unrelated Swift diffs under `Sources/` and `Tests/`, plus untracked `Sources/Services/LabWorkStepCompletionService.swift`, are present and intentionally unstaged/untouched for this CaseProof reporting slice.
+- Recorded hosted CI proof for Slice 336: Web Sync CI run `28123216125` passed for `26f942b5916c26e4e3e865e9954b0bcd58394623`, with `artifact-guard`, `backend`, `compose-config`, `web`, and `security-scan` jobs successful.
+- Kept this update docs/status-only: no app/runtime source, backend route, API client method, new API call, storage, URL state, action control, form control, export content, write path, production flag enablement, account switching, account-scoped authorization, account-scoped case filtering, operational routing decision, send, verify, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
+- Previous visible app slice: Slice 336 added a passive Executive Report CaseProof Practice Scorecard band that reuses existing synthetic human-review proof to show completeness preview, top missing item, local human-review decision counts, and future remake/rework input posture, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof scorecard content added to the report copy/download/export body.
+- Current worktree note before staging: unrelated Swift diffs under `Sources/` and `Tests/`, plus untracked `Sources/Services/LabWorkStepCompletionService.swift`, are present and intentionally unstaged/untouched for this CaseProof evidence slice.
 - Previous docs slice: Slice 335 recorded hosted CI proof for Slice 334: Web Sync CI run `28122146751` passed for `a36421512f56ac5a1349ea729280f25eb91d3a06`, with `security-scan`, `compose-config`, `web`, `backend`, and `artifact-guard` jobs successful.
 - Previous visible app slice: Slice 334 added a passive Executive Report CaseProof Status band that reuses existing synthetic packet readiness, account-isolation, lab-directory posture, and external-exchange draft-gate proof, with no controls, no CaseProof account-scope or lab-directory API calls, and no CaseProof content added to the report copy/download/export body.
 - Previous visible app slice: Slice 332 added a passive Dashboard CaseProof external-exchange draft-gate snapshot that shows synthetic gates for draft preparation, exchange runtime path, and production boundary.
@@ -451,6 +451,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 336 should continue visible product progress on read-only owner/reporting surfaces, such as a synthetic missing-item trend or lab-owner scorecard preview, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 337 should continue visible product progress on read-only owner/reporting surfaces, such as a synthetic missing-item trend or lab-owner scorecard preview, without writes, exports, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

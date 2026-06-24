@@ -938,6 +938,37 @@ export function DashboardPage({
                 <StatusPill tone="neutral">Read-only</StatusPill>
               </div>
             </div>
+            <div
+              className="dashboard-cp-demo-human-review-requirements"
+              role="group"
+              aria-label="CaseProof demo workflow human-review requirement snapshot"
+            >
+              <div className="dashboard-cp-demo-human-review-requirement-summary">
+                <div>
+                  <strong>Requirement snapshot</strong>
+                  <small>
+                    {caseProofHumanReviewSummary.total} items; {caseProofHumanReviewSummary.cleared} clear,{" "}
+                    {caseProofHumanReviewSummary.attention} needs review
+                  </small>
+                </div>
+                <StatusPill tone="neutral">Synthetic</StatusPill>
+              </div>
+              <div
+                className="dashboard-cp-demo-human-review-requirement-list"
+                role="list"
+                aria-label="CaseProof human-review requirement rows"
+              >
+                {caseProofHumanReviewPreview.requirements.map((item) => (
+                  <div key={item.key} role="listitem" className="dashboard-cp-demo-human-review-requirement">
+                    <div>
+                      <strong>{item.label}</strong>
+                      <small>{item.evidence}</small>
+                    </div>
+                    <StatusPill tone={item.tone}>{item.statusLabel}</StatusPill>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
           <div className="dashboard-cp-demo-blockers" role="group" aria-label="CaseProof demo workflow readiness blockers">
             <div className="dashboard-cp-demo-blocker-summary">

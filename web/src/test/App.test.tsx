@@ -822,6 +822,30 @@ describe("Clinic Case Manager web app", () => {
         })
       ).getAllByRole("listitem")
     ).toHaveLength(4);
+    const workflowHumanReviewRequirements = within(workflowHumanReview).getByRole("group", {
+      name: "CaseProof demo workflow human-review requirement snapshot"
+    });
+    expect(within(workflowHumanReviewRequirements).getByText("Requirement snapshot")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getByText("8 items; 7 clear, 1 needs review")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getByText("Synthetic")).toBeInTheDocument();
+    expect(
+      within(
+        within(workflowHumanReviewRequirements).getByRole("list", {
+          name: "CaseProof human-review requirement rows"
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(8);
+    expect(within(workflowHumanReviewRequirements).getByText("Provider")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getByText("Doctor case ID")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getByText("Requested return")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getByText("Tooth number")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getByText("Shade")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getByText("Scan or impression")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getByText("Bite record")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getByText("Opposing model or scan")).toBeInTheDocument();
+    expect(within(workflowHumanReviewRequirements).getAllByText("Present")).toHaveLength(4);
+    expect(within(workflowHumanReviewRequirements).getAllByText("Received")).toHaveLength(2);
+    expect(within(workflowHumanReviewRequirements).getByText("Waived with reason")).toBeInTheDocument();
     expect(within(workflowHumanReview).queryByRole("button")).not.toBeInTheDocument();
     expect(within(workflowHumanReview).queryByRole("link")).not.toBeInTheDocument();
     expect(within(workflowHumanReview).queryByRole("textbox")).not.toBeInTheDocument();

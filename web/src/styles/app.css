@@ -864,6 +864,7 @@ label {
 
 .dashboard-cp-demo-readiness,
 .dashboard-cp-demo-human-review,
+.dashboard-cp-demo-human-review-requirements,
 .dashboard-cp-demo-blockers,
 .dashboard-cp-demo-dependencies,
 .dashboard-cp-demo-review-states,
@@ -933,6 +934,8 @@ label {
 .dashboard-cp-demo-readiness-item,
 .dashboard-cp-demo-human-review-summary,
 .dashboard-cp-demo-human-review-item,
+.dashboard-cp-demo-human-review-requirement-summary,
+.dashboard-cp-demo-human-review-requirement,
 .dashboard-cp-demo-blocker-summary,
 .dashboard-cp-demo-blocker,
 .dashboard-cp-demo-dependency-summary,
@@ -1057,6 +1060,8 @@ label {
 .dashboard-cp-demo-readiness-item div,
 .dashboard-cp-demo-human-review-summary div,
 .dashboard-cp-demo-human-review-item div,
+.dashboard-cp-demo-human-review-requirement-summary div,
+.dashboard-cp-demo-human-review-requirement div,
 .dashboard-cp-demo-blocker-summary div,
 .dashboard-cp-demo-blocker div,
 .dashboard-cp-demo-dependency-summary div,
@@ -1178,6 +1183,7 @@ label {
 
 .dashboard-cp-demo-readiness-list,
 .dashboard-cp-demo-human-review-list,
+.dashboard-cp-demo-human-review-requirement-list,
 .dashboard-cp-demo-blocker-list,
 .dashboard-cp-demo-dependency-list,
 .dashboard-cp-demo-review-state-list,
@@ -1241,6 +1247,7 @@ label {
 
 .dashboard-cp-demo-readiness-item,
 .dashboard-cp-demo-human-review-item,
+.dashboard-cp-demo-human-review-requirement,
 .dashboard-cp-demo-blocker,
 .dashboard-cp-demo-dependency,
 .dashboard-cp-demo-review-state,
@@ -1304,6 +1311,7 @@ label {
 
 .dashboard-cp-demo-readiness small,
 .dashboard-cp-demo-human-review small,
+.dashboard-cp-demo-human-review-requirements small,
 .dashboard-cp-demo-blockers small,
 .dashboard-cp-demo-dependencies small,
 .dashboard-cp-demo-review-states small,

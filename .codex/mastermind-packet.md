@@ -14,29 +14,29 @@ Updated: 2026-06-24
 
 ## Latest Local-Verified Slice
 
-Slice 327: Dashboard CaseProof human-review checkpoint summary.
+Slice 328: Dashboard CaseProof human-review requirement snapshot.
 
 Commit identity:
 
 ```text
-Slice 327 local working tree in this commit; latest pushed marker before this slice is 32023d8971a90500b1dceb0f55dc6faff3785d28; latest CI-verified CaseProof repository marker before this slice is 32023d8971a90500b1dceb0f55dc6faff3785d28
+Slice 328 local working tree in this commit; latest pushed marker before this slice is 86bb0a7f26eaecb31010bfb7aefdaf7513d10773; latest CI-verified CaseProof repository marker before this slice is 86bb0a7f26eaecb31010bfb7aefdaf7513d10773
 ```
 
 Commit message:
 
 ```text
-feat: show CaseProof human-review checkpoint on dashboard
+feat: show CaseProof human-review requirements on dashboard
 ```
 
 Observed results:
 
-- Added a passive Dashboard CaseProof human-review checkpoint summary inside the existing synthetic workflow detail band.
-- Reused the existing pure synthetic human-review preview helpers to show `7 clear, 1 needs review; 6 confirmed, 0 corrected, 1 waived, 1 held` plus packet, template, draft boundary, exchange state, and local-only proof rows.
-- Hardened the App-level dashboard proof so the readout remains visible and exposes no button, link, textbox, checkbox, or radio controls.
-- Updated the backend human-review UI boundary guard so the proof is allowed only in the existing pure preview model, Settings, Dashboard, and shared styles while remaining absent from backend runtime, API client, and routes.
-- Recorded hosted CI proof for Slice 326: Web Sync CI run `28114607998` passed for `32023d8971a90500b1dceb0f55dc6faff3785d28`, with `artifact-guard`, `backend`, `security-scan`, `web`, and `compose-config` jobs successful.
-- Local verification passed: focused backend human-review UI boundary suite 1 file / 3 tests; web full suite 20 files / 334 tests on solo rerun after one isolated parallel-load timeout; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; dashboard human-review forbidden-control guard; refined secret-shaped added-line guard; PHI-shaped runtime added-line guard; stale current-marker guard; and `git diff --check` with CRLF warnings only.
+- Added a passive Dashboard CaseProof human-review requirement snapshot under the existing synthetic checkpoint.
+- Reused the existing pure synthetic human-review preview helper to show all eight requirement rows, including present scalar fields, the missing shade row, received scan/bite rows, and the waived opposing-model row.
+- Hardened the App-level dashboard proof so the requirement snapshot remains visible and the human-review readout exposes no button, link, textbox, checkbox, or radio controls.
+- Recorded hosted CI proof for Slice 327: Web Sync CI run `28115539081` passed for `86bb0a7f26eaecb31010bfb7aefdaf7513d10773`, with `compose-config`, `artifact-guard`, `web`, `security-scan`, and `backend` jobs successful.
+- Local verification passed: focused App dashboard suite 1 file / 1 test; focused backend human-review UI boundary suite 1 file / 3 tests; web full suite 20 files / 334 tests; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; dashboard human-review requirement forbidden-control guard; refined secret-shaped added-line guard; PHI-shaped runtime added-line guard; stale current-marker guard; and `git diff --check` with CRLF warnings only.
 - This slice adds no backend route, API client method, new API call, storage, URL state, action control, form control, write path, production flag enablement, account switching, operational routing decision, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, or PHI behavior.
+- Previous visible app slice: Slice 327 added a passive Dashboard CaseProof human-review checkpoint summary inside the existing synthetic workflow detail band.
 - Previous visible app slice: Slice 326 added a Settings-only CaseProof human-review local-only boundary proof and hardened pure/App coverage for deterministic local decisions.
 - Previous visible app slice: Slice 324 added a passive Dashboard CaseProof demo workflow route-summary-pill preview summary inside the existing synthetic workflow detail band.
 - The Slice 324 summary reuses the existing pure synthetic handoff route-summary-pill rows and shows `1 visible, 1 open item, 2 parked, 1 outside demo` plus Packet route-summary-pill preview, Staff note route-summary-pill preview, Delivery route-summary-pill preview, Exchange route-summary-pill preview, and Production route-summary-pill preview.
@@ -367,32 +367,32 @@ Observed results:
 The most recent audited coordination marker before this status update is:
 
 ```text
-32023d8971a90500b1dceb0f55dc6faff3785d28
+86bb0a7f26eaecb31010bfb7aefdaf7513d10773
 ```
 
-Direct GitHub run lookup for that marker returned Web Sync CI run `28114607998` completed successfully. Slice 326 is the latest CI-verified CaseProof slice in this packet update.
+Direct GitHub run lookup for that marker returned Web Sync CI run `28115539081` completed successfully. Slice 327 is the latest CI-verified CaseProof slice in this packet update.
 
 ## Latest CI-Verified CaseProof Slice
 
-Slice 326: Settings-only CaseProof human-review local-only boundary proof.
+Slice 327: Dashboard CaseProof human-review checkpoint summary.
 
 Commit pushed to `origin/main`:
 
 ```text
-32023d8971a90500b1dceb0f55dc6faff3785d28
+86bb0a7f26eaecb31010bfb7aefdaf7513d10773
 ```
 
 Commit message:
 
 ```text
-test: harden CaseProof human-review local preview
+feat: show CaseProof human-review checkpoint on dashboard
 ```
 
 Observed results:
 
-- Direct GitHub run proof: Web Sync CI run `28114607998` passed for `32023d8971a90500b1dceb0f55dc6faff3785d28`.
-- Slice 326 local verification before push passed: focused App human-review proof 1 file / 1 test; focused pure human-review preview suite 1 file / 4 tests; focused backend human-review/runtime-doc guard suite 2 files / 10 tests; web full suite 20 files / 334 tests; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; secret-shaped added-line guard; PHI-shaped added-line guard; stale marker guard; human-review forbidden-token guard; and `git diff --check` with CRLF warnings only.
-- This proves the Slice 326 Settings-only CaseProof human-review local-only boundary proof on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
+- Direct GitHub run proof: Web Sync CI run `28115539081` passed for `86bb0a7f26eaecb31010bfb7aefdaf7513d10773`.
+- Slice 327 local verification before push passed: focused backend human-review UI boundary suite 1 file / 3 tests; web full suite 20 files / 334 tests on solo rerun after one isolated parallel-load timeout; backend full suite 153 files / 1391 tests; web production build; backend build; changed-files guard; runtime-surface guard; dashboard human-review forbidden-control guard; refined secret-shaped added-line guard; PHI-shaped runtime added-line guard; stale current-marker guard; and `git diff --check` with CRLF warnings only.
+- This proves the Slice 327 Dashboard CaseProof human-review checkpoint summary on hosted Web Sync CI; it adds no backend route, API client method, new API call, storage, URL state, write path, sending, follow-up scheduling, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, lab exchange, status-event write, public link behavior, upload/storage behavior, AI/model call, production flag enablement, account switching, account-scoped case filtering, operational routing decision, or PHI behavior.
 ## Historical Earlier Local-Verified Reference
 
 Slice 76: record hosted CI evidence for Slice 75.
@@ -447,6 +447,6 @@ Observed results:
 
 ## Next Proposed Slice
 
-Next active candidate after Slice 327 should choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
+Next active candidate after Slice 328 should prefer a read-only Dashboard account-scope snapshot or choose the next unmet visible CaseProof platform slice from `MASTER_GOAL_PROMPT.md`, without writes, sending, reminders, notification, escalation action, alerts, work assignment, resolution action, closure action, archive action, uploads/storage, AI/model calls, production flag enablement, live lab exchange, public links, account switching runtime, account-scoped case filtering, operational routing decisions, or PHI behavior.
 
 Standing move-forward approval is recorded for continuing into the next slice. Keep it contract-first, synthetic, disabled/default-false where applicable, and do not bundle production enablement, writes, lab exchange, actual public link issuance, uploads/storage, AI/model calls, AI prompt/response/result storage, or PHI behavior unless the slice records the operational scope and passes the relevant gates.

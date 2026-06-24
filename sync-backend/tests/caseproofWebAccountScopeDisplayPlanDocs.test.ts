@@ -224,6 +224,7 @@ describe("CaseProof web account-scope display boundary", () => {
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain("Open CaseProof readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain('aria-label="Executive CaseProof status"');
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain('aria-label="Executive CaseProof practice scorecard"');
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain('aria-label="Executive CaseProof missing-item trend"');
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(
       /\b(?:listCaseProofAccountScopes|accountScopes?|activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u
     );

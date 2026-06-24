@@ -3451,6 +3451,25 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofScorecard).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(caseProofScorecard).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofScorecard).queryByRole("radio")).not.toBeInTheDocument();
+    const caseProofTrend = screen.getByRole("region", { name: "Executive CaseProof missing-item trend" });
+    expect(within(caseProofTrend).getByRole("heading", { name: "CaseProof Missing-Item Trend" })).toBeInTheDocument();
+    expect(within(caseProofTrend).getByRole("group", { name: "Executive CaseProof missing-item trend summary" })).toBeInTheDocument();
+    expect(within(caseProofTrend).getByText("Synthetic missing-item trend")).toBeInTheDocument();
+    expect(within(caseProofTrend).getByText("3-month preview")).toBeInTheDocument();
+    expect(within(caseProofTrend).getByText("Current synthetic month")).toBeInTheDocument();
+    expect(within(caseProofTrend).getByText("Prior synthetic month")).toBeInTheDocument();
+    expect(within(caseProofTrend).getByText("Baseline synthetic month")).toBeInTheDocument();
+    expect(within(caseProofTrend).getByText("Reference only")).toBeInTheDocument();
+    expect(
+      within(caseProofTrend).getByText(
+        "Report-only trend preview - uses synthetic completeness counts only and stays out of copy/download output, backend calls, writes, sends, uploads, AI calls, production flags, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofTrend).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofTrend).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofTrend).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofTrend).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofTrend).queryByRole("radio")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(screen.getByText("Recommended Actions")).toBeInTheDocument();
@@ -3462,6 +3481,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).toContain("Lab metrics: latest iPhone dashboard snapshot");
     expect(preview.value).not.toContain("CaseProof platform status");
     expect(preview.value).not.toContain("Practice submission-quality scorecard");
+    expect(preview.value).not.toContain("Synthetic missing-item trend");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();

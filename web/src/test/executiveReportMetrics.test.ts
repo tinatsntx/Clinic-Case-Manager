@@ -144,6 +144,20 @@ describe("executive report metrics", () => {
     });
     expect(report.caseProofPracticeScorecard.safetyNote).toContain("stays out of copy/download output");
     expect(report.textBody).not.toContain("Practice submission-quality scorecard");
+    expect(report.caseProofMissingItemTrend.summaryLabel).toBe("Synthetic missing-item trend");
+    expect(report.caseProofMissingItemTrend.summaryValue).toBe("3-month preview");
+    expect(report.caseProofMissingItemTrend.summaryNote).toContain("1 current missing item");
+    expect(report.caseProofMissingItemTrend.rows.map((row) => row.label)).toEqual([
+      "Current synthetic month",
+      "Prior synthetic month",
+      "Baseline synthetic month"
+    ]);
+    expect(report.caseProofMissingItemTrend.rows.find((row) => row.label === "Current synthetic month")).toMatchObject({
+      value: "1 missing",
+      statusLabel: "Shade"
+    });
+    expect(report.caseProofMissingItemTrend.safetyNote).toContain("stays out of copy/download output");
+    expect(report.textBody).not.toContain("Synthetic missing-item trend");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

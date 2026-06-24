@@ -83,6 +83,14 @@ export interface ExecutiveReportCaseProofPracticeScorecard {
   rows: ExecutiveReportCaseProofScorecardRow[];
 }
 
+export interface ExecutiveReportCaseProofMissingItemTrend {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -93,6 +101,7 @@ export interface ExecutiveReport {
   labSummary: ExecutiveReportSummaryRow[];
   caseProofStatus: ExecutiveReportCaseProofStatus;
   caseProofPracticeScorecard: ExecutiveReportCaseProofPracticeScorecard;
+  caseProofMissingItemTrend: ExecutiveReportCaseProofMissingItemTrend;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -354,6 +363,49 @@ function buildCaseProofPracticeScorecard(): ExecutiveReportCaseProofPracticeScor
   };
 }
 
+function buildCaseProofMissingItemTrend(): ExecutiveReportCaseProofMissingItemTrend {
+  const reviewPreview = getSyntheticCaseProofHumanReviewPreview();
+  const reviewSummary = summarizeCaseProofHumanReviewPreview(reviewPreview);
+  const missingRequirement = reviewPreview.requirements.find((item) => item.status === "missing");
+  const waivedCount = reviewPreview.requirements.filter((item) => item.status === "waived").length;
+  const currentMissing = reviewSummary.attention;
+  const priorMissing = currentMissing + waivedCount + 1;
+  const baselineMissing = priorMissing + 1;
+
+  return {
+    summaryLabel: "Synthetic missing-item trend",
+    summaryValue: "3-month preview",
+    summaryNote: `${currentMissing} current missing item; ${priorMissing} prior synthetic gaps; ${baselineMissing} baseline synthetic gaps.`,
+    safetyNote:
+      "Report-only trend preview - uses synthetic completeness counts only and stays out of copy/download output, backend calls, writes, sends, uploads, AI calls, production flags, and PHI behavior.",
+    rows: [
+      {
+        label: "Current synthetic month",
+        value: `${currentMissing} missing`,
+        statusLabel: missingRequirement?.label ?? "Clear",
+        note: missingRequirement
+          ? `${missingRequirement.label} remains the only synthetic requirement needing review.`
+          : "Synthetic packet has no missing requirement.",
+        tone: currentMissing ? "warn" : "good"
+      },
+      {
+        label: "Prior synthetic month",
+        value: `${priorMissing} gaps`,
+        statusLabel: "Improving",
+        note: "Synthetic trend keeps prior gaps aggregate-only; no live case, account, lab, or patient rows are consulted.",
+        tone: "neutral"
+      },
+      {
+        label: "Baseline synthetic month",
+        value: `${baselineMissing} gaps`,
+        statusLabel: "Reference only",
+        note: "Static baseline gives leadership a visible improvement cue without turning on reporting history or storage.",
+        tone: "neutral"
+      }
+    ]
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -476,6 +528,7 @@ export function buildExecutiveReport(
   ];
   const caseProofStatus = buildCaseProofStatus();
   const caseProofPracticeScorecard = buildCaseProofPracticeScorecard();
+  const caseProofMissingItemTrend = buildCaseProofMissingItemTrend();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -512,6 +565,7 @@ export function buildExecutiveReport(
     labSummary,
     caseProofStatus,
     caseProofPracticeScorecard,
+    caseProofMissingItemTrend,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

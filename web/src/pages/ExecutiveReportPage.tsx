@@ -217,6 +217,34 @@ export function ExecutiveReportPage({
         <p className="muted-note executive-caseproof-note">{report.caseProofPracticeScorecard.safetyNote}</p>
       </section>
 
+      <section className="content-band executive-caseproof-band" aria-label="Executive CaseProof missing-item trend">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Missing-Item Trend</h2>
+            <span>Synthetic reporting preview for submission gaps.</span>
+          </div>
+          <Layers size={22} />
+        </div>
+        <div className="executive-caseproof-summary" role="group" aria-label="Executive CaseProof missing-item trend summary">
+          <div>
+            <strong>{report.caseProofMissingItemTrend.summaryLabel}</strong>
+            <span>{report.caseProofMissingItemTrend.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofMissingItemTrend.summaryValue}</StatusPill>
+        </div>
+        <div className="executive-caseproof-grid" role="list" aria-label="Executive CaseProof missing-item trend rows">
+          {report.caseProofMissingItemTrend.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">{report.caseProofMissingItemTrend.safetyNote}</p>
+      </section>
+
       <section className="metric-grid executive-report-metrics" aria-label="Executive leadership metrics">
         {report.metrics.map((metric) => (
           <MetricCard key={metric.label} metric={metric} />

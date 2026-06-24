@@ -46,12 +46,13 @@ function matchingFiles(files: readonly string[], pattern: RegExp): string[] {
 }
 
 describe("CaseProof human-review UI proof boundary", () => {
-  it("keeps the proof bounded to Settings and Dashboard while web-local", () => {
+  it("keeps the proof bounded to Settings, Dashboard, and Executive Report while web-local", () => {
     const webRuntimeFiles = sourceFilesUnder("web/src").filter((file) => !file.startsWith("web/src/test/"));
     const backendRuntimeFiles = sourceFilesUnder("sync-backend/src");
 
     expect(matchingFiles(webRuntimeFiles, /CaseProof human review|caseProofHumanReview|settings-human-review/u)).toEqual([
       "web/src/domain/caseProofHumanReviewPreview.ts",
+      "web/src/domain/executiveReportMetrics.ts",
       "web/src/pages/DashboardPage.tsx",
       "web/src/pages/SettingsPage.tsx",
       "web/src/styles/app.css"

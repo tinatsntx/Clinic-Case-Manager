@@ -199,7 +199,7 @@ describe("CaseProof web account-scope display boundary", () => {
     ]);
   });
 
-  it("keeps the web display limited to App state, Dashboard shortcut, Settings, and report-only Executive Report status", () => {
+  it("keeps the web display limited to App state, Dashboard shortcut, Settings, and report-only Executive Report status/scorecard", () => {
     const matches = matchingFileTokens(webSurfaceFiles(), [
       { label: "CaseProof UI token", pattern: /\bCaseProof\b/u },
       { label: "caseproof route token", pattern: /caseproof|case-proof/iu },
@@ -223,6 +223,7 @@ describe("CaseProof web account-scope display boundary", () => {
     expect(readRepoFile("web/src/routes/routes.ts")).not.toMatch(/caseproof|case-proof|account-scopes|accountScopes/u);
     expect(readRepoFile("web/src/pages/DashboardPage.tsx")).toContain("Open CaseProof readiness");
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain('aria-label="Executive CaseProof status"');
+    expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).toContain('aria-label="Executive CaseProof practice scorecard"');
     expect(readRepoFile("web/src/pages/ExecutiveReportPage.tsx")).not.toMatch(
       /\b(?:listCaseProofAccountScopes|accountScopes?|activeAccount|selectedAccount|accountSwitcher|switchAccount|accountChoice)\b/u
     );

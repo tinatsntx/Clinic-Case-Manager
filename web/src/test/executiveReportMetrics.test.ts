@@ -125,6 +125,25 @@ describe("executive report metrics", () => {
     });
     expect(report.caseProofStatus.safetyNote).toContain("no CaseProof backend calls");
     expect(report.textBody).not.toContain("CaseProof platform status");
+    expect(report.caseProofPracticeScorecard.summaryLabel).toBe("Practice submission-quality scorecard");
+    expect(report.caseProofPracticeScorecard.summaryValue).toBe("Synthetic monthly preview");
+    expect(report.caseProofPracticeScorecard.summaryNote).toContain("7 of 8 requirements clear");
+    expect(report.caseProofPracticeScorecard.rows.map((row) => row.label)).toEqual([
+      "Completeness preview",
+      "Top missing item",
+      "Human review decisions",
+      "Remake/rework inputs"
+    ]);
+    expect(report.caseProofPracticeScorecard.rows.find((row) => row.label === "Top missing item")).toMatchObject({
+      value: "Shade",
+      statusLabel: "Needs review"
+    });
+    expect(report.caseProofPracticeScorecard.rows.find((row) => row.label === "Human review decisions")).toMatchObject({
+      value: "6 confirmed",
+      statusLabel: "1 held"
+    });
+    expect(report.caseProofPracticeScorecard.safetyNote).toContain("stays out of copy/download output");
+    expect(report.textBody).not.toContain("Practice submission-quality scorecard");
     expect(report.labSummary[1]).toMatchObject({
       label: "Overdue Lab Work",
       value: "1",

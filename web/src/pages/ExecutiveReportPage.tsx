@@ -1,4 +1,4 @@
-import { ChartBar, Clipboard, Download, FileText, Layers, ListChecks, RefreshCw, ShieldCheck, Stethoscope } from "lucide-react";
+import { ChartBar, Clipboard, ClipboardCheck, Download, FileText, Layers, ListChecks, RefreshCw, ShieldCheck, Stethoscope } from "lucide-react";
 import { useMemo, useState } from "react";
 import { StatusPill } from "../components/StatusPill";
 import {
@@ -187,6 +187,34 @@ export function ExecutiveReportPage({
           ))}
         </div>
         <p className="muted-note executive-caseproof-note">{report.caseProofStatus.safetyNote}</p>
+      </section>
+
+      <section className="content-band executive-caseproof-band" aria-label="Executive CaseProof practice scorecard">
+        <div className="section-heading">
+          <div>
+            <h2>CaseProof Practice Scorecard</h2>
+            <span>Submission-quality preview from synthetic human-review proof.</span>
+          </div>
+          <ClipboardCheck size={22} />
+        </div>
+        <div className="executive-caseproof-summary" role="group" aria-label="Executive CaseProof practice scorecard summary">
+          <div>
+            <strong>{report.caseProofPracticeScorecard.summaryLabel}</strong>
+            <span>{report.caseProofPracticeScorecard.summaryNote}</span>
+          </div>
+          <StatusPill tone="neutral">{report.caseProofPracticeScorecard.summaryValue}</StatusPill>
+        </div>
+        <div className="executive-caseproof-grid executive-caseproof-scorecard-grid" role="list" aria-label="Executive CaseProof practice scorecard rows">
+          {report.caseProofPracticeScorecard.rows.map((row) => (
+            <div key={row.label} role="listitem">
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+              <small>{row.note}</small>
+              <StatusPill tone={row.tone}>{row.statusLabel}</StatusPill>
+            </div>
+          ))}
+        </div>
+        <p className="muted-note executive-caseproof-note">{report.caseProofPracticeScorecard.safetyNote}</p>
       </section>
 
       <section className="metric-grid executive-report-metrics" aria-label="Executive leadership metrics">

@@ -2022,6 +2022,10 @@ textarea {
   grid-template-columns: repeat(3, minmax(180px, 1fr));
 }
 
+.executive-caseproof-scorecard-grid {
+  grid-template-columns: repeat(4, minmax(170px, 1fr));
+}
+
 .executive-source-grid div,
 .executive-caseproof-grid div,
 .executive-summary-list div,

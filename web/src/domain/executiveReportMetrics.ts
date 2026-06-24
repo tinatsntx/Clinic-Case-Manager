@@ -14,6 +14,12 @@ import {
   getSyntheticCaseProofDraftGateSnapshot,
   summarizeCaseProofDraftGateSnapshot
 } from "./caseProofDraftGateSnapshot";
+import {
+  getSyntheticCaseProofHumanReviewPreview,
+  initialCaseProofHumanReviewDecisions,
+  summarizeCaseProofHumanReviewDecisions,
+  summarizeCaseProofHumanReviewPreview
+} from "./caseProofHumanReviewPreview";
 import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "./cdlCaseMetrics";
 import { observedTurnaroundForCase, type CdlTurnaroundRuleSettings } from "./cdlTurnaroundPolicy";
 
@@ -61,6 +67,22 @@ export interface ExecutiveReportCaseProofStatus {
   rows: ExecutiveReportCaseProofStatusRow[];
 }
 
+export interface ExecutiveReportCaseProofScorecardRow {
+  label: string;
+  value: string;
+  statusLabel: string;
+  note: string;
+  tone: "neutral" | "good" | "warn" | "danger";
+}
+
+export interface ExecutiveReportCaseProofPracticeScorecard {
+  summaryLabel: string;
+  summaryValue: string;
+  summaryNote: string;
+  safetyNote: string;
+  rows: ExecutiveReportCaseProofScorecardRow[];
+}
+
 export interface ExecutiveReport {
   period: ExecutiveReportPeriod;
   periodLabel: string;
@@ -70,6 +92,7 @@ export interface ExecutiveReport {
   cdlSummary: ExecutiveReportSummaryRow[];
   labSummary: ExecutiveReportSummaryRow[];
   caseProofStatus: ExecutiveReportCaseProofStatus;
+  caseProofPracticeScorecard: ExecutiveReportCaseProofPracticeScorecard;
   caseTypeMix: ExecutiveReportSummaryRow[];
   providerWorkload: ExecutiveReportProviderWorkload[];
   actions: string[];
@@ -280,6 +303,57 @@ function buildCaseProofStatus(): ExecutiveReportCaseProofStatus {
   };
 }
 
+function buildCaseProofPracticeScorecard(): ExecutiveReportCaseProofPracticeScorecard {
+  const reviewPreview = getSyntheticCaseProofHumanReviewPreview();
+  const reviewSummary = summarizeCaseProofHumanReviewPreview(reviewPreview);
+  const decisionSummary = summarizeCaseProofHumanReviewDecisions(
+    reviewPreview,
+    initialCaseProofHumanReviewDecisions(reviewPreview)
+  );
+  const missingRequirement = reviewPreview.requirements.find((item) => item.status === "missing");
+  const waivedCount = reviewPreview.requirements.filter((item) => item.status === "waived").length;
+
+  return {
+    summaryLabel: "Practice submission-quality scorecard",
+    summaryValue: "Synthetic monthly preview",
+    summaryNote: `${reviewSummary.cleared} of ${reviewSummary.total} requirements clear; ${reviewSummary.attention} needs review; ${waivedCount} waived with reason.`,
+    safetyNote:
+      "Report-only scorecard preview - uses synthetic completeness proof only and stays out of copy/download output, backend calls, writes, sends, uploads, AI calls, production flags, and PHI behavior.",
+    rows: [
+      {
+        label: "Completeness preview",
+        value: `${reviewSummary.cleared}/${reviewSummary.total}`,
+        statusLabel: reviewSummary.attention ? "Needs review" : "Ready",
+        note: "Counts come from the synthetic human-review requirement checklist, not live patient or case data.",
+        tone: reviewSummary.attention ? "warn" : "good"
+      },
+      {
+        label: "Top missing item",
+        value: missingRequirement?.label ?? "None",
+        statusLabel: missingRequirement ? missingRequirement.statusLabel : "Clear",
+        note: missingRequirement
+          ? `${missingRequirement.evidence} is the only synthetic item blocking a clean packet.`
+          : "Synthetic packet has no missing requirement.",
+        tone: missingRequirement ? missingRequirement.tone : "good"
+      },
+      {
+        label: "Human review decisions",
+        value: `${decisionSummary.confirmed} confirmed`,
+        statusLabel: `${decisionSummary.held} held`,
+        note: `${decisionSummary.corrected} corrected, ${decisionSummary.waived} waived; decisions remain local preview facts only.`,
+        tone: decisionSummary.held ? "warn" : "good"
+      },
+      {
+        label: "Remake/rework inputs",
+        value: "Not wired",
+        statusLabel: "Future phase",
+        note: "Root-cause, hold-time, and late-impact scorecard inputs remain roadmap items, with no runtime reporting data connected.",
+        tone: "neutral"
+      }
+    ]
+  };
+}
+
 export function buildExecutiveReport(
   cases: CDLCaseSyncEnvelope[],
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null,
@@ -401,6 +475,7 @@ export function buildExecutiveReport(
     }
   ];
   const caseProofStatus = buildCaseProofStatus();
+  const caseProofPracticeScorecard = buildCaseProofPracticeScorecard();
   const providerRows = providerWorkload(openRows, overdueRows);
   const caseTypeRows = topCaseTypeMix(createdRows);
   const actions = actionList({ overdueCount: overdueRows.length, reviewCount: reviewRows.length, onTimeRate, snapshot: iphoneDashboardSnapshot });
@@ -436,6 +511,7 @@ export function buildExecutiveReport(
     cdlSummary,
     labSummary,
     caseProofStatus,
+    caseProofPracticeScorecard,
     caseTypeMix: caseTypeRows,
     providerWorkload: providerRows,
     actions,

@@ -3430,6 +3430,27 @@ describe("Clinic Case Manager web app", () => {
     expect(within(caseProofStatus).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(caseProofStatus).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(caseProofStatus).queryByRole("radio")).not.toBeInTheDocument();
+    const caseProofScorecard = screen.getByRole("region", { name: "Executive CaseProof practice scorecard" });
+    expect(within(caseProofScorecard).getByRole("heading", { name: "CaseProof Practice Scorecard" })).toBeInTheDocument();
+    expect(within(caseProofScorecard).getByRole("group", { name: "Executive CaseProof practice scorecard summary" })).toBeInTheDocument();
+    expect(within(caseProofScorecard).getByText("Practice submission-quality scorecard")).toBeInTheDocument();
+    expect(within(caseProofScorecard).getByText("Synthetic monthly preview")).toBeInTheDocument();
+    expect(within(caseProofScorecard).getByText("Completeness preview")).toBeInTheDocument();
+    expect(within(caseProofScorecard).getByText("Top missing item")).toBeInTheDocument();
+    expect(within(caseProofScorecard).getByText("Shade")).toBeInTheDocument();
+    expect(within(caseProofScorecard).getByText("Human review decisions")).toBeInTheDocument();
+    expect(within(caseProofScorecard).getByText("Remake/rework inputs")).toBeInTheDocument();
+    expect(within(caseProofScorecard).getByText("Future phase")).toBeInTheDocument();
+    expect(
+      within(caseProofScorecard).getByText(
+        "Report-only scorecard preview - uses synthetic completeness proof only and stays out of copy/download output, backend calls, writes, sends, uploads, AI calls, production flags, and PHI behavior."
+      )
+    ).toBeInTheDocument();
+    expect(within(caseProofScorecard).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(caseProofScorecard).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(caseProofScorecard).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(caseProofScorecard).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(caseProofScorecard).queryByRole("radio")).not.toBeInTheDocument();
     expect(api.listCaseProofAccountScopes).not.toHaveBeenCalled();
     expect(api.listCaseProofLabDirectoryEntries).not.toHaveBeenCalled();
     expect(screen.getByText("Recommended Actions")).toBeInTheDocument();
@@ -3440,6 +3461,7 @@ describe("Clinic Case Manager web app", () => {
     expect(preview.value).toContain("CCM Executive Report - Month ending");
     expect(preview.value).toContain("Lab metrics: latest iPhone dashboard snapshot");
     expect(preview.value).not.toContain("CaseProof platform status");
+    expect(preview.value).not.toContain("Practice submission-quality scorecard");
     await user.click(screen.getByRole("button", { name: "Copy report" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("CCM Executive Report - Month ending")));
     expect(await screen.findByText("Executive report copied.")).toBeInTheDocument();

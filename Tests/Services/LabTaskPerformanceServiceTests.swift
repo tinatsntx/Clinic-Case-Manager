@@ -135,8 +135,8 @@ final class LabTaskPerformanceServiceTests: XCTestCase {
             primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
             batchWorkCount: 2,
             activeTaskStepKey: LabWorkTaskType.basePlate.rawValue,
-            statusKey: LabWorkStatus.inProgress.rawValue,
-            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0)
+            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 7, hour: 8, minute: 0),
+            statusKey: LabWorkStatus.inProgress.rawValue
         )
 
         let reminder = LabTaskPerformanceService.queueAgingReminder(

@@ -308,8 +308,8 @@ final class LabOperationalReportingTests: XCTestCase {
                 LabWorkTaskType.basePlate.rawValue
             ],
             activeTaskStepKey: LabWorkTaskType.scanImpressionSendOut.rawValue,
-            statusKey: LabWorkStatus.inProgress.rawValue,
-            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 30)
+            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 3, hour: 9, minute: 30),
+            statusKey: LabWorkStatus.inProgress.rawValue
         )
 
         let result = LabWorkStepCompletionService.completeStep(
@@ -345,8 +345,8 @@ final class LabOperationalReportingTests: XCTestCase {
             ],
             taskStepTimingRecords: [completedFirstStep.recordValue],
             activeTaskStepKey: LabWorkTaskType.basePlate.rawValue,
-            statusKey: LabWorkStatus.inProgress.rawValue,
-            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0)
+            activeTaskStepStartedAt: makeDate(year: 2026, month: 4, day: 3, hour: 10, minute: 0),
+            statusKey: LabWorkStatus.inProgress.rawValue
         )
 
         let result = LabWorkStepCompletionService.completeStep(
